@@ -2134,6 +2134,8 @@ def test_959p_worker_findings():
     real_sh = worker.sh
     stage_seen = []
     def fake_sh(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:   # 959t F5: tip == HEAD in a remote-less stub
+            return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
         if "pull --ff-only" in cmd or "fetch origin" in cmd \
                 or "merge-base --is-ancestor" in cmd \
                 or "rev-parse -q --verify refs/remotes" in cmd:
@@ -2454,6 +2456,8 @@ def test_959s_worker_findings():
     o_sh, o_root, o_dt = worker.sh, worker.ROOT, worker.datetime
     real_sh = worker.sh
     def fake_sh(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:   # 959t F5: tip == HEAD in a remote-less stub
+            return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
         if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
                 or "rev-parse -q --verify refs/remotes" in cmd:
             return real_sh("true", timeout=10)
@@ -2535,6 +2539,75 @@ def test_959s_worker_findings():
     check("959s F8: a later publication in an earlier date dir (midnight case) wins", p3 and p3[0].endswith("2026-11-26/235900__x__s-f8"), str(p3 and p3[0]))
 
 
+def test_959t_worker_f5_f6():
+    import subprocess as sp
+    # F5: a failed update-ref (unconfirmed commit not preserved) fails cleanup
+    arch = Path(tempfile.mkdtemp())
+    real_sh = worker.sh
+    seen = []
+    def fake_sh(cmd, *a, **k):
+        seen.append(cmd)
+        if "rev-parse HEAD" in cmd:
+            return real_sh("echo abc123", timeout=10)
+        if "merge-base --is-ancestor" in cmd or "update-ref" in cmd:
+            return real_sh("false", timeout=10)
+        return real_sh("true", timeout=10)
+    o_sh = worker.sh
+    worker.sh = fake_sh
+    try:
+        res = worker._publish_clean_residue(arch)
+    finally:
+        worker.sh = o_sh
+    check("959t F5: update-ref failure makes cleanup fail (unconfirmed commit still ahead)",
+          res is False and any("update-ref" in c for c in seen), str((res, seen)))
+    # F5b: HEAD must equal the refreshed archive tip, not merely descend from it
+    root5 = Path(tempfile.mkdtemp())
+    arch5 = root5 / "archive-push"; arch5.mkdir()
+    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        sp.run(["git", "-C", str(arch5)] + c, check=True)
+    (arch5 / "k.txt").write_text("k")
+    sp.run(["git", "-C", str(arch5), "add", "-A"], check=True)
+    sp.run(["git", "-C", str(arch5), "commit", "-qm", "base"], check=True)
+    res5 = root5 / "results"; res5.mkdir(); (res5 / "a.txt").write_text("a")
+    staged5 = []
+    def sh5(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:
+            return real_sh("echo zzzz", timeout=10)
+        if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd:
+            return real_sh("true", timeout=10)
+        if cmd.startswith("cp -r"):
+            staged5.append(cmd)
+        return real_sh(cmd, *a, **k)
+    o_sh5, o_root5 = worker.sh, worker.ROOT
+    worker.sh, worker.ROOT = sh5, root5
+    try:
+        r5 = worker.publish({"id": "j5", "job": "x"}, res5, {})
+    finally:
+        worker.sh, worker.ROOT = o_sh5, o_root5
+    check("959t F5: a checkout whose HEAD differs from the archive tip stages nothing and fails",
+          r5 is False and not staged5, str((r5, staged5)))
+    # F6: the claim-cleanup marker directory is made durable before the write
+    jid = "t-f6"
+    mk = worker._gdelt_cleanup_marker(jid); mk.unlink(missing_ok=True)
+    order = []
+    o_ed, o_ws = worker._ensure_durable_dir, worker._write_synced
+    o_ex, o_rel, o_att = worker._execute, worker._release_claim, worker._local_claim_attempt
+    worker._ensure_durable_dir = lambda path: order.append("dir") or o_ed(path)
+    worker._write_synced = lambda path, text: order.append("write") or o_ws(path, text)
+    worker._execute = lambda job: "incomplete"
+    worker._release_claim = lambda *a, **k: False
+    worker._local_claim_attempt = lambda j: "ATT-6"
+    try:
+        worker.execute({"id": jid, "job": "x"})
+    finally:
+        worker._ensure_durable_dir, worker._write_synced = o_ed, o_ws
+        worker._execute, worker._release_claim, worker._local_claim_attempt = o_ex, o_rel, o_att
+    mk.unlink(missing_ok=True)
+    check("959t F6: marker directory durably created before the marker write",
+          order[:2] == ["dir", "write"], str(order))
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -2587,6 +2660,7 @@ def main():
     test_sidecar_reports_absent_both_paths()
     test_959r_worker_findings()
     test_959s_worker_findings()
+    test_959t_worker_f5_f6()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -2693,6 +2767,8 @@ def test_959r_worker_findings():
     # F9b: a failed pull blocks publication even when cleanup succeeds
     o_sh2 = worker.sh
     def pull_sh(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:   # 959t F5: tip == HEAD in a remote-less stub
+            return o_sh2(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
         if "pull --ff-only" in cmd:
             return o_sh2("false", timeout=10)
         if "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \

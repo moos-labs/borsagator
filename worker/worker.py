@@ -3098,6 +3098,10 @@ def _publish_clean_residue(arch):
                 if sh(f"git -C {arch} update-ref refs/unconfirmed/{sha} {sha}",
                       timeout=60).returncode == 0:
                     target = "refs/remotes/origin/archive"
+                else:
+                    # 959t F5: the unconfirmed commit could not be
+                    # preserved; never reset onto it as if cleanup worked.
+                    fetch_ok = False
     except subprocess.TimeoutExpired:
         fetch_ok = False
     try:
@@ -3154,9 +3158,13 @@ def _publish_run(job, results_dir, manifest):
             if sh(f"git -C {arch} pull --ff-only", timeout=180).returncode != 0:
                 print("publish: archive pull failed", flush=True)
                 return False
-            if sh(f"git -C {arch} merge-base --is-ancestor "
-                  "refs/remotes/origin/archive HEAD",
-                  timeout=60).returncode != 0:
+            # 959t F5: HEAD must EQUAL the refreshed archive tip; a
+            # checkout merely ahead of it would carry an unconfirmed commit.
+            _h = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
+            _t = sh(f"git -C {arch} rev-parse refs/remotes/origin/archive",
+                    timeout=60)
+            if (_h.returncode != 0 or _t.returncode != 0
+                    or (_h.stdout or "").strip() != (_t.stdout or "").strip()):
                 print("publish: checkout not based on remote archive", flush=True)
                 return False
         except subprocess.TimeoutExpired:
@@ -6213,6 +6221,7 @@ def execute(job):
                 marked = False
                 try:
                     mp.parent.mkdir(parents=True, exist_ok=True)
+                    _ensure_durable_dir(mp.parent)   # 959t F6
                     _write_synced(mp, json.dumps({
                         "claim_pending": True,
                         "claim_attempt": _local_claim_attempt(job["id"])}))
