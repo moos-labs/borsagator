@@ -4417,6 +4417,11 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
             if len(parts) >= 3 and parts[0] == "worker-runs":
                 order.setdefault("/".join(parts[:3]), len(order))
     except Exception:
+        # 959t F9: with several candidates a failed history read must not
+        # fall back to clock-derived names (it could pick an older run);
+        # propagate so the caller reports archive-check-failed.
+        if len(runs) > 1:
+            raise
         order = {}
     runs.sort(key=lambda p: (p in order, order.get(p, 0),
                              p.split("/")[-2], p.split("/")[-1]))
@@ -4972,7 +4977,14 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             ]:
                 req = Request(url, headers={"User-Agent": "gdelt-fetch/1.0"})
                 try:
-                    with urlopen(req, timeout=300) as r, open(dest, "wb") as out:
+                    # 959t F8: connection setup is bounded by what is left of
+                    # the same absolute deadline, not a fresh 300 s.
+                    _left = master_deadline - time.monotonic()
+                    if _left <= 0:
+                        raise TimeoutError(
+                            "master download exceeded the overall "
+                            "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
+                    with urlopen(req, timeout=min(300, _left)) as r, open(dest, "wb") as out:
                         # 959q F6: count the bytes written and compare with
                         # the declared Content-Length when present.
                         got = 0
@@ -4982,6 +4994,12 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                                     "master download exceeded the overall "
                                     "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
                             chunk = r.read(1 << 20)
+                            # 959t F8: the deadline is re-checked AFTER the
+                            # read, before EOF or data is accepted.
+                            if time.monotonic() > master_deadline:
+                                raise TimeoutError(
+                                    "master download exceeded the overall "
+                                    "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
                             if not chunk:
                                 break
                             out.write(chunk)

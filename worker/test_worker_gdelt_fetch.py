@@ -2587,6 +2587,61 @@ def test_959t_worker_f5_f6():
         worker.sh, worker.ROOT = o_sh5, o_root5
     check("959t F5: a checkout whose HEAD differs from the archive tip stages nothing and fails",
           r5 is False and not staged5, str((r5, staged5)))
+    # F9: a failed history lookup with several candidates propagates, no timestamp fallback
+    _make_archive_run("2026-11-27", "100400", "x", "s-f9", "A\n", mode="fixtures")
+    _make_archive_run("2026-11-27", "090000", "x", "s-f9", "B\n", mode="fixtures")   # published later, clock behind
+    arch9 = worker.ROOT / "archive-push"
+    ok9 = worker._gdelt_pick_published(arch9, "s-f9", "fixtures")
+    o_go = worker._git_out
+    def bad_log(a, *args, **k):
+        if args and args[0] == "log":
+            raise RuntimeError("history unreadable")
+        return o_go(a, *args, **k)
+    worker._git_out = bad_log
+    try:
+        try:
+            worker._gdelt_pick_published(arch9, "s-f9", "fixtures"); raised9 = False
+        except RuntimeError:
+            raised9 = True
+        _make_archive_run("2026-11-27", "110000", "x", "s-f9b", "C\n", mode="fixtures")
+        single = worker._gdelt_pick_published(arch9, "s-f9b", "fixtures")
+    finally:
+        worker._git_out = o_go
+    check("959t F9: history read OK picks the later publication (B)", ok9 and ok9[0].endswith("090000__x__s-f9"), str(ok9 and ok9[0]))
+    check("959t F9: failed history lookup with two candidates raises instead of picking by timestamp", raised9)
+    check("959t F9: a single candidate needs no ordering and still resolves", single is not None)
+    # F8: EOF arriving after the deadline is not accepted
+    class _LateEOF:
+        reads = 0
+        headers = {}
+        def read(self, n=-1):
+            import time as _t
+            _LateEOF.reads += 1
+            if _LateEOF.reads == 1:
+                return b"1 abc https://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip\n"
+            _t.sleep(0.3)
+            return b""
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    opened8 = []
+    o_url8, o_dl8 = worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S
+    def _open8(req, timeout=300):
+        opened8.append(timeout); _LateEOF.reads = 0
+        return _LateEOF()
+    validated8 = []
+    o_val8 = worker._validate_master_file
+    worker._validate_master_file = lambda *a, **k: validated8.append(a[0]) or o_val8(*a, **k)
+    worker.urlopen = _open8
+    worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = 0.2
+    wd8 = worker.OUT / "t959t-f8"; wd8.mkdir(parents=True, exist_ok=True)
+    try:
+        r8 = worker.run_gdelt_fetch({"id": "t-f8", "job": "gdelt-fetch --start 20240501000000 --end 20240531235959"}, wd8)
+    finally:
+        worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = o_url8, o_dl8
+        worker._validate_master_file = o_val8
+    check("959t F8: EOF after the deadline is a master-download-failed, not accepted",
+          r8 == {"gdelt-fetch": "master-download-failed"} and len(opened8) == 1 and not validated8, str((r8, opened8, validated8)))
+    check("959t F8: the connection timeout is bounded by the remaining deadline", opened8 and opened8[0] <= 0.2, str(opened8))
     # F6: the claim-cleanup marker directory is made durable before the write
     jid = "t-f6"
     mk = worker._gdelt_cleanup_marker(jid); mk.unlink(missing_ok=True)
