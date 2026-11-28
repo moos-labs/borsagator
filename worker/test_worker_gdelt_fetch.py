@@ -2148,7 +2148,7 @@ def test_959p_worker_findings():
     root = Path(tempfile.mkdtemp())
     arch = root / "archive-push"
     arch.mkdir()
-    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch)] + c, check=True)
     (arch / "keep.txt").write_text("k")
     sp.run(["git", "-C", str(arch), "add", "-A"], check=True)
@@ -2181,7 +2181,7 @@ def test_959p_worker_findings():
     # F10: the run is staged outside the checkout; a failing move leaves nothing in it
     root2 = Path(tempfile.mkdtemp())
     arch2 = root2 / "archive-push"; arch2.mkdir()
-    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch2)] + c, check=True)
     (arch2 / "keep.txt").write_text("k")
     sp.run(["git", "-C", str(arch2), "add", "-A"], check=True)
@@ -2516,7 +2516,7 @@ def test_959s_worker_findings():
     _fixtures_env()
     # F4: a same-second republication must not publish over an existing dest
     root = Path(tempfile.mkdtemp()); arch = root / "archive-push"; arch.mkdir()
-    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch)] + c, check=True)
     (arch / "keep.txt").write_text("k")
     sp.run(["git", "-C", str(arch), "add", "-A"], check=True)
@@ -2666,7 +2666,7 @@ def test_959t_worker_f5_f6():
     # F5b: HEAD must equal the refreshed archive tip, not merely descend from it
     root5 = Path(tempfile.mkdtemp())
     arch5 = root5 / "archive-push"; arch5.mkdir()
-    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch5)] + c, check=True)
     (arch5 / "k.txt").write_text("k")
     sp.run(["git", "-C", str(arch5), "add", "-A"], check=True)
@@ -2873,6 +2873,88 @@ def test_959v_quarantine_record_identity():
         worker._release_claim, worker._local_claim_attempt = o_rc, o_lc
 
 
+def test_959v_archive_rebase_recovery():
+    import subprocess as sp
+    def g(cwd, *a):
+        return sp.run(["git", "-C", str(cwd)] + list(a), capture_output=True, text=True, check=True).stdout.strip()
+    def setup():
+        base = Path(tempfile.mkdtemp())
+        bare, arch, other = base / "bare.git", base / "archive-push", base / "other"
+        sp.run(["git", "init", "-q", "--bare", "-b", "archive", str(bare)], check=True)
+        sp.run(["git", "clone", "-q", str(bare), str(other)], check=True)
+        for r in (other,):
+            g(r, "config", "user.email", "t@t"); g(r, "config", "user.name", "t")
+        g(other, "checkout", "-q", "-b", "archive")
+        (other / "f.txt").write_text("base\n"); g(other, "add", "-A"); g(other, "commit", "-qm", "base"); g(other, "push", "-q", "origin", "archive")
+        sp.run(["git", "clone", "-q", "--branch", "archive", str(bare), str(arch)], check=True)
+        g(arch, "config", "user.email", "t@t"); g(arch, "config", "user.name", "t")
+        (other / "f.txt").write_text("remote\n"); g(other, "commit", "-qam", "remote change"); g(other, "push", "-q", "origin", "archive")
+        (arch / "f.txt").write_text("local\n"); g(arch, "commit", "-qam", "local unconfirmed")   # conflicts with the remote change
+        return base, arch
+    o_sh = worker.sh
+    # (a) the rebase times out after leaving a half-done rebase
+    base, arch = setup()
+    local_sha = g(arch, "rev-parse", "HEAD")
+    def sh_to(cmd, *a, **k):
+        r = o_sh(cmd, *a, **k)
+        if " rebase origin/archive" in cmd:
+            raise sp.TimeoutExpired(cmd, 180)
+        return r
+    worker.sh = sh_to
+    try:
+        try:
+            r = worker.push_archive(arch); raised = False
+        except sp.TimeoutExpired:
+            r, raised = None, True
+    finally:
+        worker.sh = o_sh
+    attached = sp.run(["git", "-C", str(arch), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).stdout.strip()
+    check("959v F6: a rebase timeout in push_archive is recovered: returns False, no exception, rebase aborted, HEAD attached, local commit kept",
+          r is False and not raised and attached == "refs/heads/archive" and g(arch, "rev-parse", "HEAD") == local_sha, str((r, raised, attached)))
+    # (b) an interrupted rebase left behind is recovered by the residue cleanup; the commit is preserved
+    base, arch = setup()
+    local_sha = g(arch, "rev-parse", "HEAD")
+    g(arch, "fetch", "-q", "origin", "+refs/heads/archive:refs/remotes/origin/archive")
+    sp.run(["git", "-C", str(arch), "rebase", "origin/archive"], capture_output=True, text=True)   # conflicts: stays mid-rebase
+    mid = sp.run(["git", "-C", str(arch), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).returncode != 0
+    ok = worker._publish_clean_residue(arch)
+    check("959v F6: premise: the checkout was mid-rebase with a detached HEAD", mid)
+    check("959v F6: cleanup recovers the interrupted rebase: clean, HEAD attached to archive at the remote tip, commit kept on refs/unconfirmed",
+          ok is True and worker._archive_head_attached(arch)
+          and g(arch, "rev-parse", "HEAD") == g(arch, "rev-parse", "refs/remotes/origin/archive")
+          and g(arch, "rev-parse", "refs/unconfirmed/" + local_sha) == local_sha,
+          str((ok, g(arch, "status", "--porcelain=v1", "-b"))))
+    rb = [p for p in ("rebase-merge", "rebase-apply") if Path(g(arch, "rev-parse", "--path-format=absolute", "--git-path", p)).exists()]
+    check("959v F6: the interrupted rebase state is gone after cleanup", not rb, str(rb))
+    # (c) a detached HEAD with no rebase running is re-attached; its commit is preserved
+    base, arch = setup()
+    g(arch, "fetch", "-q", "origin", "+refs/heads/archive:refs/remotes/origin/archive")
+    g(arch, "checkout", "-q", "--detach", "refs/remotes/origin/archive")
+    ok = worker._publish_clean_residue(arch)
+    check("959v F6: a detached HEAD is re-attached to the local archive branch before staging",
+          ok is True and worker._archive_head_attached(arch), str(ok))
+    # (e) a detached HEAD on an unconfirmed commit keeps that commit on a ref
+    base, arch = setup()
+    lsha = g(arch, "rev-parse", "HEAD")
+    g(arch, "fetch", "-q", "origin", "+refs/heads/archive:refs/remotes/origin/archive")
+    g(arch, "checkout", "-q", "--detach", lsha)
+    g(arch, "branch", "-q", "-f", "archive", "refs/remotes/origin/archive")
+    ok = worker._publish_clean_residue(arch)
+    check("959v F6: a detached HEAD's unconfirmed commit is preserved on refs/unconfirmed before the checkout moves",
+          ok is True and worker._archive_head_attached(arch) and g(arch, "rev-parse", "refs/unconfirmed/" + lsha) == lsha, str(ok))
+    # (d) a checkout that cannot be re-attached makes cleanup report failure (publication blocked)
+    base, arch = setup()
+    g(arch, "checkout", "-q", "--detach", "HEAD")
+    class _Fail:
+        returncode, stdout, stderr = 1, "", "no"
+    worker.sh = lambda cmd, *a, **k: _Fail() if "checkout -q -f archive" in cmd else o_sh(cmd, *a, **k)
+    try:
+        ok = worker._publish_clean_residue(arch)
+    finally:
+        worker.sh = o_sh
+    check("959v F6: a HEAD that cannot be attached to the local archive branch fails the cleanup", ok is False, str(ok))
+
+
 def test_959u_worker():
     _fixtures_env()
     qroot = worker.JOB_STATE / "gdelt-quarantine"
@@ -3028,6 +3110,7 @@ def main():
     test_959k()
     test_959l()
     test_959u_worker()
+    test_959v_archive_rebase_recovery()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
@@ -3179,7 +3262,7 @@ def test_959r_worker_findings():
           res == {"gdelt-fetch": "setup-io-failed"}, str(res))
     # F9
     arch = Path(tempfile.mkdtemp()) / "a"; arch.mkdir()
-    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         _subp.run(["git", "-C", str(arch)] + c, check=True)
     (arch / "k").write_text("k"); _subp.run(["git", "-C", str(arch), "add", "-A"], check=True)
     _subp.run(["git", "-C", str(arch), "commit", "-qm", "b"], check=True)

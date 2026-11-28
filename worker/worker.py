@@ -2994,11 +2994,27 @@ def push_archive(arch, attempts=3):
         if sh(f"git -C {arch} fetch origin archive",
               timeout=180).returncode != 0:
             return False
-        if sh(f"git -C {arch} rebase origin/archive",
-              timeout=180).returncode != 0:
-            sh(f"git -C {arch} rebase --abort", timeout=60)
+        try:
+            rebased = sh(f"git -C {arch} rebase origin/archive",
+                         timeout=180).returncode == 0
+        except subprocess.TimeoutExpired:
+            # 959v F6: sh() raises on timeout. The rebase may be half done
+            # (detached HEAD, rebase state on disk): abort it best-effort and
+            # report failure; _publish_clean_residue verifies the rest.
+            rebased = False
+        if not rebased:
+            try:
+                sh(f"git -C {arch} rebase --abort", timeout=60)
+            except subprocess.TimeoutExpired:
+                pass
             return False
     return False
+
+
+def _archive_head_attached(arch):
+    """959v F6: True when HEAD is attached to the local archive branch."""
+    r = sh(f"git -C {arch} symbolic-ref -q HEAD", timeout=60)
+    return r.returncode == 0 and (r.stdout or "").strip() == "refs/heads/archive"
 
 
 def _archive_tree_has(arch, sha, expected):
@@ -3074,7 +3090,21 @@ def _publish_clean_residue(arch):
     # only then move the branch off it.
     target = "HEAD"
     fetch_ok = True
+    attached_ok = True
     try:
+        # 959v F6: an interrupted rebase (push_archive timed out mid-rebase)
+        # is recovered first; abort is a harmless failure when none is
+        # running. A HEAD still detached afterwards keeps its commit on a
+        # ref, then the checkout returns to the local archive branch.
+        sh(f"git -C {arch} rebase --abort", timeout=60)
+        if not _archive_head_attached(arch):
+            det = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
+            dsha = (det.stdout or "").strip() if det.returncode == 0 else ""
+            if dsha:
+                sh(f"git -C {arch} update-ref refs/unconfirmed/{dsha} {dsha}",
+                   timeout=60)
+            sh(f"git -C {arch} checkout -q -f archive", timeout=120)
+            attached_ok = _archive_head_attached(arch)
         head = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
         if head.returncode == 0:
             sha = (head.stdout or "").strip()
@@ -3109,7 +3139,11 @@ def _publish_clean_residue(arch):
         ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
     except subprocess.TimeoutExpired:
         ok = False
-    ok = ok and fetch_ok
+    try:
+        attached_ok = attached_ok and _archive_head_attached(arch)
+    except subprocess.TimeoutExpired:
+        attached_ok = False
+    ok = ok and fetch_ok and attached_ok
     if not ok:
         print("publish: residue cleanup failed", flush=True)
     return ok
@@ -3166,6 +3200,11 @@ def _publish_run(job, results_dir, manifest):
             if (_h.returncode != 0 or _t.returncode != 0
                     or (_h.stdout or "").strip() != (_t.stdout or "").strip()):
                 print("publish: checkout not based on remote archive", flush=True)
+                return False
+            # 959v F6: and attached to the local archive branch before any
+            # run is staged.
+            if not _archive_head_attached(arch):
+                print("publish: checkout HEAD not attached to archive", flush=True)
                 return False
         except subprocess.TimeoutExpired:
             print("publish: archive refresh timed out", flush=True)
