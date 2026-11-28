@@ -949,7 +949,7 @@ def test_execute_releases_bus_claim_for_incomplete_run():
 def test_959v_timeout_publishable_only_when_window_bound():
     _fixtures_env()
     base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
-    def make(cfg):
+    def make(cfg, macro=None):
         def runner(cmd):
             out = Path(_tok(cmd, "--out"))
             (out / "matches.jsonl").write_text('{"a": 1}\n')
@@ -957,6 +957,8 @@ def test_959v_timeout_publishable_only_when_window_bound():
             (st / "done.txt").write_text("f1\n")
             if cfg is not None:
                 (st / "config.json").write_text(cfg if isinstance(cfg, str) else json.dumps(cfg))
+            if macro is not None:
+                (st / "macro_config.json").write_text(json.dumps(macro))
             raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
         return runner
     cases = [("bound", {"start": "20240501000000", "end": "20240501000000"}, "timeout"),
@@ -964,8 +966,15 @@ def test_959v_timeout_publishable_only_when_window_bound():
              ("unreadable config", "{not json", "timeout-unbound"),
              ("config without window", {"x": 1}, "timeout-unbound"),
              ("other window", {"start": "20240601000000", "end": "20240601000000"}, "timeout-unbound")]
+    okc = {"start": "20240501000000", "end": "20240501000000"}
+    badc = {"start": "20240601000000", "end": "20240601000000"}
+    macro_cases = [("macro config only, bound", None, okc, "timeout"),
+                   ("bound config + other-window macro config", okc, badc, "timeout-unbound")]
     for i, (label, cfg, want) in enumerate(cases):
         res, _ = _run_capture({"id": "v-f7-%d" % i, "job": base}, worker.OUT / ("t959v-f7-%d" % i), make(cfg))
+        check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
+    for j, (label, cfg, macro, want) in enumerate(macro_cases):
+        res, _ = _run_capture({"id": "v-f7m-%d" % j, "job": base}, worker.OUT / ("t959v-f7m-%d" % j), make(cfg, macro))
         check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
     check("959v F7: timeout-unbound is a no-publish status and not incomplete-archived",
           worker._gdelt_no_publish("timeout-unbound") and "timeout-unbound" not in worker.GDELT_INCOMPLETE)
