@@ -162,6 +162,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             if t is None:
                 meta["undated"] += 1
                 continue
+            # 981 F1: newest first means each stamp is <= the one before it
+            # on the same page too (equal stamps stay in order).
+            if stamps and t > stamps[-1]:
+                meta["order_ok"] = False
             stamps.append(t)
             if t < since:
                 old_seen = True
@@ -220,6 +224,11 @@ def store(out_dir, sym, new_rows, meta, since):
     path = os.path.join(out_dir, sym + ".jsonl")
     merged = load_existing(path)
     merged.update(new_rows)
+    # 981 F3: state records `since`, so the stored rows must honour it: rows
+    # dated before it are dropped, rows exactly on it stay. A row with no
+    # parseable date cannot be placed and is kept.
+    merged = {k: r for k, r in merged.items()
+              if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=lambda r: int(r["id"])
                      if r["id"].isdigit() else 0, reverse=True)
     write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
@@ -255,9 +264,13 @@ def count_row(out_dir, sym):
     st = json.load(open(sp, encoding="utf-8"))
     rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
     yc = year_counts(rows)
+    # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
+    since_2022 = sum(1 for r in rows
+                     if (parse_date(r.get("date")) or dt.datetime.min)
+                     >= dt.datetime(2022, 1, 1))
     return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
             "cid": st.get("cid"), "api_total": st.get("total_elements"),
-            "rows_since_2022": len(rows), "n_2022": yc.get(2022, 0),
+            "rows_since_2022": since_2022, "n_2022": yc.get(2022, 0),
             "n_2023": yc.get(2023, 0), "pages_read": st.get("pages_read"),
             "order_ok": st.get("order_ok"), "undated": st.get("undated"),
             "stop_reason": st.get("stopped")}
@@ -305,11 +318,15 @@ def main(argv=None):
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
+    incomplete = []
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
             try:
-                if json.load(open(sp)).get("since") == a.since:
+                _st = json.load(open(sp))
+                # 981 F2: a state that stopped at max_pages is incomplete
+                # history and never counts as done.
+                if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
                     print("  %s: skipped (state exists for this --since)" % sym)
                     continue
             except ValueError:
@@ -326,6 +343,14 @@ def main(argv=None):
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
             continue
+        if meta["stopped"] == "max_pages":
+            # 981 F2: the remaining history was never fetched. Fail visibly,
+            # write no completion state, so a re-run fetches this ticker.
+            print("  %s: INCOMPLETE, max_pages reached after %d pages; "
+                  "not stored, no completion state written"
+                  % (sym, meta["pages_read"]))
+            incomplete.append(sym)
+            continue
         ordered, st = store(a.out, sym, rows, meta, since)
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
@@ -336,6 +361,9 @@ def main(argv=None):
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         write_table(a.out, syms, a.table)
+    if incomplete:
+        print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
+        return 3
     return 0
 
 

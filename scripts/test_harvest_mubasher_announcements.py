@@ -151,12 +151,73 @@ def test_http_guard():
     check("plain http refused before any request", ok)
 
 
+def test_981_fixes():
+    import contextlib
+    import io
+    # F1: adjacent stamps inside one page
+    _, m = run([[item(9, "09-Mar-2023 09:00"), item(8, "10-Mar-2023 09:00")]])
+    check("981 F1: ascending pair inside one page flags order_ok False", m["order_ok"] is False)
+    _, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "10-Mar-2023 09:00"), item(7, "09-Mar-2023 09:00")]])
+    check("981 F1: equal and descending stamps stay order_ok True", m["order_ok"] is True)
+    # F2: max_pages is incomplete, no completion state, re-run fetches it
+    pages = [[item(9 - i, "1%d-Mar-2023 09:00" % (5 - i))] for i in range(4)]
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), fake(pages),
+                               sleep=lambda s: None, max_pages=2)
+    check("981 F2: reaching max_pages is stopped='max_pages' (incomplete)",
+          m["stopped"] == "max_pages" and m["pages_read"] == 2, str(m))
+    d = tempfile.mkdtemp()
+    o_get, o_hv = H.http_get, H.harvest_ticker
+    H.http_get = fake(pages)
+    H.harvest_ticker = lambda *a, **k: o_hv(*a, max_pages=2, **k)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc1 = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        state = os.path.join(d, "_state", "POUL.json")
+        check("981 F2: max_pages run fails visibly, writes no completion state",
+              rc1 == 3 and not os.path.exists(state) and "INCOMPLETE" in buf.getvalue(), buf.getvalue())
+        H.harvest_ticker = o_hv
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc2 = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("981 F2: the next run does not skip the ticker and completes it",
+              rc2 == 0 and os.path.exists(state) and json.load(open(state))["stopped"] == "isLast")
+        # a legacy incomplete state (stopped max_pages, same since) is not skipped
+        st = json.load(open(state)); st["stopped"] = "max_pages"; json.dump(st, open(state, "w"))
+        with contextlib.redirect_stdout(io.StringIO()) as buf3:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("981 F2: a max_pages state is never treated as done", "skipped" not in buf3.getvalue(), buf3.getvalue())
+    finally:
+        H.http_get, H.harvest_ticker = o_get, o_hv
+    # F3: since bound applies to merged rows before writing
+    d = tempfile.mkdtemp()
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")),
+                        "2": H.to_row(item(2, "01-Jan-2023 00:00"))}, meta, dt.datetime(2022, 1, 1))
+    o, _ = H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
+    check("981 F3: pre-since rows dropped, the row exactly on since stays",
+          [r["id"] for r in o] == ["3", "2"], str([r["id"] for r in o]))
+    on_disk = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
+    check("981 F3: the file on disk matches", on_disk == ["3", "2"], str(on_disk))
+    # F4: rows_since_2022 counts only rows dated on/after 2022-01-01
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    rows = [H.to_row(item(1, "31-Dec-2021 23:59")), H.to_row(item(2, "01-Jan-2022 00:00")),
+            H.to_row(item(3, "03-Jan-2023 09:00")), H.to_row(item(4, "garbage"))]
+    open(os.path.join(d, "POUL.jsonl"), "w", encoding="utf-8").write("".join(json.dumps(r) + "\n" for r in rows))
+    json.dump({"cid": 62, "total_elements": 4, "pages_read": 1, "order_ok": True, "undated": 1,
+               "stopped": "isLast", "since": "2021-01-01"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+    r = H.count_row(d, "POUL")
+    check("981 F4: rows_since_2022 counts only rows on/after 2022-01-01",
+          r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
     test_store()
     test_table()
     test_http_guard()
+    test_981_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
