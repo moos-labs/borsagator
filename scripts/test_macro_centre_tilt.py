@@ -411,7 +411,10 @@ def test_958l_short_row_coverage_and_gaps():
               {"entrant": "naive-range", "ticker": "AAA.CA", "as_of": "2026-01-01", "horizon": "week", "status": "matured", "dividend_gap": "split 2:1"},
               {"entrant": "naive-range", "ticker": "AAA.CA", "as_of": "2026-01-01", "horizon": "day", "status": "matured", "realized_move_pct": 0.5,
                "range_high_pct": 1.0, "range_low_pct": -1.0},
-              {"entrant": "other", "ticker": "AAA.CA", "as_of": "2026-01-01", "horizon": "day", "status": "pending"}]
+              {"entrant": "other", "ticker": "AAA.CA", "as_of": "2026-01-01", "horizon": "day", "status": "pending"},
+              {"entrant": "naive-range", "ticker": "BBB.CA", "as_of": "2026-01-01", "horizon": "day", "status": "invalid",
+               "invalid_reason": "non-finite realised move (test)"},
+              {"entrant": "naive-range", "ticker": "CCC.CA", "as_of": "2026-01-01", "horizon": "day", "status": "invalid"}]
     R.bs.score_capture = lambda staged: (scored, [])
     R.A._stage = lambda cap, variant, tmp: cap
     R.price_reference = lambda dirs: {}
@@ -427,7 +430,9 @@ def test_958l_short_row_coverage_and_gaps():
     check("rows membership unchanged: only the matured non-gap naive row", [r["horizon"] for r in rows] == ["day"], str(rows))
     check("pending horizon gets a reason with its sessions", "AAA.CA 2026-01-01 month: no matured row (pending, 7 sessions available)" in gaps, str(gaps))
     check("dividend-gap horizon gets a reason", "AAA.CA 2026-01-01 week: no matured row (dividend_gap split 2:1)" in gaps, str(gaps))
-    check("other entrants and kept rows add no gap", len(gaps) == 2, str(gaps))
+    check("invalid horizon names its invalid_reason (958u)", "BBB.CA 2026-01-01 day: no matured row (status invalid: non-finite realised move (test))" in gaps, str(gaps))
+    check("invalid horizon without invalid_reason falls back to the status (958u)", "CCC.CA 2026-01-01 day: no matured row (status invalid)" in gaps, str(gaps))
+    check("other entrants and kept rows add no gap", len(gaps) == 4, str(gaps))
 
 
 def test_958n_brent_lag_and_incomplete_captures():

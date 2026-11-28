@@ -339,6 +339,9 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
                     why = "pending, %s sessions available" % r.get(
                         "sessions_available", 0) if r.get(
                         "status") == "pending" else "status %s" % r.get("status")
+                    if r.get("status") == "invalid" and r.get("invalid_reason"):
+                        # 958u: keep the specific cause score_capture gives
+                        why += ": %s" % r.get("invalid_reason")
                 else:
                     why = "dividend_gap %s" % r.get("dividend_gap")
                 gaps.append("%s %s %s: no matured row (%s)" % (
