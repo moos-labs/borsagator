@@ -231,12 +231,22 @@ def store(out_dir, sym, new_rows, meta, since):
               if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=lambda r: int(r["id"])
                      if r["id"].isdigit() else 0, reverse=True)
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    # 981b: the old completion state is removed (and the removal made
+    # durable) BEFORE the archive is replaced. If the state write below
+    # fails, no state survives, so a later run with the old --since cannot
+    # skip a ticker whose archive was already narrowed. An unremovable old
+    # state raises before the archive is touched.
+    try:
+        os.remove(state_path)
+    except FileNotFoundError:
+        pass
+    _fsync_dir(os.path.dirname(state_path))
     write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
                                for r in ordered))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
-    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
-                 json.dumps(st, indent=1))
+    write_atomic(state_path, json.dumps(st, indent=1))
     return ordered, st
 
 

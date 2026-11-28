@@ -211,6 +211,75 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
+def test_981b_state_before_archive():
+    import contextlib
+    import io
+    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "15-Feb-2022 09:00")]]
+    d = tempfile.mkdtemp()
+    state = os.path.join(d, "_state", "POUL.json")
+    arch = os.path.join(d, "POUL.jsonl")
+    o_get = H.http_get
+    H.http_get = fake(pages)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+        check("981b: baseline run stores both rows and the old state",
+              rc == 0 and len(H.load_existing(arch)) == 2 and json.load(open(state))["since"] == "2022-01-01")
+        # a narrower run whose state write fails after the archive is replaced
+        o_wa = H.write_atomic
+        def wa(path, text):
+            if path.endswith(os.path.join("_state", "POUL.json")):
+                raise OSError("state write failed")
+            return o_wa(path, text)
+        H.write_atomic = wa
+        try:
+            raised = False
+            try:
+                H.store(d, "POUL", {}, {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 2,
+                                        "order_ok": True, "stopped": "isLast", "undated": 0},
+                        dt.datetime(2023, 1, 1))
+            except OSError:
+                raised = True
+        finally:
+            H.write_atomic = o_wa
+        check("981b: the failed state write surfaces as OSError", raised)
+        check("981b: the archive was narrowed", set(H.load_existing(arch)) == {"9"})
+        check("981b: no stale completion state survives", not os.path.exists(state))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc2 = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+        check("981b: a retry with the old --since is not skipped and restores the older row",
+              rc2 == 0 and "skipped" not in buf.getvalue() and set(H.load_existing(arch)) == {"8", "9"}
+              and json.load(open(state))["since"] == "2022-01-01", buf.getvalue())
+        # successful narrower run keeps the requested cutoff in the state
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc3 = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01", "--force"])
+        check("981b: a successful run records the requested since and drops older rows",
+              rc3 == 0 and json.load(open(state))["since"] == "2023-01-01" and set(H.load_existing(arch)) == {"9"})
+        # an unremovable old state stops the run before the archive is touched
+        before = open(arch, "rb").read()
+        o_rm = os.remove
+        def rm(path, *a, **k):
+            if str(path).endswith("POUL.json"):
+                raise PermissionError("cannot remove")
+            return o_rm(path, *a, **k)
+        os.remove = rm
+        try:
+            raised = False
+            try:
+                H.store(d, "POUL", {"7": H.to_row(item(7, "01-Mar-2023 09:00"))}, {"symbol": "POUL", "cid": 62,
+                        "pages_read": 1, "total_elements": 1, "order_ok": True, "stopped": "isLast", "undated": 0},
+                        dt.datetime(2022, 1, 1))
+            except OSError:
+                raised = True
+        finally:
+            os.remove = o_rm
+        check("981b: an unremovable old state raises before the archive is replaced",
+              raised and open(arch, "rb").read() == before and os.path.exists(state))
+    finally:
+        H.http_get = o_get
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -218,6 +287,7 @@ def main():
     test_table()
     test_http_guard()
     test_981_fixes()
+    test_981b_state_before_archive()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
