@@ -3070,22 +3070,39 @@ def _publish_clean_residue(arch):
     # remote afresh, keep an unconfirmed local commit on its own ref, and
     # only then move the branch off it.
     target = "HEAD"
-    head = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
-    if head.returncode == 0:
-        sha = (head.stdout or "").strip()
-        sh(f"git -C {arch} fetch origin +refs/heads/archive:refs/remotes/origin/archive",
-           timeout=180)
-        has_remote = sh(f"git -C {arch} rev-parse -q --verify refs/remotes/origin/archive",
-                        timeout=60).returncode == 0
-        landed = has_remote and sh(
-            f"git -C {arch} merge-base --is-ancestor {sha} refs/remotes/origin/archive",
-            timeout=60).returncode == 0
-        if has_remote and not landed:
-            if sh(f"git -C {arch} update-ref refs/unconfirmed/{sha} {sha}",
-                  timeout=60).returncode == 0:
-                target = "refs/remotes/origin/archive"
-    ok = sh(f"git -C {arch} reset -q --hard {target}", timeout=120).returncode == 0
-    ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
+    fetch_ok = True
+    try:
+        head = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
+        if head.returncode == 0:
+            sha = (head.stdout or "").strip()
+            # 959r F9: a failed or timed-out fetch means the remote could not
+            # be observed. The local commit is then preserved on its own ref
+            # (never dropped) and cleanup reports failure, which blocks the
+            # next publication until a retry succeeds.
+            fetch_ok = sh(
+                f"git -C {arch} fetch origin +refs/heads/archive:refs/remotes/origin/archive",
+                timeout=180).returncode == 0
+            has_remote = fetch_ok and sh(
+                f"git -C {arch} rev-parse -q --verify refs/remotes/origin/archive",
+                timeout=60).returncode == 0
+            landed = has_remote and sh(
+                f"git -C {arch} merge-base --is-ancestor {sha} refs/remotes/origin/archive",
+                timeout=60).returncode == 0
+            if not fetch_ok:
+                sh(f"git -C {arch} update-ref refs/unconfirmed/{sha} {sha}",
+                   timeout=60)
+            elif has_remote and not landed:
+                if sh(f"git -C {arch} update-ref refs/unconfirmed/{sha} {sha}",
+                      timeout=60).returncode == 0:
+                    target = "refs/remotes/origin/archive"
+    except subprocess.TimeoutExpired:
+        fetch_ok = False
+    try:
+        ok = sh(f"git -C {arch} reset -q --hard {target}", timeout=120).returncode == 0
+        ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
+    except subprocess.TimeoutExpired:
+        ok = False
+    ok = ok and fetch_ok
     if not ok:
         print("publish: residue cleanup failed", flush=True)
     return ok
@@ -3124,7 +3141,24 @@ def _publish_run(job, results_dir, manifest):
            timeout=30)
         sh(f"git -C {arch} config user.name borsagator-worker", timeout=30)
     else:
-        sh(f"git -C {arch} pull --ff-only", timeout=180)
+        # 959r F9: an interrupted earlier cleanup is retried first, and the
+        # checkout must verifiably sit on the fresh remote branch before
+        # anything is staged; otherwise publication is blocked.
+        try:
+            if not _publish_clean_residue(arch):
+                print("publish: residue cleanup unconfirmed", flush=True)
+                return False
+            if sh(f"git -C {arch} pull --ff-only", timeout=180).returncode != 0:
+                print("publish: archive pull failed", flush=True)
+                return False
+            if sh(f"git -C {arch} merge-base --is-ancestor "
+                  "refs/remotes/origin/archive HEAD",
+                  timeout=60).returncode != 0:
+                print("publish: checkout not based on remote archive", flush=True)
+                return False
+        except subprocess.TimeoutExpired:
+            print("publish: archive refresh timed out", flush=True)
+            return False
     # Identity is needed for the commit below however this checkout
     # was created. publish() set it only on its own clone, so a
     # checkout made by anything else (a harness clone, a fresh worker
@@ -4484,6 +4518,14 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                 c = json.loads(cp.read_text())
                 if not isinstance(c, dict):
                     raise RuntimeError("restored %s is not an object" % cfg_name)
+                if window is not None and ("start" in c) != ("end" in c):
+                    # 959r F6: exactly one bound is not a window: it would
+                    # slip past the check below (bounds recorded only when
+                    # both exist). Reject before installing the snapshot;
+                    # both absent stays the legacy sidecar fallback.
+                    raise GdeltRestoreMismatch(
+                        "restored %s carries exactly one window bound"
+                        % cfg_name)
                 if window is not None and "start" in c and "end" in c:
                     # 959n F8: a checkpoint for another window must never be
                     # installed (the handler could publish it under THIS
@@ -4686,14 +4728,20 @@ def _gdelt_entry_stream(base):
     return "translation" if base.endswith(".translation.gkg.csv.zip") else "english"
 
 
-def _validate_master_file(path, label="", stream=None):
+def _validate_master_file(path, label="", stream=None, window=None):
     """Validate a downloaded master list line by line (no full read into
     memory): non-empty, UTF-8, every non-blank line `size md5 url`.
     959p F4: when `stream` ("english" or "translation") is given, every
     recognisable GKG entry must belong to that stream, so a swapped listing
     is refused. This is separate from the window check (a valid listing
-    with no entries in the window still passes)."""
+    with no entries in the window still passes).
+    959r F5: when `window` (start, end 14-digit timestamps) is given, two
+    entries with the same in-window basename and different EFFECTIVE urls
+    (http normalised to https, as fetch() does) are refused, so the job
+    stays on the download retry path instead of reaching the filter's
+    marked refusal after a publish. Equivalent http/https duplicates pass."""
     n = gkg = 0
+    eff_by_base = {}
     with open(path, "rb") as f:
         for raw in f:
             line = raw.decode("utf-8")
@@ -4726,6 +4774,14 @@ def _validate_master_file(path, label="", stream=None):
                             "master listing entry belongs to the %s stream, "
                             "expected %s: %s" % (_gdelt_entry_stream(base), stream, label))
                     gkg += 1
+                    if window is not None and \
+                            str(window[0]) <= ts <= str(window[1]):
+                        eff = ("https" + fld[2][len("http"):]
+                               if u.scheme == "http" else fld[2])
+                        if eff_by_base.setdefault(base, eff) != eff:
+                            raise ValueError(
+                                "master listing names %s twice with "
+                                "different URLs: %s" % (base, label))
     if n == 0:
         raise ValueError("empty master listing: %s" % label)
     if gkg == 0:
@@ -4896,7 +4952,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                             raise ValueError(
                                 "master download truncated: %d of %s bytes"
                                 % (got, declared))
-                    _validate_master_file(dest, url, mstream)
+                    _validate_master_file(dest, url, mstream, (start, end))
                 except BaseException:
                     dest.unlink(missing_ok=True)   # never leave a bad listing
                     raise
@@ -4994,6 +5050,12 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         rc = r.returncode
         stdout_text = r.stdout or ""
         out_text = stdout_text + (r.stderr or "")
+    except OSError:
+        # 959r F8: Popen failed before the child started (EMFILE, ENOMEM,
+        # missing shell). No checkpoint file was touched by a filter run:
+        # a retryable no-publish outcome, so the restored checkpoint is not
+        # quarantined and the intent is released by the no-publish path.
+        return {"gdelt-fetch": "setup-io-failed"}
     except subprocess.TimeoutExpired as e:
         # sh_group killed the whole process group; keep going so the
         # partial output is copied, summarised and archived.
@@ -6053,6 +6115,17 @@ def extract_disclosure_events(job, workdir, manifest, plan):
 CLAIM_REFRESH_SECONDS = 1200  # 20 min (INS-R3-03)
 
 
+def _write_synced(path, text):
+    """959r F10: write text to path, fsync the file, then fsync its parent
+    directory, so a marker is durable before the step it guards."""
+    path = Path(path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    _fsync_dir(str(path.parent))
+
+
 def execute(job):
     """Run a claimed job while a background thread keeps the claim's
     timestamp fresh (INS-R3-03): reclaim_stale_claims is age-only
@@ -6106,7 +6179,7 @@ def execute(job):
                 marked = False
                 try:
                     mp.parent.mkdir(parents=True, exist_ok=True)
-                    mp.write_text(json.dumps({
+                    _write_synced(mp, json.dumps({
                         "claim_pending": True,
                         "claim_attempt": _local_claim_attempt(job["id"])}))
                     marked = True
@@ -6972,14 +7045,35 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
     published. Returns True only when the confirmation holds."""
     wd = Path(workdir)
     try:
-        qdir = JOB_STATE / "gdelt-quarantine" / ("%s-%d" % (job_id, int(time.time() * 1000)))
+        # 959r F7: the destination is persisted BEFORE either directory
+        # moves. A later attempt finds the record and replays the unfinished
+        # move into the SAME destination, so a half-moved pair is never
+        # split across two quarantine dirs or forgotten. Publication stays
+        # blocked (False) until both original paths are confirmed gone.
+        root = JOB_STATE / "gdelt-quarantine"
+        root.mkdir(parents=True, exist_ok=True)
+        rec = root / ("%s.pending.json" % job_id)
+        qdir = None
+        if rec.exists():
+            try:
+                qdir = Path(json.loads(rec.read_text())["qdir"])
+            except (ValueError, KeyError, TypeError, OSError):
+                qdir = None
+        if qdir is None:
+            qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
+            qdir.mkdir(parents=True, exist_ok=True)
+            _write_synced(rec, json.dumps({"qdir": str(qdir)}))
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
                 os.rename(wd / name, qdir / name)
         _fsync_dir(wd)
         _fsync_dir(qdir)
-        return not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists()
+        if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
+            return False
+        rec.unlink(missing_ok=True)
+        _fsync_dir(root)
+        return True
     except OSError:
         return False
 
@@ -6998,7 +7092,8 @@ def _gdelt_intent_identity(job_id):
         return None
 
 
-def _gdelt_release_intent(job_id, archive_sha=None, expect=None):
+def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
+                          drop_marker=True):
     """Remove the write-ahead intent of an incomplete (already published)
     gdelt-fetch run and CONFIRM it is gone. On failure after retries a
     cleanup marker records the verified publication so the cleanup can be
@@ -7028,10 +7123,13 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None):
             time.sleep(0.05)
             continue
         if not _intent_path(job_id).exists():
-            try:
-                _gdelt_cleanup_marker(job_id).unlink(missing_ok=True)
-            except OSError:
-                pass
+            if drop_marker:
+                # 959r F10: _gdelt_retry_cleanup passes drop_marker=False and
+                # removes its marker only after _release_claim confirms.
+                try:
+                    _gdelt_cleanup_marker(job_id).unlink(missing_ok=True)
+                except OSError:
+                    pass
             return True
     try:
         mp = _gdelt_cleanup_marker(job_id)
@@ -7094,7 +7192,8 @@ def _gdelt_retry_cleanup(job_id):
                 # never unlink one. Drop the unusable marker.
                 mp.unlink(missing_ok=True)
                 return
-            if _gdelt_release_intent(job_id, expect=expect) \
+            if _gdelt_release_intent(job_id, expect=expect,
+                                     drop_marker=False) \
                     and not _intent_path(job_id).exists():
                 # Our intent is gone (not a mismatch that left a later
                 # attempt's intent in place): release the claim.
@@ -7106,10 +7205,12 @@ def _gdelt_retry_cleanup(job_id):
                     # never release a claim. Drop the marker.
                     mp.unlink(missing_ok=True)
                     return
-                if not _release_claim(job_id, only_own=True, expect_attempt=att):
+                if _release_claim(job_id, only_own=True, expect_attempt=att):
+                    mp.unlink(missing_ok=True)   # 959r F10: confirmed release
+                else:
                     mp.parent.mkdir(parents=True, exist_ok=True)
-                    mp.write_text(json.dumps({"claim_pending": True,
-                                              "claim_attempt": att}))
+                    _write_synced(mp, json.dumps({"claim_pending": True,
+                                                  "claim_attempt": att}))
     except OSError:
         pass
 
@@ -7154,7 +7255,20 @@ def _execute_body(job):
         return
     reg = registry()
     workdir = OUT / job["id"]
-    workdir.mkdir(parents=True, exist_ok=True)
+    try:
+        workdir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # 959r F1: nothing has been touched yet, but _begin_execution has
+        # already written the intent, which refuses re-entry until the claim
+        # expires. A pre-effect setup failure takes the same retryable
+        # recovery as setup-io-failed: release the intent and let execute()
+        # release the claim. Failures AFTER an unconfirmed effect keep the
+        # intent gate.
+        if text.split()[:1] == ["gdelt-fetch"]:
+            _gdelt_note_incomplete(job["id"], 0)
+            if _gdelt_release_intent(job["id"]):
+                return "incomplete"
+        return None
     manifest = {"job": job, "worker": os.uname().nodename,
                 "started": now(), "tools": {},
                 # Issue #371: pin the running code SHA on EVERY run

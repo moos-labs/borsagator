@@ -700,6 +700,7 @@ def test_master_lists_excluded_from_publish_copy():
         def read(self, n=-1): return self._f.read(n)
         def __enter__(self): return self
         def __exit__(self, *a): return False
+    _ensure_remote()   # 959r F4: the archive remote exists before the first run
     o_url = worker.urlopen
     worker.urlopen = lambda req, timeout=300: _FR(_stream_body(req, b"1 d41d8cd98f00b204e9800998ecf8427e https://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"))
     try:
@@ -2133,7 +2134,11 @@ def test_959p_worker_findings():
     real_sh = worker.sh
     stage_seen = []
     def fake_sh(cmd, *a, **k):
-        if "pull --ff-only" in cmd:
+        if "pull --ff-only" in cmd or "fetch origin" in cmd \
+                or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd:
+            # 959r F9: the checkout has no origin here; the remote-sync
+            # steps (now checked) are stubbed as successful.
             return real_sh("true", timeout=10)
         if cmd.startswith("cp -r"):
             stage_seen.append(cmd)
@@ -2476,8 +2481,163 @@ def main():
     test_download_failure_reports_restored_progress()
     test_absent_counts_as_progress()
     test_sidecar_reports_absent_both_paths()
+    test_959r_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
+
+def test_959r_worker_findings():
+    import subprocess as _subp
+    _fixtures_env()
+    line = "1 d41d8cd98f00b204e9800998ecf8427e %s\n"
+    base = "20240501000000.gkg.csv.zip"
+    def mf(*urls):
+        f = Path(tempfile.mkdtemp()) / "m.txt"
+        f.write_text("".join(line % u for u in urls)); return f
+    H = "https://data.gdeltproject.org/gdeltv2/"
+    win = ("20240501000000", "20240501235959")
+    def refused(f, w=win):
+        try:
+            worker._validate_master_file(f, "t", "english", w); return False
+        except ValueError:
+            return True
+    # F5
+    check("959r F5: same in-window basename, different URLs is refused",
+          refused(mf(H + base, H + "x/" + base)))
+    check("959r F5: http and https of the same entry are equivalent",
+          not refused(mf(H + base, "http://data.gdeltproject.org/gdeltv2/" + base)))
+    check("959r F5: a conflict outside the window is not refused",
+          not refused(mf(H + "20250101000000.gkg.csv.zip", H + "x/20250101000000.gkg.csv.zip")))
+    # F6
+    live = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    _make_archive_run("2026-11-27", "120000", "x", "r-f6", "A\n", config={"config.json": {"start": "20240501000000"}})
+    called = []
+    res, _ = _run_capture({"id": "r-f6-n", "job": live + " --resume-from r-f6"}, worker.OUT / "t959r-f6",
+                          lambda c: called.append(c) or _Res())
+    check("959r F6: a config with exactly one window bound is refused before install",
+          res == {"gdelt-fetch": "resume-mode-mismatch"} and not called, str(res))
+    # F7
+    wd = worker.OUT / "t959r-f7"
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd / n).mkdir(parents=True, exist_ok=True); (wd / n / "f").write_text(n)
+    real_r = os.rename
+    def flaky(src, dst, *a, **k):
+        if Path(src).name == "gdelt-out":
+            raise OSError("boom")
+        return real_r(src, dst, *a, **k)
+    os.rename = flaky
+    try:
+        r1 = worker._gdelt_quarantine_checkpoint("r-f7", wd)
+    finally:
+        os.rename = real_r
+    rec = worker.JOB_STATE / "gdelt-quarantine" / "r-f7.pending.json"
+    check("959r F7: a partial move reports False and keeps the persisted destination",
+          r1 is False and rec.exists() and (wd / "gdelt-out").exists())
+    q1 = json.loads(rec.read_text())["qdir"]
+    r2 = worker._gdelt_quarantine_checkpoint("r-f7", wd)
+    check("959r F7: the replay finishes into the SAME destination and confirms both gone",
+          r2 is True and not rec.exists() and not (wd / "gdelt-state").exists()
+          and not (wd / "gdelt-out").exists() and (Path(q1) / "gdelt-state" / "f").exists()
+          and (Path(q1) / "gdelt-out" / "f").exists())
+    # F8
+    res, _ = _run_capture({"id": "r-f8", "job": live}, worker.OUT / "t959r-f8",
+                          lambda c: (_ for _ in ()).throw(OSError("EMFILE")))
+    check("959r F8: a pre-spawn OSError is setup-io-failed, not an escape",
+          res == {"gdelt-fetch": "setup-io-failed"}, str(res))
+    # F9
+    arch = Path(tempfile.mkdtemp()) / "a"; arch.mkdir()
+    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        _subp.run(["git", "-C", str(arch)] + c, check=True)
+    (arch / "k").write_text("k"); _subp.run(["git", "-C", str(arch), "add", "-A"], check=True)
+    _subp.run(["git", "-C", str(arch), "commit", "-qm", "b"], check=True)
+    sha = _subp.run(["git", "-C", str(arch), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    ok = worker._publish_clean_residue(arch)
+    has = _subp.run(["git", "-C", str(arch), "rev-parse", "-q", "--verify", "refs/unconfirmed/" + sha]).returncode == 0
+    check("959r F9: a failed fetch preserves the commit on refs/unconfirmed and reports failure",
+          ok is False and has)
+    o_sh = worker.sh
+    def to_sh(cmd, *a, **k):
+        if "fetch origin" in cmd:
+            raise _subp.TimeoutExpired(cmd, 1)
+        return o_sh(cmd, *a, **k)
+    worker.sh = to_sh
+    try:
+        ok2 = worker._publish_clean_residue(arch)
+    finally:
+        worker.sh = o_sh
+    check("959r F9: a fetch timeout is caught and reports failure", ok2 is False)
+    o_root = worker.ROOT
+    root3 = Path(tempfile.mkdtemp()); (root3 / "archive-push").symlink_to(arch)
+    worker.ROOT = root3
+    try:
+        res3 = worker._publish_run({"id": "r-f9", "job": "x"}, Path(tempfile.mkdtemp()), {})
+    finally:
+        worker.ROOT = o_root
+    check("959r F9: publication is blocked while cleanup or the pull is unconfirmed", res3 is False)
+    # F1
+    blocker = Path(tempfile.mkdtemp()) / "afile"; blocker.write_text("x")
+    o_out = worker.OUT; worker.OUT = blocker
+    jf1 = {"id": "r-f1", "job": live}
+    try:
+        worker._intent_path("r-f1").unlink(missing_ok=True)
+        r_f1 = worker._execute(jf1)
+        gone = not worker._intent_path("r-f1").exists()
+    finally:
+        worker.OUT = o_out
+    check("959r F1: a workdir mkdir OSError releases the intent (retryable, not stranded)",
+          gone and r_f1 in ("incomplete", None), str((gone, r_f1)))
+    # F9b: a failed pull blocks publication even when cleanup succeeds
+    o_sh2 = worker.sh
+    def pull_sh(cmd, *a, **k):
+        if "pull --ff-only" in cmd:
+            return o_sh2("false", timeout=10)
+        if "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd:
+            return o_sh2("true", timeout=10)
+        return o_sh2(cmd, *a, **k)
+    worker.sh = pull_sh; worker.ROOT = root3
+    import io, contextlib
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            res4 = worker._publish_run({"id": "r-f9b", "job": "x"}, Path(tempfile.mkdtemp()), {})
+    finally:
+        worker.sh, worker.ROOT = o_sh2, o_root
+    check("959r F9: a failed pull --ff-only blocks publication at the pull step",
+          res4 is False and "archive pull failed" in buf.getvalue(), buf.getvalue())
+    # F10: the attempt-bound marker is still on disk when the claim release runs
+    jr = "r-f10b"; ipr = worker._intent_path(jr); ipr.parent.mkdir(parents=True, exist_ok=True)
+    ipr.write_text(json.dumps({"job": "A", "started": "t1"}))
+    mpr = worker._gdelt_cleanup_marker(jr); mpr.parent.mkdir(parents=True, exist_ok=True)
+    mpr.write_text(json.dumps({"intent": worker._gdelt_intent_identity(jr), "claim_attempt": "att-1"}))
+    seen_marker = []
+    o_rc2 = worker._release_claim
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: seen_marker.append(mpr.exists()) or False
+    try:
+        worker._gdelt_retry_cleanup(jr)
+    finally:
+        worker._release_claim = o_rc2
+    still = json.loads(mpr.read_text()) if mpr.exists() else None
+    check("959r F10: the marker exists during _release_claim and stays as claim_pending after an unconfirmed release",
+          seen_marker == [True] and still and still.get("claim_pending") is True, str((seen_marker, still)))
+    # F10
+    ev = []
+    real_fs, real_fd = os.fsync, worker._fsync_dir
+    os.fsync = lambda fd: ev.append("file") or real_fs(fd)
+    worker._fsync_dir = lambda d: ev.append("dir")
+    try:
+        mp = Path(tempfile.mkdtemp()) / "m.json"
+        worker._write_synced(mp, "{}")
+    finally:
+        os.fsync, worker._fsync_dir = real_fs, real_fd
+    check("959r F10: the marker file is fsynced, then its directory", ev == ["file", "dir"] and mp.read_text() == "{}", str(ev))
+    j = "r-f10"; mk = worker._gdelt_cleanup_marker(j); mk.parent.mkdir(parents=True, exist_ok=True)
+    mk.write_text("{}"); worker._intent_path(j).unlink(missing_ok=True)
+    worker._gdelt_release_intent(j, drop_marker=False)
+    kept = mk.exists()
+    worker._gdelt_release_intent(j)
+    check("959r F10: the marker survives an intent release that defers to the claim release, and is dropped otherwise",
+          kept and not mk.exists())
+
 
 if __name__ == "__main__":
     sys.exit(main())
