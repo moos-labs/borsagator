@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_hybrid_qrf_asymmetric_91plus.py (INS-IMPROVE-186). Stdlib only,
+fixed synthetic rows."""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_hybrid_qrf_asymmetric_91plus as M  # noqa: E402
+
+N = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    N["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL", name, detail)
+
+
+def row(h="day", real=0.0, v2=0.02, t="AAA"):
+    return {"cell": 1, "ticker": t, "as_of": "2025-08-15", "horizon": h, "real": real, "mult": 1.0,
+            "v2_sigma": v2, "naive_half": 3.0}
+
+
+def main():
+    want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
+    cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
+    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    up, dn = 1.15 * 0.03 * 100, 1.15 * 0.01 * 100   # 3.45, 1.15
+    for h, sq in (("day", 1), ("week", 5), ("month", 21)):
+        k = M.ens_mod.V2_BAND_K[h]
+        p = M.hybrid_pairs([row(h)], want, cen, sg)[0][0]
+        check("upper half %s" % h, abs(p["half_up"] - k * 0.03 * math.sqrt(sq) * 100) < 1e-9)
+        check("lower half %s" % h, abs(p["half_down"] - k * 0.01 * math.sqrt(sq) * 100) < 1e-9)
+        check("centre is stored q50 %s" % h, p["centre"] == 0.5)
+    # interval [0.5-1.15, 0.5+3.45] = [-0.65, 3.95]
+    xs = (3.9, 4.0, -0.6, -0.7, 0.0)
+    ps = [M.hybrid_pairs([row(real=x)], want, cen, sg)[0][0] for x in xs]
+    check("coverage about the centre", [q["in_ch"] for q in ps] == [True, False, True, False, True],
+          str([q["in_ch"] for q in ps]))
+    check("above is beyond centre+upper", [q["above"] for q in ps] == [False, True, False, False, False])
+    check("below is beyond centre-lower", [q["below"] for q in ps] == [False, False, False, True, False])
+    check("Winkler in-interval is the width", abs(ps[4]["is_ch"] - (up + dn)) < 1e-9)
+    check("Winkler miss above is width + 10 x distance", abs(ps[1]["is_ch"] - (up + dn + 10 * (4.0 - 3.95))) < 1e-9,
+          str(ps[1]["is_ch"]))
+    check("Winkler miss below is width + 10 x distance", abs(ps[3]["is_ch"] - (up + dn + 10 * (-0.65 + 0.7))) < 1e-9)
+    ev = [M.hybrid_pairs([row(real=x)], want, cen, sg)[0][0] for x in (2.3, 2.4, -2.3, -2.4)]
+    check("v2 column symmetric about 0 with v2_sigma", [q["in_v2"] for q in ev] == [True, False, True, False])
+    check("v2 above/below shares", [q["above_v2"] for q in ev] == [False, True, False, False]
+          and [q["below_v2"] for q in ev] == [False, False, False, True])
+    p0 = M.hybrid_pairs([row()], want, cen, sg)[0][0]
+    pu = M.hybrid_pairs([row(real=0.5 + p0["half_up"])], want, cen, sg)[0][0]
+    pl = M.hybrid_pairs([row(real=0.5 - p0["half_down"])], want, cen, sg)[0][0]
+    check("a move exactly on the upper edge is inside", pu["in_ch"] is True and pu["above"] is False)
+    check("a move exactly on the lower edge is inside", pl["in_ch"] is True and pl["below"] is False)
+    z = {k: 0.0 for k in cen}
+    zs = [M.hybrid_pairs([row(real=x)], want, z, sg)[0][0] for x in (3.4, 3.5, -1.1, -1.2)]
+    check("centre 0 gives the pure asymmetric band",
+          [q["in_ch"] for q in zs] == [True, False, True, False], str([q["in_ch"] for q in zs]))
+    p, d = M.hybrid_pairs([row()], want, {}, sg)
+    check("missing centre listed", p == [] and "no stored QRF centre" in d[0])
+    p, d = M.hybrid_pairs([row()], want, cen, {1: None})
+    check("under 60 bars listed", p == [] and "valid bars" in d[0])
+    p, d = M.hybrid_pairs([row(v2=0)], want, cen, sg)
+    check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])
+    p, d = M.hybrid_pairs([row(t="ZZZ")], want, cen, sg)
+    check("outside row set listed", p == [] and "outside" in d[0])
+    cs = M.load_centres()
+    check("stored centres are arm (a): 30 rows, 21 non-zero", len(cs) == 30 and sum(1 for v in cs.values() if v != 0.0) == 21)
+    check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
+    check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
+    check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    print("test_score_hybrid_qrf_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
+    return 1 if N["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
