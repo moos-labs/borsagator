@@ -59,6 +59,9 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+# 959s F5: overall wall deadline (seconds, monotonic) for the whole GDELT
+# master-listing download phase; my choice, 30 minutes for two listings.
+GDELT_MASTER_DOWNLOAD_DEADLINE_S = 1800
 ROOT = Path(os.environ.get("GATOR_ROOT", "/opt/gator"))
 BUS = ROOT / "bus"            # borsagator clone (token remote), queue branch
 # Issue #216: the done-receipt outbox lives OUTSIDE the resettable bus
@@ -3208,6 +3211,13 @@ def _publish_run(job, results_dir, manifest):
             print("publish: gdelt restore-stage strip failed", flush=True)
             return False
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        # 959s F4: ts is a 1-second wall clock; a same-second republication
+        # would make `mv stage dest` nest the stage inside the old dest and
+        # leave the old manifest in place. Refuse instead.
+        if dest.exists():
+            print(f"publish: {dest} already exists; refusing to publish over it",
+                  flush=True)
+            return False
         if sh(f"mkdir -p {dest.parent} && mv {stage} {dest}",
               timeout=300).returncode != 0:
             print(f"publish: moving the staged run to {dest} failed", flush=True)
@@ -4383,7 +4393,25 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
             name = run_path.rsplit("/", 1)[-1]
             if name.rsplit("__", 1)[-1] == src_id:
                 runs.append(run_path)
-    runs.sort(key=lambda p: (p.split("/")[-2], p.split("/")[-1]))
+    # 959s F8: order by PUBLICATION order on the fetched origin/archive (the
+    # commit that first added each run, oldest first, topological so no
+    # commit timestamp is consulted), never by the clock-derived date dir
+    # and HHMMSS run name, which a stepped-back publisher clock or a
+    # midnight date dir would misorder. Runs the log does not show fall
+    # back to name order, before the logged ones.
+    order = {}
+    try:
+        log = _git_out(arch, "log", "--topo-order", "--reverse", "--format=",
+                       "--name-only", "--diff-filter=A", GDELT_RESTORE_REF,
+                       "--", "worker-runs")
+        for line in log.decode("utf-8", "replace").splitlines():
+            parts = line.split("/")
+            if len(parts) >= 3 and parts[0] == "worker-runs":
+                order.setdefault("/".join(parts[:3]), len(order))
+    except Exception:
+        order = {}
+    runs.sort(key=lambda p: (p in order, order.get(p, 0),
+                             p.split("/")[-2], p.split("/")[-1]))
     for run_path in reversed(runs):
         files = _git_out(arch, "ls-tree", "-r", "--name-only",
                          GDELT_RESTORE_REF, run_path + "/gdelt-state",
@@ -4923,6 +4951,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     if mode == "live":
         master_path = master_dir / "masterfilelist.txt"
         trans_path = master_dir / "masterfilelist-translation.txt"
+        # 959s F5: ONE deadline over the whole master-download phase (both
+        # listings, every read), on the monotonic clock. urlopen's timeout
+        # bounds a single blocking read only.
+        master_deadline = time.monotonic() + GDELT_MASTER_DOWNLOAD_DEADLINE_S
         try:
             for url, dest, mstream in [
                 ("https://data.gdeltproject.org/gdeltv2/masterfilelist.txt",
@@ -4937,6 +4969,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         # the declared Content-Length when present.
                         got = 0
                         while True:
+                            if time.monotonic() > master_deadline:
+                                raise TimeoutError(
+                                    "master download exceeded the overall "
+                                    "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
                             chunk = r.read(1 << 20)
                             if not chunk:
                                 break
@@ -6117,13 +6153,11 @@ CLAIM_REFRESH_SECONDS = 1200  # 20 min (INS-R3-03)
 
 def _write_synced(path, text):
     """959r F10: write text to path, fsync the file, then fsync its parent
-    directory, so a marker is durable before the step it guards."""
-    path = Path(path)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    _fsync_dir(str(path.parent))
+    directory, so a marker is durable before the step it guards.
+    959s F7: the replacement is ATOMIC (temp file + os.replace via
+    _write_receipt), so a stop mid-write leaves the previous marker intact,
+    never a truncated, unparseable one."""
+    _write_receipt(Path(path), text)
 
 
 def execute(job):
@@ -7133,10 +7167,11 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
             return True
     try:
         mp = _gdelt_cleanup_marker(job_id)
-        mp.parent.mkdir(parents=True, exist_ok=True)
-        mp.write_text(json.dumps({"archive_sha": archive_sha,
-                                 "intent": ident,
-                                 "claim_attempt": _local_claim_attempt(job_id)}))
+        # 959s F6: durable parent directory + crash-durable atomic write.
+        _ensure_durable_dir(mp.parent)
+        _write_receipt(mp, json.dumps({"archive_sha": archive_sha,
+                                       "intent": ident,
+                                       "claim_attempt": _local_claim_attempt(job_id)}))
     except OSError:
         pass
     return False

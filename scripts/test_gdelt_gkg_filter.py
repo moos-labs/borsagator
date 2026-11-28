@@ -461,7 +461,7 @@ def test_crash_recovery_tail():
             z.writestr("20240515000000.gkg.csv", blob)
         raw = buf.getvalue()
         orig = (G.list_files, G.fetch)
-        G.list_files = lambda specs, s0, e0: [
+        G.list_files = lambda specs, s0, e0, skipped=None: [
             ("http://x/20240515000000.gkg.csv.zip", "english")]
         G.fetch = lambda url, timeout=90: raw
 
@@ -474,12 +474,12 @@ def test_crash_recovery_tail():
         try:
             # first run binds the config with nothing to do, then the
             # crash leaves a complete line plus a split-char partial
-            G.list_files = lambda specs, s0, e0: []
+            G.list_files = lambda specs, s0, e0, skipped=None: []
             with contextlib.redirect_stdout(io.StringIO()):
                 G.run_fetch(r)
             open(os.path.join(out2, "matches.jsonl"), "wb").write(
                 line + partial)
-            G.list_files = lambda specs, s0, e0: [
+            G.list_files = lambda specs, s0, e0, skipped=None: [
                 ("http://x/20240515000000.gkg.csv.zip", "english")]
             with contextlib.redirect_stdout(io.StringIO()):
                 G.run_fetch(r)
@@ -506,7 +506,7 @@ def test_unfinished_vs_absent():
         os.makedirs(out)
         names = ["20240515000000", "20240515001500", "20240515003000", "20240515004500"]
         orig = (G.list_files, G.fetch)
-        G.list_files = lambda specs, s0, e0: [
+        G.list_files = lambda specs, s0, e0, skipped=None: [
             ("http://x/%s.gkg.csv.zip" % n, "english") for n in names]
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
@@ -559,6 +559,9 @@ class _SteppingTime:
         self.now += 10.0
         return self.now
 
+    def monotonic(self):
+        return self.time()
+
     def __getattr__(self, name):
         return getattr(time, name)
 
@@ -568,7 +571,7 @@ def _run_fetch_with(st, out, names, fake, budget=0, workers=1):
     orig = (G.list_files, G.fetch, G.time)
     if budget:
         G.time = _SteppingTime()
-    G.list_files = lambda specs, s0, e0: [
+    G.list_files = lambda specs, s0, e0, skipped=None: [
         ("http://x/%s.gkg.csv.zip" % n, "english") for n in names]
     fetched = []
 
@@ -1201,6 +1204,85 @@ def test_959r_filter_f2_f3():
         check("959r F3: second pass drops nothing and does not raise", n2 == 0)
 
 
+class _BackwardWallClock:
+    """959s F2: time() steps BACKWARD 1000 s per call; monotonic() advances
+    10 s per call. Budget logic must read monotonic()."""
+    def __init__(self):
+        self.wall, self.mono = 5000.0, 0.0
+
+    def time(self):
+        self.wall -= 1000.0
+        return self.wall
+
+    def monotonic(self):
+        self.mono += 10.0
+        return self.mono
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def test_959s_filter_f1_f2():
+    import urllib.error
+    # F1: a malformed entry is skipped and recorded, valid entries survive
+    with tempfile.TemporaryDirectory() as d:
+        mp = os.path.join(d, "m.txt")
+        u1 = "https://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip"
+        u2 = "http://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip"
+        bad = "http://[bad/20240515091500.gkg.csv.zip"
+        with open(mp, "w") as f:
+            f.write("1 a %s\n1 a %s\n1 b %s\n" % (u1, bad, u2))
+        sk = []
+        files = G.list_files([(mp, "english")], "20240501000000", "20240531235959", sk)
+        check("959s F1: malformed entry skipped, valid entries kept and http/https deduped",
+              files == [(u1, "english")], str(files))
+        check("959s F1: skipped entry recorded by basename", sk == ["20240515091500.gkg.csv.zip"], str(sk))
+        files2 = G.list_files([(mp, "english")], "20240501000000", "20240531235959")
+        check("959s F1: no skipped list passed: still not fatal", files2 == [(u1, "english")], str(files2))
+    # F2: a wall clock stepping backward must not defeat the budget
+    names = ["202405150%02d000" % i for i in range(10)]
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zbuf.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        orig = G.time
+        G.time = _BackwardWallClock()
+        try:
+            o, f = _run_fetch_with(st, out, names, lambda url: good, budget=0)
+            check("959s F2: no budget: all files run", len(f) == 10, str(f))
+            check("959s F2: no budget, no marker", "budget exhausted" not in o)
+            st2, out2 = os.path.join(d, "st2"), os.path.join(d, "out2")
+            os.makedirs(out2)
+            G.time = _BackwardWallClock()
+            import types
+            R_budget = 5
+            # budget given through a direct run so the stub is not replaced
+            orig_lf, orig_fetch = G.list_files, G.fetch
+            G.list_files = lambda specs, s0, e0, skipped=None: [
+                ("http://x/%s.gkg.csv.zip" % n, "english") for n in names]
+            G.fetch = lambda url, timeout=90: good
+            class R:
+                pass
+            r = R()
+            r.state, r.out, r.start, r.end = st2, out2, "20240515", "20240515"
+            r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
+            r.workers, r.budget_seconds = 1, R_budget
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    G.run_fetch(r)
+            finally:
+                G.list_files, G.fetch = orig_lf, orig_fetch
+            check("959s F2: with the wall clock stepping backward, a 5 s budget is still exhausted (monotonic elapsed) and the marker prints",
+                  "budget exhausted" in buf.getvalue()
+                  and "progress 10/10" not in buf.getvalue(), buf.getvalue()[-200:])
+        finally:
+            G.time = orig
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1209,7 +1291,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

@@ -333,9 +333,12 @@ def process_blob(name, stream, blob, alias_items, block_map, require_map, prefil
                 })
     return out, macro_out, n_malformed
 
-def list_files(master_specs, start, end):
+def list_files(master_specs, start, end, skipped=None):
     """master_specs: [(path, stream)]. (url, stream) pairs sorted, filtered
-    to 14-digit timestamp prefixes in [start, end]."""
+    to 14-digit timestamp prefixes in [start, end]. An entry whose URL
+    urlsplit() rejects is skipped, not fatal (959s F1): when `skipped` is a
+    list its basename is appended there as a transient record; valid
+    entries keep the http/https dedup."""
     files = []
     seen = {}   # (stream, basename) -> url: 959n F3 dedup / conflict check
     base_stream = {}   # basename -> stream: 959r F2 cross-stream check
@@ -361,8 +364,14 @@ def list_files(master_specs, start, end):
                                  f"{stream}); refusing")
                     # 959p F9: compare EFFECTIVE urls, after the same
                     # http-to-https normalisation fetch() applies.
+                    try:
+                        scheme = urlsplit(url).scheme
+                    except ValueError:
+                        if skipped is not None:
+                            skipped.append(base)
+                        continue
                     eff = ("https" + url[len("http"):]
-                           if urlsplit(url).scheme == "http" else url)
+                           if scheme == "http" else url)
                     if key in seen:
                         if seen[key] != eff:
                             # Same archive name, different URL: which bytes
@@ -665,7 +674,8 @@ def run_fetch(a):
     if a.master_translation:
         specs.append((a.master_translation, "translation"))
     files = []
-    for u, s in list_files(specs, a.start, a.end):
+    skipped_listing = []
+    for u, s in list_files(specs, a.start, a.end, skipped_listing):
         name = u.rsplit("/", 1)[-1]
         if name in absent:
             continue
@@ -682,8 +692,12 @@ def run_fetch(a):
     # inside a tier. Files never attempted (or never failed) run before
     # repeat failures, so a failing prefix cannot starve the rest.
     files.sort(key=lambda it: transient.get(it[0].rsplit("/", 1)[-1], 0))
-    t0, n_done, n_bytes, n_rows, n_mrows, n_malformed = time.time(), 0, 0, 0, 0, 0
-    n_unfinished, n_absent = 0, 0
+    t0, n_done, n_bytes, n_rows, n_mrows, n_malformed = time.monotonic(), 0, 0, 0, 0, 0
+    n_unfinished, n_absent = len(skipped_listing), 0
+    if skipped_listing:
+        print(f"skipped {len(skipped_listing)} malformed listing entr"
+              f"{'y' if len(skipped_listing) == 1 else 'ies'} (counted unfinished): "
+              + ", ".join(skipped_listing[:20]), flush=True)
     print(f"todo={len(files)} done_prev={len(done)} macro_done_prev={len(macro_done)} "
           f"absent_prev={len(absent)} prefilter={prefilter.engine}", flush=True)
 
@@ -775,7 +789,7 @@ def run_fetch(a):
                     n_mrows += len(mrows)
                     n_malformed += bad
                 i += batch
-                el = time.time() - t0
+                el = time.monotonic() - t0
                 rate = n_bytes / 1e6 / el if el else 0
                 print(f"progress {n_done}/{len(files)} rows={n_rows} macro_rows={n_mrows} malformed={n_malformed} "
                       f"mb={n_bytes/1e6:.0f} rate={rate:.1f}MB/s elapsed={el:.0f}s", flush=True)

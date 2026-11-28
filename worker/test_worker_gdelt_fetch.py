@@ -2431,6 +2431,110 @@ def test_959q_findings():
     check("959q M1: a read-denied direct parent is still a hard error", hard)
 
 
+def test_959s_worker_findings():
+    import subprocess as sp
+    _fixtures_env()
+    # F4: a same-second republication must not publish over an existing dest
+    root = Path(tempfile.mkdtemp()); arch = root / "archive-push"; arch.mkdir()
+    for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        sp.run(["git", "-C", str(arch)] + c, check=True)
+    (arch / "keep.txt").write_text("k")
+    sp.run(["git", "-C", str(arch), "add", "-A"], check=True)
+    sp.run(["git", "-C", str(arch), "commit", "-qm", "base"], check=True)
+    resd = root / "results"; resd.mkdir(); (resd / "a.txt").write_text("a")
+    class _FixedDT:
+        @staticmethod
+        def now(tz=None):
+            import datetime as _d
+            return _d.datetime(2026, 11, 28, 12, 0, 0, tzinfo=_d.timezone.utc)
+    dest = arch / "worker-runs" / "2026-11-28" / "120000__x__j4"
+    dest.mkdir(parents=True); (dest / "manifest.json").write_text("OLD")
+    sp.run(["git", "-C", str(arch), "add", "-A"], check=True)   # a published run is tracked
+    sp.run(["git", "-C", str(arch), "commit", "-qm", "old run"], check=True)
+    o_sh, o_root, o_dt = worker.sh, worker.ROOT, worker.datetime
+    real_sh = worker.sh
+    def fake_sh(cmd, *a, **k):
+        if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd:
+            return real_sh("true", timeout=10)
+        return real_sh(cmd, *a, **k)
+    worker.sh, worker.ROOT, worker.datetime = fake_sh, root, _FixedDT
+    try:
+        res = worker._publish_run({"id": "j4", "job": "x"}, resd, {"id": "new"})
+    finally:
+        worker.sh, worker.ROOT, worker.datetime = o_sh, o_root, o_dt
+    check("959s F4: publishing over an existing dest returns False", res is False, str(res))
+    check("959s F4: the old manifest is untouched and no staging dir is nested inside it",
+          (dest / "manifest.json").read_text() == "OLD" and [p.name for p in dest.iterdir()] == ["manifest.json"],
+          str(sorted(p.name for p in dest.iterdir())))
+    check("959s F4: the staging dir is removed", not list(root.glob("publish-stage-*")))
+    # F5: one overall deadline over the master download, including the read loop
+    import time as _t
+    class _Slow:
+        reads = 0
+        def read(self, n=-1):
+            _Slow.reads += 1
+            if _Slow.reads > 60:
+                return b""
+            _t.sleep(0.02)
+            return b"x" * 16
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    _ensure_remote()
+    o_url, o_dl = worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S
+    worker.urlopen = lambda req, timeout=300: _Slow()
+    worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = 0.1
+    wd = worker.OUT / "t959s-f5"; wd.mkdir(parents=True, exist_ok=True)
+    try:
+        r5 = worker.run_gdelt_fetch({"id": "s-f5", "job": "gdelt-fetch --start 20240501000000 --end 20240531235959"}, wd)
+    finally:
+        worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = o_url, o_dl
+    check("959s F5: a slow-but-alive master hits the overall deadline and routes to master-download-failed",
+          r5 == {"gdelt-fetch": "master-download-failed"}, str(r5))
+    check("959s F5: the deadline stopped the read loop early (not all 60 reads)", _Slow.reads < 60, str(_Slow.reads))
+    check("959s F5: no partial master listing left behind", not any("masterfilelist" in str(q) for q in wd.rglob("*")))
+    # F7: the marker replacement is atomic; a failure mid-write keeps the old marker
+    mk = Path(tempfile.mkdtemp()) / "marker.json"
+    worker._write_synced(mk, '{"claim_pending": true, "claim_attempt": "a1"}')
+    real_fs = os.fsync
+    def bad_fsync(fd):
+        raise OSError("disk")
+    os.fsync = bad_fsync
+    try:
+        try:
+            worker._write_synced(mk, '{"claim_pending": true, "claim_attempt": "a2"}'); raised = False
+        except OSError:
+            raised = True
+    finally:
+        os.fsync = real_fs
+    check("959s F7: a failed marker rewrite raises and leaves the ORIGINAL marker parseable and unchanged",
+          raised and json.loads(mk.read_text()) == {"claim_pending": True, "claim_attempt": "a1"}, mk.read_text())
+    j7 = "s-f7"; m7 = worker._gdelt_cleanup_marker(j7); m7.parent.mkdir(parents=True, exist_ok=True)
+    m7.write_text(json.dumps({"claim_pending": True, "claim_attempt": "att-7"}))
+    o_rc = worker._release_claim
+    calls = []
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append(expect_attempt) or False
+    os.fsync = bad_fsync
+    try:
+        worker._gdelt_retry_cleanup(j7)
+    finally:
+        os.fsync = real_fs; worker._release_claim = o_rc
+    check("959s F7: after a stop the retry still finds a parseable marker and retries the release",
+          calls == ["att-7"] and m7.exists(), str((calls, m7.exists())))
+    m7.unlink(missing_ok=True)
+    # F8: restored checkpoint = latest PUBLISHED, not the latest by clock-derived name
+    _make_archive_run("2026-11-27", "100400", "x", "s-f8", "A\n", mode="fixtures")
+    arch8 = worker.ROOT / "archive-push"
+    p1 = worker._gdelt_pick_published(arch8, "s-f8", "fixtures")
+    _make_archive_run("2026-11-27", "090000", "x", "s-f8", "B\n", mode="fixtures")   # published later, clock behind
+    p2 = worker._gdelt_pick_published(arch8, "s-f8", "fixtures")
+    _make_archive_run("2026-11-26", "235900", "x", "s-f8", "C\n", mode="fixtures")   # published later, earlier date dir
+    p3 = worker._gdelt_pick_published(arch8, "s-f8", "fixtures")
+    check("959s F8: first published run is picked", p1 and p1[0].endswith("2026-11-27/100400__x__s-f8"), str(p1 and p1[0]))
+    check("959s F8: a later publication with a smaller HHMMSS (clock behind) wins", p2 and p2[0].endswith("2026-11-27/090000__x__s-f8"), str(p2 and p2[0]))
+    check("959s F8: a later publication in an earlier date dir (midnight case) wins", p3 and p3[0].endswith("2026-11-26/235900__x__s-f8"), str(p3 and p3[0]))
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -2482,6 +2586,7 @@ def main():
     test_absent_counts_as_progress()
     test_sidecar_reports_absent_both_paths()
     test_959r_worker_findings()
+    test_959s_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -2584,7 +2689,7 @@ def test_959r_worker_findings():
     finally:
         worker.OUT = o_out
     check("959r F1: a workdir mkdir OSError releases the intent (retryable, not stranded)",
-          gone and r_f1 in ("incomplete", None), str((gone, r_f1)))
+          gone and r_f1 == "incomplete", str((gone, r_f1)))
     # F9b: a failed pull blocks publication even when cleanup succeeds
     o_sh2 = worker.sh
     def pull_sh(cmd, *a, **k):
