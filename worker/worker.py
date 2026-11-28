@@ -7148,19 +7148,40 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         _ensure_durable_dir(root)
         rec = root / ("%s.pending.json" % job_id)
         qdir = None
+        # 959v F5: the identity bound to the record is the intent of THIS
+        # admission. No intent means there is nothing to bind: hold (False)
+        # instead of writing an identity-less record.
+        ident = _gdelt_intent_identity(job_id)
+        if ident is None:
+            return False
         if rec.exists():
             try:
-                qdir = Path(json.loads(rec.read_text())["qdir"])
+                data = json.loads(rec.read_text())
+                qdir = Path(data["qdir"])
+                rec_ident = data.get("intent")
             except (ValueError, KeyError, TypeError, OSError):
+                # 959v F5: an unreadable record is replay evidence: never
+                # overwrite it with a fresh identity. Hold until resolved.
+                return False
+            if rec_ident != ident:
+                # 959v F8: the record belongs to an EARLIER attempt (its
+                # intent is gone, ours is different). Never move this
+                # attempt's workdir for it: retire it (its claim is handed
+                # off by its own recorded attempt) and admit afresh.
+                if not _gdelt_retire_stale_record(job_id, data):
+                    return False
                 qdir = None
         if qdir is None:
             qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
             qdir.mkdir(parents=True, exist_ok=True)
             # 959t F7: the record also binds the workdir and the intent
             # identity, so admission can replay the move on its own.
+            # 959v F4: and the claim attempt held NOW, so a later attempt's
+            # replacement claim is never released for this record.
             _write_synced(rec, json.dumps({
                 "qdir": str(qdir), "workdir": str(wd),
-                "intent": _gdelt_intent_identity(job_id)}))
+                "intent": ident,
+                "claim_attempt": _local_claim_attempt(job_id)}))
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
@@ -7190,6 +7211,39 @@ def _gdelt_drop_quarantine_record(job_id):
         pass
 
 
+def _gdelt_hand_off_claim(job_id, claim_attempt):
+    """959v F4: release only the claim of the RECORDED attempt, or hand the
+    release to the claim cleanup marker. A replacement claim (another
+    attempt id) is never touched. Returns True when nothing is left to do
+    or the hand-off is durable."""
+    if not isinstance(claim_attempt, str) or not claim_attempt:
+        return True       # no identity: it cannot be bound to a claim
+    if _release_claim(job_id, only_own=True, expect_attempt=claim_attempt):
+        return True
+    try:
+        mp = _gdelt_cleanup_marker(job_id)
+        _ensure_durable_dir(mp.parent)
+        _write_synced(mp, json.dumps({"claim_pending": True,
+                                      "claim_attempt": claim_attempt}))
+        return True
+    except OSError:
+        return False
+
+
+def _gdelt_retire_stale_record(job_id, data):
+    """959v F8: drop a pending record that belongs to an earlier attempt,
+    after handing its claim off. Nothing is moved."""
+    root = JOB_STATE / "gdelt-quarantine"
+    try:
+        if not _gdelt_hand_off_claim(job_id, data.get("claim_attempt")):
+            return False
+        (root / ("%s.pending.json" % job_id)).unlink(missing_ok=True)
+        _fsync_dir(root)
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
 def _gdelt_replay_quarantine(job_id):
     """959t F7: admission-side replay of an unfinished quarantine move. Moves
     whatever is left of the recorded workdir pair into the RECORDED
@@ -7205,6 +7259,15 @@ def _gdelt_replay_quarantine(job_id):
         data = json.loads(rec.read_text())
         qdir, wd = Path(data["qdir"]), Path(data["workdir"])
         expect = data.get("intent")
+        if not isinstance(expect, str):
+            # 959v F5: a record with no intent identity cannot proceed;
+            # keep it as evidence and hold.
+            return False
+        if _intent_path(job_id).exists() \
+                and _gdelt_intent_identity(job_id) != expect:
+            # 959v F8: a different attempt's intent is live. The shared
+            # workdir belongs to it: move nothing, retire the stale record.
+            return _gdelt_retire_stale_record(job_id, data)
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
@@ -7219,8 +7282,13 @@ def _gdelt_replay_quarantine(job_id):
         # 959u F4: both source paths are confirmed absent. Release the
         # intent FIRST and drop the record only after the release is
         # confirmed, so a failure leaves the record for the next replay.
-        if isinstance(expect, str) \
-                and not _gdelt_release_intent(job_id, expect=expect):
+        if not _gdelt_release_intent(
+                job_id, expect=expect,
+                claim_attempt=data.get("claim_attempt")):
+            return False
+        # 959v F4: only the claim of the recorded attempt is released (or
+        # handed to claim cleanup) before the record is removed.
+        if not _gdelt_hand_off_claim(job_id, data.get("claim_attempt")):
             return False
         rec.unlink(missing_ok=True)
         _fsync_dir(root)
@@ -7243,8 +7311,11 @@ def _gdelt_intent_identity(job_id):
         return None
 
 
+_UNSET = object()
+
+
 def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
-                          drop_marker=True):
+                          drop_marker=True, claim_attempt=_UNSET):
     """Remove the write-ahead intent of an incomplete (already published)
     gdelt-fetch run and CONFIRM it is gone. On failure after retries a
     cleanup marker records the verified publication so the cleanup can be
@@ -7288,7 +7359,10 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
         _ensure_durable_dir(mp.parent)
         _write_receipt(mp, json.dumps({"archive_sha": archive_sha,
                                        "intent": ident,
-                                       "claim_attempt": _local_claim_attempt(job_id)}))
+                                       "claim_attempt": (
+                                           _local_claim_attempt(job_id)
+                                           if claim_attempt is _UNSET
+                                           else claim_attempt)}))
     except OSError:
         pass
     return False

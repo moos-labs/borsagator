@@ -2781,6 +2781,98 @@ def test_959t_worker_f5_f6():
           order[:2] == ["dir", "write"], str(order))
 
 
+def test_959v_quarantine_record_identity():
+    root = worker.JOB_STATE / "gdelt-quarantine"
+    worker._ensure_durable_dir(root)
+    def mk(jid, tag):
+        wd = worker.OUT / ("t959v-" + tag)
+        if wd.exists():
+            _sh.rmtree(wd)
+        for n in ("gdelt-state", "gdelt-out"):
+            (wd / n).mkdir(parents=True, exist_ok=True); (wd / n / "f").write_text(tag + n)
+        return wd
+    def intent(jid, attempt):
+        ip = worker._intent_path(jid); ip.write_text(json.dumps({"job": "x", "attempt": attempt})); return ip
+    def clean(jid):
+        worker._intent_path(jid).unlink(missing_ok=True)
+        (root / (jid + ".pending.json")).unlink(missing_ok=True)
+        worker._gdelt_cleanup_marker(jid).unlink(missing_ok=True)
+    released = []
+    o_rc, o_lc = worker._release_claim, worker._local_claim_attempt
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, only_own, expect_attempt)) or True
+    worker._local_claim_attempt = lambda jid: "att-NOW"
+    try:
+        # F5: no intent at admission -> nothing recorded, nothing moved
+        j = "v-f5a"; wd = mk(j, "f5a"); clean(j)
+        r = worker._gdelt_quarantine_checkpoint(j, wd)
+        check("959v F5: admission without an intent holds, writes no identity-less record, moves nothing",
+              r is False and not (root / (j + ".pending.json")).exists() and (wd / "gdelt-state" / "f").exists()
+              and (wd / "gdelt-out" / "f").exists(), str(r))
+        # F5: unreadable record is kept as evidence, never overwritten
+        j = "v-f5b"; wd = mk(j, "f5b"); clean(j); intent(j, 1)
+        rec = root / (j + ".pending.json"); rec.write_text("{not json")
+        r = worker._gdelt_quarantine_checkpoint(j, wd)
+        check("959v F5: an unreadable record is not overwritten and nothing is moved",
+              r is False and rec.read_text() == "{not json" and (wd / "gdelt-state" / "f").exists(), str(r))
+        clean(j)
+        # F5: a record with no identity cannot proceed in replay
+        j = "v-f5c"; wd = mk(j, "f5c"); clean(j); ip = intent(j, 1)
+        rec = root / (j + ".pending.json"); q = root / (j + "-q"); q.mkdir(exist_ok=True)
+        rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": None}))
+        r = worker._gdelt_replay_quarantine(j)
+        check("959v F5: replay of an identity-less record holds: record and intent kept, nothing moved",
+              r is False and rec.exists() and ip.exists() and (wd / "gdelt-state" / "f").exists()
+              and not (q / "gdelt-state").exists(), str(r))
+        clean(j)
+        # F8: stale record (attempt A) while attempt B is live: replay moves nothing, retires the record
+        j = "v-f8a"; wd = mk(j, "f8a"); clean(j); ipb = intent(j, "B")
+        rec = root / (j + ".pending.json"); q = root / (j + "-qa"); q.mkdir(exist_ok=True)
+        rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": "identity-of-A", "claim_attempt": "att-A"}))
+        released.clear()
+        r = worker._gdelt_replay_quarantine(j)
+        check("959v F8: a stale record never moves the live attempt's state/out, is retired, B's intent stays",
+              r is True and not rec.exists() and ipb.exists() and (wd / "gdelt-state" / "f").exists()
+              and (wd / "gdelt-out" / "f").exists() and not (q / "gdelt-state").exists(), str(r))
+        check("959v F4: the stale record releases only ITS claim attempt, never the replacement",
+              released == [(j, True, "att-A")], str(released))
+        clean(j)
+        # F8 at admission: stale record is retired, a fresh record binds B, the move goes to a NEW qdir
+        j = "v-f8b"; wd = mk(j, "f8b"); clean(j); ipb = intent(j, "B")
+        rec = root / (j + ".pending.json"); qa = root / (j + "-qa"); qa.mkdir(exist_ok=True)
+        rec.write_text(json.dumps({"qdir": str(qa), "workdir": str(wd), "intent": "identity-of-A", "claim_attempt": "att-A"}))
+        r = worker._gdelt_quarantine_checkpoint(j, wd)
+        d = json.loads(rec.read_text())
+        check("959v F8: admission after a stale record binds the CURRENT intent, uses a new destination, keeps claim att-NOW",
+              r is True and d["intent"] == worker._gdelt_intent_identity(j) and d["qdir"] != str(qa)
+              and d["claim_attempt"] == "att-NOW" and not (qa / "gdelt-state").exists()
+              and (Path(d["qdir"]) / "gdelt-state" / "f").exists(), str((r, d)))
+        # F4: a stale-record claim release that fails is handed to the claim cleanup marker with the RECORDED attempt
+        clean(j); ipb = intent(j, "B2"); wd = mk(j, "f8b2")
+        rec.write_text(json.dumps({"qdir": str(qa), "workdir": str(wd), "intent": "identity-of-A", "claim_attempt": "att-A"}))
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: False
+        r = worker._gdelt_replay_quarantine(j)
+        mk_data = json.loads(worker._gdelt_cleanup_marker(j).read_text())
+        check("959v F4: a failed release is handed off durably with the recorded attempt (claim_pending), not the current one",
+              r is True and mk_data == {"claim_pending": True, "claim_attempt": "att-A"} and not rec.exists(), str((r, mk_data)))
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, only_own, expect_attempt)) or True
+        clean(j)
+        # F4: matching replay (same intent) releases the recorded attempt even when a later claim exists
+        j = "v-f4"; wd = mk(j, "f4"); clean(j); ip = intent(j, "A")
+        rec = root / (j + ".pending.json")
+        worker._local_claim_attempt = lambda jid: "att-A"
+        rq = worker._gdelt_quarantine_checkpoint(j, wd)
+        d = json.loads(rec.read_text())
+        worker._local_claim_attempt = lambda jid: "att-LATER"
+        released.clear()
+        r = worker._gdelt_replay_quarantine(j)
+        check("959v F4: admission records the claim attempt; replay releases that attempt, not the later claim",
+              rq is True and d["claim_attempt"] == "att-A" and r is True and released == [(j, True, "att-A")]
+              and not rec.exists() and not ip.exists(), str((rq, d, r, released)))
+        clean(j)
+    finally:
+        worker._release_claim, worker._local_claim_attempt = o_rc, o_lc
+
+
 def test_959u_worker():
     _fixtures_env()
     qroot = worker.JOB_STATE / "gdelt-quarantine"
@@ -2906,6 +2998,8 @@ def test_959u_worker():
     wd7 = worker.OUT / "t959u-f7"
     for n in ("gdelt-state", "gdelt-out"):
         (wd7 / n).mkdir(parents=True, exist_ok=True); (wd7 / n / "f").write_text(n)
+    worker._ensure_durable_dir(worker.JOB_STATE)
+    worker._intent_path(jid).write_text('{"job": "x", "attempt": 1}')   # 959v F5: admission needs an intent to bind
     events = []
     o_ed, o_ws, o_ren = worker._ensure_durable_dir, worker._write_synced, os.rename
     worker._ensure_durable_dir = lambda p: (events.append(("dir", Path(p))), o_ed(p))[1]
@@ -2919,6 +3013,7 @@ def test_959u_worker():
     check("959u F7: the root is durably created before the record write and before either move",
           ("dir", qroot) in events and events.index(("dir", qroot)) < kinds.index("write") < kinds.index("rename"), str(events))
     (qroot / (jid + ".pending.json")).unlink(missing_ok=True)
+    worker._intent_path(jid).unlink(missing_ok=True)
 
 
 def main():
@@ -2933,6 +3028,7 @@ def main():
     test_959k()
     test_959l()
     test_959u_worker()
+    test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
     test_new_claim_checks_the_published_snapshot()
@@ -3013,6 +3109,8 @@ def test_959r_worker_findings():
     wd = worker.OUT / "t959r-f7"
     for n in ("gdelt-state", "gdelt-out"):
         (wd / n).mkdir(parents=True, exist_ok=True); (wd / n / "f").write_text(n)
+    worker._ensure_durable_dir(worker.JOB_STATE)
+    worker._intent_path("r-f7").write_text('{"job": "x"}')   # 959v F5: admission binds the intent
     real_r = os.rename
     def flaky(src, dst, *a, **k):
         if Path(src).name == "gdelt-out":
@@ -3031,6 +3129,7 @@ def test_959r_worker_findings():
     check("959u F4: the record is retained after a confirmed quarantine until the intent is released",
           r2 is True and rec.exists())
     worker._gdelt_drop_quarantine_record("r-f7")
+    worker._intent_path("r-f7").unlink(missing_ok=True)
     check("959r F7: the replay finishes into the SAME destination and confirms both gone",
           r2 is True and not rec.exists() and not (wd / "gdelt-state").exists()
           and not (wd / "gdelt-out").exists() and (Path(q1) / "gdelt-state" / "f").exists()
