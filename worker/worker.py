@@ -3066,7 +3066,25 @@ def _publish_clean_residue(arch):
     True when the checkout is clean afterwards."""
     if not Path(arch).exists():
         return True
-    ok = sh(f"git -C {arch} reset -q --hard HEAD", timeout=120).returncode == 0
+    # 959q F7: a push whose reply was lost may have landed. Observe the
+    # remote afresh, keep an unconfirmed local commit on its own ref, and
+    # only then move the branch off it.
+    target = "HEAD"
+    head = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
+    if head.returncode == 0:
+        sha = (head.stdout or "").strip()
+        sh(f"git -C {arch} fetch origin +refs/heads/archive:refs/remotes/origin/archive",
+           timeout=180)
+        has_remote = sh(f"git -C {arch} rev-parse -q --verify refs/remotes/origin/archive",
+                        timeout=60).returncode == 0
+        landed = has_remote and sh(
+            f"git -C {arch} merge-base --is-ancestor {sha} refs/remotes/origin/archive",
+            timeout=60).returncode == 0
+        if has_remote and not landed:
+            if sh(f"git -C {arch} update-ref refs/unconfirmed/{sha} {sha}",
+                  timeout=60).returncode == 0:
+                target = "refs/remotes/origin/archive"
+    ok = sh(f"git -C {arch} reset -q --hard {target}", timeout=120).returncode == 0
     ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
     if not ok:
         print("publish: residue cleanup failed", flush=True)
@@ -3141,6 +3159,11 @@ def _publish_run(job, results_dir, manifest):
             return False
         # Issue #67: the merge stages under results_dir/_merge_out — it
         # is not a fleet result and must not ride into worker-runs/.
+        # 959q F9: gdelt-out/ (the filter --out) duplicates the gdelt/ copies;
+        # strip it from the published copy only, never from results_dir.
+        if sh(f"rm -rf {stage}/gdelt-out", timeout=60).returncode != 0:
+            print("publish: gdelt-out strip failed", flush=True)
+            return False
         if sh(f"rm -rf {stage}/_merge_out", timeout=60).returncode != 0:
             print("publish: _merge_out strip failed", flush=True)
             return False
@@ -4689,7 +4712,15 @@ def _validate_master_file(path, label="", stream=None):
                 # 959m F7: only an entry fetch() will accept counts (scheme
                 # http/https and the GDELT host); a bare path does not.
                 u = urlsplit(fld[2])
-                if u.scheme in ("http", "https") and u.netloc == GDELT_ALLOWED_HOST:
+                if not (u.scheme in ("http", "https")
+                        and u.netloc == GDELT_ALLOWED_HOST):
+                    # 959q F2: a GKG entry fetch() would refuse (bare path,
+                    # other host or scheme) stays in the listing the filter
+                    # reads and would raise mid-run: refuse the listing.
+                    raise ValueError(
+                        "master listing entry is not an http(s) %s URL: %s"
+                        % (GDELT_ALLOWED_HOST, label))
+                if True:
                     if stream is not None and _gdelt_entry_stream(base) != stream:
                         raise ValueError(
                             "master listing entry belongs to the %s stream, "
@@ -4764,6 +4795,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             fetched = False
         if fetched:
             break
+    if plan["resume_from"] and not archive_configured:
+        # 959q F1: an explicit --resume-from predecessor cannot be looked up
+        # without an archive: never run it as a silent fresh start.
+        lookup_failed = True
     if archive_configured and not fetched:
         # Unknown resume state: never continue (and publish a possibly
         # stale checkpoint over a newer one). Fresh starts stay valid only
@@ -4842,7 +4877,25 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 req = Request(url, headers={"User-Agent": "gdelt-fetch/1.0"})
                 try:
                     with urlopen(req, timeout=300) as r, open(dest, "wb") as out:
-                        shutil.copyfileobj(r, out, 1 << 20)
+                        # 959q F6: count the bytes written and compare with
+                        # the declared Content-Length when present.
+                        got = 0
+                        while True:
+                            chunk = r.read(1 << 20)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            got += len(chunk)
+                        declared = None
+                        try:
+                            declared = r.headers.get("Content-Length")
+                        except Exception:
+                            declared = None
+                        if declared is not None and str(declared).strip().isdigit() \
+                                and int(str(declared).strip()) != got:
+                            raise ValueError(
+                                "master download truncated: %d of %s bytes"
+                                % (got, declared))
                     _validate_master_file(dest, url, mstream)
                 except BaseException:
                     dest.unlink(missing_ok=True)   # never leave a bad listing
@@ -4911,6 +4964,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         cmd += ["--master", str(master_path),
                 "--master-translation", str(trans_path)]
     elif mode == "fixtures":
+        cmd += ["--offline"]   # 959q F10: fixture mode never downloads
         fx = os.environ.get("GDELT_FIXTURE_MASTER_DIR")
         if fx:
             fxp = Path(fx)
@@ -6956,6 +7010,10 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None):
         # unreadable: treat it like a mismatch, never unlink it.
         # A later attempt's intent: the marker is stale. Leave the intent
         # alone and drop only the marker.
+        if ident is None:
+            # 959q F4: unreadable intent: the cleanup marker is the retry
+            # evidence, keep it and report the cleanup as not done.
+            return False
         try:
             _gdelt_cleanup_marker(job_id).unlink(missing_ok=True)
         except OSError:
@@ -7233,23 +7291,30 @@ def _execute_body(job):
         manifest["finished"] = now()
         try:
             archive_sha = publish(job, workdir, manifest)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, OSError):
+            # 959q F3: an OSError is NOT proof the push did not land; same
+            # unconfirmed-publication recovery as a timeout.
             # 959o F8: a publication git/sh timeout is an UNCONFIRMED
             # publication, same as an empty result: route it through the
             # recovery path below instead of escaping with the intent held.
             archive_sha = None
         if not archive_sha:
             _record_publish_failure(job)
-            if manifest["tools"].get("gdelt-fetch") in GDELT_INCOMPLETE:
+            # 959q F5: EVERY failed publication (not only GDELT_INCOMPLETE
+            # tools) takes the recovery path: the local manifest and
+            # gdelt-state stay in the workdir, the intent is released and the
+            # claim is let go, so a same-id retry reuses the local state
+            # (nothing left to fetch) and republishes. No done receipt here.
+            if True:
                 # 959n F15: record the stall here too (like the no-publish
                 # and published-incomplete paths) so GDELT_STALL_LIMIT
                 # deferral can engage.
                 # 959p F1: local progress is UNVERIFIED (nothing was
                 # published), so pass the last stored (published) total: the
                 # stall counter advances and the high-water mark stays put.
-                _gdelt_note_incomplete(
-                    job["id"],
-                    int((_gdelt_progress_read(job["id"]) or {}).get("total") or 0))
+                # 959q F8: pass 0 (as the no-publish path): the callee keeps
+                # the prior stored total, and no int() runs in the caller.
+                _gdelt_note_incomplete(job["id"], 0)
                 # 959m F12: an incomplete gdelt-fetch chunk is resumable by
                 # design. An unconfirmed push is not proof nothing landed, so
                 # make the chunk resumable instead of leaving the job gated:

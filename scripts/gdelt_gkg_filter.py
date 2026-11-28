@@ -481,7 +481,16 @@ def makedirs_durable(path):
     # the entry naming the next level). Errors propagate.
     anc = os.path.dirname(path)
     while True:
-        fsync_dir(anc)
+        try:
+            fsync_dir(anc)
+        except PermissionError:
+            # 959q M1: a search-only (read-denied) ancestor cannot be opened
+            # for fsync; skip it. Weaker guarantee: that ancestor's entry
+            # for the next level is not confirmed durable by this call.
+            # The walk still continues to the root. Other errors propagate;
+            # the direct parent is synced again below, outside this guard,
+            # so a denial THERE is still a hard error.
+            pass
         nxt = os.path.dirname(anc)
         if nxt == anc:
             break
@@ -654,6 +663,11 @@ def run_fetch(a):
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
+    if getattr(a, "offline", False) and files:
+        # 959q F10: offline (fixture) mode has no local data source for an
+        # archive entry; refuse instead of downloading from the GDELT host.
+        sys.exit(f"--offline: {len(files)} listed archive file(s) would need "
+                 f"a download; refusing")
     # Stable sort: fewest recorded transient failures first, listing order
     # inside a tier. Files never attempted (or never failed) run before
     # repeat failures, so a failing prefix cannot starve the rest.
@@ -919,6 +933,8 @@ def main():
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--budget-seconds", type=float, default=0)
     p.add_argument("--finalize", action="store_true")
+    p.add_argument("--offline", action="store_true",
+                   help="never download: refuse when any listed file is still to do")
     a = p.parse_args()
     if a.finalize:
         run_finalize(a)

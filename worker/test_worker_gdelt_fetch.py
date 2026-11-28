@@ -1358,7 +1358,7 @@ def test_959k():
     check("an unconfirmed rollback reports restore-rollback-failed and invalidates local reuse",
           res == {"gdelt-fetch": "restore-rollback-failed"} and "cmd" not in seen
           and not (st / worker.GDELT_BINDING).exists() and not (st / "done.txt").exists())
-    # F6: an unreadable intent identity is a mismatch: marker dropped, intent kept
+    # F6: an unreadable intent identity is a mismatch: marker and intent kept (959q F4)
     jid = "k-unread"; ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True)
     ip.write_text('{"job": "A", "started": "t1"}')
     mk = worker._gdelt_cleanup_marker(jid); mk.parent.mkdir(parents=True, exist_ok=True)
@@ -1369,7 +1369,7 @@ def test_959k():
         worker._gdelt_retry_cleanup(jid)
     finally:
         worker._gdelt_intent_identity = o_id
-    check("unreadable intent identity: intent kept, only the marker dropped", ip.exists() and not mk.exists())
+    check("959q F4: unreadable intent identity: intent AND marker kept (retry evidence)", ip.exists() and mk.exists())
     ip.unlink()
     mk.write_text(json.dumps({"archive_sha": "x", "intent": "deadbeef"}))
     o_rc = worker._release_claim
@@ -1678,8 +1678,8 @@ def test_959m_f7_f8_f5():
           vf(b"123 abc https://evil.example/20990101000000.gkg.csv.zip\n") is None)
     check("959m F7: valid https entry outside any window still establishes the listing",
           vf(b"123 abc https://data.gdeltproject.org/gdeltv2/20150218230000.gkg.csv.zip\n") == 1)
-    check("959m F7: one valid entry among invalid ones counts",
-          vf(b"1 a /x/20150218230000.gkg.csv.zip\n123 abc http://data.gdeltproject.org/gdeltv2/20150218230000.gkg.csv.zip\n") == 2)
+    check("959q F2: a bare-path entry among valid ones refuses the whole listing",
+          vf(b"1 a /x/20150218230000.gkg.csv.zip\n123 abc http://data.gdeltproject.org/gdeltv2/20150218230000.gkg.csv.zip\n") is None)
     _fixtures_env()
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
     o = worker._fsync_dir
@@ -1947,7 +1947,7 @@ def test_959n_worker_findings():
         worker._gdelt_progress_read = o_rd15
     # 959p F1: local progress (10) is unverified after a failed publish; the stall is recorded at the stored total (7)
     check("959n F15 / 959p F1: the failed-publish incomplete path records the stall at the stored total",
-          noted == [("n-f15", 7)], str(noted))
+          noted == [("n-f15", 0)], str(noted))  # 959q F8: caller passes 0; callee keeps the stored total
 
 
 
@@ -2202,7 +2202,7 @@ def test_959p_worker_findings():
     finally:
         worker.publish, worker.run_gdelt_fetch, worker._gdelt_note_incomplete = o_pub, o_run, o_note
         worker._record_publish_failure, worker._gdelt_release_intent, worker._gdelt_progress_read = o_rf, o_ri, o_rd
-    check("959p F1: failed publication notes the stored total (100), not local progress (24)", noted == [("p959-f1", 100)], str(noted))
+    check("959q F8: failed publication passes 0 (callee keeps the stored total 100; local progress 24 never used)", noted == [("p959-f1", 0)], str(noted))
     # F1 end to end: the real recorder keeps the mark and counts the stall
     jid = "p959-f1-real"
     worker._gdelt_progress_write = getattr(worker, "_gdelt_progress_write", None)
@@ -2211,6 +2211,219 @@ def test_959p_worker_findings():
     worker._gdelt_note_incomplete(jid, int((worker._gdelt_progress_read(jid) or {}).get("total") or 0))
     r2 = worker._gdelt_progress_read(jid)
     check("959p F1: the stored total is unchanged and stalls advance", r2["total"] == 100 and r2["stalls"] == r1["stalls"] + 1, str((r1, r2)))
+
+
+class _RespCL(_Resp):
+    """_Resp with a Content-Length header (959q F6)."""
+    def __init__(self, b, cl):
+        _Resp.__init__(self, b)
+        # cl: None (no header) or an int delta added to the true length
+        self.headers = {"Content-Length": str(len(b) + cl)} if cl is not None else {}
+
+
+def test_959q_findings():
+    import io as _io
+    fixjob = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    # F1: --resume-from with no archive configured is no fresh start
+    _fixtures_env()
+    o_root, o_url = worker.ROOT, os.environ.pop("GATOR_BUS_URL", None)
+    worker.ROOT = Path(tempfile.mkdtemp())
+    try:
+        res, seen = _run_capture({"id": "q-f1", "job": fixjob + " --resume-from q-pred"},
+                                 worker.OUT / "t959q-f1", lambda c: _Res())
+        res2, seen2 = _run_capture({"id": "q-f1b", "job": fixjob},
+                                   worker.OUT / "t959q-f1b", lambda c: _Res())
+    finally:
+        worker.ROOT = o_root
+        if o_url is not None:
+            os.environ["GATOR_BUS_URL"] = o_url
+    check("959q F1: --resume-from without an archive returns archive-check-failed, filter not launched",
+          res == {"gdelt-fetch": "archive-check-failed"} and "cmd" not in seen, str(res))
+    check("959q F1: no predecessor and no archive stays a valid fresh start (filter launched)",
+          "cmd" in seen2 and res2 != {"gdelt-fetch": "archive-check-failed"}, str(res2))
+    # F2: bare-path / foreign-host entries refuse the listing
+    for line in (b"1 a /x/20240501000000.gkg.csv.zip\n",
+                 b"1 a https://evil.example/x/20240501000000.gkg.csv.zip\n"):
+        tf = Path(tempfile.mkdtemp()) / "m.txt"
+        tf.write_bytes(line + b"1 a https://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n")
+        try:
+            worker._validate_master_file(tf, "m", "english"); ok = False
+        except ValueError:
+            ok = True
+        check("959q F2: listing with an unfetchable GKG entry is refused (%r)" % line[:12], ok)
+    # F6: truncated master download
+    good = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
+    livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
+    o_open = worker.urlopen
+    for cl, want, tag in ((10, "master-download-failed", "short"), (-1, "master-download-failed", "long"),
+                          (0, "ok", "exact"), (None, "ok", "absent")):
+        ran = []
+        worker.urlopen = lambda req, timeout=0, _c=cl: _RespCL(_stream_body(req, good), _c)
+        try:
+            res, seen = _run_capture({"id": "q-f6" + tag, "job": livejob}, worker.OUT / ("t959q-f6" + tag),
+                                     lambda c: ran.append(c) or _Res())
+        finally:
+            worker.urlopen = o_open
+        check("959q F6: Content-Length %s -> %s" % (tag, want),
+              res == {"gdelt-fetch": want}, str(res))
+    # F4: unreadable intent keeps the marker, returns False
+    jid = "q-f4"; ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True)
+    ip.write_text("{")
+    mk = worker._gdelt_cleanup_marker(jid); mk.parent.mkdir(parents=True, exist_ok=True)
+    mk.write_text("{}")
+    o_id = worker._gdelt_intent_identity
+    worker._gdelt_intent_identity = lambda j: None
+    try:
+        r = worker._gdelt_release_intent(jid, "sha", expect="deadbeef")
+    finally:
+        worker._gdelt_intent_identity = o_id
+    check("959q F4: unreadable intent: marker and intent kept, returns False", r is False and mk.exists() and ip.exists())
+    worker._gdelt_intent_identity = lambda j: "other"
+    try:
+        r = worker._gdelt_release_intent(jid, "sha", expect="deadbeef")
+    finally:
+        worker._gdelt_intent_identity = o_id
+    check("959q F4: readable different digest: marker dropped, intent kept, True", r is True and not mk.exists() and ip.exists())
+    ip.unlink()
+    # F3 / F5 / F8: publish raising OSError, or returning False for a non-incomplete tool
+    case_no = [0]
+    for label, pubfn, tool in (("OSError", None, "ok"), ("False/ok tool", lambda j, w, m: None, "ok"),
+                               ("False/incomplete tool", lambda j, w, m: None, "timeout")):
+        noted, released = [], []
+        case_no[0] += 1
+        base = {"id": "q-f3-%d" % case_no[0], "job": fixjob}   # fresh id: a prior case's intent must not gate this one
+        o_pub, o_run, o_note, o_rel = (worker.publish, worker.run_gdelt_fetch,
+                                       worker._gdelt_note_incomplete, worker._gdelt_release_intent)
+        def fake_run(job, wd, _t=tool):
+            g = Path(wd) / "gdelt"; g.mkdir(parents=True, exist_ok=True)
+            (g / "gdelt_fetch.json").write_text(json.dumps({"files_done": 4}))
+            return {"gdelt-fetch": _t}
+        def raiser(j, w, m):
+            raise OSError("disk")
+        worker.publish = pubfn or raiser
+        worker.run_gdelt_fetch = fake_run
+        worker._gdelt_note_incomplete = lambda jid, total, now_ts=None: noted.append((jid, total))
+        worker._gdelt_release_intent = lambda jid, *a, **k: released.append(jid) or True
+        o_rd = worker._gdelt_progress_read
+        worker._gdelt_progress_read = lambda jid: {"total": "not-a-number", "stalls": 0}  # int() would raise
+        o_done = worker._mark_done; marked = []
+        worker._mark_done = lambda j, s: marked.append(j)
+        try:
+            out = worker._execute(base)
+        except BaseException as e:
+            out = "RAISED %r" % e
+        finally:
+            (worker.publish, worker.run_gdelt_fetch, worker._gdelt_note_incomplete,
+             worker._gdelt_release_intent) = o_pub, o_run, o_note, o_rel
+            worker._gdelt_progress_read = o_rd; worker._mark_done = o_done
+        check("959q F3/F5/F8: failed publication (%s): stall noted with 0, intent released, incomplete, not done" % label,
+              out == "incomplete" and noted == [(base["id"], 0)] and released == [base["id"]] and not marked,
+              str((out, noted, released, marked)))
+    # F7: lost-reply push: unconfirmed local commit kept on a ref, branch moved back
+    _ensure_remote()
+    arch = worker.ROOT / "archive-push"
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    _git("reset", "--hard", "origin/archive", cwd=arch)
+    (arch / "unconfirmed.txt").write_text("u\n")
+    _git("add", "-A", cwd=arch); _git("commit", "-m", "unconfirmed", cwd=arch)
+    sha = _git("rev-parse", "HEAD", cwd=arch).strip()
+    (arch / "junk.txt").write_text("residue\n")
+    check("959q F7: cleanup reports clean", worker._publish_clean_residue(arch) is True)
+    check("959q F7: unconfirmed commit is kept on refs/unconfirmed/<sha>",
+          _git("rev-parse", "refs/unconfirmed/" + sha, cwd=arch).strip() == sha)
+    check("959q F7: HEAD is back on the remote branch tip and the residue file is gone",
+          _git("rev-parse", "HEAD", cwd=arch).strip() == _git("rev-parse", "origin/archive", cwd=arch).strip()
+          and not (arch / "junk.txt").exists())
+    # push-landed case: the commit stays at HEAD
+    (arch / "landed.txt").write_text("l\n")
+    _git("add", "-A", cwd=arch); _git("commit", "-m", "landed", cwd=arch)
+    lsha = _git("rev-parse", "HEAD", cwd=arch).strip()
+    _git("push", "origin", "HEAD:archive", cwd=arch)
+    worker._publish_clean_residue(arch)
+    check("959q F7: a commit that landed on the remote stays at HEAD, no unconfirmed ref",
+          _git("rev-parse", "HEAD", cwd=arch).strip() == lsha
+          and _sp.run(["git", "rev-parse", "-q", "--verify", "refs/unconfirmed/" + lsha], cwd=arch).returncode != 0)
+    # F9 + N1: publish() with split matches; no gdelt-out duplicate; originals restorable
+    jid = "q-n1"
+    wd = worker.OUT / "t959q-n1"
+    if wd.exists():
+        _sh.rmtree(wd)
+    lines = ['{"file": "f%d", "pad": "%s"}\n' % (i, "x" * (i % 7)) for i in range(40)]
+    body = "".join(lines).encode()
+    def runner(cmd):
+        od = Path(_tok(cmd, "--out")); od.mkdir(parents=True, exist_ok=True)
+        (od / "matches.jsonl").write_bytes(body)
+        sd = Path(_tok(cmd, "--state")); sd.mkdir(parents=True, exist_ok=True)
+        (sd / "done.txt").write_text("f0\n")
+        return _Res()
+    o_lim = worker.GDELT_MATCH_PART_BYTES
+    worker.GDELT_MATCH_PART_BYTES = 200
+    try:
+        res, seen = _run_capture({"id": jid, "job": fixjob}, wd, runner)
+        sha = worker.publish({"id": jid, "job": fixjob}, wd, {"job": fixjob})
+    finally:
+        worker.GDELT_MATCH_PART_BYTES = o_lim
+    check("959q N1: publish() returned a commit sha", bool(sha), str(res))
+    tree = _git("ls-tree", "-r", "--name-only", "HEAD", cwd=arch).splitlines()
+    mine = [t for t in tree if "__" + jid in t]
+    parts = sorted(t for t in mine if "/gdelt/matches.jsonl.part" in t)
+    check("959q N1: committed tree holds the parts and no unsplit duplicate",
+          len(parts) > 1 and not any(t.endswith("/gdelt/matches.jsonl") for t in mine), str(mine))
+    check("959q F9: committed tree has no gdelt-out/ entries, but keeps gdelt-state/",
+          not any("/gdelt-out/" in t for t in mine) and any("/gdelt-state/done.txt" in t for t in mine), str(mine))
+    check("959q N1: committed parts concatenate to the original bytes",
+          b"".join(_sp.run(["git", "show", "HEAD:" + t], cwd=arch, capture_output=True).stdout for t in parts) == body)
+    check("959q F9: local gdelt-out/matches.jsonl is untouched for retries",
+          (wd / "gdelt-out" / "matches.jsonl").read_bytes() == body)
+    # F10: fixtures mode passes --offline; live mode does not
+    res, seen = _run_capture({"id": "q-f10", "job": fixjob}, worker.OUT / "t959q-f10", lambda c: _Res())
+    check("959q F10: fixtures mode launches the filter with --offline", "--offline" in shlex.split(seen["cmd"]))
+    ran = []
+    worker.urlopen = lambda req, timeout=0: _Resp(_stream_body(req, good))
+    try:
+        res, seen = _run_capture({"id": "q-f10l", "job": livejob}, worker.OUT / "t959q-f10l", lambda c: _Res())
+    finally:
+        worker.urlopen = o_open
+    check("959q F10: live mode keeps downloading (no --offline)", "--offline" not in shlex.split(seen["cmd"]))
+    # F10 filter side + M1
+    fx = Path(tempfile.mkdtemp())
+    (fx / "m.txt").write_text("1 a https://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n")
+    al = worker.CODE / "evaluation" / "gdelt_alias_table.csv"
+    r = _sp.run([sys.executable, str(worker.CODE / "scripts" / "gdelt_gkg_filter.py"), "--offline",
+                 "--master", str(fx / "m.txt"), "--aliases", str(al), "--start", "20240501000000",
+                 "--end", "20240501000000", "--state", str(fx / "s"), "--out", str(fx / "o")],
+                capture_output=True, text=True, timeout=60)
+    check("959q F10: filter --offline refuses a listing with a file still to do (exit 1, no download)",
+          r.returncode == 1 and "--offline" in (r.stdout + r.stderr), str((r.returncode, r.stderr[-200:])))
+    sys.path.insert(0, str(worker.CODE / "scripts"))
+    import gdelt_gkg_filter as gf
+    o_fs = gf.fsync_dir
+    base_d = Path(tempfile.mkdtemp()); target = base_d / "a" / "b"
+    def fs(path):
+        if str(path) == str(base_d.parent):   # an ancestor above the new directories
+            raise PermissionError("search-only")
+        return o_fs(path)
+    gf.fsync_dir = fs
+    try:
+        gf.makedirs_durable(str(target)); ok = True
+    except PermissionError:
+        ok = False
+    finally:
+        gf.fsync_dir = o_fs
+    check("959q M1: a read-denied ancestor above the parent is skipped, no PermissionError", ok)
+    def fs2(path):
+        if str(path) == str(target.parent):
+            raise PermissionError("denied")
+        return o_fs(path)
+    target.mkdir(parents=True, exist_ok=True)   # existing dir: only the ancestor walk runs
+    gf.fsync_dir = fs2
+    try:
+        gf.makedirs_durable(str(target)); hard = False
+    except PermissionError:
+        hard = True
+    finally:
+        gf.fsync_dir = o_fs
+    check("959q M1: a read-denied direct parent is still a hard error", hard)
 
 
 def main():
@@ -2235,6 +2448,7 @@ def main():
     test_959o_worker_findings()
     test_959p_worker_findings()
     test_959p_f2_split_matches()
+    test_959q_findings()
     test_filter_launch_env_is_denylist_filtered()
     test_deferred_unparseable_deadline()
     test_parse_fixtures()
