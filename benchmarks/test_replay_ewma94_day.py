@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Tests for benchmarks/replay_ewma94_day.py (INS-IMPROVE-168). Standalone,
+stdlib only, fixed synthetic inputs. __main__ guard deliberate."""
+import contextlib
+import importlib.util
+import io
+import math
+import os
+import re
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+CHECKS = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    CHECKS["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL %s %s" % (name, detail))
+
+
+spec = importlib.util.spec_from_file_location(
+    "e94", os.path.join(HERE, "replay_ewma94_day.py"))
+E = importlib.util.module_from_spec(spec)
+sys.modules["e94"] = E
+spec.loader.exec_module(E)
+R, A, ens_mod = E.R, E.A, E.ens_mod
+
+K = ens_mod.V2_BAND_K["day"]
+
+
+def row(ticker, as_of, real, ewma, v2s, naive=2.0, mult=1.0, h="day", cell=91):
+    return {"cell": cell, "ticker": ticker, "as_of": as_of, "horizon": h,
+            "real": real, "naive_half": naive, "mult": mult,
+            "v2_sigma": v2s, "sig": {"ewma94": ewma}}
+
+
+def test_band_arithmetic():
+    # ewma 0.01, mult 1.5: half = 1.15 * 0.01 * 1 * 1.5 * 100 = 1.725
+    ch_half = K * 0.01 * 1.5 * 100
+    v2_half = K * 0.02 * 1.5 * 100
+    pairs, ex, other = E.score_rows([row("A", "d1", 1.7, 0.01, 0.02, mult=1.5)])
+    p = pairs[0]
+    check("challenger half uses ewma sigma x k x RISK_MULT", p["in_ch"] is (1.7 <= ch_half) and p["in_ch"] is True)
+    check("challenger band excludes a move just above its half", E.score_rows([row("A", "d1", ch_half + 0.01, 0.01, 0.02, mult=1.5)])[0][0]["in_ch"] is False)
+    check("v2 band uses v2 sigma with the same RISK_MULT", E.score_rows([row("A", "d1", v2_half - 0.01, 0.01, 0.02, mult=1.5)])[0][0]["in_v2"] is True
+          and E.score_rows([row("A", "d1", v2_half + 0.01, 0.01, 0.02, mult=1.5)])[0][0]["in_v2"] is False)
+    check("same row, different mult: only the scale differs", E.score_rows([row("A", "d1", 1.7, 0.01, 0.02, mult=1.0)])[0][0]["in_ch"] is False)
+    check("naive coverage uses the row naive half", E.score_rows([row("A", "d1", 2.0, 0.01, 0.02, naive=2.0)])[0][0]["in_naive"] is True
+          and E.score_rows([row("A", "d1", 2.01, 0.01, 0.02, naive=2.0)])[0][0]["in_naive"] is False)
+    check("IS columns present for naive, v2 and challenger", all(k in p for k in ("is_naive", "is_v2", "is_ch")))
+
+
+def test_exclusions():
+    rows = [row("A", "d1", 1.0, 0.01, 0.02), row("B", "d1", 1.0, None, 0.02),
+            row("C", "d2", 1.0, 0.01, None), row("D", "d2", 1.0, 0.01, 0.02, h="week"),
+            row("E", "d3", 1.0, 0.0, 0.02)]
+    pairs, ex, other = E.score_rows(rows)
+    check("only usable day rows are scored", [p["ticker"] for p in pairs] == ["A"], str(pairs))
+    check("every excluded day row is listed with its reason",
+          [(e["ticker"], e["reason"].split(" (")[0]) for e in ex] ==
+          [("B", "no usable ewma94 sigma"), ("C", "no usable v2 sigma"), ("E", "no usable ewma94 sigma")], str(ex))
+    check("other-horizon rows are counted, not listed", other == 1)
+    pairs2, ex2, _ = E.score_rows([row("X", "d", 1.0, 0.01, 0.02, h="month")])
+    check("a month row never reaches the pairs", pairs2 == [] and ex2 == [])
+
+
+def test_conditions():
+    base = {"ch_ci_cutoff": [0.01, 0.05], "ch_cov_ci_cutoff": [0.70, 0.80], "cutoffs": 10}
+    c = E.conditions(base)
+    check("all three conditions true", c == {"skill_ci_lower_gt_0": True, "coverage_ci_overlaps_0.75_0.85": True, "clusters_ge_10": True}, str(c))
+    check("lower bound exactly 0 is not > 0", E.conditions(dict(base, ch_ci_cutoff=[0.0, 0.05]))["skill_ci_lower_gt_0"] is False)
+    check("undefined lower bound is None", E.conditions(dict(base, ch_ci_cutoff=[None, None]))["skill_ci_lower_gt_0"] is None)
+    check("coverage CI entirely below 0.75 does not overlap", E.conditions(dict(base, ch_cov_ci_cutoff=[0.60, 0.74]))["coverage_ci_overlaps_0.75_0.85"] is False)
+    check("coverage CI entirely above 0.85 does not overlap", E.conditions(dict(base, ch_cov_ci_cutoff=[0.86, 0.95]))["coverage_ci_overlaps_0.75_0.85"] is False)
+    check("coverage CI touching 0.85 overlaps", E.conditions(dict(base, ch_cov_ci_cutoff=[0.85, 0.95]))["coverage_ci_overlaps_0.75_0.85"] is True)
+    check("9 clusters is below the minimum", E.conditions(dict(base, cutoffs=9))["clusters_ge_10"] is False)
+
+
+def _fake_rows(n_clusters, per=2):
+    rows = []
+    for i in range(n_clusters):
+        for j in range(per):
+            rows.append(row("T%d" % j, "2026-01-%02d" % (i + 1), 0.5 + 0.1 * ((i + j) % 5), 0.012, 0.011))
+    return rows
+
+
+def _run_with(rows, descriptive, reps=200):
+    orig = R.build_rows
+    R.build_rows = lambda caps, refs=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
+    d = tempfile.mkdtemp()
+    for n in (91, 92):
+        p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
+        os.makedirs(os.path.join(p, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(p, f), "w").write("{}")
+    try:
+        c, ex, other, res, cond, info = E.run([d], "cells", 91 if not descriptive else 91, 92 if descriptive else None, descriptive, reps, A.DEFAULT_SEED)
+    finally:
+        R.build_rows = orig
+    return c, ex, other, res, cond, info
+
+
+def test_cluster_gate():
+    c, ex, other, res, cond, info = _run_with(_fake_rows(9), False)
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("9 clusters: no statistics computed", res is None and cond is None)
+    check("9 clusters: output has counts and the reason only", "STATISTICS: not printed, 9 cutoff clusters < 10" in out
+          and "coverage" not in out.split("STATISTICS")[1] and "RangeSkill" not in out)
+    c, ex, other, res, cond, info = _run_with(_fake_rows(10), False)
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("10 clusters: statistics and conditions are computed", res is not None and cond is not None and cond["clusters_ge_10"] is True)
+    check("10 clusters: 5000-rep default is the module default", A.DEFAULT_REPS == 5000 and A.DEFAULT_SEED == 20261125)
+    c, ex, other, res, cond, info = _run_with(_fake_rows(3), True)
+    out = E.render("cells", True, info, c, ex, other, res, cond)
+    check("descriptive: statistics printed with 3 clusters, no conditions line", res is not None and cond is None and "CONDITIONS" not in out)
+
+
+def test_output_order_and_words():
+    rows = _fake_rows(10) + [row("Z", "2026-02-01", 1.0, None, 0.01)]
+    c, ex, other, res, cond, info = _run_with(rows, False)
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("COUNTS section precedes STATISTICS", out.index("COUNTS") < out.index("STATISTICS"))
+    check("excluded row and capture gap are listed", "excluded row: Z 2026-02-01" in out and "capture gap: capX: no usable pre-cutoff OHLC history" in out)
+    check("captures counted from the selection", "captures found 2, kept 2" in out, out[:300])
+    check("no verdict word in output", not re.search(r"\b(keep|reject|pass|insufficient|adopt|verdict)\w*\b", out, re.I), out)
+
+
+def test_capture_selection_and_guards():
+    d = tempfile.mkdtemp()
+    for name in ("x-cell47", "x-cell48", "x-cell90", "x-cell91", "x-nocell"):
+        p = os.path.join(d, name, "2026-01-05", "T" + name[-2:])   # distinct (cutoff, ticker) keys: find_captures dedups on them
+        os.makedirs(os.path.join(p, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(p, f), "w").write("{}")
+    kept, excl = E.select_captures([d], 48, 90)
+    cells = sorted(A.cell_number(k) for k in kept)
+    check("cell filter keeps 48..90 only", cells == [48, 90], str(cells))
+    check("excluded captures carry reasons", sorted(w.split(" ")[0] + w.split(" ")[1] for _, w in excl) == sorted(["cell47", "cell91", "unnumbered" + "capture"]), str(excl))
+    kept2, _ = E.select_captures([d], 91)
+    check("clean selection keeps 91+", [A.cell_number(k) for k in kept2] == [91])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc1 = E.main(["score", "--captures", d, "--min-cell", "48"])
+        rc2 = E.main(["score", "--captures", d, "--descriptive", "--max-cell", "91"])
+        rc3 = E.main(["score", "--captures", d, "--descriptive", "--source", "ledger"])
+    check("scoring below cell 91 refused", rc1 == 2)
+    check("descriptive above cell 90 refused", rc2 == 2)
+    check("descriptive on the ledger source refused", rc3 == 2)
+    # the refusals read nothing: build_rows must not have been called
+    orig, called = R.build_rows, []
+    R.build_rows = lambda *a, **k: called.append(a) or ([], [])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            E.main(["score", "--captures", d, "--min-cell", "48"])
+    finally:
+        R.build_rows = orig
+    check("a refused run loads no capture", called == [])
+    R.build_rows = lambda *a, **k: ([], [])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r90 = E.main(["score", "--captures", d, "--min-cell", "90"])
+            r91 = E.main(["score", "--captures", d, "--min-cell", "91"])
+    finally:
+        R.build_rows = orig
+    check("boundary: --min-cell 90 refused, 91 accepted", r90 == 2 and r91 == 0, str((r90, r91)))
+
+
+def test_out_of_range_cells_not_read():
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "x-cell95", "2026-01-05", "T0")
+    os.makedirs(os.path.join(p, "digest"))
+    for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(p, f), "w").write("{}")
+    seen = []
+    orig = R.build_rows
+    R.build_rows = lambda caps, refs=None: seen.append(list(caps)) or ([], [])
+    try:
+        E.run([d], "cells", 48, 90, True, 10, 1)
+    finally:
+        R.build_rows = orig
+    check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
+
+
+def main():
+    for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
+              test_output_order_and_words, test_capture_selection_and_guards,
+              test_out_of_range_cells_not_read):
+        t()
+    print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
+    return 1 if CHECKS["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

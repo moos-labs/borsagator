@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Shadow challenger: ewma94 day band (INS-IMPROVE-168).
+
+Built from the pre-registration docs/ewma94_day_challenger_prereg.md
+(INS-IMPROVE-167 b). Day horizon only. The frozen v2 day band is
+  half = 1.15 x sigma60 x sqrt(1) x RISK_MULT x 100  (percent).
+This challenger replaces ONLY sigma60 with R.sigmas(...)["ewma94"]
+(lambda 0.94 as-is, nothing fitted): centre 0, half = V2_BAND_K["day"]
+x sigma_ewma94 x sqrt(1) x RISK_MULT(row) x 100. RISK_MULT is the one the
+v2 band carries on that row (the pre-registration's design choice, flagged
+there for Moos to confirm), so only sigma differs. Comparison column:
+frozen v2 on the same rows. Naive band as in the existing scorers
+(row naive_half).
+
+Scope: the 91+ cells and the forward ledger, one reading per source, run
+as separate invocations (--source cells | ledger), never pooled. A run
+holds exactly one source label and one capture root set.
+
+Keep rule, exactly as pre-registered, per source: (1) RangeSkill
+cutoff-clustered CI lower bound > 0, (2) the cutoff-clustered coverage CI
+overlaps [0.75, 0.85], (3) at least 10 cutoff clusters. 5000 reps, seed
+20261125 (A.DEFAULT_REPS / A.DEFAULT_SEED). With fewer than 10 clusters the
+scoring prints counts and reasons only (no coverage, skill or CI).
+
+Output: counts first; every excluded capture and row listed with its
+reason; no verdict word anywhere. The three conditions print as
+true/false values, and not at all in --descriptive mode.
+
+Guards: scoring (no --descriptive) refuses --min-cell below 91.
+--descriptive is for seen cells only and refuses any capture above
+--max-cell (default 90): captures outside [min-cell, max-cell] are
+filtered by their cell number BEFORE any file inside them is read.
+Unnumbered captures never enter. Nothing edits scripts/ensemble.py.
+
+Usage:
+  python3 benchmarks/replay_ewma94_day.py score --source cells \\
+      --captures DIR ... [--min-cell 91] [--reps 5000] [--json OUT]
+  python3 benchmarks/replay_ewma94_day.py score --source ledger \\
+      --captures DIR ...   (a ledger capture root, read separately)
+  python3 benchmarks/replay_ewma94_day.py score --descriptive \\
+      --captures DIR ... --min-cell 48 --max-cell 90
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import replay_band_candidates as R  # noqa: E402
+import score_adoption_594 as A  # noqa: E402
+import ensemble as ens_mod  # noqa: E402
+
+HORIZON = "day"
+MIN_CLUSTERS = 10
+COV_BAND = (0.75, 0.85)
+CLEAN_MIN_CELL = 91
+SEEN_MAX_CELL = 90
+
+
+def select_captures(roots, min_cell, max_cell=None):
+    """(kept, excluded[(path, reason)]). Filtering uses the path only; no
+    file inside an out-of-range capture is opened."""
+    kept, excl = [], []
+    for c in A.find_captures(roots, None):
+        n = A.cell_number(c)
+        if n is None:
+            excl.append((c, "unnumbered capture"))
+        elif n < min_cell:
+            excl.append((c, "cell %d below min-cell %d" % (n, min_cell)))
+        elif max_cell is not None and n > max_cell:
+            excl.append((c, "cell %d above max-cell %d" % (n, max_cell)))
+        else:
+            kept.append(c)
+    return kept, excl
+
+
+def score_rows(rows):
+    """(pairs, excluded[dict], out_of_scope_count). Day rows only. A row
+    without a usable ewma94 sigma or v2 sigma is dropped for v2 and the
+    challenger together and listed with its reason."""
+    pairs, excluded, other = [], [], 0
+    k = ens_mod.V2_BAND_K[HORIZON]
+    for r in rows:
+        if r["horizon"] != HORIZON:
+            other += 1
+            continue
+        se = (r.get("sig") or {}).get("ewma94")
+        reason = None
+        if not r.get("v2_sigma"):
+            reason = "no usable v2 sigma"
+        elif not se:
+            reason = "no usable ewma94 sigma (fewer than 25 returns)"
+        if reason:
+            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                             "cell": r.get("cell"), "reason": reason})
+            continue
+        ch = R.half_pct(se, HORIZON, k, r["mult"])
+        v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
+        pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                      "horizon": HORIZON,
+                      "is_naive": R.row_is(r, r["naive_half"]),
+                      "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
+                      "in_naive": abs(r["real"]) <= r["naive_half"],
+                      "in_v2": abs(r["real"]) <= v2,
+                      "in_ch": abs(r["real"]) <= ch})
+    return pairs, excluded, other
+
+
+def counts(pairs):
+    return {"rows": len(pairs),
+            "clusters": len({p["as_of"] for p in pairs}),
+            "tickers": len({p["ticker"] for p in pairs})}
+
+
+def conditions(res):
+    """The three pre-registered conditions as booleans (None when the
+    statistic is undefined)."""
+    lo = res["ch_ci_cutoff"][0]
+    ci = res["ch_cov_ci_cutoff"]
+    return {"skill_ci_lower_gt_0": None if lo is None else lo > 0,
+            "coverage_ci_overlaps_0.75_0.85": bool(
+                R.coverage_ci_ok(ci, COV_BAND)),
+            "clusters_ge_10": res["cutoffs"] >= MIN_CLUSTERS}
+
+
+def _f(v, nd=3):
+    return "n/a" if v is None else ("%.*f" % (nd, v))
+
+
+def render(source, descriptive, cap_info, c, excluded, other, res, cond):
+    L = ["source: %s%s" % (source, " (descriptive, seen cells)"
+                           if descriptive else ""),
+         "challenger: ewma94 day, k = %s (v2 day k), centre 0, RISK_MULT "
+         "as the v2 row" % ens_mod.V2_BAND_K[HORIZON],
+         "COUNTS",
+         "  captures found %d, kept %d, excluded %d"
+         % (cap_info["found"], cap_info["kept"], len(cap_info["excluded"])),
+         "  day rows scored %d, day rows excluded %d, other-horizon rows "
+         "not in scope %d" % (c["rows"], len(excluded), other),
+         "  cutoff clusters %d, tickers %d" % (c["clusters"], c["tickers"])]
+    for p, why in cap_info["excluded"]:
+        L.append("  excluded capture: %s: %s" % (p, why))
+    for g in cap_info["gaps"]:
+        L.append("  capture gap: %s" % g)
+    for e in excluded:
+        L.append("  excluded row: %s %s (cell %s): %s"
+                 % (e["ticker"], e["as_of"], e["cell"], e["reason"]))
+    if res is None:
+        L.append("STATISTICS: not printed, %d cutoff clusters < %d"
+                 % (c["clusters"], MIN_CLUSTERS))
+        return "\n".join(L)
+    L += ["STATISTICS (day, %d reps, seed %d)" % (res["_reps"], res["_seed"]),
+          "  challenger coverage %s  RangeSkill %s  CI cutoff [%s, %s]  "
+          "coverage CI cutoff [%s, %s]"
+          % (_f(res["ch"]["coverage"]), _f(res["ch"]["range_skill"]),
+             _f(res["ch_ci_cutoff"][0]), _f(res["ch_ci_cutoff"][1]),
+             _f(res["ch_cov_ci_cutoff"][0]), _f(res["ch_cov_ci_cutoff"][1])),
+          "  frozen v2   coverage %s  RangeSkill %s"
+          % (_f(res["v2"]["coverage"]), _f(res["v2"]["range_skill"])),
+          "  naive coverage %s" % _f(res["naive_coverage"])]
+    if cond is not None:
+        L.append("CONDITIONS " + "  ".join(
+            "%s=%s" % (k, str(v).lower()) for k, v in cond.items()))
+    return "\n".join(L)
+
+
+def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
+    kept, excl = select_captures(captures, min_cell, max_cell)
+    allc = len(kept) + len(excl)
+    rows, gaps = R.build_rows(kept, kept)
+    pairs, excluded, other = score_rows(rows)
+    c = counts(pairs)
+    res = cond = None
+    if pairs and (descriptive or c["clusters"] >= MIN_CLUSTERS):
+        res = R.evaluate(pairs, reps, seed)[HORIZON]
+        res["naive_coverage"] = sum(p["in_naive"] for p in pairs) / len(pairs)
+        res["_reps"], res["_seed"] = reps, seed
+        if not descriptive:
+            cond = conditions(res)
+    info = {"found": allc, "kept": len(kept), "excluded": excl, "gaps": gaps}
+    return c, excluded, other, res, cond, info
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.
+                                 RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="mode", required=True)
+    s = sub.add_parser("score")
+    s.add_argument("--captures", nargs="+", required=True)
+    s.add_argument("--source", choices=("cells", "ledger"), default="cells")
+    s.add_argument("--min-cell", type=int, default=CLEAN_MIN_CELL)
+    s.add_argument("--max-cell", type=int, default=None)
+    s.add_argument("--descriptive", action="store_true")
+    s.add_argument("--reps", type=int, default=A.DEFAULT_REPS)
+    s.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
+    s.add_argument("--json", default=None)
+    a = ap.parse_args(argv)
+    if a.descriptive:
+        if a.source != "cells":
+            print("refusing: --descriptive is for seen cells only")
+            return 2
+        if a.max_cell is None:
+            a.max_cell = SEEN_MAX_CELL
+        if a.max_cell > SEEN_MAX_CELL:
+            print("refusing: --descriptive reads cells up to %d only"
+                  % SEEN_MAX_CELL)
+            return 2
+    elif a.min_cell < CLEAN_MIN_CELL:
+        print("refusing: scoring needs --min-cell >= %d (cells below are "
+              "seen; use --descriptive)" % CLEAN_MIN_CELL)
+        return 2
+    c, excluded, other, res, cond, info = run(
+        a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
+        a.reps, a.seed)
+    print(render(a.source, a.descriptive, info, c, excluded, other, res,
+                 cond))
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as fh:
+            json.dump({"source": a.source, "descriptive": a.descriptive,
+                       "counts": c, "excluded_rows": excluded,
+                       "excluded_captures": info["excluded"],
+                       "gaps": info["gaps"], "stats": res,
+                       "conditions": cond}, fh, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
