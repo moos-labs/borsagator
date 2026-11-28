@@ -484,6 +484,164 @@ def test_981e_state_read_and_truncated_body():
     check("981e F2: both tickers listed INCOMPLETE (batch not aborted)", "INCOMPLETE tickers (2): AAA, BBB" in out, out)
 
 
+def test_981f_malformed_payloads():
+    import contextlib
+    import io
+    since = dt.datetime(2022, 1, 1)
+    good_search = [{"id": 10, "symbol": "AAA", "market": "CASE"},
+                   {"id": 11, "symbol": "BBB", "market": "CASE"}]
+
+    def raises(fn):
+        try:
+            fn()
+        except H.Malformed:
+            return True
+        except Exception:
+            return False
+        return False
+    # G1: malformed search payloads and numeric/non-text fields
+    base = H.BASE
+    for name, resp in (("list", []), ("null", None), ("data list", {"data": []}),
+                       ("no data", {"error": "x"}),
+                       ("companies list", {"data": {"companies": []}}),
+                       ("items str", {"data": {"companies": {"items": "x"}}}),
+                       ("item not object", {"data": {"companies": {"items": [1]}}})):
+        check("981f G1: search %s is Malformed" % name,
+              raises(lambda r=resp: H.lookup_cid("AAA", base, lambda u: r)))
+    check("981f G1: valid empty items still means no company",
+          H.lookup_cid("AAA", base, lambda u: {"data": {"companies": {"items": []}}}) is None)
+    check("981f G1: valid empty companies object still means no company",
+          H.lookup_cid("AAA", base, lambda u: {"data": {"companies": {}}}) is None)
+    check("981f G1: valid hit still resolves",
+          H.lookup_cid("AAA", base, lambda u: {"data": {"companies": {"items": good_search}}}) == 10)
+    check("981f G1: numeric headline is Malformed",
+          raises(lambda: H.to_row({"id": 1, "headline": 5, "description": "x"})))
+    check("981f G1: non-string description is Malformed",
+          raises(lambda: H.to_row({"id": 1, "headline": "h", "description": ["x"]})))
+    check("981f G1: non-string date is Malformed",
+          raises(lambda: H.to_row({"id": 1, "headline": "h", "date": 20230101})))
+    check("981f G1: non-object item is Malformed", raises(lambda: H.to_row("x")))
+    check("981f G1: null headline and description stay valid",
+          H.to_row({"id": 1, "headline": None, "description": None})["headline"] == "")
+    # G2: error envelope or missing content is not an empty page
+    def page_get(resp):
+        def get(u):
+            if "/search/global" in u:
+                return {"data": {"companies": {"items": good_search}}}
+            return resp
+        return get
+    for name, resp in (("error envelope", {"error": "temporary failure"}),
+                       ("data without content", {"data": {"totalElements": 5}}),
+                       ("content null", {"data": {"content": None}}),
+                       ("content object", {"data": {"content": {}}}),
+                       ("list", []), ("null", None)):
+        check("981f G2: page %s is Malformed" % name,
+              raises(lambda r=resp: H.harvest_ticker("AAA", base, since, page_get(r), sleep=lambda s: None)))
+    rows, meta = H.harvest_ticker("AAA", base, since, page_get({"data": {"content": []}}), sleep=lambda s: None)
+    check("981f G2: explicit content [] is a valid empty page",
+          rows == {} and meta["stopped"] == "empty page")
+    # main: malformed responses go through the failed-ticker path, batch continues
+    d = tempfile.mkdtemp()
+    ok_page = {"data": {"content": [item(1, "01-Mar-2023 09:00")], "totalElements": 1, "isLast": True}}
+
+    def get(u):
+        if "/search/global" in u:
+            return {"data": {"companies": {"items": good_search}}}
+        if "/companyProfiles/10/" in u:
+            return {"error": "temporary failure"}
+        if "/companyProfiles/11/" in u:
+            return {"data": {"content": [{"id": 2, "headline": 7, "date": "01-Mar-2023 09:00"}]}}
+        return ok_page
+    syms = [{"id": 10 + i, "symbol": t, "market": "CASE"} for i, t in enumerate(("AAA", "BBB", "CCC"))]
+    o_get = H.http_get
+    H.http_get = lambda u, **k: ({"data": {"companies": {"items": syms}}} if "/search/global" in u
+                                 else (ok_page if "/companyProfiles/12/" in u else get(u)))
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB,CCC", "--out", d, "--pause", "0"])
+        out = buf.getvalue()
+    finally:
+        H.http_get = o_get
+    check("981f G2: error envelope writes no completion state",
+          not os.path.exists(os.path.join(d, "_state", "AAA.json")), out)
+    check("981f G1: numeric headline writes no completion state",
+          not os.path.exists(os.path.join(d, "_state", "BBB.json")), out)
+    check("981f: both listed INCOMPLETE and exit 3",
+          rc == 3 and "INCOMPLETE tickers (2): AAA, BBB" in out, out)
+    check("981f: later ticker CCC still stored", os.path.exists(os.path.join(d, "CCC.jsonl")), out)
+    # G3: unreadable or non-object state with --table gives a reason-only row
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    for sym, body in (("AAA", "{}"), ("BBB", "[]"), ("CCC", "{not json"),
+                      ("DDD", json.dumps({"cid": 5, "total_elements": 3, "pages_read": 1,
+                                          "order_ok": True, "undated": 0, "stopped": "isLast"}))):
+        with open(os.path.join(d, "_state", sym + ".json"), "w") as f:
+            f.write(body)
+    real_open = H.__dict__.get("open")
+
+    def fake_open(path, *a, **k):
+        if str(path).endswith(os.path.join("_state", "AAA.json")) and (not a or "r" in a[0]):
+            raise PermissionError(13, "Permission denied", str(path))
+        return open(path, *a, **k)
+    H.open = fake_open
+    try:
+        r_a = H.count_row(d, "AAA")
+    finally:
+        if real_open is None:
+            del H.open
+        else:
+            H.open = real_open
+    check("981f G3: unreadable state -> reason-only row",
+          r_a.get("stop_reason", "").startswith("state unreadable") and r_a.get("api_total") is None, str(r_a))
+    r_b, r_c, r_d = H.count_row(d, "BBB"), H.count_row(d, "CCC"), H.count_row(d, "DDD")
+    check("981f G3: list state -> reason-only row",
+          r_b["stop_reason"].startswith("state unreadable") and "rows_since_2022" not in r_b, str(r_b))
+    check("981f G3: undecodable state -> reason-only row",
+          r_c["stop_reason"].startswith("state unreadable") and "rows_since_2022" not in r_c, str(r_c))
+    check("981f G3: readable state keeps normal counts",
+          r_d["api_total"] == 3 and r_d["rows_since_2022"] == 0 and r_d["stop_reason"] == "isLast", str(r_d))
+    # G3 through main with --table: unreadable AAA, run still writes the table + INCOMPLETE
+    d2 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d2, "_state"))
+    with open(os.path.join(d2, "_state", "AAA.json"), "w") as f:
+        f.write(json.dumps({"since": "2022-01-01"}))
+    tbl = os.path.join(d2, "t.tsv")
+    H.open = lambda path, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied", str(path))) \
+        if str(path).endswith(os.path.join("_state", "AAA.json")) and (not a or "r" in a[0]) else open(path, *a, **k)
+    H.http_get = lambda u, **k: {"data": {"companies": {"items": syms}}} if "/search/global" in u else ok_page
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB", "--out", d2, "--pause", "0", "--table", tbl])
+        out = buf.getvalue()
+    finally:
+        del H.open
+        H.http_get = o_get
+    check("981f G3: table written and INCOMPLETE printed with unreadable state",
+          os.path.exists(tbl) and "INCOMPLETE tickers (1): AAA" in out and rc == 3, out)
+    # G4: list/null state is corrupt state: re-harvested, batch continues
+    d3 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d3, "_state"))
+    for sym, body in (("AAA", "[]"), ("BBB", "null"),
+                      ("CCC", json.dumps({"since": "2022-01-01"}))):
+        with open(os.path.join(d3, "_state", sym + ".json"), "w") as f:
+            f.write(body)
+    H.http_get = lambda u, **k: {"data": {"companies": {"items": syms}}} if "/search/global" in u else ok_page
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB,CCC", "--out", d3, "--pause", "0"])
+        out = buf.getvalue()
+    finally:
+        H.http_get = o_get
+    check("981f G4: list state re-harvested", os.path.exists(os.path.join(d3, "AAA.jsonl")), out)
+    check("981f G4: null state re-harvested", os.path.exists(os.path.join(d3, "BBB.jsonl")), out)
+    check("981f G4: valid matching state still skipped",
+          "CCC: skipped" in out and not os.path.exists(os.path.join(d3, "CCC.jsonl")), out)
+    check("981f G4: run exits 0", rc == 0, out)
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -495,6 +653,7 @@ def main():
     test_981c_order_and_failure()
     test_981d_store_failure_continues()
     test_981e_state_read_and_truncated_body()
+    test_981f_malformed_payloads()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

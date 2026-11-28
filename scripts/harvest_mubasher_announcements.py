@@ -54,6 +54,12 @@ MON = {m: i + 1 for i, m in enumerate(
     "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 
 
+class Malformed(OSError):
+    """981f G1/G2: a decoded API payload has the wrong shape. An OSError so
+    the existing failed-ticker path (INCOMPLETE, exit 3, re-run resumes)
+    handles it."""
+
+
 class Fatal(Exception):
     """Auth/route failure: stop the run, never retry."""
 
@@ -96,9 +102,18 @@ def html_to_text(raw):
 
 def to_row(item):
     """API item -> store row, or None without an id."""
+    if not isinstance(item, dict):
+        raise Malformed("announcement item is %s, not an object"
+                        % type(item).__name__)
     iid = item.get("id")
     if iid is None or str(iid) == "":
         return None
+    # 981f G1: validate the consumed field types before using them.
+    for k in ("headline", "description", "date", "dateTime"):
+        v = item.get(k)
+        if v is not None and not isinstance(v, str):
+            raise Malformed("announcement %s: field %s is %s, not text"
+                            % (iid, k, type(v).__name__))
     text, links = html_to_text(item.get("description"))
     return {"id": str(iid), "headline": (item.get("headline") or "").strip(),
             "date": item.get("date") or item.get("dateTime") or "",
@@ -128,7 +143,22 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
 def lookup_cid(sym, base, get):
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
-    items = (((d.get("data") or {}).get("companies") or {}).get("items")) or []
+    # 981f G1: decoded JSON types are checked before any field access. A
+    # valid empty companies/items collection still means "no company".
+    if not isinstance(d, dict) or not isinstance(d.get("data"), dict):
+        raise Malformed("search response has no data object")
+    comp = d["data"].get("companies")
+    if comp is None:
+        comp = {}
+    if not isinstance(comp, dict):
+        raise Malformed("search companies is %s, not an object"
+                        % type(comp).__name__)
+    items = comp.get("items")
+    if items is None:
+        items = []
+    if not isinstance(items, list) or not all(isinstance(i, dict)
+                                              for i in items):
+        raise Malformed("search items is not a list of objects")
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if i.get("symbol") == want
             and i.get("market") == "CASE"]
@@ -147,9 +177,16 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         return {}, meta
     rows, prev_min = {}, None
     for p in range(max_pages):
-        d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
-                 % (base, cid, size, p)) or {}).get("data") or {}
-        content = d.get("content") or []
+        resp = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
+                   % (base, cid, size, p))
+        # 981f G2: the page counts as retrieved only with the expected
+        # envelope: a data object holding a content list. An explicit
+        # content: [] is a valid empty page.
+        if (not isinstance(resp, dict) or not isinstance(resp.get("data"), dict)
+                or not isinstance(resp["data"].get("content"), list)):
+            raise Malformed("announcements page %d: no data.content list" % p)
+        d = resp["data"]
+        content = d["content"]
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:
@@ -276,7 +313,16 @@ def count_row(out_dir, sym):
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "not stored (no CASE id or run failed)"}
-    st = json.load(open(sp, encoding="utf-8"))
+    # 981f G3: an unreadable or non-object state gives a reason-only row.
+    try:
+        with open(sp, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError) as e:
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "state unreadable: %s" % e}
+    if not isinstance(st, dict):
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "state unreadable: not an object"}
     rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
@@ -342,7 +388,10 @@ def main(argv=None):
                     _st = json.load(_f)
                 # 981 F2: a state that stopped at max_pages is incomplete
                 # history and never counts as done.
-                if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
+                # 981f G4: a non-object state (list, null) is corrupt state
+                # and is re-harvested, like undecodable JSON.
+                if (isinstance(_st, dict) and _st.get("since") == a.since
+                        and _st.get("stopped") != "max_pages"):
                     print("  %s: skipped (state exists for this --since)" % sym)
                     continue
             except ValueError:
