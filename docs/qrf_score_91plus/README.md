@@ -14,3 +14,5 @@ keep rule's 10-cluster bar, so nothing here is a keep decision.
 Design choices made in the script are listed in its docstring. The harvest holds a GOUR.CA file with no price
 file in the store, so GOUR is not in the training pool (listed in the output). FAIT and FAITA share one disclosure
 stream and both enter training.
+
+v2 half-width source: the frozen v2 half-width on every row is computed from the stored `v2_sigma` of the capture (a row with a missing or zero `v2_sigma` is dropped and listed), not from a re-derived sigma60. The size of this choice versus main's adoption scorer is about 0.0003 RangeSkill (Moos's figure, relayed, not re-measured in this PR).
