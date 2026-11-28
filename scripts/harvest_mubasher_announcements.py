@@ -37,6 +37,7 @@ read as Cairo local, UNVERIFIED).
 import argparse
 import datetime as dt
 import html.parser
+import http.client
 import json
 import os
 import sys
@@ -117,7 +118,8 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError,
+                http.client.IncompleteRead) as e:
             last = e
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))
@@ -336,7 +338,8 @@ def main(argv=None):
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
             try:
-                _st = json.load(open(sp))
+                with open(sp, encoding="utf-8") as _f:
+                    _st = json.load(_f)
                 # 981 F2: a state that stopped at max_pages is incomplete
                 # history and never counts as done.
                 if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
@@ -344,6 +347,13 @@ def main(argv=None):
                     continue
             except ValueError:
                 pass
+            except OSError as e:
+                # 981e F1: an unreadable state file marks this ticker
+                # incomplete and the batch continues.
+                print("  %s: failed state read %s; continuing (re-run resumes)"
+                      % (sym, e))
+                incomplete.append(sym)
+                continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
                                         lambda u: http_get(u), pause=a.pause)

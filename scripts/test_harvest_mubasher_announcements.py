@@ -394,6 +394,96 @@ def test_981d_store_failure_continues():
         H.http_get, os.remove, H._fsync_dir, H.write_atomic = o_get, o_rm, o_fs, o_wa
 
 
+def test_981e_state_read_and_truncated_body():
+    import contextlib
+    import http.client
+    import io
+    # F1: an unreadable state file marks the ticker incomplete, later tickers run
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    since = "2022-01-01"
+    for sym, body in (("AAA", json.dumps({"since": since})), ("CCC", json.dumps({"since": since})),
+                      ("DDD", "{not json")):
+        with open(os.path.join(d, "_state", sym + ".json"), "w") as f:
+            f.write(body)
+    syms = [{"id": 10 + i, "symbol": t, "market": "CASE"} for i, t in enumerate(("AAA", "BBB", "CCC", "DDD"))]
+    get = fake([[item(1, "01-Mar-2023 09:00")]], search_items=syms)
+    real_open, o_get = H.__dict__.get("open"), H.http_get
+
+    def fake_open(path, *a, **k):
+        if str(path).endswith(os.path.join("_state", "AAA.json")) and (not a or "r" in a[0]):
+            raise PermissionError(13, "Permission denied", str(path))
+        return open(path, *a, **k)
+    H.open, H.http_get = fake_open, get
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB,CCC,DDD", "--since", since, "--out", d, "--pause", "0"])
+        out = buf.getvalue()
+    finally:
+        if real_open is None:
+            del H.open
+        else:
+            H.open = real_open
+        H.http_get = o_get
+    check("981e F1: unreadable state returns exit 3 not a traceback", rc == 3, out)
+    check("981e F1: INCOMPLETE summary lists the unreadable-state ticker", "INCOMPLETE tickers (1): AAA" in out, out)
+    check("981e F1: later ticker BBB still processed", os.path.exists(os.path.join(d, "BBB.jsonl")), out)
+    check("981e F1: unreadable ticker AAA is not harvested", not os.path.exists(os.path.join(d, "AAA.jsonl")))
+    check("981e F1: readable matching state still skipped", "CCC: skipped" in out and not os.path.exists(os.path.join(d, "CCC.jsonl")), out)
+    check("981e F1: corrupt-but-readable state is re-harvested", os.path.exists(os.path.join(d, "DDD.jsonl")), out)
+
+    # F2: truncated body (IncompleteRead) follows the retry flow
+    class Resp:
+        def __init__(self, fail):
+            self.fail = fail
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            if self.fail:
+                raise http.client.IncompleteRead(b"{", 10)
+            return b'{"ok": 1}'
+    o_open = H.urllib.request.urlopen
+    seq = [True, False]
+    H.urllib.request.urlopen = lambda req, timeout=30: Resp(seq.pop(0))
+    sleeps = []
+    try:
+        r = H.http_get("https://x/y", sleep=sleeps.append)
+    finally:
+        H.urllib.request.urlopen = o_open
+    check("981e F2: a retry after truncation succeeds", r == {"ok": 1} and len(sleeps) == 1, str((r, sleeps)))
+    n = []
+    H.urllib.request.urlopen = lambda req, timeout=30: (n.append(1), Resp(True))[1]
+    try:
+        H.http_get("https://x/y", sleep=lambda t: None)
+        err = None
+    except OSError as e:
+        err = str(e)
+    finally:
+        H.urllib.request.urlopen = o_open
+    check("981e F2: repeated truncation gives OSError giving up after 3 tries",
+          err is not None and err.startswith("giving up on https://x/y") and len(n) == 3, str((err, n)))
+    # ticker incomplete through main
+    d2 = tempfile.mkdtemp()
+    H.urllib.request.urlopen = lambda req, timeout=30: Resp(True)
+    o_get2 = H.http_get
+    H.http_get = lambda u: o_get2(u, sleep=lambda t: None)
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB", "--out", d2, "--pause", "0"])
+        out = buf.getvalue()
+    finally:
+        H.urllib.request.urlopen, H.http_get = o_open, o_get2
+    check("981e F2: exhausted truncation returns exit 3, no traceback", rc == 3, out)
+    check("981e F2: both tickers listed INCOMPLETE (batch not aborted)", "INCOMPLETE tickers (2): AAA, BBB" in out, out)
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -404,6 +494,7 @@ def main():
     test_981b_state_before_archive()
     test_981c_order_and_failure()
     test_981d_store_failure_continues()
+    test_981e_state_read_and_truncated_body()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
