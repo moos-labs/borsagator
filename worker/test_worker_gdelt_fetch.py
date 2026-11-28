@@ -2526,6 +2526,31 @@ def test_959s_worker_findings():
     check("959s F7: after a stop the retry still finds a parseable marker and retries the release",
           calls == ["att-7"] and m7.exists(), str((calls, m7.exists())))
     m7.unlink(missing_ok=True)
+    # 959t F3: intent-digest marker, claim release fails, then the marker rewrite fails
+    j3 = "t-f3"; ip3 = worker._intent_path(j3); ip3.parent.mkdir(parents=True, exist_ok=True)
+    ip3.write_text('{"job": "x"}')
+    m3 = worker._gdelt_cleanup_marker(j3); m3.parent.mkdir(parents=True, exist_ok=True)
+    orig3 = json.dumps({"intent": worker._gdelt_intent_identity(j3), "claim_attempt": "att-3"})
+    m3.write_text(orig3)
+    calls3 = []
+    o_rc3, o_ws3 = worker._release_claim, worker._write_synced
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls3.append(expect_attempt) or False
+    def bad_ws(path, text):
+        raise OSError("marker rewrite failed")
+    worker._write_synced = bad_ws
+    try:
+        worker._gdelt_retry_cleanup(j3)
+    finally:
+        worker._write_synced = o_ws3
+    check("959t F3: after claim-release failure and marker-rewrite failure the ORIGINAL marker is still readable and unchanged",
+          calls3 == ["att-3"] and m3.exists() and m3.read_text() == orig3 and not ip3.exists(), str((calls3, m3.exists())))
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls3.append(expect_attempt) or True
+    try:
+        worker._gdelt_retry_cleanup(j3)
+    finally:
+        worker._release_claim = o_rc3
+    check("959t F3: a healthy replay releases the matching claim and drops the marker",
+          calls3 == ["att-3", "att-3"] and not m3.exists(), str((calls3, m3.exists())))
     # F8: restored checkpoint = latest PUBLISHED, not the latest by clock-derived name
     _make_archive_run("2026-11-27", "100400", "x", "s-f8", "A\n", mode="fixtures")
     arch8 = worker.ROOT / "archive-push"
