@@ -1419,12 +1419,20 @@ def test_959w_f1_malformed_in_window_master_line():
         files = G.list_files([(m, "english")], "20240515", "20240515235959", sk)
         check("959w F1: a 2-field in-window line is reported unresolved", sk == ["20240515091500.gkg.csv.zip"], str(sk))
         check("959w F1: the valid 3-field line is still listed", [u.rsplit("/", 1)[-1] for u, _ in files] == ["20240515090000.gkg.csv.zip"], str(files))
+        # 959x F2: the skipped=None call runs BEFORE master() rewrites master.txt
+        # (same path as m) and reads the malformed in-window fixture itself.
+        try:
+            files_none = G.list_files([(m, "english")], "20240515", "20240515235959")
+            raised = False
+        except Exception:   # noqa: BLE001 - any raise fails the check below
+            files_none, raised = None, True
+        check("959x F2: skipped=None on the malformed in-window listing does not raise and returns the valid archive",
+              not raised and [u.rsplit("/", 1)[-1] for u, _ in files_none] == ["20240515090000.gkg.csv.zip"],
+              str(files_none))
         sk2 = []
         G.list_files([(master(d, ["123 " + H + "20230101000000.gkg.csv.zip", "", "x"]), "english")],
                      "20240515", "20240515235959", sk2)
         check("959w F1: out-of-window, blank and unrelated lines stay silent", sk2 == [], str(sk2))
-        G.list_files([(m, "english")], "20240515", "20240515235959")
-        check("959w F1: skipped=None keeps working", True)
         m2 = master(d, ["123 " + H + "20240515091500.gkg.csv.zip"])
         class R:
             pass
@@ -1444,6 +1452,49 @@ def test_959w_f1_malformed_in_window_master_line():
               msg is not None and "--offline" in msg and "20240515091500.gkg.csv.zip" in msg, str((msg, buf.getvalue()[-200:])))
 
 
+def test_959x_f1_state_dir_resolved_once():
+    H = "http://data.gdeltproject.org/gdeltv2/"
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        os.makedirs(os.path.join(d, "target", "sub"))
+        os.symlink(os.path.join(d, "target", "sub"), os.path.join(d, "link"))
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write("123 " + H + "20230101000000.gkg.csv.zip\n")
+        class R:
+            pass
+        r = R()
+        # lexically <d>/st, but the OS resolves link/.. to <d>/target
+        r.state = os.path.join(d, "link", "..", "st")
+        r.out = os.path.join(d, "out")
+        r.start, r.end = "20240515", "20240515"
+        r.aliases, r.master, r.master_translation = ALIASES_CSV, m, None
+        r.workers, r.budget_seconds, r.offline = 1, 0, True
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.run_fetch(r)
+        except SystemExit:
+            pass
+        real = os.path.join(d, "target", "st")
+        check("959x F1: the checkpoint config lands in the one resolved state directory",
+              os.path.isfile(os.path.join(real, "config.json")), str(os.listdir(d)))
+        check("959x F1: the lexically normalised directory is never created",
+              not os.path.exists(os.path.join(d, "st")), str(os.listdir(d)))
+        check("959x F1: the run bound its state to the resolved path", r.state == real, r.state)
+        r2 = R()
+        r2.state, r2.out = os.path.join(d, "plain-st"), os.path.join(d, "out2")
+        r2.start, r2.end = "20240515", "20240515"
+        r2.aliases, r2.master, r2.master_translation = ALIASES_CSV, m, None
+        r2.workers, r2.budget_seconds, r2.offline = 1, 0, True
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                G.run_fetch(r2)
+            except SystemExit:
+                pass
+        check("959x F1: an ordinary path is unchanged", os.path.isfile(os.path.join(d, "plain-st", "config.json")))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1452,7 +1503,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

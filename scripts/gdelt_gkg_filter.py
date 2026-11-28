@@ -573,6 +573,11 @@ def ck_setup(opened=()):
 
 
 def run_fetch(a):
+    # 959x F1: resolve the state directory ONCE (symlinks and "..") so that
+    # creation, sync and every checkpoint file use the same real directory.
+    # makedirs_durable normalises lexically (abspath) while the OS resolves
+    # symlinks, so the raw path could name two different directories.
+    a.state = os.path.realpath(a.state)
     with ck_setup():
         makedirs_durable(a.state)
         makedirs_durable(a.out)

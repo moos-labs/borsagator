@@ -3683,6 +3683,19 @@ def parse_top30_job(job):
     return plan
 
 
+def _gdelt_valid_ts(val):
+    """959x F7: a 14-digit ASCII GDELT timestamp that is a real calendar
+    time (YYYYMMDDHHMMSS): month 1-12, a day that exists (leap years
+    included), hour 0-23, minute and second 0-59."""
+    if not re.fullmatch(r"[0-9]{14}", val):
+        return False
+    try:
+        datetime.strptime(val, "%Y%m%d%H%M%S")
+    except ValueError:
+        return False
+    return True
+
+
 def parse_gdelt_fetch_job(job):
     """Parse a `gdelt-fetch` job string into a plan dict, or None
     when the string is not a gdelt-fetch job / malformed. Grammar:
@@ -3716,13 +3729,13 @@ def parse_gdelt_fetch_job(job):
         tok = parts[i]
         if tok == "--start" and i + 1 < len(parts):
             val = parts[i + 1]
-            if not re.fullmatch(r"[0-9]{14}", val):
+            if not _gdelt_valid_ts(val):
                 return None
             plan["start"] = val
             i += 2
         elif tok == "--end" and i + 1 < len(parts):
             val = parts[i + 1]
-            if not re.fullmatch(r"[0-9]{14}", val):
+            if not _gdelt_valid_ts(val):
                 return None
             plan["end"] = val
             i += 2
@@ -4560,6 +4573,30 @@ def _gdelt_input_digests():
             "macro_config.json": ("themes_sha256", t_sha)}
 
 
+def _gdelt_local_state_compatible(state_dir, window, digests):
+    """959x F8: True when every config present in the local checkpoint
+    carries the job window and the current input digest. Unreadable or
+    malformed config is incompatible. No config at all is compatible (the
+    filter binds a fresh one); that case is only reached with no rows."""
+    found = True
+    for name, (dkey, dwant) in digests.items():
+        cp = Path(state_dir) / name
+        if not cp.exists():
+            continue
+        try:
+            c = json.loads(cp.read_text())
+            if not isinstance(c, dict):
+                return False
+            if (str(c.get("start")), str(c.get("end"))) != \
+                    (str(window[0]), str(window[1])):
+                return False
+            if c.get(dkey) != dwant:
+                return False
+        except (OSError, ValueError):
+            return False
+    return found
+
+
 def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                           strict=False, picked=None, window=None,
                           digests=None):
@@ -4628,6 +4665,13 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                 c = json.loads(cp.read_text())
                 if not isinstance(c, dict):
                     raise RuntimeError("restored %s is not an object" % cfg_name)
+                if not isinstance(c.get("out"), str) or not c.get("out"):
+                    # 959x F0: the filter refuses any config that differs
+                    # from {digest, start, end, out}; a snapshot whose config
+                    # lacks `out` could never resume. Reject before install
+                    # (a compatible config only has its `out` rebound below).
+                    raise GdeltRestoreMismatch(
+                        "restored %s carries no out path" % cfg_name)
                 if window is not None and ("start" in c) != ("end" in c):
                     # 959r F6: exactly one bound is not a window: it would
                     # slip past the check below (bounds recorded only when
@@ -4650,9 +4694,8 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     # installed (the handler could publish it under THIS
                     # plan's bounds when the filter never runs to refuse it).
                     cfg_bounds.append((str(c["start"]), str(c["end"])))
-                if "out" in c:
-                    c["out"] = out_abs
-                    cp.write_text(json.dumps(c, indent=1))
+                c["out"] = out_abs
+                cp.write_text(json.dumps(c, indent=1))
         if window is not None:
             want_w = (str(window[0]), str(window[1]))
             if any(b != want_w for b in cfg_bounds):
@@ -4796,6 +4839,7 @@ def run_gdelt_fetch(job, workdir):
 GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "checkpoint-io-failed", "setup-io-failed",
                     "timeout-unbound",   # 959v F7
+                    "master-download-unbound",   # 959x F6
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
                     # stall deferral: a missing predecessor may appear (archive
@@ -5022,6 +5066,15 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 picked = None
             if picked is not None:
                 local = (state_dir / "done.txt").exists()
+                # 959x F8: the binding is only a run id. The local config
+                # pair must still match the job window and the current
+                # input digests, or the filter refuses it later and the
+                # refusal is published and marked done. A stale local pair
+                # falls through to the published snapshot, whose restore
+                # applies the same checks (mismatch: no publish).
+                if local and not _gdelt_local_state_compatible(
+                        state_dir, (start, end), _gdelt_input_digests()):
+                    local = False
                 if not (local and _gdelt_binding(state_dir) == picked[0]):
                     _gdelt_restore_remote(arch, src, state_dir, out_dir,
                                           mode=mode, picked=picked,
@@ -5126,6 +5179,24 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             # 959n F11: the copy, counter reads and sidecar writes are
             # checkpoint I/O; an OSError here is a no-publish retryable
             # outcome, not an escape from the handler.
+            # 959x F6: master-download-failed is archived as the newest
+            # resume point, and restore refuses a state with no bound config
+            # (a timed-out first attempt can leave only config.json.tmp).
+            # Same guard as the timeout path: a state dir that holds files
+            # but no window-bound config is never published.
+            try:
+                _st_has_files = state_dir.is_dir() and any(state_dir.iterdir())
+            except OSError:
+                _st_has_files = True
+            if _st_has_files and not _gdelt_state_window_bound(
+                    state_dir, start, end):
+                try:
+                    (run_dir / "gdelt-fetch.log").write_text(
+                        "master-download-unbound: state has no window-bound "
+                        "config, nothing published\n")
+                except OSError:
+                    pass
+                return {"gdelt-fetch": "master-download-unbound"}
             try:
                 for fn in ("matches.jsonl", "macro_matches.jsonl"):
                     if (out_dir / fn).exists():
@@ -7413,6 +7484,18 @@ def _gdelt_replay_quarantine(job_id):
                 # record.
                 return _gdelt_retire_stale_record(job_id, data)
         qdir.mkdir(parents=True, exist_ok=True)
+        # 959x F9: a crash between the record write and the rename-back in
+        # _gdelt_recover_parked leaves halves parked under the recorded
+        # intent identity. Put them back under their canonical names first
+        # (a half whose canonical name is taken is a conflict: hold), so the
+        # move below quarantines them and the check below sees them.
+        parked = [(wd / ("%s%s-%s" % (_GDELT_PARK_PREFIX, expect[:12], n)),
+                   wd / n) for n in ("gdelt-state", "gdelt-out")]
+        for src, dst in parked:
+            if src.exists():
+                if dst.exists():
+                    return False
+                os.rename(src, dst)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
                 os.rename(wd / name, qdir / name)
@@ -7421,7 +7504,8 @@ def _gdelt_replay_quarantine(job_id):
         # any other sync error stays retryable.
         _fsync_dir(wd if wd.exists() else wd.parent)
         _fsync_dir(qdir)
-        if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
+        if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists() \
+                or any(src.exists() for src, _ in parked):
             return False
         # 959u F4: both source paths are confirmed absent. Release the
         # intent FIRST and drop the record only after the release is
@@ -8026,6 +8110,28 @@ def _gdelt_pending_source_workdirs():
     return out
 
 
+def _gdelt_has_bound_parked(d):
+    """959x F5: True when workdir d holds a parked unsafe checkpoint half
+    bound to the job's RETAINED intent identity. Such a pair has no pending
+    record when the record write failed (ENOSPC), but admission recovery
+    still needs it, so retention must not delete it. An unreadable intent
+    keeps any parked half (fail closed)."""
+    d = Path(d)
+    try:
+        halves = list(d.glob(_GDELT_PARK_PREFIX + "*"))
+    except OSError:
+        return True
+    if not halves:
+        return False
+    if _intent_path(d.name).exists():
+        ident = _gdelt_intent_identity(d.name)
+        if ident is None:
+            return True
+        return any(h.name.startswith(_GDELT_PARK_PREFIX + ident[:12] + "-")
+                   for h in halves)
+    return False
+
+
 def prune_out():
     prune_gdelt_quarantine()
     cutoff = time.time() - OUT_RETENTION_DAYS * 86400
@@ -8033,6 +8139,8 @@ def prune_out():
     for d in OUT.iterdir() if OUT.exists() else []:
         if str(d) in pending_wd:
             continue
+        if d.is_dir() and _gdelt_has_bound_parked(d):
+            continue   # 959x F5
         if d.is_dir() and d.stat().st_mtime < cutoff:
             sh(f"rm -rf {d}", timeout=120)
 
