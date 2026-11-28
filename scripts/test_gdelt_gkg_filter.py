@@ -316,6 +316,54 @@ def test_959t_filter_f1_f2():
               n == 1 and kept == [r for r in rows if r["file"] != "gone"], str(n) + str(kept))
 
 
+def test_959u_f1_host_scheme_before_registration():
+    """959u F1: fetch()'s host and scheme checks run before the basename is
+    registered, so a rejected entry never aborts the run against a valid
+    entry sharing its basename, and it counts as skipped."""
+    base = "20240515090000.gkg.csv.zip"
+    good = "https://data.gdeltproject.org/gdeltv2/" + base
+    cases = {
+        "foreign host": "https://evil.example.org/gdeltv2/" + base,
+        "ftp scheme": "ftp://data.gdeltproject.org/gdeltv2/" + base,
+        "no host": "/gdeltv2/" + base,
+    }
+    with tempfile.TemporaryDirectory() as d:
+        en, tr = os.path.join(d, "en.txt"), os.path.join(d, "tr.txt")
+        for name, bad in cases.items():
+            for order in ("valid first", "valid second"):
+                a, b = (good, bad) if order == "valid first" else (bad, good)
+                open(en, "w").write("1 m " + a + "\n")
+                open(tr, "w").write("1 m " + b + "\n")
+                sk = []
+                try:
+                    files = G.list_files([(en, "english"), (tr, "translation")],
+                                         "20240501000000", "20240531235959", sk)
+                except SystemExit as e:
+                    check("959u F1: %s, %s: no abort" % (name, order), False, str(e))
+                    continue
+                stream = "english" if order == "valid first" else "translation"
+                check("959u F1: %s, %s: valid kept, rejected skipped" % (name, order),
+                      files == [(good, stream)] and sk == [base], str(files) + str(sk))
+        # skipped=None must not crash on a rejected entry
+        open(en, "w").write("1 m " + cases["foreign host"] + "\n")
+        open(tr, "w").write("")
+        check("959u F1: skipped=None tolerated",
+              G.list_files([(en, "english")], "20240501000000", "20240531235959") == [])
+        # http on the allowed host is still upgraded and deduped
+        open(en, "w").write("1 m http://data.gdeltproject.org/gdeltv2/" + base + "\n1 m " + good + "\n")
+        files = G.list_files([(en, "english")], "20240501000000", "20240531235959", [])
+        check("959u F1: allowed-host http and https dedup to one entry", len(files) == 1, str(files))
+        # two usable URLs in two streams still conflict
+        open(en, "w").write("1 m " + good + "\n")
+        open(tr, "w").write("1 m http://data.gdeltproject.org/gdeltv2/" + base + "\n")
+        try:
+            G.list_files([(en, "english"), (tr, "translation")],
+                         "20240501000000", "20240531235959", [])
+            check("959u F1: usable cross-stream conflict still refused", False)
+        except SystemExit as e:
+            check("959u F1: usable cross-stream conflict still refused", "more than one stream" in str(e))
+
+
 def test_fetch_guards():
     try:
         G.fetch("https://example.com/evil.zip")
@@ -1323,7 +1371,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

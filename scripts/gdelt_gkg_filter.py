@@ -363,9 +363,18 @@ def list_files(master_specs, start, end, skipped=None):
                     # entry that shares its basename.
                     # 959p F9: compare EFFECTIVE urls, after the same
                     # http-to-https normalisation fetch() applies.
+                    # 959u F1: apply fetch()'s host and scheme checks here,
+                    # before the base_stream registration, so a foreign-host
+                    # URL that fetch() would reject never claims a basename
+                    # and cannot abort the run against a valid entry. A
+                    # rejected entry counts as skipped (same as ValueError).
                     try:
-                        scheme = urlsplit(url).scheme
+                        parts = urlsplit(url)
+                        scheme = parts.scheme
+                        netloc = parts.netloc
                     except ValueError:
+                        scheme = netloc = None
+                    if netloc != ALLOWED_HOST or scheme not in ("http", "https"):
                         if skipped is not None:
                             skipped.append(base)
                         continue

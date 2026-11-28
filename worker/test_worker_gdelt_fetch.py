@@ -546,7 +546,7 @@ def _ensure_remote():
 
 def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
                       published=True, matches=None, macro=None, config=None,
-                      extra_state=None, mode="fixtures", window=None):
+                      extra_state=None, mode="fixtures", window=None, macro_config=True):
     """Create worker-runs/DATE/HMS__slug__jobid in the local checkout.
     published=True commits and pushes it to the remote archive branch;
     published=False leaves it as local residue (a failed publish)."""
@@ -559,8 +559,13 @@ def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
         c0 = (config or {}).get("config.json") or {}
         if "start" in c0 and "end" in c0:
             window = (c0["start"], c0["end"])   # the checkpoint's own bounds
-        if mode is None and config is None:
-            config = {"config.json": {"start": window[0], "end": window[1]}}
+    # 959u F3: restore requires a window-bound config.json (the sidecar
+    # window no longer substitutes for it), so a helper run carries one.
+    if config is None:
+        config = {"config.json": {"start": window[0], "end": window[1]}}
+    if macro and macro_config and "config.json" in config and "macro_config.json" not in config:
+        # macro rows carry their own config, bound like the main one
+        config = dict(config, **{"macro_config.json": dict(config["config.json"])})
     d = worker.ROOT / "archive-push" / "worker-runs" / date / ("%s__%s__%s" % (hms, slug_tail, jobid))
     (d / "gdelt").mkdir(parents=True, exist_ok=True)
     if with_state:
@@ -1844,7 +1849,7 @@ def test_959n_worker_findings():
     check("959n F8: a restored config for another window is refused, nothing installed, filter not run",
           res == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen
           and not (worker.OUT / "t959n-f8a" / "gdelt-state" / "done.txt").exists(), str((res, seen.get("state_text"))))
-    d = _make_archive_run("2026-11-27", "100100", "x", "n-f8b", "LEGACY\n")
+    d = _make_archive_run("2026-11-27", "100100", "x", "n-f8b", "LEGACY\n", config={})
     side_only(d, {"mode": "fixtures"})
     res, seen = _run_capture({"id": "n-f8b", "job": base}, worker.OUT / "t959n-f8b", lambda c: _Res())
     check("959n F8: a bound-less sidecar with a bound-less checkpoint is refused",
@@ -1855,6 +1860,24 @@ def test_959n_worker_findings():
     res, seen = _run_capture({"id": "n-f8c", "job": base}, worker.OUT / "t959n-f8c", lambda c: _Res())
     check("959n F8: a bound-less sidecar is accepted when the checkpoint config establishes the window",
           seen.get("state_text") == "LEGACY-OK\n", str((res, seen.get("state_text"))))
+    # 959u F3: the sidecar window is not a substitute for config.json.
+    base_win = ("20240501000000", "20240501000000")
+    _make_archive_run("2026-11-27", "100300", "x", "u-f3a", "NOCFG\n", config={}, window=base_win)
+    res, seen = _run_capture({"id": "u-f3a", "job": base}, worker.OUT / "t959u-f3a", lambda c: _Res())
+    check("959u F3: no config.json is refused even though the sidecar establishes the window, nothing installed, filter not run",
+          res == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen
+          and not (worker.OUT / "t959u-f3a" / "gdelt-state" / "done.txt").exists(), str((res, seen.get("state_text"))))
+    _make_archive_run("2026-11-27", "100400", "x", "u-f3b", "MACROROWS\n", matches='{"ok": 1}\n', macro='{"m": 1}\n',
+                      config={"config.json": {"start": base_win[0], "end": base_win[1]}}, window=base_win, macro_config=False)
+    res, seen = _run_capture({"id": "u-f3b", "job": base}, worker.OUT / "t959u-f3b", lambda c: _Res())
+    check("959u F3: macro rows without macro_config.json are refused, filter not run",
+          res == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen, str((res, seen.get("state_text"))))
+    _make_archive_run("2026-11-27", "100500", "x", "u-f3c", "BOTHCFG\n", matches='{"ok": 1}\n', macro='{"m": 1}\n',
+                      config={"config.json": {"start": base_win[0], "end": base_win[1], "out": "/old"},
+                              "macro_config.json": {"start": base_win[0], "end": base_win[1], "out": "/old"}}, window=base_win)
+    res, seen = _run_capture({"id": "u-f3c", "job": base}, worker.OUT / "t959u-f3c", lambda c: _Res())
+    check("959u F3: compatible configs for both channels still restore (out rebound)",
+          seen.get("state_text") == "BOTHCFG\n", str((res, seen.get("state_text"))))
     # F11 / F12: the master-download-failure handler and the status order.
     import shutil as _shu
     _make_archive_run("2026-11-27", "100300", "x", "n-f11", "f1\n", matches='{"file": "f1"}\n', mode="live",
@@ -2640,14 +2663,26 @@ def test_959t_worker_f5_f6():
         reads = 0
         headers = {}
         def read(self, n=-1):
-            import time as _t
             _LateEOF.reads += 1
             if _LateEOF.reads == 1:
                 return b"1 abc https://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip\n"
-            _t.sleep(0.3)
+            # 959u F2: the clock is still inside the deadline when this EOF
+            # read happens; only after it returns does the clock pass the
+            # deadline. No real sleep.
+            _LateEOF.eof_reads.append(_clk8.now)
+            _clk8.now += 0.3
             return b""
         def __enter__(self): return self
         def __exit__(self, *a): return False
+    import types as _types8, time as _real_time8
+    class _Clock8:
+        now = 0.0
+        def monotonic(self): return self.now
+        def __getattr__(self, name): return getattr(_real_time8, name)
+    _clk8 = _Clock8()
+    _LateEOF.eof_reads = []
+    o_time8 = worker.time
+    worker.time = _clk8
     opened8 = []
     o_url8, o_dl8 = worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S
     def _open8(req, timeout=300):
@@ -2663,9 +2698,12 @@ def test_959t_worker_f5_f6():
         r8 = worker.run_gdelt_fetch({"id": "t-f8", "job": "gdelt-fetch --start 20240501000000 --end 20240531235959"}, wd8)
     finally:
         worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = o_url8, o_dl8
+        worker.time = o_time8
         worker._validate_master_file = o_val8
     check("959t F8: EOF after the deadline is a master-download-failed, not accepted",
           r8 == {"gdelt-fetch": "master-download-failed"} and len(opened8) == 1 and not validated8, str((r8, opened8, validated8)))
+    check("959u F2: the EOF read occurred, inside the deadline, then the clock passed it",
+          _LateEOF.eof_reads == [0.0] and _clk8.now > 0.2, str((_LateEOF.eof_reads, _clk8.now)))
     check("959t F8: the connection timeout is bounded by the remaining deadline", opened8 and opened8[0] <= 0.2, str(opened8))
     # F6: the claim-cleanup marker directory is made durable before the write
     jid = "t-f6"
@@ -2688,6 +2726,142 @@ def test_959t_worker_f5_f6():
           order[:2] == ["dir", "write"], str(order))
 
 
+def test_959u_worker():
+    _fixtures_env()
+    qroot = worker.JOB_STATE / "gdelt-quarantine"
+    # F4: replay releases the intent BEFORE dropping the record, so a failed
+    # sync after the record is gone cannot leave the intent held.
+    jid = "u-f4a"
+    wd = worker.OUT / "t959u-f4a"; wd.mkdir(parents=True, exist_ok=True)
+    qd = qroot / "u-f4a-q"; qd.mkdir(parents=True, exist_ok=True)
+    ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True); ip.write_text('{"job": "x"}')
+    rec = qroot / (jid + ".pending.json")
+    rec.write_text(json.dumps({"qdir": str(qd), "workdir": str(wd), "intent": worker._gdelt_intent_identity(jid)}))
+    o_fs = worker._fsync_dir
+    def fs_root_fails(d):
+        if Path(d) == qroot:
+            raise OSError("sync root failed")
+        return o_fs(d)
+    worker._fsync_dir = fs_root_fails
+    try:
+        r = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._fsync_dir = o_fs
+    check("959u F4: a failed root sync after the replay leaves no held intent", r is False and not ip.exists(), str((r, ip.exists())))
+    check("959u F4: the next admission is not blocked", worker._done_or_pending(jid) is False)
+    # a failed intent release keeps the record for the next replay
+    jid = "u-f4b"
+    ip = worker._intent_path(jid); ip.write_text('{"job": "x"}')
+    rec = qroot / (jid + ".pending.json")
+    rec.write_text(json.dumps({"qdir": str(qd), "workdir": str(wd), "intent": worker._gdelt_intent_identity(jid)}))
+    o_rel = worker._gdelt_release_intent
+    worker._gdelt_release_intent = lambda *a, **k: False
+    try:
+        r = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._gdelt_release_intent = o_rel
+    check("959u F4: a failed intent release keeps the record and reports False", r is False and rec.exists() and ip.exists())
+    check("959u F4: the next replay completes and drops the record", worker._gdelt_replay_quarantine(jid) is True
+          and not rec.exists() and not ip.exists())
+    # checkpoint path: the record stays until the caller drops it
+    jid = "u-f4c"
+    wdc = worker.OUT / "t959u-f4c"
+    for n in ("gdelt-state", "gdelt-out"):
+        (wdc / n).mkdir(parents=True, exist_ok=True); (wdc / n / "f").write_text(n)
+    ipc = worker._intent_path(jid); ipc.write_text('{"job": "x"}')
+    recc = qroot / (jid + ".pending.json")
+    def fs_root_fails_after_unlink(d):
+        # the sync of the record write sees the record; a sync after an
+        # unlink does not
+        if Path(d) == qroot and not recc.exists():
+            raise OSError("sync root failed")
+        return o_fs(d)
+    worker._fsync_dir = fs_root_fails_after_unlink
+    try:
+        rc = worker._gdelt_quarantine_checkpoint(jid, wdc)
+    finally:
+        worker._fsync_dir = o_fs
+    check("959u F4: a root sync failure cannot drop the record while the intent is held",
+          rc is True and recc.exists() and ipc.exists(), str((rc, recc.exists(), ipc.exists())))
+    # F5: the registry is not read before the gdelt-fetch dispatch
+    calls = {"reg": 0, "fetch": 0}
+    o_reg, o_run = worker.registry, worker.run_gdelt_fetch
+    def reg_boom():
+        calls["reg"] += 1
+        raise OSError("tools.json transient")
+    def fake_run(job, workdir):
+        calls["fetch"] += 1
+        return {"gdelt-fetch": "setup-io-failed"}
+    worker.registry, worker.run_gdelt_fetch = reg_boom, fake_run
+    try:
+        out = worker._execute_body({"id": "u-f5", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"})
+        try:
+            worker._execute_body({"id": "u-f5b", "job": "run something x"})
+            generic = "no-raise"
+        except OSError:
+            generic = "raised"
+    finally:
+        worker.registry, worker.run_gdelt_fetch = o_reg, o_run
+    check("959u F5: a registry read error does not stop a gdelt-fetch job, the intent is released",
+          out == "incomplete" and calls["fetch"] == 1 and not worker._intent_path("u-f5").exists(), str((out, calls)))
+    check("959u F5: registry-backed jobs still load the registry", generic == "raised" and calls["reg"] == 1, str((generic, calls)))
+    # F6: a pending source workdir is never pruned; an absent one syncs its parent
+    wd6 = worker.OUT / "t959u-f6"; wd6.mkdir(parents=True, exist_ok=True)
+    os.utime(wd6, (1, 1))
+    rec6 = qroot / "u-f6.pending.json"
+    rec6.write_text(json.dumps({"qdir": str(qd), "workdir": str(wd6), "intent": None}))
+    worker.prune_out()
+    check("959u F6: a pending source workdir survives retention", wd6.exists())
+    rec6.unlink()
+    worker.prune_out()
+    check("959u F6: without a pending record the old workdir is pruned", not wd6.exists())
+    jid = "u-f6b"
+    gone = worker.OUT / "t959u-f6-gone"
+    shutil_rm = __import__("shutil").rmtree; shutil_rm(gone, ignore_errors=True)
+    ip6 = worker._intent_path(jid); ip6.write_text('{"job": "x"}')
+    rec6b = qroot / (jid + ".pending.json")
+    rec6b.write_text(json.dumps({"qdir": str(qd), "workdir": str(gone), "intent": worker._gdelt_intent_identity(jid)}))
+    synced = []
+    worker._fsync_dir = lambda d: (synced.append(Path(d)), o_fs(d))[1]
+    try:
+        r6 = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._fsync_dir = o_fs
+    check("959u F6: an absent source workdir syncs its parent, then releases the intent and drops the record",
+          r6 is True and not ip6.exists() and not rec6b.exists() and gone not in synced and worker.OUT in synced,
+          str((r6, synced)))
+    # other sync errors stay retryable
+    ip6.write_text('{"job": "x"}')
+    rec6b.write_text(json.dumps({"qdir": str(qd), "workdir": str(gone), "intent": worker._gdelt_intent_identity(jid)}))
+    def fs_eio(d):
+        raise OSError("EIO")
+    worker._fsync_dir = fs_eio
+    try:
+        r6b = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._fsync_dir = o_fs
+    check("959u F6: another sync error is retryable (False, intent and record kept)", r6b is False and ip6.exists() and rec6b.exists())
+    ip6.unlink(); rec6b.unlink()
+    # F7: the quarantine root is made durable before the record or any move
+    jid = "u-f7"
+    wd7 = worker.OUT / "t959u-f7"
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd7 / n).mkdir(parents=True, exist_ok=True); (wd7 / n / "f").write_text(n)
+    events = []
+    o_ed, o_ws, o_ren = worker._ensure_durable_dir, worker._write_synced, os.rename
+    worker._ensure_durable_dir = lambda p: (events.append(("dir", Path(p))), o_ed(p))[1]
+    worker._write_synced = lambda p, t: (events.append(("write", Path(p))), o_ws(p, t))[1]
+    os.rename = lambda a, b, *x, **k: (events.append(("rename", Path(a).name)), o_ren(a, b, *x, **k))[1]
+    try:
+        worker._gdelt_quarantine_checkpoint(jid, wd7)
+    finally:
+        worker._ensure_durable_dir, worker._write_synced, os.rename = o_ed, o_ws, o_ren
+    kinds = [e[0] for e in events]
+    check("959u F7: the root is durably created before the record write and before either move",
+          ("dir", qroot) in events and events.index(("dir", qroot)) < kinds.index("write") < kinds.index("rename"), str(events))
+    (qroot / (jid + ".pending.json")).unlink(missing_ok=True)
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -2699,6 +2873,7 @@ def main():
     test_959j_more_asks()
     test_959k()
     test_959l()
+    test_959u_worker()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
     test_new_claim_checks_the_published_snapshot()
@@ -2793,6 +2968,9 @@ def test_959r_worker_findings():
           r1 is False and rec.exists() and (wd / "gdelt-out").exists())
     q1 = json.loads(rec.read_text())["qdir"]
     r2 = worker._gdelt_quarantine_checkpoint("r-f7", wd)
+    check("959u F4: the record is retained after a confirmed quarantine until the intent is released",
+          r2 is True and rec.exists())
+    worker._gdelt_drop_quarantine_record("r-f7")
     check("959r F7: the replay finishes into the SAME destination and confirms both gone",
           r2 is True and not rec.exists() and not (wd / "gdelt-state").exists()
           and not (wd / "gdelt-out").exists() and (Path(q1) / "gdelt-state" / "f").exists()

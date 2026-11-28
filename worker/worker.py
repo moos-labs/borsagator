@@ -4582,19 +4582,23 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     "restored config window %s differs from job window %s..%s"
                     % (sorted(set(cfg_bounds)), want_w[0], want_w[1]))
             if not cfg_bounds:
-                # Bound-less legacy checkpoint: only acceptable when the
-                # published sidecar establishes the window.
-                try:
-                    sc = json.loads(_git_out(
-                        arch, "show", "%s:%s/gdelt/gdelt_fetch.json"
-                        % (GDELT_RESTORE_REF, run_path)).decode("utf-8", "replace"))
-                    sw = (str(sc["start"]), str(sc["end"]))
-                except Exception:
-                    sw = None
-                if sw != want_w:
-                    raise GdeltRestoreMismatch(
-                        "restored checkpoint %s does not establish window %s..%s"
-                        % (run_path, want_w[0], want_w[1]))
+                # 959u F3: a checkpoint with no window-bound config cannot be
+                # resumed (the filter refuses to bind existing rows without a
+                # config), and the published sidecar window is metadata, not
+                # a substitute for config.json. Reject before installing.
+                raise GdeltRestoreMismatch(
+                    "restored checkpoint %s has no window-bound config.json "
+                    "for window %s..%s" % (run_path, want_w[0], want_w[1]))
+        # 959u F3: every channel that carries rows needs its own config,
+        # whether or not a window was given.
+        for fn, cfg_name in (("matches.jsonl", "config.json"),
+                             ("macro_matches.jsonl", "macro_config.json")):
+            mp = out_stage / fn
+            if mp.exists() and mp.stat().st_size > 0 \
+                    and not (st_stage / cfg_name).exists():
+                raise GdeltRestoreMismatch(
+                    "restored checkpoint %s has %s rows but no %s"
+                    % (run_path, fn, cfg_name))
         for fn in ("matches.jsonl", "macro_matches.jsonl"):
             mp = out_stage / fn
             if mp.exists():
@@ -7112,7 +7116,9 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         # split across two quarantine dirs or forgotten. Publication stays
         # blocked (False) until both original paths are confirmed gone.
         root = JOB_STATE / "gdelt-quarantine"
-        root.mkdir(parents=True, exist_ok=True)
+        # 959u F7: durable parents before the record is written or either
+        # source directory moves (same pattern as the cleanup marker).
+        _ensure_durable_dir(root)
         rec = root / ("%s.pending.json" % job_id)
         qdir = None
         if rec.exists():
@@ -7136,11 +7142,25 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         _fsync_dir(qdir)
         if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
             return False
-        rec.unlink(missing_ok=True)
-        _fsync_dir(root)
+        # 959u F4: the record is NOT dropped here. It stays until the caller
+        # has released the intent (_gdelt_drop_quarantine_record), so a
+        # failed sync after an unlink can never leave the intent held with
+        # no record to replay.
         return True
     except OSError:
         return False
+
+
+def _gdelt_drop_quarantine_record(job_id):
+    """959u F4: remove the pending record once the intent is released.
+    Best effort: a record left behind is replayed harmlessly (both source
+    paths are gone and the intent release is idempotent)."""
+    root = JOB_STATE / "gdelt-quarantine"
+    try:
+        (root / ("%s.pending.json" % job_id)).unlink(missing_ok=True)
+        _fsync_dir(root)
+    except OSError:
+        pass
 
 
 def _gdelt_replay_quarantine(job_id):
@@ -7162,14 +7182,21 @@ def _gdelt_replay_quarantine(job_id):
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
                 os.rename(wd / name, qdir / name)
-        _fsync_dir(wd)
+        # 959u F6: a source workdir that is already gone (retention, or an
+        # earlier replay) is synced through the directory that contained it;
+        # any other sync error stays retryable.
+        _fsync_dir(wd if wd.exists() else wd.parent)
         _fsync_dir(qdir)
         if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
             return False
+        # 959u F4: both source paths are confirmed absent. Release the
+        # intent FIRST and drop the record only after the release is
+        # confirmed, so a failure leaves the record for the next replay.
+        if isinstance(expect, str) \
+                and not _gdelt_release_intent(job_id, expect=expect):
+            return False
         rec.unlink(missing_ok=True)
         _fsync_dir(root)
-        if isinstance(expect, str):
-            _gdelt_release_intent(job_id, expect=expect)
         return True
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -7352,7 +7379,6 @@ def _execute_body(job):
         if run_ledger_watchdog(job):
             _mark_done(job, "ledger-watchdog")  # centralized #216 handling
         return
-    reg = registry()
     workdir = OUT / job["id"]
     try:
         workdir.mkdir(parents=True, exist_ok=True)
@@ -7492,6 +7518,7 @@ def _execute_body(job):
                 # stays, so the job is held on this host for resolution.
                 return None
             if _gdelt_release_intent(job["id"]):
+                _gdelt_drop_quarantine_record(job["id"])   # 959u F4
                 return "incomplete"
             return None
         # Load gdelt_fetch summary from sidecar written by runner
@@ -7574,6 +7601,10 @@ def _execute_body(job):
             # Issue #149: only a successful publish marks the job done.
             _mark_done(job, archive_sha)
         return
+    # 959u F5: tools.json is read only for jobs that use the registry; a
+    # transient read error before the gdelt-fetch dispatch used to leave the
+    # intent held and refuse re-entry.
+    reg = registry()
     plan = parse_job(text, reg)
     if not plan:
         # Issue #371 (INS-HARV-003 finding 3): an empty plan fails
@@ -7735,10 +7766,28 @@ def prune_gdelt_quarantine():
             pass
 
 
+def _gdelt_pending_source_workdirs():
+    """959u F6: workdirs named by an unfinished quarantine record. Their
+    replay still has to sync them, so retention must not delete them."""
+    out = set()
+    try:
+        for r in (JOB_STATE / "gdelt-quarantine").glob("*.pending.json"):
+            try:
+                out.add(str(Path(json.loads(r.read_text())["workdir"])))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+    except OSError:
+        pass
+    return out
+
+
 def prune_out():
     prune_gdelt_quarantine()
     cutoff = time.time() - OUT_RETENTION_DAYS * 86400
+    pending_wd = _gdelt_pending_source_workdirs()
     for d in OUT.iterdir() if OUT.exists() else []:
+        if str(d) in pending_wd:
+            continue
         if d.is_dir() and d.stat().st_mtime < cutoff:
             sh(f"rm -rf {d}", timeout=120)
 
