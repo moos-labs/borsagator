@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_range_location_shift_91plus.py (INS-IMPROVE-187). Stdlib only,
+fixed synthetic bars and rows."""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_range_location_shift_91plus as M  # noqa: E402
+
+N = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    N["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL", name, detail)
+
+
+def bars(n, o=10.0, h=12.0, l=8.0, c=12.0):
+    return [(o, h, l, c)] * n
+
+
+def row(h="day", real=0.0, t="AAA"):
+    return {"cell": 1, "ticker": t, "as_of": "2025-08-15", "horizon": h, "real": real, "mult": 1.0,
+            "v2_sigma": 0.02, "naive_half": 3.0}
+
+
+def main():
+    # location_mean: close at the high = +1, at the low = -1, mid = 0
+    check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
+    check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)
+    check("close at mid gives 0", abs(M.location_mean(bars(20, c=10.0))) < 1e-12)
+    check("close a quarter up gives +0.5 exactly", abs(M.location_mean(bars(20, c=11.0)) - 0.5) < 1e-12)
+    check("19 valid bars gives None", M.location_mean(bars(19)) is None)
+    check("20 valid bars is enough", M.location_mean(bars(20)) is not None)
+    # only the last 20 count
+    mixed = bars(5, c=8.0) + bars(20, c=12.0)
+    check("only the last 20 bars count", abs(M.location_mean(mixed) - 1.0) < 1e-12)
+    # invalid bars skipped: zero range, non-positive price
+    inv = bars(20) + [(10.0, 10.0, 10.0, 10.0), (0.0, 5.0, 4.0, 4.5)]
+    check("zero-range and non-positive bars are skipped", abs(M.location_mean(inv) - 1.0) < 1e-12)
+    check("19 valid plus 3 invalid is still None", M.location_mean(bars(19) + [(10.0, 10.0, 10.0, 10.0)] * 3) is None)
+    check("a bar with a zero low is skipped", M.location_mean(bars(19) + [(10.0, 12.0, 0.0, 5.0)]) is None)
+    # shift
+    u = 0.02 * math.sqrt(5) * 100
+    check("shift = lam x M x sigma x sqrt(s) x 100", abs(M.shift_pp(0.5, 0.02, 5) - 0.25 * 0.5 * u) < 1e-12)
+    check("shift is negative for a negative M", M.shift_pp(-0.5, 0.02, 5) < 0)
+    check("shift is 0 without M", M.shift_pp(None, 0.02, 5) == 0.0)
+    check("lam 0 gives 0 shift", M.shift_pp(0.9, 0.02, 5, lam=0.0) == 0.0)
+    check("cap binds: lam 1 M 1 is cut to 0.25 unit", abs(M.shift_pp(1.0, 0.02, 5, lam=1.0) - 0.25 * u) < 1e-12)
+    check("cap binds below too", abs(M.shift_pp(-1.0, 0.02, 5, lam=1.0) + 0.25 * u) < 1e-12)
+    check("cap, a value just under the cap passes", abs(M.shift_pp(0.99, 0.02, 5, lam=1.0, cap=1.0) - 0.99 * u) < 1e-12)
+    check("registered constants", (M.LAMBDA, M.CAP, M.LOOKBACK) == (0.25, 0.25, 20))
+    # shifted_centres and the band
+    want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
+    cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
+    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    rows = [row(h) for h in ("day", "week", "month")]
+    for h, sq in (("day", 1), ("week", 5), ("month", 21)):
+        c1, info = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+        want_sh = 0.25 * 0.4 * 0.02 * math.sqrt(sq) * 100
+        check("centre = q50 + shift %s" % h, abs(c1[("AAA", "2025-08-15", h)] - (0.5 + want_sh)) < 1e-9)
+    c0, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.0)
+    check("lam 0 leaves every centre as stored", c0 == cen)
+    c2, _ = M.shifted_centres(rows, cen, sg, {1: None}, 0.25)
+    check("no M leaves centres as stored", c2 == cen)
+    c3, _ = M.shifted_centres(rows, {}, sg, {1: 0.4}, 0.25)
+    check("a missing stored centre gets no shifted centre", c3 == {})
+    c4, _ = M.shifted_centres(rows, cen, {1: None}, {1: 0.4}, 0.25)
+    check("a missing sigma gets no shift", c4 == cen)
+    # widths unchanged, edges move with the centre
+    c1, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+    a0 = M.HA.hybrid_pairs(rows, want, cen, sg)[0][0]
+    a1 = M.HA.hybrid_pairs(rows, want, c1, sg)[0][0]
+    check("widths are unchanged by the shift", a0["half_up"] == a1["half_up"] and a0["half_down"] == a1["half_down"])
+    check("the centre moved up for positive M", a1["centre"] > a0["centre"])
+    # same_rows is strict
+    check("same_rows true on identical", M.same_rows([a0], [dict(a0)]))
+    check("same_rows false on a changed centre", not M.same_rows([a0], [a1]))
+    b = dict(a0); b["is_ch"] = a0["is_ch"] + 1e-9
+    check("same_rows false on a changed Winkler", not M.same_rows([a0], [b]))
+    b2 = dict(a0); b2["below"] = not a0["below"]
+    check("same_rows false on a changed below flag", not M.same_rows([a0], [b2]))
+    check("same_rows false on a length mismatch", not M.same_rows([a0], [a0, a0]))
+    check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
+    check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
+    check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    check("refuses cell below 91", M.main(["--captures", "x", "--min-cell", "90"]) == 2)
+    print("test_score_range_location_shift_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
+    return 1 if N["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

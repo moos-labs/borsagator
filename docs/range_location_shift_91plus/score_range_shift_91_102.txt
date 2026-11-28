@@ -1,0 +1,66 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; exclusions=6
+A with lambda 0 reproduces the 186 rows: identical centre, edges, Winkler and coverage flags on 30 rows
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+SHIFT per row (pp): M, shift, 186 centre, A centre
+  COMI.CA 2025-08-15 day: M +0.071 shift +0.0189 c186 +0.0000 cA +0.0189
+  COMI.CA 2025-08-15 week: M +0.071 shift +0.0423 c186 -0.1578 cA -0.1155
+  COMI.CA 2025-08-15 month: M +0.071 shift +0.0868 c186 +0.8696 cA +0.9563
+  ETEL.CA 2025-08-15 day: M +0.155 shift +0.0812 c186 +0.0000 cA +0.0812
+  ETEL.CA 2025-08-15 week: M +0.155 shift +0.1815 c186 -0.2198 cA -0.0383
+  ETEL.CA 2025-08-15 month: M +0.155 shift +0.3720 c186 +0.4415 cA +0.8134
+  HRHO.CA 2025-08-15 day: M -0.362 shift -0.1964 c186 -0.3520 cA -0.5484
+  HRHO.CA 2025-08-15 week: M -0.362 shift -0.4392 c186 +0.0000 cA -0.4392
+  HRHO.CA 2025-08-15 month: M -0.362 shift -0.9001 c186 +0.3106 cA -0.5895
+  SWDY.CA 2025-08-15 day: M -0.334 shift -0.1256 c186 +0.0000 cA -0.1256
+  SWDY.CA 2025-08-15 week: M -0.334 shift -0.2808 c186 -0.2778 cA -0.5585
+  SWDY.CA 2025-08-15 month: M -0.334 shift -0.5754 c186 +0.2564 cA -0.3190
+  TMGH.CA 2025-08-15 day: M -0.259 shift -0.1006 c186 -0.1399 cA -0.2405
+  TMGH.CA 2025-08-15 week: M -0.259 shift -0.2250 c186 -0.6341 cA -0.8592
+  TMGH.CA 2025-08-15 month: M -0.259 shift -0.4612 c186 +0.3106 cA -0.1506
+  COMI.CA 2025-11-14 day: M -0.103 shift -0.0298 c186 -0.3205 cA -0.3503
+  COMI.CA 2025-11-14 week: M -0.103 shift -0.0665 c186 +0.0000 cA -0.0665
+  COMI.CA 2025-11-14 month: M -0.103 shift -0.1364 c186 +2.0000 cA +1.8636
+  ETEL.CA 2025-11-14 day: M -0.034 shift -0.0170 c186 +0.0000 cA -0.0170
+  ETEL.CA 2025-11-14 week: M -0.034 shift -0.0380 c186 +0.4110 cA +0.3730
+  ETEL.CA 2025-11-14 month: M -0.034 shift -0.0778 c186 +0.4292 cA +0.3514
+  HRHO.CA 2025-11-14 day: M -0.159 shift -0.0610 c186 -0.1028 cA -0.1639
+  HRHO.CA 2025-11-14 week: M -0.159 shift -0.1365 c186 +0.2086 cA +0.0722
+  HRHO.CA 2025-11-14 month: M -0.159 shift -0.2797 c186 +0.7310 cA +0.4513
+  SWDY.CA 2025-11-14 day: M -0.426 shift -0.1563 c186 -0.1454 cA -0.3017
+  SWDY.CA 2025-11-14 week: M -0.426 shift -0.3496 c186 +0.0000 cA -0.3496
+  SWDY.CA 2025-11-14 month: M -0.426 shift -0.7164 c186 +0.8333 cA +0.1169
+  TMGH.CA 2025-11-14 day: M -0.077 shift -0.0288 c186 +0.0000 cA -0.0288
+  TMGH.CA 2025-11-14 week: M -0.077 shift -0.0644 c186 +0.0000 cA -0.0644
+  TMGH.CA 2025-11-14 month: M -0.077 shift -0.1320 c186 +1.8041 cA +1.6721
+RANGE-LOCATION SHIFT (variant A), lambda 0.25 cap 0.25 lookback 20, k = frozen v2 k {"day": 1.15, "week": 1.28, "month": 1.2}, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers
+  A: coverage 0.400 CI cutoff [0.200, 0.600] RangeSkill -0.039 CI cutoff [-0.235, -0.006]
+  A: above upper edge 0.500, below lower edge 0.100
+  186 hybrid: coverage 0.400 RangeSkill -0.033
+  frozen v2: coverage 0.700 RangeSkill -0.008, above 0.200 below 0.100
+  A minus v2 RangeSkill: -0.031 CI cutoff [-0.339, 0.021]
+  A minus 186 RangeSkill: -0.006 (point difference, no CI)
+week: n=10, 2 cutoffs, 5 tickers
+  A: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill 0.017 CI cutoff [-0.165, 0.100]
+  A: above upper edge 0.200, below lower edge 0.100
+  186 hybrid: coverage 0.600 RangeSkill 0.029
+  frozen v2: coverage 0.600 RangeSkill -0.001, above 0.100 below 0.300
+  A minus v2 RangeSkill: 0.017 CI cutoff [-0.164, 0.101]
+  A minus 186 RangeSkill: -0.013 (point difference, no CI)
+month: n=10, 2 cutoffs, 5 tickers
+  A: coverage 0.800 CI cutoff [0.600, 1.000] RangeSkill 0.107 CI cutoff [0.066, 0.162]
+  A: above upper edge 0.100, below lower edge 0.100
+  186 hybrid: coverage 0.800 RangeSkill 0.099
+  frozen v2: coverage 0.800 RangeSkill 0.013, above 0.100 below 0.100
+  A minus v2 RangeSkill: 0.094 CI cutoff [0.073, 0.122]
+  A minus 186 RangeSkill: 0.007 (point difference, no CI)
