@@ -2784,17 +2784,19 @@ def test_959u_worker():
     check("959u F4: a root sync failure cannot drop the record while the intent is held",
           rc is True and recc.exists() and ipc.exists(), str((rc, recc.exists(), ipc.exists())))
     # F5: the registry is not read before the gdelt-fetch dispatch
-    calls = {"reg": 0, "fetch": 0}
+    calls = {"reg": 0, "fetch": 0, "intent_at_dispatch": None}
     o_reg, o_run = worker.registry, worker.run_gdelt_fetch
     def reg_boom():
         calls["reg"] += 1
         raise OSError("tools.json transient")
     def fake_run(job, workdir):
         calls["fetch"] += 1
+        # 959v F2: the intent exists when dispatch begins (made by _execute)
+        calls["intent_at_dispatch"] = worker._intent_path(job["id"]).exists()
         return {"gdelt-fetch": "setup-io-failed"}
     worker.registry, worker.run_gdelt_fetch = reg_boom, fake_run
     try:
-        out = worker._execute_body({"id": "u-f5", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"})
+        out = worker._execute({"id": "u-f5", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"})
         try:
             worker._execute_body({"id": "u-f5b", "job": "run something x"})
             generic = "no-raise"
@@ -2804,6 +2806,8 @@ def test_959u_worker():
         worker.registry, worker.run_gdelt_fetch = o_reg, o_run
     check("959u F5: a registry read error does not stop a gdelt-fetch job, the intent is released",
           out == "incomplete" and calls["fetch"] == 1 and not worker._intent_path("u-f5").exists(), str((out, calls)))
+    check("959v F2: the intent existed when the gdelt-fetch dispatch began (made by _execute)",
+          calls["intent_at_dispatch"] is True, str(calls))
     check("959u F5: registry-backed jobs still load the registry", generic == "raised" and calls["reg"] == 1, str((generic, calls)))
     # F6: a pending source workdir is never pruned; an absent one syncs its parent
     wd6 = worker.OUT / "t959u-f6"; wd6.mkdir(parents=True, exist_ok=True)
