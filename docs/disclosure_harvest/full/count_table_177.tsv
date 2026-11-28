@@ -1,0 +1,5 @@
+ticker	lookup_symbol	cid	api_total	rows_since_2022	n_2022	n_2023	pages_read	order_ok	undated	stop_reason
+COMI	COMI	13337	937	184	43	42	2	True	0	reached before --since
+HRHO	HRHO	1174	997	181	45	43	2	True	0	reached before --since
+SWDY	SWDY	297	1072	248	92	37	3	True	0	reached before --since
+NVDA	NVDA									not stored (no CASE id or run failed)

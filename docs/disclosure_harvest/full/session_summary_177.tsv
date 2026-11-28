@@ -1,0 +1,4 @@
+ticker	items	parsed	unparsed	distinct_ids	sessions_with_items	first_session	last_session	max_items_in_a_session	assigned
+COMI	184	184	0	184	111	2022-01-03	2026-11-10	5	184
+HRHO	181	181	0	181	129	2022-01-12	2026-06-09	6	181
+SWDY	248	248	0	248	187	2022-01-02	2026-11-12	6	248
