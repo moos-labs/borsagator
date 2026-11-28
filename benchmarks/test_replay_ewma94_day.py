@@ -236,6 +236,20 @@ def test_ledger_loader():
     pairs, ex2, _ = E.score_rows(rows)
     ch = K * r["sig"]["ewma94"] * r["mult"] * 100
     check("pair challenger coverage follows the loader row", pairs[0]["in_ch"] is (1.0 <= ch))
+    # 168d (c): published band exactly, second column
+    check("pair carries the published-band IS and hit", "is_pub" in pairs[0] and "in_pub" in pairs[0])
+    lo, hi = r["pub_lo"], r["pub_hi"]
+    check("in_pub is the exact lo/hi test", pairs[0]["in_pub"] is (lo <= r["real"] <= hi))
+    check("is_pub is the Winkler score of the published lo/hi", abs(pairs[0]["is_pub"] - E.R.bs.winkler_is(r["real"], lo, hi)) < 1e-12)
+    pcol = E.published_column([dict(pairs[0]), dict(pairs[0], in_pub=not pairs[0]["in_pub"]), {"is_naive": 1.0}])
+    check("published column counts only pairs carrying it", pcol["rows"] == 2 and pcol["coverage"] == 0.5, str(pcol))
+    check("published column is None without published pairs", E.published_column([{"is_naive": 1.0}]) is None)
+    # asymmetric published band is not folded into a symmetric half-width
+    rr = dict(r, pub_lo=-1.0, pub_hi=5.0, real=-2.0)
+    pa, _, _ = E.score_rows([rr])
+    check("asymmetric band: -2.0 is outside [-1, 5] although inside +-half", pa[0]["in_pub"] is False)
+    # v2 primary column stays the recomputed centre-0 sigma
+    check("v2 column unchanged: half from the recomputed sigma", abs(pairs[0]["is_v2"] - E.R.row_is(r, E.R.half_pct(r["v2_sigma"], E.HORIZON, K, r["mult"]))) < 1e-12)
     # run() end to end, counts-only: no statistics, counts first
     c, excluded, oth, res, cond, info = E.run([], "ledger", 91, None, False, 10, 1, lp, d, True)
     check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 3, str((c, res)))

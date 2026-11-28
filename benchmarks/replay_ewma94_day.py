@@ -164,7 +164,24 @@ def score_rows(rows):
                       "in_naive": abs(r["real"]) <= r["naive_half"],
                       "in_v2": abs(r["real"]) <= v2,
                       "in_ch": abs(r["real"]) <= ch})
+        if r.get("pub_lo") is not None and r.get("pub_hi") is not None:
+            # 168d (c): the published band exactly (centre and width), as a
+            # reference column only; not a challenger or a keep-rule input.
+            pairs[-1]["is_pub"] = R.bs.winkler_is(r["real"], r["pub_lo"],
+                                                  r["pub_hi"])
+            pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
     return pairs, excluded, other
+
+
+def published_column(pairs):
+    """168d (c): coverage and RangeSkill (vs naive, same IS) of the published
+    lo/hi over the pairs that carry it; None when no pair does."""
+    pp = [p for p in pairs if "is_pub" in p]
+    if not pp:
+        return None
+    return {"rows": len(pp),
+            "coverage": sum(p["in_pub"] for p in pp) / len(pp),
+            "range_skill": A.range_skill(pp, "pub")}
 
 
 def counts(pairs):
@@ -192,7 +209,8 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
     L = ["source: %s%s" % (source, " (descriptive, seen cells)"
                            if descriptive else ""),
          "challenger: ewma94 day, k = %s (v2 day k), centre 0, RISK_MULT "
-         "as the v2 row" % ens_mod.V2_BAND_K[HORIZON],
+         "as the v2 row; v2 column = recomputed uncalibrated frozen v2, "
+         "centre 0" % ens_mod.V2_BAND_K[HORIZON],
          "COUNTS",
          "  captures found %d, kept %d, excluded %d"
          % (cap_info["found"], cap_info["kept"], len(cap_info["excluded"])),
@@ -219,6 +237,11 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
           "  frozen v2   coverage %s  RangeSkill %s"
           % (_f(res["v2"]["coverage"]), _f(res["v2"]["range_skill"])),
           "  naive coverage %s" % _f(res["naive_coverage"])]
+    pc = res.get("published")
+    if pc:
+        L.append("  published band (reference column, lo/hi exactly, %d rows) "
+                 "coverage %s  RangeSkill %s"
+                 % (pc["rows"], _f(pc["coverage"]), _f(pc["range_skill"])))
     if cond is not None:
         L.append("CONDITIONS " + "  ".join(
             "%s=%s" % (k, str(v).lower()) for k, v in cond.items()))
@@ -246,6 +269,7 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
             and (descriptive or c["clusters"] >= MIN_CLUSTERS)):
         res = R.evaluate(pairs, reps, seed)[HORIZON]
         res["naive_coverage"] = sum(p["in_naive"] for p in pairs) / len(pairs)
+        res["published"] = published_column(pairs)
         res["_reps"], res["_seed"] = reps, seed
         if not descriptive:
             cond = conditions(res)
