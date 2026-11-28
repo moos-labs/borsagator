@@ -89,3 +89,21 @@ The decision is Moos's; this is the evidence and my lean.
   ensemble.py (or its sweep-time source) can close it.
 - Era split going forward: new rows come from v2-594 sweeps, where the
   gap is 0 so far on 4 rows; the gap will shrink as those accumulate.
+
+## Row count reconciliation: 53 vs 52 (measured, per Moos's request)
+
+Measured by running `load_ledger_rows('ledger/ledger.json', archive)` then
+`score_rows` from `benchmarks/replay_ewma94_day.py` on the same ledger and
+archive checkout the decomposition used:
+
+- The 168 loader returns 55 matured, non-dividend-gap day rows, 0 excluded
+  at load.
+- `score_rows` then drops 3 and scores **52 pairs**: POUL.CA 2026-11-12 and
+  NVDA 2026-11-12 ("no usable v2 sigma"), GOUR.CA 2026-11-25 ("no usable
+  ewma94 sigma (fewer than 25 returns)").
+- The decomposition (`decompose_v2_half.py`) needs only a v2 sigma, never
+  the ewma94 sigma, so it drops only POUL and NVDA: **53 usable day rows**
+  (the 55 minus 2, matching `decompose.txt` "usable 53, excluded 2").
+- Difference of one row = GOUR.CA 2026-11-25, present in the 53 (it is in
+  `decompose.json` rows) and absent from the 52 (no ewma94 sigma). No other
+  row differs: both sets are subsets of the same 55.
