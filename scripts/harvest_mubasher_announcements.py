@@ -365,7 +365,16 @@ def main(argv=None):
                   % (sym, meta["pages_read"]))
             incomplete.append(sym)
             continue
-        ordered, st = store(a.out, sym, rows, meta, since)
+        try:
+            ordered, st = store(a.out, sym, rows, meta, since)
+        except OSError as e:
+            # 981d: a persistence failure (unremovable state, fsync or write
+            # error) marks this ticker incomplete and the run continues. The
+            # state is invalidated before the archive is replaced (981b), so
+            # a failure leaves no state that could skip the ticker.
+            print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)
+            continue
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
               "order_ok %s undated %d by-year %s"

@@ -332,6 +332,68 @@ def test_981c_order_and_failure():
         H.http_get = o_get
 
 
+def test_981d_store_failure_continues():
+    import contextlib
+    import io
+    import json
+    base_get = fake([[item(1, "01-Mar-2023 09:00")]],
+                    search_items=[{"id": 11, "symbol": "AAA", "market": "CASE"},
+                                  {"id": 12, "symbol": "BBB", "market": "CASE"},
+                                  {"id": 13, "symbol": "CCC", "market": "CASE"}])
+    o_get, o_rm, o_fs, o_wa = H.http_get, os.remove, H._fsync_dir, H.write_atomic
+    H.http_get = base_get
+    def scenario(kind):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "_state"))
+        old_state = os.path.join(d, "_state", "AAA.json")
+        old_arch = os.path.join(d, "AAA.jsonl")
+        with open(old_state, "w") as f:
+            json.dump({"since": "2020-01-01", "stopped": "reached before --since"}, f)
+        with open(old_arch, "w") as f:
+            f.write('{"id": "7", "date": "05-Mar-2023 09:00"}\n')
+        fs_state = {"n": 0}
+        def rm(path, *a, **k):
+            if kind == "remove" and str(path).endswith(os.path.join("_state", "AAA.json")):
+                raise PermissionError("unremovable")
+            return o_rm(path, *a, **k)
+        def fsd(path, *a, **k):
+            if kind == "fsync" and os.path.basename(str(path)) == "_state":
+                fs_state["n"] += 1
+                if fs_state["n"] == 1:      # AAA is the first ticker stored
+                    raise OSError("fsync failed")
+            return o_fs(path, *a, **k)
+        def wa(path, text, *a, **k):
+            if kind == "write" and os.path.basename(str(path)) == "AAA.jsonl":
+                raise OSError("disk full")
+            return o_wa(path, text, *a, **k)
+        os.remove, H._fsync_dir, H.write_atomic = rm, fsd, wa
+        table = os.path.join(d, "table.tsv")
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "AAA,BBB,CCC", "--out", d, "--pause", "0", "--since", "2022-01-01", "--table", table])
+        finally:
+            os.remove, H._fsync_dir, H.write_atomic = o_rm, o_fs, o_wa
+        return d, rc, buf.getvalue(), table, old_state, old_arch
+    try:
+        for kind in ("remove", "fsync", "write"):
+            d, rc, out, table, old_state, old_arch = scenario(kind)
+            check("981d %s: a store failure returns exit 3 instead of a traceback" % kind, rc == 3, out)
+            check("981d %s: the failed ticker is in the INCOMPLETE summary" % kind, "INCOMPLETE tickers (1): AAA" in out, out)
+            check("981d %s: later tickers are still stored" % kind,
+                  all(os.path.exists(os.path.join(d, t + ".jsonl")) and os.path.exists(os.path.join(d, "_state", t + ".json"))
+                      for t in ("BBB", "CCC")), out)
+            check("981d %s: the count table is still written" % kind, os.path.exists(table), out)
+            if kind == "remove":
+                check("981d remove: archive untouched and old state kept (state invalidation precedes the archive replace)",
+                      open(old_arch).read() == '{"id": "7", "date": "05-Mar-2023 09:00"}\n' and os.path.exists(old_state))
+            else:
+                check("981d %s: no completion state survives for the failed ticker" % kind,
+                      not os.path.exists(old_state), out)
+    finally:
+        H.http_get, os.remove, H._fsync_dir, H.write_atomic = o_get, o_rm, o_fs, o_wa
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -341,6 +403,7 @@ def main():
     test_981_fixes()
     test_981b_state_before_archive()
     test_981c_order_and_failure()
+    test_981d_store_failure_continues()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
