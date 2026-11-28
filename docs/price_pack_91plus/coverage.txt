@@ -1,0 +1,20 @@
+PRICE PACK COVERAGE (descriptive)
+store /tmp/arch/ohlcv/yahoo
+COMI: rows 3184 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 746daed08e1b91deddaaf84ad44a0f835c16430082bac2e72057781fecf67b86
+  cutoff 2025-08-15: bar_on_cutoff no last_on_or_before 2025-08-14 sessions_on_or_before 2871 sessions_after 313 bar_21_after 2025-09-15 max_gap_days 6 window_bars 106 window_zero_volume 6
+  cutoff 2025-11-14: bar_on_cutoff no last_on_or_before 2025-11-13 sessions_on_or_before 2934 sessions_after 250 bar_21_after 2025-12-14 max_gap_days 4 window_bars 115 window_zero_volume 6
+ETEL: rows 3183 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 9af917fc7c3eb9321b120d2abb02512cde41724a4675b7d72fab335c8cf9fed3
+  cutoff 2025-08-15: bar_on_cutoff no last_on_or_before 2025-08-14 sessions_on_or_before 2870 sessions_after 313 bar_21_after 2025-09-15 max_gap_days 6 window_bars 106 window_zero_volume 6
+  cutoff 2025-11-14: bar_on_cutoff no last_on_or_before 2025-11-13 sessions_on_or_before 2933 sessions_after 250 bar_21_after 2025-12-14 max_gap_days 4 window_bars 115 window_zero_volume 6
+HRHO: rows 3186 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 4ba3238db5d1005533cd02543ef5d57104cd04df4e726431d2ca8365a271d1af
+  cutoff 2025-08-15: bar_on_cutoff no last_on_or_before 2025-08-14 sessions_on_or_before 2873 sessions_after 313 bar_21_after 2025-09-15 max_gap_days 6 window_bars 106 window_zero_volume 6
+  cutoff 2025-11-14: bar_on_cutoff no last_on_or_before 2025-11-13 sessions_on_or_before 2936 sessions_after 250 bar_21_after 2025-12-14 max_gap_days 4 window_bars 115 window_zero_volume 6
+NVDA: rows 3245 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 bb8761da3dd455b28f51bba1ddecbd7c09b63f9bba06023232c823106a1d7b28
+  cutoff 2025-08-15: bar_on_cutoff yes last_on_or_before 2025-08-15 sessions_on_or_before 2923 sessions_after 322 bar_21_after 2025-09-16 max_gap_days 4 window_bars 113 window_zero_volume 0
+  cutoff 2025-11-14: bar_on_cutoff yes last_on_or_before 2025-11-14 sessions_on_or_before 2987 sessions_after 258 bar_21_after 2025-12-16 max_gap_days 4 window_bars 115 window_zero_volume 0
+SWDY: rows 3180 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 919e0fb676160fab861af0a44d4edff1349b4cf181d6907de04cc96372b85ec3
+  cutoff 2025-08-15: bar_on_cutoff no last_on_or_before 2025-08-14 sessions_on_or_before 2867 sessions_after 313 bar_21_after 2025-09-15 max_gap_days 6 window_bars 106 window_zero_volume 6
+  cutoff 2025-11-14: bar_on_cutoff no last_on_or_before 2025-11-13 sessions_on_or_before 2930 sessions_after 250 bar_21_after 2025-12-14 max_gap_days 4 window_bars 115 window_zero_volume 7
+TMGH: rows 3180 first 2014-01-02 last 2026-11-25 sorted_unique True null_hlc 0 sha256 7118dbdeb555ede6b00b1297d508d7abfad2f8a8db186007547c0803e863bb77
+  cutoff 2025-08-15: bar_on_cutoff no last_on_or_before 2025-08-14 sessions_on_or_before 2867 sessions_after 313 bar_21_after 2025-09-15 max_gap_days 6 window_bars 106 window_zero_volume 6
+  cutoff 2025-11-14: bar_on_cutoff no last_on_or_before 2025-11-13 sessions_on_or_before 2930 sessions_after 250 bar_21_after 2025-12-14 max_gap_days 4 window_bars 115 window_zero_volume 6
