@@ -1,0 +1,1034 @@
+{
+ "rows": [
+  {
+   "cell": 1,
+   "ticker": "COMI.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": false
+  },
+  {
+   "cell": 2,
+   "ticker": "ETEL.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
+   }
+  },
+  {
+   "cell": 3,
+   "ticker": "ORAS.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
+   }
+  },
+  {
+   "cell": 4,
+   "ticker": "TMGH.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
+   }
+  },
+  {
+   "cell": 5,
+   "ticker": "NVDA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": false
+  },
+  {
+   "cell": 6,
+   "ticker": "COMI.CA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 7,
+   "ticker": "ETEL.CA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 11055,
+    "week": 10923,
+    "month": 10395
+   }
+  },
+  {
+   "cell": 8,
+   "ticker": "TMGH.CA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 11055,
+    "week": 10923,
+    "month": 10395
+   }
+  },
+  {
+   "cell": 9,
+   "ticker": "NVDA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 13,
+   "ticker": "NVDA",
+   "as_of": "2024-06-30",
+   "session_used": "2024-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 14,
+   "ticker": "SWDY.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": false
+  },
+  {
+   "cell": 15,
+   "ticker": "HRHO.CA",
+   "as_of": "2023-12-29",
+   "session_used": "2023-12-28",
+   "has_harvest": false
+  },
+  {
+   "cell": 16,
+   "ticker": "COMI.CA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 17,
+   "ticker": "ETEL.CA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 15378,
+    "week": 15246,
+    "month": 14718
+   }
+  },
+  {
+   "cell": 18,
+   "ticker": "TMGH.CA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 15378,
+    "week": 15246,
+    "month": 14718
+   }
+  },
+  {
+   "cell": 19,
+   "ticker": "NVDA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 20,
+   "ticker": "SWDY.CA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 21,
+   "ticker": "HRHO.CA",
+   "as_of": "2024-03-31",
+   "session_used": "2024-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 24,
+   "ticker": "COMI.CA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 25,
+   "ticker": "ETEL.CA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 17556,
+    "week": 17424,
+    "month": 16896
+   }
+  },
+  {
+   "cell": 26,
+   "ticker": "TMGH.CA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 17556,
+    "week": 17424,
+    "month": 16896
+   }
+  },
+  {
+   "cell": 27,
+   "ticker": "NVDA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 28,
+   "ticker": "SWDY.CA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 29,
+   "ticker": "HRHO.CA",
+   "as_of": "2024-09-30",
+   "session_used": "2024-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 30,
+   "ticker": "SWDY.CA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 31,
+   "ticker": "HRHO.CA",
+   "as_of": "2024-12-31",
+   "session_used": "2024-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 32,
+   "ticker": "COMI.CA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 33,
+   "ticker": "ETEL.CA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 19668,
+    "week": 19536,
+    "month": 19008
+   }
+  },
+  {
+   "cell": 34,
+   "ticker": "TMGH.CA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 19668,
+    "week": 19536,
+    "month": 19008
+   }
+  },
+  {
+   "cell": 35,
+   "ticker": "NVDA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 36,
+   "ticker": "SWDY.CA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 37,
+   "ticker": "HRHO.CA",
+   "as_of": "2025-03-31",
+   "session_used": "2025-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 38,
+   "ticker": "COMI.CA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 39,
+   "ticker": "ETEL.CA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 21813,
+    "week": 21681,
+    "month": 21153
+   }
+  },
+  {
+   "cell": 40,
+   "ticker": "TMGH.CA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 21813,
+    "week": 21681,
+    "month": 21153
+   }
+  },
+  {
+   "cell": 41,
+   "ticker": "NVDA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 42,
+   "ticker": "SWDY.CA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 43,
+   "ticker": "HRHO.CA",
+   "as_of": "2025-06-30",
+   "session_used": "2025-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 44,
+   "ticker": "COMI.CA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 45,
+   "ticker": "ETEL.CA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 23991,
+    "week": 23859,
+    "month": 23331
+   }
+  },
+  {
+   "cell": 46,
+   "ticker": "TMGH.CA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 23991,
+    "week": 23859,
+    "month": 23331
+   }
+  },
+  {
+   "cell": 47,
+   "ticker": "NVDA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 48,
+   "ticker": "SWDY.CA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 49,
+   "ticker": "HRHO.CA",
+   "as_of": "2025-09-30",
+   "session_used": "2025-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 50,
+   "ticker": "COMI.CA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 51,
+   "ticker": "ETEL.CA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 26169,
+    "week": 26037,
+    "month": 25509
+   }
+  },
+  {
+   "cell": 52,
+   "ticker": "TMGH.CA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 26169,
+    "week": 26037,
+    "month": 25509
+   }
+  },
+  {
+   "cell": 53,
+   "ticker": "NVDA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 54,
+   "ticker": "SWDY.CA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 55,
+   "ticker": "HRHO.CA",
+   "as_of": "2025-12-31",
+   "session_used": "2025-12-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 56,
+   "ticker": "COMI.CA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 57,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 28329,
+    "week": 28193,
+    "month": 27649
+   }
+  },
+  {
+   "cell": 58,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 28329,
+    "week": 28193,
+    "month": 27649
+   }
+  },
+  {
+   "cell": 59,
+   "ticker": "NVDA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 60,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 61,
+   "ticker": "HRHO.CA",
+   "as_of": "2026-03-31",
+   "session_used": "2026-03-31",
+   "has_harvest": false
+  },
+  {
+   "cell": 62,
+   "ticker": "COMI.CA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 63,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 30539,
+    "week": 30403,
+    "month": 29859
+   }
+  },
+  {
+   "cell": 64,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 30539,
+    "week": 30403,
+    "month": 29859
+   }
+  },
+  {
+   "cell": 65,
+   "ticker": "NVDA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 66,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 67,
+   "ticker": "HRHO.CA",
+   "as_of": "2026-06-30",
+   "session_used": "2026-06-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 68,
+   "ticker": "COMI.CA",
+   "as_of": "2026-09-30",
+   "session_used": "2026-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 69,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-09-30",
+   "session_used": "2026-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 32783,
+    "week": 32647,
+    "month": 32103
+   }
+  },
+  {
+   "cell": 70,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-09-30",
+   "session_used": "2026-09-30",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 32783,
+    "week": 32647,
+    "month": 32103
+   }
+  },
+  {
+   "cell": 71,
+   "ticker": "NVDA",
+   "as_of": "2026-09-30",
+   "session_used": "2026-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 72,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-09-30",
+   "session_used": "2026-09-30",
+   "has_harvest": false
+  },
+  {
+   "cell": 73,
+   "ticker": "COMI.CA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": false
+  },
+  {
+   "cell": 74,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 31627,
+    "week": 31491,
+    "month": 30947
+   }
+  },
+  {
+   "cell": 75,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 31627,
+    "week": 31491,
+    "month": 30947
+   }
+  },
+  {
+   "cell": 76,
+   "ticker": "NVDA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": false
+  },
+  {
+   "cell": 77,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": false
+  },
+  {
+   "cell": 78,
+   "ticker": "HRHO.CA",
+   "as_of": "2026-08-14",
+   "session_used": "2026-08-13",
+   "has_harvest": false
+  },
+  {
+   "cell": 79,
+   "ticker": "COMI.CA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": false
+  },
+  {
+   "cell": 80,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 29417,
+    "week": 29281,
+    "month": 28737
+   }
+  },
+  {
+   "cell": 81,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 29417,
+    "week": 29281,
+    "month": 28737
+   }
+  },
+  {
+   "cell": 82,
+   "ticker": "NVDA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": false
+  },
+  {
+   "cell": 83,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": false
+  },
+  {
+   "cell": 84,
+   "ticker": "HRHO.CA",
+   "as_of": "2026-05-15",
+   "session_used": "2026-05-14",
+   "has_harvest": false
+  },
+  {
+   "cell": 85,
+   "ticker": "COMI.CA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": false
+  },
+  {
+   "cell": 86,
+   "ticker": "ETEL.CA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 27207,
+    "week": 27071,
+    "month": 26532
+   }
+  },
+  {
+   "cell": 87,
+   "ticker": "TMGH.CA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": true,
+   "feature_defined": {
+    "d5": true,
+    "d21": true,
+    "r21": true,
+    "regime": true,
+    "since_dec": true,
+    "cpi": true,
+    "cpi_chg": true
+   },
+   "usable_vector": true,
+   "train_rows": {
+    "day": 27207,
+    "week": 27071,
+    "month": 26532
+   }
+  },
+  {
+   "cell": 88,
+   "ticker": "NVDA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": false
+  },
+  {
+   "cell": 89,
+   "ticker": "SWDY.CA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": false
+  },
+  {
+   "cell": 90,
+   "ticker": "HRHO.CA",
+   "as_of": "2026-02-13",
+   "session_used": "2026-02-12",
+   "has_harvest": false
+  }
+ ]
+}

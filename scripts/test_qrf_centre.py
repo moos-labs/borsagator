@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Tests for scripts/qrf_centre.py (INS-IMPROVE-176). Standalone, stdlib
+only, fixed synthetic inputs (no repo data, no returns)."""
+import json
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import qrf_centre as Q  # noqa: E402
+
+CHECKS = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    CHECKS["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL %s %s" % (name, detail))
+
+
+def step_data():
+    X, y = [], []
+    for i in range(120):
+        x = float(i % 10)
+        X.append([x, float(i % 3)])
+        y.append((0.0 if x < 5 else 10.0) + (i % 4) * 0.01)
+    return X, y
+
+
+def test_qrf():
+    X, y = step_data()
+    a = Q.QRF(n_trees=20, mtry=2).fit(X, y)
+    b = Q.QRF(n_trees=20, mtry=2).fit(X, y)
+    check("same seed, same median", a.quantile([2.0, 0.0], 0.5) == b.quantile([2.0, 0.0], 0.5))
+    check("same seed, same weights", a.weights([8.0, 1.0]) == b.weights([8.0, 1.0]))
+    check("low side median near 0", abs(a.quantile([2.0, 0.0], 0.5)) < 0.1,
+          a.quantile([2.0, 0.0], 0.5))
+    check("high side median near 10", abs(a.quantile([8.0, 1.0], 0.5) - 10.0) < 0.1)
+    q = [a.quantile([8.0, 1.0], p) for p in (0.1, 0.5, 0.9)]
+    check("quantiles ordered", q[0] <= q[1] <= q[2])
+    w = a.weights([2.0, 0.0])
+    check("weights sum to 1", abs(sum(w.values()) - 1.0) < 1e-9, sum(w.values()))
+    c = Q.QRF(n_trees=20, mtry=2, seed=1).fit(X, y)
+    check("default seed constant", Q.SEED == 20261125 and a.seed == 20261125)
+    check("other seed builds a different forest", c.weights([8.0, 1.0]) != a.weights([8.0, 1.0]))
+    try:
+        Q.QRF(n_trees=2).fit([[1.0]], [float("nan")])
+        check("non-finite target rejected", False)
+    except ValueError:
+        check("non-finite target rejected", True)
+    check("centre_prediction is the median",
+          Q.centre_prediction(X, y, [2.0, 0.0], n_trees=20) < 1.0)
+
+
+def test_walk_forward():
+    pos = list(range(0, 130))
+    for h, ok_last in ((1, 99), (5, 95), (21, 79)):
+        el = Q.eligible_training(pos, 100, h)
+        check("h=%d last eligible start" % h, max(el) == ok_last, max(el))
+        check("h=%d window ends by cutoff" % h, all(s + h <= 100 for s in el))
+    check("start 96 excluded at h=5", 96 not in Q.eligible_training(pos, 100, 5))
+    check("start 95 included at h=5", 95 in Q.eligible_training(pos, 100, 5))
+
+
+def test_features():
+    sessions = Q.make_sessions("2021-12-01", "2023-06-30")
+    check("sessions are Sun-Thu", all(__import__("datetime").date.fromisoformat(s).weekday() in (6, 0, 1, 2, 3) for s in sessions))
+    i = sessions.index("2023-06-15")
+    counts = {sessions[i]: 2, sessions[i - 1]: 1, sessions[i - 30]: 4}
+    dec = [{"published_date": "2023-03-30", "change_bps": 200.0, "source_url": "u", "source_name": "n"},
+           {"published_date": "2023-06-14", "change_bps": -100.0, "source_url": "u", "source_name": "n"}]
+    cpi = [{"value": v, "observed": o, "published": p} for v, o, p in (
+        (30.0, "2023-01", "2023-02-10"), (31.0, "2023-02", "2023-03-10"),
+        (32.0, "2023-03", "2023-04-10"), (33.0, "2023-04", "2023-05-10"),
+        (99.0, "2023-05", "2023-06-15"))]
+    f = Q.build_features(counts, sessions, i, dec, cpi)
+    check("d5 counts last 5 sessions incl cutoff", f["d5"] == 3, f["d5"])
+    check("d21 excludes item 30 sessions back", f["d21"] == 3, f["d21"])
+    check("regime easing from the next session after 14 Jun", f["regime"] == Q.REGIMES["easing"], f["regime"])
+    check("since_dec counts sessions since 2023-06-14", f["since_dec"] == 1, f["since_dec"])
+    check("cpi published on as_of is usable, latest point in time", f["cpi"] == 99.0, f["cpi"])
+    check("cpi change vs 3 releases earlier", f["cpi_chg"] == 99.0 - 31.0, f["cpi_chg"])
+    j = sessions.index("2023-06-14")
+    g = Q.build_features(counts, sessions, j, dec, cpi)
+    check("decision day itself still previous regime", g["regime"] == Q.REGIMES["tightening"], g["regime"])
+    check("cpi published after as_of excluded", g["cpi"] == 33.0, g["cpi"])
+    check("r21 is None before 250 sessions of history",
+          Q.build_features(counts, sessions, 100, dec, cpi)["r21"] is None)
+    check("r21 defined at 2023-06-15 with history and nonzero mean", f["r21"] is not None)
+    k = len(sessions) - 1
+    per = {s: 1 for s in sessions[k - 250:k + 1]}
+    h = Q.build_features(per, sessions, k, dec, cpi)
+    check("r21 = d21 / own 250-session mean x21", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    check("r21 None when 250-back is before data start",
+          Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
+    check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])
+
+
+def test_vector():
+    f = {"d5": 1, "d21": 2, "r21": 1.5, "regime": 2, "since_dec": 3, "cpi": None, "cpi_chg": None}
+    v = Q.to_vector(f)
+    check("missing cpi is the MISSING level", v[5] == Q.MISSING and v[6] == Q.MISSING)
+    f2 = dict(f, r21=None)
+    check("undefined r21 makes the row unusable", Q.to_vector(f2) is None)
+    check("regime None unusable", Q.to_vector(dict(f, regime=None)) is None)
+
+
+def test_cells():
+    with tempfile.TemporaryDirectory() as d:
+        def cell(n, rows, raw=None):
+            with open(os.path.join(d, "cell%d_score_v2.json" % n), "w") as fh:
+                fh.write(raw if raw is not None else json.dumps({"forecasts_detail": rows}))
+        row = lambda t, a, h: {"ticker": t, "as_of": a, "horizon": h}
+        cell(1, [row("ETEL.CA", "2023-12-29", "day"), row("ETEL.CA", "2023-12-29", "week")])
+        cell(90, [row("COMI.CA", "2024-03-31", "day")])
+        cell(91, None, raw="{not json")
+        cell(102, None, raw="{not json")
+        keys = Q.cell_keys(d)
+        check("cells 1 and 90 read, one row per ticker/as_of", keys == [
+            (1, "ETEL.CA", "2023-12-29"), (90, "COMI.CA", "2024-03-31")], keys)
+        check("cell 91+ never opened (invalid JSON does not raise)", True)
+        dec = [{"published_date": "2022-03-21", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+        counts = {"ETEL.CA": {"2023-06-01": 1, "2023-12-28": 1}}
+        rows = Q.coverage(d, counts, dec, [])
+        r0 = rows[0]
+        check("Friday as_of uses prior Thursday session", r0["session_used"] == "2023-12-28", r0)
+        check("harvest ticker has a usable vector", r0["usable_vector"] is True, r0)
+        check("cpi absent is reported, not filled", r0["feature_defined"]["cpi"] is False)
+        check("ticker without a harvest file listed as such", rows[1]["has_harvest"] is False)
+        check("no train rows computed without harvest", "train_rows" not in rows[1])
+        check("train rows grow with horizon shorter", r0["train_rows"]["day"] > r0["train_rows"]["month"], r0["train_rows"])
+
+
+def main():
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
+        fn()
+    print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
+    sys.exit(1 if CHECKS["fail"] else 0)
+
+
+if __name__ == "__main__":
+    main()
