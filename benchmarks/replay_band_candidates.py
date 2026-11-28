@@ -307,6 +307,11 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        if not scored:
+            # Rejected by score_capture: its reasons are already in gaps,
+            # so the OHLC check must not add a second exclusion for the
+            # same capture (958q). Its held notices are not released.
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))

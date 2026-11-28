@@ -190,6 +190,13 @@ def test_build_rows_gaps_and_repairs():
         check("score_capture rejection reasons reach the gap list", gaps.count("cap-rejected: manifest ticker/cutoff differs from cell path") == 2, str(gaps))
         check("a repaired capture that is then rejected leaves no repair notice (958p)", reps == [], str(reps))
         check("repair is not among the exclusions", not any("rebuilt to 21" in g for g in gaps))
+        check("a no-rows capture with missing OHLC gets exactly one exclusion (958q)",
+              len(gaps) == 2 and not any("no usable pre-cutoff" in g for g in gaps), str(gaps))
+        R.read_ohlc = lambda cap, d: []
+        R.sigmas = lambda ohlc: {"s60": None}
+        one_rows, one_gaps = R.build_rows(["/x/cell60/2026-01-01/AAA.CA"], None, [], [])
+        check("one capture, empty score result, no OHLC: exactly one exclusion line",
+              one_gaps == ["cap-rejected: manifest ticker/cutoff differs from cell path"] and one_rows == [], str(one_gaps))
         # scored capture (rows returned): its lines are info, not exclusions
         R.sigmas = lambda ohlc: {"s60": 0.01}   # retained: OHLC passes (958p: notices follow retention)
         R.bs.score_capture = lambda staged: ([{"entrant": "other"}], ["note: per-entrant skip"])
