@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_qrf_centre_91plus.py on fixed synthetic inputs
+(no real prices, captures or harvest)."""
+import contextlib
+import datetime as dt
+import io
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_qrf_centre_91plus as S  # noqa: E402
+import qrf_centre as Q  # noqa: E402
+
+PASSED = FAILED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+    else:
+        FAILED += 1
+        print("FAIL: %s %s" % (name, detail))
+
+
+def bar_dates(first="2021-12-01", n=700):
+    d = dt.date.fromisoformat(first)
+    out = []
+    while len(out) < n:
+        if d.weekday() in (6, 0, 1, 2, 3):
+            out.append(d.isoformat())
+        d += dt.timedelta(days=1)
+    return out
+
+
+DEC = [{"published_date": "2022-03-21", "change_bps": 100, "source_url": "u", "source_name": "n"},
+       {"published_date": "2023-05-18", "change_bps": -50, "source_url": "u", "source_name": "n"}]
+CPI = [{"value": 10.0 + i, "observed": "2022-%02d-01" % (i + 1), "published": "2022-%02d-10" % (i + 1)} for i in range(8)]
+
+
+def write_store(d, tickers, dates):
+    for t in tickers:
+        with open(os.path.join(d, t.replace(".", "_") + ".csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose\n")
+            for i, x in enumerate(dates):
+                p = 10.0 + 0.01 * i + (0.5 if i % 7 == 0 else 0.0)
+                f.write("%s,%f,%f,%f,100,%f\n" % (x, p + 1, p - 1, p, p))
+
+
+def test_dense_equals_build_features():
+    dates = bar_dates()
+    cb = {dates[i]: (i % 3) for i in range(0, 700, 4)}
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    ok = True
+    for i in (0, 4, 20, 250, 251, 300, 520, 699):
+        ref = Q.build_features(cb, dates, i, DEC, CPI)
+        if dense[i] != ref:
+            ok = False
+            print(i, dense[i], ref)
+    check("dense features equal qrf_centre.build_features at sampled indices", ok)
+    check("r21 undefined before 250 sessions of history, defined after",
+          dense[100]["r21"] is None and dense[400]["r21"] is not None)
+
+
+def test_counts_roll():
+    dates = ["2022-01-02", "2022-01-04", "2022-01-05"]
+    out = S.counts_by_bar({"2022-01-02": 1, "2022-01-03": 2, "2022-01-06": 5}, dates)
+    check("a session date with no bar rolls to the next bar", out == {"2022-01-02": 1, "2022-01-04": 2})
+
+
+def test_pool_walk_forward_and_scored_rows():
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items, "BBB.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA", "BBB.CA", "NVDA"], dates)
+        pool, info = S.training_pool(d, counts, DEC, CPI)
+        check("pool has rows for every horizon", all(pool[h] for h in S.SESSIONS))
+        check("a bar without enough bars ahead gets no target", max(m for m, _, _ in pool["month"]) <= dates[-1])
+        # target is the adjclose move over h bars
+        m0, v0, y0 = min(pool["day"], key=lambda r: r[0])
+        i = dates.index(m0)
+        p = lambda k: 10.0 + 0.01 * k + (0.5 if k % 7 == 0 else 0.0)
+        check("target = adjclose move over h bars", abs(y0 - (p(i) / p(i - 1) - 1) * 100) < 1e-9, str((y0, i)))
+        cut = dates[500]
+        n_le = sum(1 for m, _, _ in pool["week"] if m <= cut)
+        n_lt = sum(1 for m, _, _ in pool["week"] if m < cut)
+        check("a row maturing exactly on the cutoff is eligible", n_le == n_lt + 2, str((n_le, n_lt)))
+        rows = [{"ticker": "AAA.CA", "as_of": dates[500], "horizon": "day", "real": 1.0, "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0},
+                {"ticker": "NVDA", "as_of": dates[500], "horizon": "day", "real": 1.0, "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0},
+                {"ticker": "AAA.CA", "as_of": dates[100], "horizon": "week", "real": 1.0, "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0},
+                {"ticker": "AAA.CA", "as_of": dates[500], "horizon": "week", "real": 1.0, "naive_half": 2.0, "v2_sigma": 0, "mult": 1.0}]
+        orig = S.Q.QRF
+        class Tiny(orig):
+            def __init__(self, n_trees=100, **kw):
+                super().__init__(n_trees=5, **kw)
+        S.Q.QRF = Tiny
+        try:
+            cache = {}
+            pairs, dropped, fit = S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+        finally:
+            S.Q.QRF = orig
+        check("one scored row", len(pairs) == 1 and pairs[0]["ticker"] == "AAA.CA", str(pairs))
+        check("NVDA dropped and listed with its reason", any("NVDA" in x and "no disclosure file" in x for x in dropped), str(dropped))
+        check("undefined-feature row dropped and listed", any("feature undefined" in x and "r21" in x for x in dropped), str(dropped))
+        check("zero v2_sigma row dropped and listed", any("missing or zero v2_sigma" in x for x in dropped), str(dropped))
+        check("three rows dropped", len(dropped) == 3, str(dropped))
+        p = pairs[0]
+        half = S.R.half_pct(0.01, "day", S.ens_mod.V2_BAND_K["day"], 1.0)
+        check("half-width is frozen v2's", abs(p["half"] - half) < 1e-12)
+        check("QRF IS uses the shifted band", abs(p["is_ch"] - S.bs.winkler_is(1.0, p["centre"] - half, p["centre"] + half)) < 1e-12)
+        check("v2 IS uses centre 0", abs(p["is_v2"] - S.bs.winkler_is(1.0, -half, half)) < 1e-12)
+        # resume: a second call with the cache must not refit and must return the same centre
+        calls = []
+        class Count(orig):
+            def __init__(self, n_trees=100, **kw):
+                calls.append(1)
+                super().__init__(n_trees=5, **kw)
+        S.Q.QRF = Count
+        try:
+            pairs2, _, _ = S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+        finally:
+            S.Q.QRF = orig
+        check("cached predictions are reused without a refit", not calls and pairs2[0]["centre"] == p["centre"], str(calls))
+        # fixed centre 0.7 so band shift and coverage use a known centre
+        seen_q = []
+        class Fixed:
+            def __init__(self, **kw):
+                pass
+            def fit(self, X, y):
+                return self
+            def quantile(self, x, q):
+                seen_q.append(q)
+                return 0.7
+        k = S.ens_mod.V2_BAND_K["day"]
+        row = {"ticker": "AAA.CA", "as_of": dates[500], "horizon": "day", "real": 3.0, "naive_half": 2.0,
+               "v2_sigma": 2.7 / (k * 100.0), "mult": 1.0}
+        S.Q.QRF = Fixed
+        try:
+            fp, _, _ = S.centres([row], pool, d, counts, DEC, CPI, cache={})
+        finally:
+            S.Q.QRF = orig
+        f = fp[0]
+        check("centre is the model's predicted median", f["centre"] == 0.7 and seen_q == [0.5], str(seen_q))
+        check("QRF band is centre +- v2 half", abs(f["is_ch"] - S.bs.winkler_is(3.0, 0.7 - 2.7, 0.7 + 2.7)) < 1e-9 and f["is_ch"] != f["is_v2"], str(f))
+        check("coverage: v2 misses 3.0 with half 2.7, QRF centre 0.7 covers it", f["in_v2"] is False and f["in_ch"] is True, str(f))
+        exact = sum(1 for m, _, _ in pool["day"] if m <= dates[500])
+        check("fit uses exactly the rows maturing on or before the cutoff", fit["%s day" % dates[500]] == exact and 0 < exact < len(pool["day"]), str((fit, exact)))
+        check("training count recorded per cutoff and horizon", fit["%s day" % dates[500]] > 0 and "%s week" % dates[100] not in fit)
+
+
+def test_boot_and_refusals():
+    pairs = []
+    for a, base in (("2025-08-15", 1.0), ("2025-11-14", 2.0)):
+        for j in range(4):
+            pairs.append({"ticker": "T%d" % j, "as_of": a, "horizon": "day", "is_naive": 4.0 + base, "is_v2": 2.0 + base,
+                          "is_ch": 1.5 + base, "in_v2": True, "in_ch": j % 2 == 0})
+    res = S.evaluate(pairs, 200, 7)
+    c = res["day"]
+    check("counts: 8 rows, 2 clusters, 4 tickers", (c["n"], c["cutoffs"], c["tickers"]) == (8, 2, 4), str(c))
+    check("point RangeSkill values", abs(c["rs_qrf"] - (1 - 24.0 / 44.0)) < 1e-12 and abs(c["rs_v2"] - (1 - 28.0 / 44.0)) < 1e-12, str(c))
+    check("coverage point values", abs(c["cov_qrf"] - 0.5) < 1e-12 and c["cov_v2"] == 1.0, str(c))
+    check("empty horizons report n=0 and no statistic", res["week"]["n"] == 0 and res["week"]["rs_qrf"] is None)
+    for argv, name in (([ "--min-cell", "90"], "cell 90"), (["--max-cell", "103"], "cell 103"), (["--reps", "100"], "reps"), (["--seed", "1"], "seed")):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = S.main(["--captures", "/x", "--store", "/x", "--harvest", "/x", "--decisions", "/x", "--cpi", "/x"] + argv)
+        check("refuses %s" % name, rc == 2 and "refusing" in buf.getvalue())
+
+
+def main():
+    test_dense_equals_build_features()
+    test_counts_roll()
+    test_pool_walk_forward_and_scored_rows()
+    test_boot_and_refusals()
+    print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
