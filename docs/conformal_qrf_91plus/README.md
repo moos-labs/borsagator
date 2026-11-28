@@ -9,7 +9,7 @@ Both scored once on the 179 row set (30 rows, NVDA dropped) vs frozen v2.
 Design choices that are mine (not specified):
 - History = rows of cells <= 90 only. No cell 91-102 row feeds q or alpha.
 - Each history row's centre is the QRF median fitted at that row's own cutoff (training rows with maturity <= that cutoff, 100 trees, seed 20261125): walk-forward, not in-sample. 51 (cutoff, horizon) fits in total.
-- 85 exclusions, all listed: 40 captures with a rebuilt 21-session realised window (R.build_rows gaps) and 45 NVDA history rows (no disclosure file, no EDGAR route per Moos).
-- Reference arm (r) is an addition for context, not requested.
+- 45 exclusions, all listed (rows or captures actually removed): the 45 NVDA history rows (no disclosure file, no EDGAR route per Moos). 40 captures had their realised window rebuilt to 21 sessions (R.build_rows notes, type R.RebuildNote); they stay in the history and in the calibration, are listed separately under REBUILT CAPTURES, and are not exclusions (986a G1).
+- Reference arm (r) is an addition for context, not requested. It calibrates on the same 222 centred history rows as arm (a) (986a G6; before the fix it also used the 45 history rows with no QRF centre). Its numbers in the .txt/.json changed accordingly; arm (a) and the frozen v2 comparison are unchanged (regenerated after the cache-identity fix, arm (a) identical to the earlier output).
 
 Caveat: 2 cutoff clusters (< 10), so cutoff-clustered CIs are coarse. 10 rows per horizon. No verdict word, no keep rule.
