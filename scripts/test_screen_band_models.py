@@ -232,11 +232,91 @@ def test_holm_in_output():
               == {"post"})
 
 
+def write_noopen_csv(path, start_ord, n, flat=False):
+    import datetime as dt
+    d0 = dt.date.fromordinal(start_ord)
+    lines = ["date,high,low,close,volume,adjclose"]
+    for i in range(n):
+        d = d0 + dt.timedelta(days=i)
+        c = 100.0 if flat else 100 + (i % 7) - (i % 3) * 0.5
+        h, lo = (c, c) if flat else (c + 1.5, c - 1.5)
+        lines.append("%s,%.2f,%.2f,%.2f,1000,%.2f" % (d.isoformat(), h, lo, c, c))
+    open(path, "w").write("\n".join(lines))
+
+
+def test_missing_open_manifest_dropout():
+    import contextlib
+    import datetime as dt
+    import io
+    import json
+    with tempfile.TemporaryDirectory() as d:
+        a = os.path.join(d, "AAA.csv")
+        b = os.path.join(d, "FLAT.csv")
+        c = os.path.join(d, "SHORT.csv")
+        o = os.path.join(d, "WITHOPEN.csv")
+        write_noopen_csv(a, dt.date(2019, 1, 1).toordinal(), 1800)
+        write_noopen_csv(b, dt.date(2021, 9, 20).toordinal(), 900, flat=True)
+        write_noopen_csv(c, dt.date(2023, 6, 1).toordinal(), 100)
+        write_csv(o, dt.date(2019, 1, 1).toordinal(), 1800)
+        check("csv_has_open detects the column", S.csv_has_open(o)
+              and not S.csv_has_open(a))
+        check("no Open column and no synth_open gives no bars",
+              S.read_history_csv(a) == [])
+        bars = S.read_history_csv(a, synth_open=True)
+        check("synth_open keeps the bars with o = close placeholder",
+              len(bars) > 0 and all(x[1] == x[4] for x in bars))
+        check("a file with an Open column ignores synth_open",
+              S.read_history_csv(o, synth_open=True) == S.read_history_csv(o))
+        check("gk60 dropped when an Open column is missing, family size follows",
+              "gk60" not in S.models_for(True) and S.models_for(False) == S.MODELS
+              and S.family_size(S.models_for(True)) == 24
+              and S.family_size(S.models_for(False)) == 30)
+        by = S.load(d, [], synth_open=True)
+        rows = {r["ticker"]: r for r in S.dropout_table(d, by)}
+        check("short history reason", "fewer than 121 bars" in (rows["SHORT"]["reason"] or ""),
+              str(rows["SHORT"]))
+        check("flat series has windows but none scored",
+              rows["FLAT"]["scored_day_pairs"] == {"pre": 0, "post": 0}
+              and "zero 60-session sigma" in (rows["FLAT"]["reason"] or ""), str(rows["FLAT"]))
+        check("post-break-only history has no pre window", rows["FLAT"]["pairs"]["day"]["pre"] == 0
+              and "no pre-regime window" in rows["FLAT"]["reason"])
+        check("a long history is in both regimes with no reason",
+              rows["AAA"]["reason"] is None and rows["AAA"]["pairs"]["day"]["pre"] > 0
+              and rows["AAA"]["pairs"]["day"]["post"] > 0)
+        # manifest
+        man = os.path.join(d, "m.sha256")
+        with open(man, "w") as f:
+            for fn in S.history_files(d):
+                f.write("%s  %s\n" % (S.sha256_file(os.path.join(d, fn)), fn))
+        check("manifest matches", S.verify_manifest(d, man) == [])
+        with open(a, "a") as f:
+            f.write("\n")
+        bad = S.verify_manifest(d, man)
+        check("a changed file is reported", bad == ["sha256 differs for AAA.csv"], str(bad))
+        write_csv(os.path.join(d, "EXTRA.csv"), dt.date(2019, 1, 1).toordinal(), 10)
+        check("an extra CSV is reported", "file not in manifest: EXTRA.csv" in S.verify_manifest(d, man))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = S.main(["--history", d, "--manifest", man, "--reps", "5"])
+        check("main refuses on a manifest mismatch", rc == 2 and "refusing" in out.getvalue())
+    with tempfile.TemporaryDirectory() as d:
+        write_noopen_csv(os.path.join(d, "AAA.csv"), dt.date(2019, 1, 1).toordinal(), 1800)
+        out, js = io.StringIO(), os.path.join(d, "o.json")
+        with contextlib.redirect_stdout(out):
+            rc = S.main(["--history", d, "--reps", "30", "--json", js])
+        data = json.load(open(js))
+        txt = out.getvalue()
+        check("run without Open: gk60 absent, family size 24, dropout table printed",
+              rc == 0 and "gk60" not in data["models"] and data["holm"]["family_size"] == 24
+              and "HISTORY FILES: 1 read" in txt and "gk60 dropped" in txt
+              and not any(r["model"] == "gk60" for r in data["holm"]["readings"]), txt[:300])
+
+
 def main():
     for fn in (test_constants, test_exclusion_rule, test_regime_split,
                test_models_differ_and_v2_column, test_refusal_and_json,
                test_holm_family_and_adjust, test_reading_p,
-               test_holm_in_output):
+               test_holm_in_output, test_missing_open_manifest_dropout):
         fn()
     print("test_screen_band_models: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

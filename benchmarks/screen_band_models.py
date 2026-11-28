@@ -55,6 +55,7 @@ Usage:
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -82,15 +83,43 @@ FAMILY_SIZE = len(MODELS) * len(HORIZONS) * len(REGIMES)   # 30
 _f = lambda v: "n/a" if v is None else "%.3f" % v  # noqa: E731
 
 
-def read_history_csv(path):
-    """[(date, o, h, l, c)] with date <= SCREEN_END, oldest first."""
+def csv_has_open(path):
+    """True when the CSV header has an Open column."""
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            names = csv.DictReader(f).fieldnames or []
+    except OSError:
+        return False
+    return any(n.strip().lower() == "open" for n in names)
+
+
+def read_history_csv(path, synth_open=False):
+    """[(date, o, h, l, c)] with date <= SCREEN_END, oldest first.
+    A file without an Open column gives no bars unless synth_open is
+    True; then o is set to the close as an inert placeholder that only
+    estimators which never read the open may use (gk60 reads it and is
+    dropped from the run, see models_for)."""
     out = []
     try:
         with open(path, newline="", encoding="utf-8") as f:
-            for r in csv.DictReader(f):
+            rd = csv.DictReader(f)
+            has_open = any(n.strip().lower() == "open"
+                           for n in (rd.fieldnames or []))
+            for r in rd:
                 d = str(r.get("Date") or r.get("date") or "")[:10]
-                v = [A.fnum(r.get(k)) for k in
-                     ("Open", "High", "Low", "Close")]
+                if has_open:
+                    v = [A.fnum(r.get(k)) for k in
+                         ("Open", "High", "Low", "Close")]
+                elif synth_open:
+                    h = A.fnum(r.get("High") if r.get("High") is not None
+                               else r.get("high"))
+                    lo = A.fnum(r.get("Low") if r.get("Low") is not None
+                                else r.get("low"))
+                    c = A.fnum(r.get("Close") if r.get("Close") is not None
+                               else r.get("close"))
+                    v = [c, h, lo, c]
+                else:
+                    v = [None] * 4
                 if d and d <= SCREEN_END and all(x and x > 0 for x in v):
                     out.append((d,) + tuple(v))
     except OSError:
@@ -120,13 +149,143 @@ def read_capture_history(cap):
     return []
 
 
-def load(history_dir, capture_dirs):
+def history_files(history_dir):
+    return [fn for fn in sorted(os.listdir(history_dir))
+            if fn.lower().endswith(".csv")]
+
+
+def models_for(missing_open):
+    """The models a run scores. gk60 reads the open, so it is dropped
+    when any history file has no Open column; the family size follows
+    (models x horizons x regimes)."""
+    return tuple(m for m in MODELS if not (missing_open and m == "gk60"))
+
+
+def family_size(models):
+    return len(models) * len(HORIZONS) * len(REGIMES)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def verify_manifest(history_dir, manifest_path):
+    """Compare the CSVs in history_dir with a manifest of
+    '<sha256>  <filename>' lines. Returns a list of mismatch strings
+    (empty means every listed file matches and no extra CSV exists)."""
+    want = {}
+    with open(manifest_path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                digest, name = line.split(None, 1)
+                want[name.strip()] = digest
+    have = history_files(history_dir)
+    bad = []
+    for name in sorted(want):
+        p = os.path.join(history_dir, name)
+        if not os.path.exists(p):
+            bad.append("missing file %s" % name)
+        elif sha256_file(p) != want[name]:
+            bad.append("sha256 differs for %s" % name)
+    bad.extend("file not in manifest: %s" % n for n in have
+               if n not in want)
+    return bad
+
+
+def window_counts(bars, step=STEP, min_hist=MIN_HIST):
+    """{horizon: {"pre": n, "post": n, "straddle": n}} pair counts for a
+    bar list, with no sigma work (the same loop as screen_pairs)."""
+    out = {}
+    for h in HORIZONS:
+        n = R.SESSIONS[h]
+        c = {"pre": 0, "post": 0, "straddle": 0}
+        i = min_hist
+        while i + n <= len(bars):
+            rg = regime_of(bars, i, n)
+            c[rg or "straddle"] += 1
+            i += step
+        out[h] = c
+    return out
+
+
+def scored_day_counts(bars, step=STEP, min_hist=MIN_HIST):
+    """{"pre": n, "post": n}: day-horizon windows that screen_pairs would
+    score, i.e. with a nonzero 60-session sigma (flat prices give zero)."""
+    c = {"pre": 0, "post": 0}
+    i = min_hist
+    while i + 1 <= len(bars):
+        rg = regime_of(bars, i, 1)
+        if rg and R.sigmas([b[1:] for b in bars[:i]]).get("s60"):
+            c[rg] += 1
+        i += step
+    return c
+
+
+def dropout_reason(n_bars, counts, scored=None):
+    """Why a ticker contributes nothing to a regime, or None."""
+    if n_bars < MIN_HIST + 1:
+        return "fewer than %d bars up to %s" % (MIN_HIST + 1, SCREEN_END)
+    why = []
+    for rg in REGIMES:
+        if all(counts[h][rg] == 0 for h in HORIZONS):
+            why.append("no %s-regime window (history too short or "
+                       "entirely on the other side of %s)"
+                       % (rg, BREAK_DATE))
+        elif scored is not None and scored[rg] == 0:
+            why.append("%s-regime windows exist but every one has a zero "
+                       "60-session sigma (flat prices), so none is scored"
+                       % rg)
+    return "; ".join(why) or None
+
+
+def dropout_table(history_dir, by_t):
+    """One row per history CSV: raw data rows, bars used (<= SCREEN_END,
+    valid), first and last bar date used, day pairs per regime, and the
+    reason a regime is empty."""
+    rows = []
+    for fn in history_files(history_dir):
+        t = os.path.splitext(fn)[0].upper()
+        with open(os.path.join(history_dir, fn), newline="",
+                  encoding="utf-8") as f:
+            raw = sum(1 for _ in csv.DictReader(f))
+        bars = by_t.get(t, [])
+        wc = window_counts(bars)
+        sc = scored_day_counts(bars)
+        rows.append({"file": fn, "ticker": t, "raw_rows": raw,
+                     "bars_used": len(bars),
+                     "first": bars[0][0] if bars else None,
+                     "last": bars[-1][0] if bars else None,
+                     "pairs": wc, "scored_day_pairs": sc,
+                     "reason": dropout_reason(len(bars), wc, sc)})
+    return rows
+
+
+def render_dropout(rows):
+    L = ["", "HISTORY FILES: %d read; bars used = valid bars dated <= %s"
+         % (len(rows), SCREEN_END),
+         "file | raw rows | bars used | first | last | day windows "
+         "pre/post | scored day windows pre/post | reason"]
+    for r in rows:
+        L.append("%s | %d | %d | %s | %s | %d/%d | %d/%d | %s" % (
+            r["file"], r["raw_rows"], r["bars_used"], r["first"],
+            r["last"], r["pairs"]["day"]["pre"], r["pairs"]["day"]["post"],
+            r["scored_day_pairs"]["pre"], r["scored_day_pairs"]["post"],
+            r["reason"] or "-"))
+    return "\n".join(L)
+
+
+def load(history_dir, capture_dirs, synth_open=False):
     by_t = {}
     if history_dir:
-        for fn in sorted(os.listdir(history_dir)):
-            if fn.lower().endswith(".csv"):
-                t = os.path.splitext(fn)[0].upper()
-                by_t[t] = read_history_csv(os.path.join(history_dir, fn))
+        for fn in history_files(history_dir):
+            t = os.path.splitext(fn)[0].upper()
+            by_t[t] = read_history_csv(os.path.join(history_dir, fn),
+                                       synth_open=synth_open)
     for cap in capture_dirs:
         if A.cell_number(cap) is None:
             continue  # unnumbered export copies are never captures
@@ -149,10 +308,12 @@ def regime_of(bars, i, n):
     return None
 
 
-def screen_pairs(by_t, step=STEP, min_hist=MIN_HIST, regime=None):
+def screen_pairs(by_t, step=STEP, min_hist=MIN_HIST, regime=None,
+                 models=None):
     """{model: [pair]}; each pair carries ch = the model band and a
     regime tag. regime = 'pre' | 'post' keeps only that regime."""
-    out = {m: [] for m in MODELS}
+    models = tuple(models) if models else MODELS
+    out = {m: [] for m in models}
     for t, bars in sorted(by_t.items()):
         bars = [b for b in bars if b[0] <= SCREEN_END]
         closes = [b[4] for b in bars]
@@ -170,7 +331,7 @@ def screen_pairs(by_t, step=STEP, min_hist=MIN_HIST, regime=None):
                 if s60:
                     v2 = R.half_pct(s60, h, ens_mod.V2_BAND_K[h])
                     nv = R.half_pct(s60, h, 1.2816)
-                    for m in MODELS:
+                    for m in models:
                         if not sig.get(m):
                             continue
                         half = R.half_pct(sig[m], h, ens_mod.V2_BAND_K[h])
@@ -208,10 +369,10 @@ def holm_adjust(pvals, m=FAMILY_SIZE):
     return out
 
 
-def holm_table(readings):
+def holm_table(readings, m=FAMILY_SIZE):
     """readings {(model, horizon, regime): p}. Rows for every reading
     with raw and Holm-adjusted p; no pass flag."""
-    adj = holm_adjust(readings)
+    adj = holm_adjust(readings, m=m)
     rows = []
     for k in sorted(readings):
         rows.append({"model": k[0], "horizon": k[1], "regime": k[2],
@@ -220,10 +381,10 @@ def holm_table(readings):
     return rows
 
 
-def render_holm(rows):
+def render_holm(rows, fam=FAMILY_SIZE):
     L = ["", "MULTIPLE TESTING: Holm-Bonferroni over the screen's %d "
          "readings (one-sided p for RangeSkill <= 0, cutoff-clustered "
-         "bootstrap); numbers only, no verdict" % FAMILY_SIZE,
+         "bootstrap); numbers only, no verdict" % fam,
          "Arm 1 (%s), the primary reading:" % PRIMARY]
     for r in rows:
         if r["primary"]:
@@ -237,7 +398,7 @@ def render(results, title=""):
     L = ["SCREEN of cheap band models on long history (windows end <= "
          "%s), frozen v2 k, descriptive, no verdict%s"
          % (SCREEN_END, title)]
-    for m in MODELS:
+    for m in results:
         L.append("")
         L.append("model %s" % m)
         for h in HORIZONS:
@@ -267,35 +428,67 @@ def main(argv=None):
                     help="evaluate one regime only (default: both, "
                     "separately)")
     ap.add_argument("--reps", type=int, default=2000)
+    ap.add_argument("--manifest", default=None,
+                    help="'<sha256>  <file>' manifest of the pinned "
+                    "history; the run is refused on any mismatch")
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     if not a.captures and not a.history:
         print("refusing: give --history or --captures")
         return 2
     caps = A.find_captures(a.captures, None) if a.captures else []
-    by_t = load(a.history, caps)
+    pinned = None
+    if a.manifest:
+        if not a.history:
+            print("refusing: --manifest needs --history")
+            return 2
+        bad = verify_manifest(a.history, a.manifest)
+        if bad:
+            print("refusing: history does not match the manifest:")
+            print("\n".join("  " + b for b in bad))
+            return 2
+        pinned = {"manifest": os.path.basename(a.manifest),
+                  "manifest_sha256": sha256_file(a.manifest)}
+        print("history verified against %s (%d files)" % (
+            os.path.basename(a.manifest), len(history_files(a.history))))
+    missing_open = bool(a.history) and any(
+        not csv_has_open(os.path.join(a.history, fn))
+        for fn in history_files(a.history))
+    models = models_for(missing_open)
+    fam = family_size(models)
+    if len(models) != len(MODELS):
+        print("gk60 dropped: it reads the open and at least one history "
+              "file has no Open column; models %s, family size %d"
+              % (",".join(models), fam))
+    by_t = load(a.history, caps, synth_open=missing_open)
+    drop = dropout_table(a.history, by_t) if a.history else []
+    if drop:
+        print(render_dropout(drop))
+        print()
     regimes = [a.regime] if a.regime else list(REGIMES)
     allres = {}
     readings = {}
     for rg in regimes:
-        pairs = screen_pairs(by_t, regime=rg)
-        allres[rg] = {m: R.evaluate(pairs[m], a.reps) for m in MODELS}
-        for m in MODELS:
+        pairs = screen_pairs(by_t, regime=rg, models=models)
+        allres[rg] = {m: R.evaluate(pairs[m], a.reps) for m in models}
+        for m in models:
             for h in HORIZONS:
                 readings[(m, h, rg)] = reading_p(
                     [p for p in pairs[m] if p["horizon"] == h], a.reps)
         print(render(allres[rg], ", regime %s (break %s)"
                      % (rg, BREAK_DATE)))
         print()
-    holm = holm_table(readings)
-    print(render_holm(holm))
+    holm = holm_table(readings, m=fam)
+    print(render_holm(holm, fam))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"screen_end": SCREEN_END, "step": STEP,
                        "min_hist": MIN_HIST, "break_date": BREAK_DATE,
                        "lookback": LOOKBACK, "descriptive": True,
-                       "models": list(MODELS), "regimes": allres,
-                       "holm": {"family_size": FAMILY_SIZE,
+                       "models": list(models), "regimes": allres,
+                       "history_pin": pinned,
+                       "history_files": drop,
+                       "holm": {"family_size": fam,
                                 "primary_model": PRIMARY,
                                 "method": "Holm-Bonferroni",
                                 "readings": holm}},
