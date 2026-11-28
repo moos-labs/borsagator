@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Per-ticker Mubasher announcement harvest (INS-IMPROVE-171). Stdlib only,
+LLM-free, resumable, descriptive (counts, no verdict).
+
+Route (as given by Moos, Slack ts 1795884018.520799, from the 2026-11-26
+data-update email's harvest_mubasher_financials.py; not independently
+documented by me):
+  base  https://english.mubasher.info/api/v1/tadawuly
+  id    GET /search/global?query={sym}&tab=ALL -> data.companies.items ->
+        the item with symbol == sym and market == "CASE" -> id
+  list  GET /companyProfiles/{cid}/announcements?size=100&page={p}
+        -> data.content (newest first), paged from 0 until isLast or empty
+  header  User-Agent only; no token; HTTPS only; 0.5 s between requests.
+The route is a parameter (--base), so a changed path needs no code edit.
+
+Store layout (--out DIR, default ann2):
+  DIR/<TICKER>.jsonl        one line per announcement, sorted by id desc:
+                            {id, headline, date "DD-Mon-YYYY HH:MM", text,
+                             attachments}; same schema disclosure_counts.py
+                            reads. Dedup by id within a ticker.
+  DIR/_state/<TICKER>.json  {cid, symbol, total_elements, pages_read,
+                             rows, since, finished_at}; a ticker with a
+                            state file for the same --since is skipped on
+                            re-run (use --force to refetch).
+Files are written to a temp name, fsynced, then renamed, so an interrupted
+run never leaves a partial JSONL under the final name. A re-run merges by id
+with an existing file.
+
+History bound: items older than --since (default 2022-01-01) are not
+stored; paging stops after the first page that contains one (the list is
+newest first; this assumption is checked and reported, see order_ok).
+
+Session-date rule: NOT applied here. The store keeps the raw Mubasher
+stamp; scripts/disclosure_counts.py owns the session rule (Mubasher time
+read as Cairo local, UNVERIFIED).
+"""
+import argparse
+import datetime as dt
+import html.parser
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.dont_write_bytecode = True
+BASE = "https://english.mubasher.info/api/v1/tadawuly"
+UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"
+ALIASES = {"FAITA": "FAIT"}          # listed under FAIT (Moos, relayed)
+MON = {m: i + 1 for i, m in enumerate(
+    "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+
+
+class Fatal(Exception):
+    """Auth/route failure: stop the run, never retry."""
+
+
+def parse_date(s):
+    """'DD-Mon-YYYY HH:MM' -> datetime, or None."""
+    try:
+        d, m, rest = s.strip().split("-", 2)
+        y, hm = rest.split(" ")
+        hh, mm = hm.split(":")
+        return dt.datetime(int(y), MON[m], int(d), int(hh), int(mm))
+    except (ValueError, KeyError, AttributeError):
+        return None
+
+
+class _Text(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts, self.links = [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("br", "p", "div", "tr", "li"):
+            self.parts.append("\n")
+        if tag == "a":
+            for k, v in attrs:
+                if k == "href" and v and v not in self.links:
+                    self.links.append(v)
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def html_to_text(raw):
+    """(text, hrefs). Whitespace collapsed per line, blank lines dropped."""
+    p = _Text()
+    p.feed(raw or "")
+    lines = [" ".join(l.split()) for l in "".join(p.parts).split("\n")]
+    return "\n".join(l for l in lines if l), p.links
+
+
+def to_row(item):
+    """API item -> store row, or None without an id."""
+    iid = item.get("id")
+    if iid is None or str(iid) == "":
+        return None
+    text, links = html_to_text(item.get("description"))
+    return {"id": str(iid), "headline": (item.get("headline") or "").strip(),
+            "date": item.get("date") or item.get("dateTime") or "",
+            "text": text, "attachments": links}
+
+
+def http_get(url, timeout=30, retries=3, sleep=time.sleep):
+    if not url.startswith("https://"):
+        raise Fatal("https required: %s" % url)
+    last = None
+    for a in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                raise Fatal("HTTP %d for %s" % (e.code, url))
+            last = e
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            last = e
+        sleep(2 ** a * 2)
+    raise OSError("giving up on %s: %s" % (url, last))
+
+
+def lookup_cid(sym, base, get):
+    q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
+    d = get("%s/search/global?%s" % (base, q))
+    items = (((d.get("data") or {}).get("companies") or {}).get("items")) or []
+    want = ALIASES.get(sym, sym)
+    hits = [i for i in items if i.get("symbol") == want
+            and i.get("market") == "CASE"]
+    return hits[0]["id"] if hits else None
+
+
+def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
+                   size=100, max_pages=400):
+    """-> (rows by id, meta). Pages newest first until isLast, an empty page,
+    or the first page holding an item older than `since`."""
+    cid = lookup_cid(sym, base, get)
+    meta = {"symbol": sym, "cid": cid, "pages_read": 0, "total_elements": None,
+            "order_ok": True, "stopped": None, "undated": 0}
+    if cid is None:
+        meta["stopped"] = "no CASE company id"
+        return {}, meta
+    rows, prev_min = {}, None
+    for p in range(max_pages):
+        d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
+                 % (base, cid, size, p)) or {}).get("data") or {}
+        content = d.get("content") or []
+        meta["pages_read"] += 1
+        meta["total_elements"] = d.get("totalElements", meta["total_elements"])
+        if not content:
+            meta["stopped"] = "empty page"
+            break
+        old_seen, stamps = False, []
+        for it in content:
+            r = to_row(it)
+            if r is None:
+                continue
+            t = parse_date(r["date"])
+            if t is None:
+                meta["undated"] += 1
+                continue
+            stamps.append(t)
+            if t < since:
+                old_seen = True
+                continue
+            rows[r["id"]] = r
+        if stamps:
+            if prev_min is not None and max(stamps) > prev_min:
+                meta["order_ok"] = False
+            prev_min = min(stamps)
+        if old_seen:
+            meta["stopped"] = "reached before --since"
+            break
+        if d.get("isLast"):
+            meta["stopped"] = "isLast"
+            break
+        sleep(pause)
+    else:
+        meta["stopped"] = "max_pages"
+    return rows, meta
+
+
+def _fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    _fsync_dir(os.path.dirname(path) or ".")
+
+
+def load_existing(path):
+    out = {}
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            for raw in f:
+                try:
+                    r = json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("id") is not None:
+                    out[str(r["id"])] = r
+    return out
+
+
+def store(out_dir, sym, new_rows, meta, since):
+    os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+    path = os.path.join(out_dir, sym + ".jsonl")
+    merged = load_existing(path)
+    merged.update(new_rows)
+    ordered = sorted(merged.values(), key=lambda r: int(r["id"])
+                     if r["id"].isdigit() else 0, reverse=True)
+    write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
+                               for r in ordered))
+    st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
+              finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
+                 json.dumps(st, indent=1))
+    return ordered, st
+
+
+def year_counts(rows):
+    c = {}
+    for r in rows:
+        t = parse_date(r["date"])
+        if t is not None:
+            c[t.year] = c.get(t.year, 0) + 1
+    return dict(sorted(c.items()))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.
+                                 RawDescriptionHelpFormatter)
+    ap.add_argument("--tickers", required=True,
+                    help="comma list, or @file with one ticker per line")
+    ap.add_argument("--out", default="ann2")
+    ap.add_argument("--since", default="2022-01-01")
+    ap.add_argument("--base", default=BASE)
+    ap.add_argument("--pause", type=float, default=0.5)
+    ap.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    if a.tickers.startswith("@"):
+        with open(a.tickers[1:], encoding="utf-8") as f:
+            syms = [l.strip().upper() for l in f if l.strip()]
+    else:
+        syms = [s.strip().upper() for s in a.tickers.split(",") if s.strip()]
+    since = dt.datetime.strptime(a.since, "%Y-%m-%d")
+    print("COUNTS\n  tickers requested %d, since %s, out %s"
+          % (len(syms), a.since, a.out))
+    t0 = time.time()
+    for sym in syms:
+        sp = os.path.join(a.out, "_state", sym + ".json")
+        if not a.force and os.path.exists(sp):
+            try:
+                if json.load(open(sp)).get("since") == a.since:
+                    print("  %s: skipped (state exists for this --since)" % sym)
+                    continue
+            except ValueError:
+                pass
+        try:
+            rows, meta = harvest_ticker(sym, a.base, since,
+                                        lambda u: http_get(u), pause=a.pause)
+        except Fatal as e:
+            print("  %s: FATAL %s; stopping" % (sym, e))
+            return 2
+        except OSError as e:
+            print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+            continue
+        if meta["cid"] is None:
+            print("  %s: no CASE company id (not stored)" % sym)
+            continue
+        ordered, st = store(a.out, sym, rows, meta, since)
+        yc = year_counts(ordered)
+        print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
+              "order_ok %s undated %d by-year %s"
+              % (sym, st["cid"], st["rows"], st["total_elements"],
+                 st["pages_read"], st["stopped"], st["order_ok"],
+                 st["undated"], yc))
+    print("  elapsed %.1f s" % (time.time() - t0))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
