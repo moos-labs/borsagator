@@ -338,6 +338,7 @@ def list_files(master_specs, start, end):
     to 14-digit timestamp prefixes in [start, end]."""
     files = []
     seen = {}   # (stream, basename) -> url: 959n F3 dedup / conflict check
+    base_stream = {}   # basename -> stream: 959r F2 cross-stream check
     for path, stream in master_specs:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -351,6 +352,13 @@ def list_files(master_specs, start, end):
                 ts = base.split(".")[0]
                 if ts.isdigit() and len(ts) == 14 and start <= ts <= end:
                     key = (stream, base)
+                    # 959r F2: done.txt/absent.txt are keyed by basename
+                    # only, so one basename in two streams would share a
+                    # checkpoint key. Refuse before scheduling anything.
+                    if base_stream.setdefault(base, stream) != stream:
+                        sys.exit(f"master listing assigns {base} to more "
+                                 f"than one stream ({base_stream[base]}, "
+                                 f"{stream}); refusing")
                     # 959p F9: compare EFFECTIVE urls, after the same
                     # http-to-https normalisation fetch() applies.
                     eff = ("https" + url[len("http"):]
@@ -389,23 +397,25 @@ def reconcile_orphan_rows(path, done_names):
     Unparseable lines are kept. Returns the number of rows dropped."""
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         return 0
-    def _is_orphan(line):
+    def _is_orphan(raw):
+        # 959r F3: records are read as bytes and decoded per record, so an
+        # undecodable line is an unparseable line (kept), not an abort.
         try:
-            nm = json.loads(line).get("file")
-        except (ValueError, AttributeError):
+            nm = json.loads(raw.decode("utf-8")).get("file")
+        except (ValueError, AttributeError):   # UnicodeDecodeError is a ValueError
             nm = None
         return nm is not None and nm not in done_names
 
     # Pass 1: count orphans without retaining any line (bounded memory).
     dropped = 0
-    with open(path, encoding="utf-8") as f:
+    with open(path, "rb") as f:
         for line in f:
             if _is_orphan(line):
                 dropped += 1
     if dropped:
         # Pass 2: stream the surviving rows to the temp file.
         tmp = path + ".tmp"
-        with open(path, encoding="utf-8") as f, open(tmp, "w", encoding="utf-8") as out:
+        with open(path, "rb") as f, open(tmp, "wb") as out:
             for line in f:
                 if not _is_orphan(line):
                     out.write(line)

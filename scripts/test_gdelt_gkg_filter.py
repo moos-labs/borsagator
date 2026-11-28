@@ -1151,6 +1151,56 @@ def test_959n_filter_f1_f2_f3():
         check("959n F3: out-of-window entries are ignored", files == [], str(files))
 
 
+def test_959r_filter_f2_f3():
+    base = "https://data.gdeltproject.org/gdeltv2/"
+    # F2: one basename in two streams is refused before scheduling.
+    with tempfile.TemporaryDirectory() as d:
+        a, b = os.path.join(d, "a.txt"), os.path.join(d, "b.txt")
+        with open(a, "w") as f:
+            f.write("1 m %s20240515090000.gkg.csv.zip\n" % base)
+        with open(b, "w") as f:
+            f.write("1 m %sother/20240515090000.gkg.csv.zip\n" % base)
+        try:
+            G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
+            msg = None
+        except SystemExit as e:
+            msg = str(e)
+        check("959r F2: same basename in two streams refused", msg is not None and "more than one stream" in msg, str(msg))
+        # same URL in two streams is also the same basename: refused
+        with open(b, "w") as f:
+            f.write("1 m %s20240515090000.gkg.csv.zip\n" % base)
+        try:
+            G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
+            msg2 = None
+        except SystemExit as e:
+            msg2 = str(e)
+        check("959r F2: even an identical URL under two streams is refused", msg2 is not None, str(msg2))
+        # equivalent http/https duplicate inside ONE stream still dedups
+        with open(b, "w") as f:
+            f.write("1 m http://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip\n")
+        files = G.list_files([(a, "english"), (b, "english")], "20240501000000", "20240531235959")
+        check("959r F2: equivalent urls inside one stream scheduled once", len(files) == 1, str(files))
+        # distinct basenames across streams are accepted
+        with open(b, "w") as f:
+            f.write("1 m %s20240515091500.gkg.csv.zip\n" % base)
+        files = G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
+        check("959r F2: distinct basenames across streams accepted", len(files) == 2, str(files))
+    # F3: undecodable record is kept unchanged; valid orphans still dropped.
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "m.jsonl")
+        bad = b"\xff\xfe not utf8 {\"file\": \"x\"}\n"
+        with open(p, "wb") as f:
+            f.write(b'{"file": "a", "v": 1}\n' + bad + b'{"file": "orph", "v": 2}\n' + b'{"file": "a", "v": 3}\n')
+        n = G.reconcile_orphan_rows(p, {"a"})
+        data = open(p, "rb").read()
+        check("959r F3: valid orphan dropped, count 1", n == 1, str(n))
+        check("959r F3: undecodable line copied unchanged", bad in data, repr(data))
+        check("959r F3: other valid rows kept", data.count(b'"file": "a"') == 2 and b"orph" not in data, repr(data))
+        # only undecodable + done rows: nothing to drop, file untouched
+        n2 = G.reconcile_orphan_rows(p, {"a"})
+        check("959r F3: second pass drops nothing and does not raise", n2 == 0)
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1159,7 +1209,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
