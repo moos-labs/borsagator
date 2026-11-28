@@ -3058,7 +3058,36 @@ def _publish_harvest_attachments(results_dir, arch):
     return n
 
 
+def _publish_clean_residue(arch):
+    """959p F10: put the persistent archive-push checkout back to its HEAD
+    (unstage, drop tracked edits, remove untracked files) after a failed
+    publish, so a later job's `git add -A` cannot stage this job's partial
+    run. A local commit that already exists stays (HEAD keeps it). Returns
+    True when the checkout is clean afterwards."""
+    if not Path(arch).exists():
+        return True
+    ok = sh(f"git -C {arch} reset -q --hard HEAD", timeout=120).returncode == 0
+    ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
+    if not ok:
+        print("publish: residue cleanup failed", flush=True)
+    return ok
+
+
 def publish(job, results_dir, manifest):
+    """959p F10: every failure path (False return or exception) leaves no
+    uncommitted run directory in the archive checkout."""
+    arch = ROOT / "archive-push"
+    try:
+        res = _publish_run(job, results_dir, manifest)
+    except BaseException:
+        _publish_clean_residue(arch)
+        raise
+    if not res:
+        _publish_clean_residue(arch)
+    return res
+
+
+def _publish_run(job, results_dir, manifest):
     arch = ROOT / "archive-push"
     if not arch.exists():
         url = os.environ["GATOR_BUS_URL"]
@@ -3098,22 +3127,36 @@ def publish(job, results_dir, manifest):
     dest = arch / "worker-runs" / f"{ts}__{slug}__{job['id']}"
     # Issue #257: copy failures used to ride on silently (sh() never
     # raises) and the commit then archived a partial run.
-    if sh(f"mkdir -p {dest} && cp -r {results_dir}/. {dest}/",
-          timeout=300).returncode != 0:
-        print(f"publish: fleet copy to {dest} failed", flush=True)
-        return False
-    # Issue #67: the merge stages under results_dir/_merge_out — it
-    # is not a fleet result and must not ride into worker-runs/.
-    if sh(f"rm -rf {dest}/_merge_out", timeout=60).returncode != 0:
-        print("publish: _merge_out strip failed", flush=True)
-        return False
-    # 959m F5: an abandoned gdelt restore stage (rollback evidence, kept
-    # locally under the workdir) is not a fleet result; strip it from the
-    # published copy only, never from results_dir.
-    if _strip_restore_stages(dest) != 0:
-        print("publish: gdelt restore-stage strip failed", flush=True)
-        return False
-    (dest / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    # 959p F10: the run is BUILT in a staging directory outside the archive
+    # checkout and moved into worker-runs/ only after the copy, the exclusion
+    # steps and the manifest write succeeded; a failure leaves nothing in the
+    # checkout.
+    import tempfile
+    stage = Path(tempfile.mkdtemp(prefix="publish-stage-",
+                                  dir=str(Path(results_dir).parent)))
+    try:
+        if sh(f"cp -r {results_dir}/. {stage}/",
+              timeout=300).returncode != 0:
+            print(f"publish: fleet copy to {dest} failed", flush=True)
+            return False
+        # Issue #67: the merge stages under results_dir/_merge_out — it
+        # is not a fleet result and must not ride into worker-runs/.
+        if sh(f"rm -rf {stage}/_merge_out", timeout=60).returncode != 0:
+            print("publish: _merge_out strip failed", flush=True)
+            return False
+        # 959m F5: an abandoned gdelt restore stage (rollback evidence, kept
+        # locally under the workdir) is not a fleet result; strip it from the
+        # published copy only, never from results_dir.
+        if _strip_restore_stages(stage) != 0:
+            print("publish: gdelt restore-stage strip failed", flush=True)
+            return False
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        if sh(f"mkdir -p {dest.parent} && mv {stage} {dest}",
+              timeout=300).returncode != 0:
+            print(f"publish: moving the staged run to {dest} failed", flush=True)
+            return False
+    finally:
+        sh(f"rm -rf {stage}", timeout=60)
     # Issue #67: a merged sweep rides the SAME commit as its fleet
     # (one commit, one push): copy the merge's sweeps/ tree to the
     # archive root alongside worker-runs/.
@@ -4208,6 +4251,61 @@ class GdeltRestoreMismatch(Exception):
 GDELT_BINDING = "restored-from.json"
 
 
+GDELT_MATCH_PART_BYTES = 90 * 1024 * 1024
+_GDELT_PART_RE = re.compile(r"^(matches\.jsonl|macro_matches\.jsonl)\.part(\d{4})$")
+
+
+def _gdelt_drop_parts(dirpath, fn):
+    for q in Path(dirpath).glob(fn + ".part[0-9][0-9][0-9][0-9]"):
+        q.unlink()
+
+
+def _gdelt_copy_matches(src, dst, limit=None):
+    """959p F2: copy a matches file into the run dir. A file over `limit`
+    bytes is written as line-aligned parts (<name>.partNNNN, each at most
+    `limit` bytes unless a single line is longer) so no committed file
+    exceeds the repository's size limit; the whole file is then absent.
+    Any earlier copy or parts of the same name are removed first."""
+    limit = GDELT_MATCH_PART_BYTES if limit is None else limit
+    src, dst = Path(src), Path(dst)
+    dst.unlink(missing_ok=True)
+    _gdelt_drop_parts(dst.parent, dst.name)
+    if src.stat().st_size <= limit:
+        shutil.copy2(src, dst)
+        return
+    idx, size, out = 0, 0, None
+    try:
+        with open(src, "rb") as f:
+            for line in f:
+                if out is None or (size and size + len(line) > limit):
+                    if out is not None:
+                        out.close()
+                    out = open(dst.parent / ("%s.part%04d" % (dst.name, idx)), "wb")
+                    idx += 1
+                    size = 0
+                out.write(line)
+                size += len(line)
+    finally:
+        if out is not None:
+            out.close()
+
+
+def _gdelt_join_parts(dirpath, fn):
+    """Reassemble <fn>.partNNNN files (in order) into <fn> and remove them."""
+    dirpath = Path(dirpath)
+    parts = sorted(dirpath.glob(fn + ".part[0-9][0-9][0-9][0-9]"))
+    if not parts:
+        return
+    if (dirpath / fn).exists():
+        raise RuntimeError("both %s and its parts are present" % fn)
+    with open(dirpath / fn, "wb") as o:
+        for q in parts:
+            with open(q, "rb") as f:
+                shutil.copyfileobj(f, o, 1 << 20)
+    for q in parts:
+        q.unlink()
+
+
 def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
     """The latest PUBLISHED run for src_id on the fetched origin/archive tree
     (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as
@@ -4235,6 +4333,10 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
                          *[run_path + "/gdelt/" + n for n in
                            ("matches.jsonl", "macro_matches.jsonl")])
         names = [x for x in files.decode("utf-8", "replace").splitlines() if x]
+        names += [x for x in _git_out(arch, "ls-tree", "--name-only",
+                                      GDELT_RESTORE_REF, run_path + "/gdelt/"
+                                      ).decode("utf-8", "replace").splitlines()
+                  if x and _GDELT_PART_RE.match(x.rsplit("/", 1)[-1])]
         if not any(n.startswith(run_path + "/gdelt-state/") for n in names):
             continue
         recorded = None
@@ -4350,6 +4452,8 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
         if got != want:
             raise RuntimeError("restore incomplete: %d of %d files"
                                % (len(got), len(want)))
+        for fn in ("matches.jsonl", "macro_matches.jsonl"):
+            _gdelt_join_parts(out_stage, fn)
         cfg_bounds = []
         for cfg_name in ("config.json", "macro_config.json"):
             cp = st_stage / cfg_name
@@ -4553,9 +4657,19 @@ GDELT_CHECKPOINT_IO_RC = 75   # scripts/gdelt_gkg_filter.CHECKPOINT_IO_EXIT
 GDELT_ALLOWED_HOST = "data.gdeltproject.org"   # scripts/gdelt_gkg_filter.ALLOWED_HOST
 
 
-def _validate_master_file(path, label=""):
+def _gdelt_entry_stream(base):
+    """GDELT listing identifier: translation archives are named
+    <ts>.translation.gkg.csv.zip, English ones <ts>.gkg.csv.zip."""
+    return "translation" if base.endswith(".translation.gkg.csv.zip") else "english"
+
+
+def _validate_master_file(path, label="", stream=None):
     """Validate a downloaded master list line by line (no full read into
-    memory): non-empty, UTF-8, every non-blank line `size md5 url`."""
+    memory): non-empty, UTF-8, every non-blank line `size md5 url`.
+    959p F4: when `stream` ("english" or "translation") is given, every
+    recognisable GKG entry must belong to that stream, so a swapped listing
+    is refused. This is separate from the window check (a valid listing
+    with no entries in the window still passes)."""
     n = gkg = 0
     with open(path, "rb") as f:
         for raw in f:
@@ -4576,6 +4690,10 @@ def _validate_master_file(path, label=""):
                 # http/https and the GDELT host); a bare path does not.
                 u = urlsplit(fld[2])
                 if u.scheme in ("http", "https") and u.netloc == GDELT_ALLOWED_HOST:
+                    if stream is not None and _gdelt_entry_stream(base) != stream:
+                        raise ValueError(
+                            "master listing entry belongs to the %s stream, "
+                            "expected %s: %s" % (_gdelt_entry_stream(base), stream, label))
                     gkg += 1
     if n == 0:
         raise ValueError("empty master listing: %s" % label)
@@ -4692,14 +4810,20 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     if rollback_failed or lookup_failed:
         status = ("restore-rollback-failed" if rollback_failed
                   else "archive-check-failed")
-        (run_dir / "gdelt-fetch.log").write_text(
-            "%s: not continuing, nothing published\n" % status)
+        try:   # 959p F3: diagnostics are best-effort, the status always returns
+            (run_dir / "gdelt-fetch.log").write_text(
+                "%s: not continuing, nothing published\n" % status)
+        except OSError:
+            pass
         return {"gdelt-fetch": status}
     if mismatch or missing_pred:
         status = ("resume-mode-mismatch" if mismatch
                   else "resume-predecessor-missing")
-        (run_dir / "gdelt-fetch.log").write_text(
-            "%s: %s\n" % (status, mismatch or plan["resume_from"]))
+        try:   # 959p F3: best-effort, original no-publish status always returns
+            (run_dir / "gdelt-fetch.log").write_text(
+                "%s: %s\n" % (status, mismatch or plan["resume_from"]))
+        except OSError:
+            pass
         return {"gdelt-fetch": status}
 
     # (a) Download master lists (live mode only)
@@ -4709,17 +4833,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         master_path = master_dir / "masterfilelist.txt"
         trans_path = master_dir / "masterfilelist-translation.txt"
         try:
-            for url, dest in [
+            for url, dest, mstream in [
                 ("https://data.gdeltproject.org/gdeltv2/masterfilelist.txt",
-                 master_path),
+                 master_path, "english"),
                 ("https://data.gdeltproject.org/gdeltv2/masterfilelist-translation.txt",
-                 trans_path),
+                 trans_path, "translation"),
             ]:
                 req = Request(url, headers={"User-Agent": "gdelt-fetch/1.0"})
                 try:
                     with urlopen(req, timeout=300) as r, open(dest, "wb") as out:
                         shutil.copyfileobj(r, out, 1 << 20)
-                    _validate_master_file(dest, url)
+                    _validate_master_file(dest, url, mstream)
                 except BaseException:
                     dest.unlink(missing_ok=True)   # never leave a bad listing
                     raise
@@ -4734,9 +4858,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             try:
                 for fn in ("matches.jsonl", "macro_matches.jsonl"):
                     if (out_dir / fn).exists():
-                        shutil.copy2(out_dir / fn, run_dir / fn)
+                        _gdelt_copy_matches(out_dir / fn, run_dir / fn)
                     else:
                         (run_dir / fn).unlink(missing_ok=True)   # no stale copy
+                        _gdelt_drop_parts(run_dir, fn)
                 (run_dir / "gdelt-fetch.log").write_text(
                     "master-download-failed\n")
                 # Report the RESTORED progress, not 0: the progress record
@@ -4849,9 +4974,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             for fn in ("matches.jsonl", "macro_matches.jsonl"):
                 src = out_dir / fn
                 if src.exists():
-                    shutil.copy2(src, run_dir / fn)
+                    _gdelt_copy_matches(src, run_dir / fn)
                 else:
                     (run_dir / fn).unlink(missing_ok=True)   # no stale copy
+                    _gdelt_drop_parts(run_dir, fn)
 
             # state summary
             done_txt = state_dir / "done.txt"
@@ -7118,8 +7244,12 @@ def _execute_body(job):
                 # 959n F15: record the stall here too (like the no-publish
                 # and published-incomplete paths) so GDELT_STALL_LIMIT
                 # deferral can engage.
+                # 959p F1: local progress is UNVERIFIED (nothing was
+                # published), so pass the last stored (published) total: the
+                # stall counter advances and the high-water mark stays put.
                 _gdelt_note_incomplete(
-                    job["id"], _gdelt_total_done(manifest.get("gdelt_fetch")))
+                    job["id"],
+                    int((_gdelt_progress_read(job["id"]) or {}).get("total") or 0))
                 # 959m F12: an incomplete gdelt-fetch chunk is resumable by
                 # design. An unconfirmed push is not proof nothing landed, so
                 # make the chunk resumable instead of leaving the job gated:

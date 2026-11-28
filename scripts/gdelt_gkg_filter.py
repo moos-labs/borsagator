@@ -351,14 +351,18 @@ def list_files(master_specs, start, end):
                 ts = base.split(".")[0]
                 if ts.isdigit() and len(ts) == 14 and start <= ts <= end:
                     key = (stream, base)
+                    # 959p F9: compare EFFECTIVE urls, after the same
+                    # http-to-https normalisation fetch() applies.
+                    eff = ("https" + url[len("http"):]
+                           if urlsplit(url).scheme == "http" else url)
                     if key in seen:
-                        if seen[key] != url:
+                        if seen[key] != eff:
                             # Same archive name, different URL: which bytes
                             # belong to the done marker is undecidable.
                             sys.exit(f"master listing names {base} twice with "
                                      f"different URLs ({stream}); refusing")
                         continue   # an exact duplicate entry is scheduled once
-                    seen[key] = url
+                    seen[key] = eff
                     files.append((url, stream))
     return sorted(files)
 
@@ -470,6 +474,18 @@ def makedirs_durable(path):
     for d in created:
         fsync_dir(d)
         fsync_dir(os.path.dirname(d))
+    # 959p F8: a first attempt may have died after creating a multi-level
+    # chain but before the higher entries were synced, and a retry finds
+    # created == []. Creation of any ancestor is not confirmed durable, so
+    # sync EVERY ancestor of the path up to the filesystem root (each holds
+    # the entry naming the next level). Errors propagate.
+    anc = os.path.dirname(path)
+    while True:
+        fsync_dir(anc)
+        nxt = os.path.dirname(anc)
+        if nxt == anc:
+            break
+        anc = nxt
     # 959n F1: a retry finds the directory already there (created == []) yet
     # the first attempt may have died before the entry naming it was synced.
     # Always sync the parent that holds its entry (the directory's own

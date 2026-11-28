@@ -1123,7 +1123,29 @@ def test_959n_filter_f1_f2_f3():
             G.list_files([(mp, "english")], "20240501000000", "20240531235959"); msg = ""
         except SystemExit as e:
             msg = str(e)
-        check("959n F3: same name, different URL refuses", "twice with different URLs" in msg, msg)
+        check("959p F9: http and https of the same archive are one effective URL, not a conflict", msg == "", msg)
+        files2 = G.list_files([(mp, "english")], "20240501000000", "20240531235959")
+        check("959p F9: the equivalent pair is scheduled once", files2 == [(u1, "english")], str(files2))
+        u5 = "https://data.gdeltproject.org/gdeltv2/other/20240515090000.gkg.csv.zip"
+        with open(mp, "w") as f:
+            f.write("1 a %s\n1 a %s\n" % (u1, u5))
+        try:
+            G.list_files([(mp, "english")], "20240501000000", "20240531235959"); msg = ""
+        except SystemExit as e:
+            msg = str(e)
+        check("959n F3: same name, different effective URL refuses", "twice with different URLs" in msg, msg)
+        # 959p F8: a retry (nothing created) syncs EVERY ancestor
+        base = os.path.join(d, "a", "b", "c")
+        os.makedirs(base)
+        synced = []
+        real_fs = G.fsync_dir
+        G.fsync_dir = lambda p: synced.append(p)
+        try:
+            G.makedirs_durable(base)
+        finally:
+            G.fsync_dir = real_fs
+        want = [os.path.join(d, "a", "b"), os.path.join(d, "a"), d]
+        check("959p F8: retry syncs every ancestor, not only the parent", all(w in synced for w in want), str(synced))
         # an out-of-window conflict is not scheduled, so it does not refuse
         files = G.list_files([(mp, "english")], "20240601000000", "20240631235959")
         check("959n F3: out-of-window entries are ignored", files == [], str(files))
