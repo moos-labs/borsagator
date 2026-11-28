@@ -199,9 +199,11 @@ def main(argv=None):
     ap.add_argument("--series-dir", default=SERIES_DIR)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
-    if a.min_cell < MIN_CELL or a.max_cell > MAX_CELL:
-        print("refusing: describe covers cells %d-%d only" % (MIN_CELL,
-                                                              MAX_CELL))
+    # 958r: the range must be ordered and inside the registered cells
+    # (min == max, a single cell, stays valid).
+    if not (MIN_CELL <= a.min_cell <= a.max_cell <= MAX_CELL):
+        print("refusing: describe covers cells %d-%d only, with "
+              "--min-cell <= --max-cell" % (MIN_CELL, MAX_CELL))
         return 2
     if a.reps != A.DEFAULT_REPS:
         print("refusing: --reps must be the registered %d, got %d"

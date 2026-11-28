@@ -117,6 +117,25 @@ def test_refusal():
     check("refuses cells outside 48-90", rc1 == 2 and rc2 == 2 and buf.getvalue().count("refusing") == 2)
 
 
+def test_958r_cell_range_order():
+    for args, name in ((["--min-cell", "91", "--max-cell", "90"], "min > max (91, 90)"),
+                       (["--max-cell", "47"], "max below MIN_CELL (default min 48, max 47)"),
+                       (["--min-cell", "70", "--max-cell", "69"], "min > max inside range (70, 69)")):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = T.main(["describe", "--captures", "/nonexistent", "--series-dir", "/nonexistent"] + args)
+        check("958r refuses %s with exit 2 before loading" % name, rc == 2 and "refusing: describe covers" in buf.getvalue(), buf.getvalue())
+    for args in (["--min-cell", "60", "--max-cell", "60"], ["--min-cell", "48", "--max-cell", "48"],
+                 ["--min-cell", "90", "--max-cell", "90"], []):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                T.main(["describe", "--captures", "/nonexistent", "--series-dir", "/nonexistent"] + args)
+        except Exception:
+            pass   # inputs are absent on purpose: only the guard is under test
+        check("958r valid range %s passes the guard" % (args or "default"), "refusing: describe covers" not in buf.getvalue(), buf.getvalue())
+
+
 def test_reps_and_order():
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -500,7 +519,7 @@ def test_958n_brent_lag_and_incomplete_captures():
 
 def run_all():
     for fn in (test_constants, test_signal_boundaries, test_point_in_time_and_missing,
-               test_composite_and_centre, test_refusal, test_reps_and_order, test_build_rows_gaps_and_repairs, test_seed_refused, test_non_finite_values_rejected, test_counts, test_958l_short_row_coverage_and_gaps, test_zero_reference_relative_vs_absolute, test_958n_brent_lag_and_incomplete_captures, test_958p_notices_follow_retention):
+               test_composite_and_centre, test_refusal, test_958r_cell_range_order, test_reps_and_order, test_build_rows_gaps_and_repairs, test_seed_refused, test_non_finite_values_rejected, test_counts, test_958l_short_row_coverage_and_gaps, test_zero_reference_relative_vs_absolute, test_958n_brent_lag_and_incomplete_captures, test_958p_notices_follow_retention):
         fn()
 
 
