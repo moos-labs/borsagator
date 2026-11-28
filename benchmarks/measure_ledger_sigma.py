@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""INS-IMPROVE-168c: measure the loader's recomputed v2 sigma against the
+sigma implied by the published band, per ledger row. DESCRIPTIVE, no
+scoring, no verdict, stdlib only.
+
+implied sigma = published half-width / (k_day x RISK_MULT x 100), with
+half-width = (range_high_pct - range_low_pct) / 2 from the ledger row and
+RISK_MULT from the row's sweep. recomputed = the loader's v2_sigma
+(sigma60_daily else sigma_daily of the row's sweep ensemble.json).
+Rows: those the 168 loader scores (matured day, usable v2 and ewma94
+sigma). Also splits rows by published centre (0 = no calibration layer
+applied at publication, per scripts/ensemble.py #593 recentre/rescale).
+Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
+       [--json OUT]
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+import replay_ewma94_day as E  # noqa: E402
+
+K = E.ens_mod.V2_BAND_K[E.HORIZON]
+
+
+def measure(rows):
+    """List of per-row dicts for rows with both sigmas usable."""
+    out = []
+    for r in rows:
+        rec = r.get("v2_sigma")
+        if not rec or not (r.get("sig") or {}).get("ewma94"):
+            continue
+        half = (r["pub_hi"] - r["pub_lo"]) / 2.0
+        imp = half / (K * r["mult"] * 100.0)
+        out.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                    "sweep": r["sweep"], "mult": r["mult"],
+                    "recomputed": rec, "implied": imp,
+                    "centre": (r["pub_hi"] + r["pub_lo"]) / 2.0,
+                    "ratio": imp / rec, "rel": abs(rec - imp) / imp if imp else None})
+    return out
+
+
+def stats(ms):
+    if not ms:
+        return {"rows": 0}
+    ab = [abs(m["recomputed"] - m["implied"]) for m in ms]
+    rel = sorted(m["rel"] for m in ms)
+    return {"rows": len(ms), "abs_mean": sum(ab) / len(ab), "abs_max": max(ab),
+            "rel_mean": sum(rel) / len(rel), "rel_median": rel[len(rel) // 2],
+            "rel_max": max(rel), "rel_gt_10pct": sum(1 for x in rel if x > 0.10),
+            "ratio_min": min(m["ratio"] for m in ms),
+            "ratio_max": max(m["ratio"] for m in ms)}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--ledger", required=True)
+    ap.add_argument("--archive", required=True)
+    ap.add_argument("--json", default=None)
+    a = ap.parse_args(argv)
+    rows, _ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
+    ms = measure(rows)
+    zero = [m for m in ms if abs(m["centre"]) < 1e-9]
+    nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]
+    res = {"all": stats(ms), "centre_zero": stats(zero), "centre_nonzero": stats(nonzero),
+           "mult_counts": {str(k): sum(1 for m in ms if m["mult"] == k)
+                           for k in sorted({m["mult"] for m in ms})}}
+    f = lambda s: ("rows %d" % s["rows"] if s["rows"] == 0 else
+                   "rows %d abs diff mean %.6f max %.6f; rel diff mean %.4f median %.4f max %.4f; "
+                   "rows rel>10%% %d; implied/recomputed min %.4f max %.4f" % (
+                       s["rows"], s["abs_mean"], s["abs_max"], s["rel_mean"], s["rel_median"],
+                       s["rel_max"], s["rel_gt_10pct"], s["ratio_min"], s["ratio_max"]))
+    print("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d)"
+          % (len(ms), len(zero), len(nonzero)))
+    print("ALL: " + f(res["all"]))
+    print("CENTRE 0: " + f(res["centre_zero"]))
+    print("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
+    print("RISK_MULT counts: %s" % res["mult_counts"])
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as fh:
+            json.dump({"summary": res, "rows": ms}, fh, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

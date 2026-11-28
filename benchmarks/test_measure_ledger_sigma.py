@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Tests for measure_ledger_sigma.py (INS-IMPROVE-168c). Fixed synthetic
+inputs. __main__ guard deliberate."""
+import importlib.util
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+C = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    C["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL %s %s" % (name, detail))
+
+
+spec = importlib.util.spec_from_file_location("ms", os.path.join(HERE, "measure_ledger_sigma.py"))
+M = importlib.util.module_from_spec(spec)
+sys.modules["ms"] = M
+spec.loader.exec_module(M)
+K = M.K
+
+
+def row(t, lo, hi, rec, mult=1.0, se=0.01):
+    return {"ticker": t, "as_of": "d", "sweep": "s", "mult": mult, "v2_sigma": rec,
+            "sig": {"ewma94": se}, "pub_lo": lo, "pub_hi": hi}
+
+
+def test_measure():
+    half = K * 0.02 * 1.5 * 100
+    m = M.measure([row("A", -half, half, 0.02, mult=1.5)])[0]
+    check("implied sigma recovers the sigma when band is uncalibrated", abs(m["implied"] - 0.02) < 1e-12 and abs(m["rel"]) < 1e-12, str(m))
+    h2 = 1.25 * half
+    m2 = M.measure([row("B", 1.0 - h2, 1.0 + h2, 0.02, mult=1.5)])[0]
+    check("calibrated band: ratio 1.25, centre 1.0", abs(m2["ratio"] - 1.25) < 1e-9 and abs(m2["centre"] - 1.0) < 1e-9, str(m2))
+    check("rel diff = |rec - implied| / implied", abs(m2["rel"] - 0.2) < 1e-9, str(m2["rel"]))
+    check("rows without v2 or ewma sigma skipped", M.measure([row("C", -1, 1, None), row("D", -1, 1, 0.02, se=None)]) == [])
+
+
+def test_stats():
+    ms = M.measure([row("A", -1.15, 1.15, 0.01), row("B", -2.3, 2.3, 0.01)])
+    s = M.stats(ms)
+    k100 = K * 100
+    i1, i2 = 1.15 / k100, 2.3 / k100
+    check("stats counts and max abs", s["rows"] == 2 and abs(s["abs_max"] - max(abs(0.01 - i1), abs(0.01 - i2))) < 1e-12, str(s))
+    check("rel_gt_10pct counts only rows over 10 percent", s["rel_gt_10pct"] == 1, str(s))
+    check("empty stats", M.stats([]) == {"rows": 0})
+
+
+def main():
+    for t in (test_measure, test_stats):
+        t()
+    print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
+    return 1 if C["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

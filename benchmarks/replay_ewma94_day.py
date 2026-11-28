@@ -127,7 +127,8 @@ def load_ledger_rows(ledger_path, archive):
             "naive_half": (hi - lo) / 2.0,
             "mult": ens_mod.RISK_MULT.get(
                 (ens.get("risk") or {}).get("level"), 1.0),
-            "v2_sigma": A._sigma60(ens), "sig": sig})
+            "v2_sigma": A._sigma60(ens), "sig": sig,
+            "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
     if skipped:
         gaps.append("ledger: %d day rows skipped (not matured, or "
                     "dividend_gap)" % skipped)
