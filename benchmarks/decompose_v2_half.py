@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""INS-IMPROVE-172: decompose published minus recomputed day half per ledger
+row. DESCRIPTIVE, no scoring, no verdict, stdlib only.
+
+For each matured, non-dividend-gap day row with a usable sigma:
+  published half   = (range_high_pct - range_low_pct) / 2   (ledger row)
+  recomputed half  = V2_BAND_K[day] x sigma x RISK_MULT[level] x 100, sigma =
+                     sigma60_daily else sigma_daily of the row's sweep
+                     ensemble.json (the loader's v2 sigma), level from the
+                     sweep's risk.level
+  era              = the sweep's own `formula` tag ("v2-594" or none)
+  band_calibration = the sweep's horizons.day.band_calibration record
+                     (applied / unapplied / absent)
+  centre           = (hi + lo) / 2 against the sweep's expected_move_pct
+Usage: decompose_v2_half.py --ledger ledger/ledger.json --archive DIR [--json OUT]
+"""
+import argparse
+import json
+import os
+import statistics
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+import ensemble as ens_mod  # noqa: E402
+
+K = ens_mod.V2_BAND_K["day"]
+
+
+def classify(row, ens):
+    """Per-row dict, or (None, reason)."""
+    sig = ens.get("sigma60_daily") or ens.get("sigma_daily")
+    if not sig:
+        return None, "no sigma in sweep ensemble.json"
+    lvl = (ens.get("risk") or {}).get("level")
+    mult = ens_mod.RISK_MULT.get(lvl, 1.0)
+    hz = (ens.get("horizons") or {}).get("day") or {}
+    bc = hz.get("band_calibration")
+    bcs = ("applied" if bc and bc.get("applied") else
+           "unapplied" if bc else "absent")
+    lo, hi = row["range_low_pct"], row["range_high_pct"]
+    pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
+    rec = K * sig * mult * 100.0
+    ex = hz.get("expected_move_pct")
+    return {"ticker": row["ticker"], "as_of": row["as_of"],
+            "era": ens.get("formula") or "none",
+            "sigma_key": "sigma60_daily" if ens.get("sigma60_daily")
+            else "sigma_daily",
+            "level": lvl, "mult": mult, "band_cal": bcs,
+            "published_half": pub, "recomputed_half": rec,
+            "ratio": pub / rec, "centre": centre, "expected_move_pct": ex,
+            "centre_is_expected_move": ex is not None
+            and abs(centre - ex) <= 0.011}, None
+
+
+def summarise(rs):
+    out = {}
+    for key in sorted({(r["era"], r["sigma_key"], r["band_cal"]) for r in rs}):
+        g = [r for r in rs if (r["era"], r["sigma_key"], r["band_cal"]) == key]
+        q = [r["ratio"] for r in g]
+        out["|".join(key)] = {
+            "rows": len(g), "ratio_min": min(q),
+            "ratio_median": statistics.median(q), "ratio_max": max(q),
+            "centre_zero": sum(1 for r in g if abs(r["centre"]) < 1e-9),
+            "centre_is_expected_move": sum(1 for r in g
+                                           if r["centre_is_expected_move"]),
+            "levels": {l: sum(1 for r in g if r["level"] == l)
+                       for l in sorted({str(r["level"]) for r in g})}}
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--ledger", required=True)
+    ap.add_argument("--archive", required=True)
+    ap.add_argument("--json", default=None)
+    a = ap.parse_args(argv)
+    det = json.load(open(a.ledger, encoding="utf-8")).get("forecasts_detail") or []
+    rs, excl = [], []
+    for r in det:
+        if r.get("horizon") != "day" or r.get("status") != "matured" \
+                or r.get("dividend_gap"):
+            continue
+        p = os.path.join(a.archive, r.get("sweep") or "", "ensemble.json")
+        if not os.path.exists(p):
+            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
+            continue
+        c, why = classify(r, json.load(open(p, encoding="utf-8")))
+        if c is None:
+            excl.append((r["ticker"], r["as_of"], why))
+        else:
+            rs.append(c)
+    print("COUNTS\n  matured day rows with a usable sigma %d, excluded %d"
+          % (len(rs), len(excl)))
+    for t, d, why in excl:
+        print("  excluded row: %s %s: %s" % (t, d, why))
+    summ = summarise(rs)
+    for k, v in summ.items():
+        print("GROUP era|sigma|band_calibration = %s: rows %d; published/"
+              "recomputed min %.4f median %.4f max %.4f; centre 0: %d; "
+              "centre equals sweep expected_move_pct: %d; levels %s"
+              % (k, v["rows"], v["ratio_min"], v["ratio_median"],
+                 v["ratio_max"], v["centre_zero"], v["centre_is_expected_move"],
+                 v["levels"]))
+    if a.json:
+        json.dump({"groups": summ, "rows": rs, "excluded": excl},
+                  open(a.json, "w", encoding="utf-8"), indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

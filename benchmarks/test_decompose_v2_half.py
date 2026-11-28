@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import decompose_v2_half as D
+P = F = 0
+def check(n, c, d=""):
+    global P, F
+    if c: P += 1
+    else: F += 1; print("FAIL:", n, d)
+def row(lo, hi): return {"ticker": "T", "as_of": "2026-11-25", "range_low_pct": lo, "range_high_pct": hi}
+def ens(**k):
+    e = {"risk": {"level": "none"}, "horizons": {"day": {"expected_move_pct": 0.0}}}; e.update(k); return e
+def main():
+    K = D.K
+    c, _ = D.classify(row(-2.0, 2.0), ens(sigma60_daily=0.02, sigma_daily=0.5, formula="v2-594"))
+    check("recomputed uses sigma60 first", abs(c["recomputed_half"] - K * 0.02 * 100) < 1e-9, str(c))
+    check("ratio published/recomputed", abs(c["ratio"] - 2.0 / (K * 2.0)) < 1e-9)
+    c, _ = D.classify(row(-2.0, 2.0), ens(sigma_daily=0.02))
+    check("falls back to sigma_daily, era none, band_cal absent", c["sigma_key"] == "sigma_daily" and c["era"] == "none" and c["band_cal"] == "absent")
+    c, _ = D.classify(row(-1.0, 3.0), ens(sigma_daily=0.02, risk={"level": "shock"}))
+    check("level multiplier applied", abs(c["recomputed_half"] - K * 0.02 * 1.5 * 100) < 1e-9 and c["mult"] == 1.5)
+    check("centre from the asymmetric band", abs(c["centre"] - 1.0) < 1e-9 and abs(c["published_half"] - 2.0) < 1e-9)
+    e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = 1.0
+    c, _ = D.classify(row(-1.0, 3.0), e)
+    check("centre equals expected move flag", c["centre_is_expected_move"] is True)
+    e["horizons"]["day"]["expected_move_pct"] = 1.5
+    c, _ = D.classify(row(-1.0, 3.0), e)
+    check("centre differs from expected move flag", c["centre_is_expected_move"] is False)
+    e["horizons"]["day"]["band_calibration"] = {"applied": False}
+    check("unapplied recorded", D.classify(row(-1, 3), e)[0]["band_cal"] == "unapplied")
+    e["horizons"]["day"]["band_calibration"] = {"applied": True, "k": 1.2}
+    check("applied recorded", D.classify(row(-1, 3), e)[0]["band_cal"] == "applied")
+    c, why = D.classify(row(-1, 1), {"risk": {}})
+    check("no sigma excluded with reason", c is None and "sigma" in why)
+    rs = [D.classify(row(-2, 2), ens(sigma_daily=0.02))[0], D.classify(row(-3, 3), ens(sigma_daily=0.02))[0]]
+    s = D.summarise(rs)["none|sigma_daily|absent"]
+    check("summary min/median/max", s["rows"] == 2 and s["ratio_min"] < s["ratio_median"] < s["ratio_max"])
+    print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
+if __name__ == "__main__": sys.exit(main())
