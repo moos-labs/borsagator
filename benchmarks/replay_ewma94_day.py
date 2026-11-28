@@ -78,6 +78,62 @@ def select_captures(roots, min_cell, max_cell=None):
     return kept, excl
 
 
+def load_ledger_rows(ledger_path, archive):
+    """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
+    ledger.json. Row set: forecasts_detail rows that are matured, day
+    horizon, not dividend_gap, with a realised move and a published band.
+    real and naive_half come from the ledger row (naive_half = half the
+    published band). The ledger row carries no sigma, so the v2 sigma, the
+    RISK_MULT level and the ewma94 sigma come from the row's sweep under
+    `archive` (<archive>/<row.sweep>/ensemble.json and the sweep's
+    indicator CSV), the same inputs build_rows reads from a capture."""
+    with open(ledger_path, encoding="utf-8") as fh:
+        det = json.load(fh).get("forecasts_detail") or []
+    rows, excluded, gaps, other, skipped = [], [], [], 0, 0
+    cache = {}
+    for r in det:
+        if r.get("horizon") != HORIZON:
+            other += 1
+            continue
+        if r.get("status") != "matured" or r.get("dividend_gap"):
+            skipped += 1
+            continue
+        lo, hi = r.get("range_low_pct"), r.get("range_high_pct")
+        real = r.get("realized_move_pct")
+        who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"),
+               "cell": None}
+        if lo is None or hi is None or real is None:
+            excluded.append(dict(who, reason="missing band or realised "
+                                 "move"))
+            continue
+        sweep = r.get("sweep") or ""
+        sdir = os.path.join(archive, sweep)
+        if sweep not in cache:
+            ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
+                if sweep else None
+            base = str((ens or {}).get("base_date")
+                       or (ens or {}).get("date") or r.get("as_of")
+                       or "")[:10]
+            cache[sweep] = (ens, R.sigmas(R.read_ohlc(sdir, base))
+                            if ens is not None else {})
+        ens, sig = cache[sweep]
+        if ens is None:
+            excluded.append(dict(who, reason="sweep ensemble.json "
+                                 "unreadable: %s" % sweep))
+            continue
+        rows.append({
+            "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
+            "horizon": HORIZON, "real": real,
+            "naive_half": (hi - lo) / 2.0,
+            "mult": ens_mod.RISK_MULT.get(
+                (ens.get("risk") or {}).get("level"), 1.0),
+            "v2_sigma": A._sigma60(ens), "sig": sig})
+    if skipped:
+        gaps.append("ledger: %d day rows skipped (not matured, or "
+                    "dividend_gap)" % skipped)
+    return rows, excluded, gaps, other
+
+
 def score_rows(rows):
     """(pairs, excluded[dict], out_of_scope_count). Day rows only. A row
     without a usable ewma94 sigma or v2 sigma is dropped for v2 and the
@@ -168,14 +224,25 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
     return "\n".join(L)
 
 
-def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
-    kept, excl = select_captures(captures, min_cell, max_cell)
-    allc = len(kept) + len(excl)
-    rows, gaps = R.build_rows(kept, kept)
+def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
+        ledger=None, archive=None, counts_only=False):
+    pre_excl = []
+    if source == "ledger" and ledger:
+        rows, pre_excl, gaps, other0 = load_ledger_rows(ledger, archive)
+        kept, excl = [], []
+        allc = 0
+    else:
+        kept, excl = select_captures(captures, min_cell, max_cell)
+        allc = len(kept) + len(excl)
+        rows, gaps = R.build_rows(kept, kept)
+        other0 = 0
     pairs, excluded, other = score_rows(rows)
+    excluded = pre_excl + excluded
+    other += other0
     c = counts(pairs)
     res = cond = None
-    if pairs and (descriptive or c["clusters"] >= MIN_CLUSTERS):
+    if (pairs and not counts_only
+            and (descriptive or c["clusters"] >= MIN_CLUSTERS)):
         res = R.evaluate(pairs, reps, seed)[HORIZON]
         res["naive_coverage"] = sum(p["in_naive"] for p in pairs) / len(pairs)
         res["_reps"], res["_seed"] = reps, seed
@@ -191,7 +258,13 @@ def main(argv=None):
                                  RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="mode", required=True)
     s = sub.add_parser("score")
-    s.add_argument("--captures", nargs="+", required=True)
+    s.add_argument("--captures", nargs="+", default=[])
+    s.add_argument("--ledger", default=None,
+                   help="ledger.json (with --source ledger)")
+    s.add_argument("--archive", default=None,
+                   help="archive checkout holding the ledger rows' sweeps")
+    s.add_argument("--counts-only", action="store_true",
+                   help="print counts and exclusions, no statistics")
     s.add_argument("--source", choices=("cells", "ledger"), default="cells")
     s.add_argument("--min-cell", type=int, default=CLEAN_MIN_CELL)
     s.add_argument("--max-cell", type=int, default=None)
@@ -214,9 +287,15 @@ def main(argv=None):
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
         return 2
+    if a.source == "ledger" and a.ledger and not a.archive:
+        print("refusing: --ledger needs --archive")
+        return 2
+    if not (a.source == "ledger" and a.ledger) and not a.captures:
+        print("refusing: --captures required")
+        return 2
     c, excluded, other, res, cond, info = run(
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
-        a.reps, a.seed)
+        a.reps, a.seed, a.ledger, a.archive, a.counts_only)
     print(render(a.source, a.descriptive, info, c, excluded, other, res,
                  cond))
     if a.json:

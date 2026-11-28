@@ -187,10 +187,73 @@ def test_out_of_range_cells_not_read():
     check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
 
 
+def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40):
+    import csv
+    import json
+    sd = os.path.join(d, sweep)
+    os.makedirs(os.path.join(sd, "collected", "pandas-ta"))
+    json.dump({"base_date": "2026-11-10", "sigma60_daily": sigma60,
+               "risk": {"level": level}}, open(os.path.join(sd, "ensemble.json"), "w"))
+    with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Date", "Open", "High", "Low", "Close", "Volume"])
+        for i in range(nbars):
+            c = 10.0 + 0.1 * i + (0.2 if i % 2 else 0.0)
+            w.writerow(["2026-10-%02d" % (i + 1) if i < 31 else "2026-11-%02d" % (i - 30), c, c + 0.1, c - 0.1, c, 1])
+    return sd
+
+
+def _lrow(ticker, sweep, **kw):
+    r = {"ticker": ticker, "as_of": "2026-11-10", "sweep": sweep, "horizon": "day",
+         "status": "matured", "dividend_gap": None, "range_low_pct": -3.0,
+         "range_high_pct": 5.0, "realized_move_pct": 1.0}
+    r.update(kw)
+    return r
+
+
+def test_ledger_loader():
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    det = [_lrow("A", "sw1"), _lrow("B", "sw1", status="pending"),
+           _lrow("C", "sw1", dividend_gap=True), _lrow("D", "sw1", horizon="week"),
+           _lrow("E", "sw1", range_low_pct=None), _lrow("F", "missing-sweep"),
+           _lrow("G", "sw1", realized_move_pct=None)]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+    check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
+    r = rows[0]
+    check("naive_half is half the published band", r["naive_half"] == 4.0)
+    check("real comes from realized_move_pct", r["real"] == 1.0)
+    check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
+    check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
+    check("ewma94 sigma computed from the sweep OHLC", r["sig"]["ewma94"] and r["sig"]["ewma94"] > 0)
+    check("other-horizon rows counted", other == 1, str(other))
+    check("excluded rows listed with reasons", sorted(e["ticker"] for e in ex) == ["E", "F", "G"]
+          and all(e["reason"] for e in ex), str(ex))
+    check("skipped pending and dividend_gap counted in gaps", any("2 day rows skipped" in g for g in gaps), str(gaps))
+    pairs, ex2, _ = E.score_rows(rows)
+    ch = K * r["sig"]["ewma94"] * r["mult"] * 100
+    check("pair challenger coverage follows the loader row", pairs[0]["in_ch"] is (1.0 <= ch))
+    # run() end to end, counts-only: no statistics, counts first
+    c, excluded, oth, res, cond, info = E.run([], "ledger", 91, None, False, 10, 1, lp, d, True)
+    check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 3, str((c, res)))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
+    out = buf.getvalue()
+    check("main ledger path runs and prints counts first", rc == 0 and out.index("COUNTS") < out.index("STATISTICS"), out)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc2 = E.main(["score", "--source", "ledger", "--ledger", lp])
+    check("--ledger without --archive refused", rc2 == 2)
+    check("loader output has no verdict word", not re.search(r"\b(keep|pass|fail|adopt|reject)\b", out, re.I), out)
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
-              test_out_of_range_cells_not_read):
+              test_out_of_range_cells_not_read, test_ledger_loader):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
