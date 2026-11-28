@@ -46,6 +46,10 @@ A horizon is KEPT only when on untouched cells all of these hold:
 
 Fewer than 10 clusters: COUNTS ONLY, no coverage, skill or CI printed or written. A KEEP is not an adoption. Cells 91+ currently hold 12 captures from 2 cutoffs before the origin filter, so no KEEP is possible on them yet; the read waits for clusters.
 
+## Eligible captures (FIX-958t F2)
+
+The macro tilt reads its rows from the shared replay row builder (R.build_rows), which drops a capture when it has no usable pre-cutoff OHLC history (no s60, reason "no usable pre-cutoff OHLC history"). The tilt itself uses only the stored v2 sigma, the multiplier, the naive half-width, the realised move and the three series signals, so this gate is not needed by the tilt. DECISION (the improve agent's design choice, flagged for Moos's review, not a Moos decision): the registered eligible set KEEPS the gate. A capture is eligible when score_capture accepts it, its horizon rows have matured, AND it has usable pre-cutoff OHLC history (s60). Reason: it keeps the macro rows on exactly the same rows as the replay and as the frozen v2 comparison (same rows, as the question requires), and it changes no code or count. Each capture dropped by the gate is listed one by one in gaps with its reason, and the eligible and dropped counts print before any statistic. This edit recomputes no count: the "43 captures" above is the number of captures present in cells 48-90, and the eligible number after the gate is the one the script prints. The alternative (drop the gate on the macro path) would add captures that frozen v2 does not score on the replay path; it is not chosen. Amend BEFORE the freeze if Moos prefers it.
+
 ## Known limits
 
 - Signal count: the composite takes at most 4 values per row after rounding to thirds, and many cutoffs share a signal state. The descriptive read has about 7 distinct tilts. Treat any 48-90 number as descriptive of those dates only.
