@@ -2772,6 +2772,44 @@ def test_959r_worker_findings():
           r2 is True and not rec.exists() and not (wd / "gdelt-state").exists()
           and not (wd / "gdelt-out").exists() and (Path(q1) / "gdelt-state" / "f").exists()
           and (Path(q1) / "gdelt-out" / "f").exists())
+    # F4/F7: admission replays a pending quarantine move; the intent is released only after both paths are gone
+    jid7 = "t-f7"
+    wd7 = worker.OUT / "t959t-f7"
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd7 / n).mkdir(parents=True, exist_ok=True); (wd7 / n / "f").write_text(n)
+    ip7 = worker._intent_path(jid7); ip7.parent.mkdir(parents=True, exist_ok=True); ip7.write_text('{"job": "x"}')
+    real_r7 = os.rename
+    def flaky7(src, dst, *a, **k):
+        if Path(src).name == "gdelt-out":
+            raise OSError("boom")
+        return real_r7(src, dst, *a, **k)
+    os.rename = flaky7
+    try:
+        r7a = worker._gdelt_quarantine_checkpoint(jid7, wd7)
+        blocked_while_broken = worker._done_or_pending(jid7)   # storage still failing: replay cannot finish
+    finally:
+        os.rename = real_r7
+    rec7 = worker.JOB_STATE / "gdelt-quarantine" / (jid7 + ".pending.json")
+    q7 = json.loads(rec7.read_text())["qdir"]
+    check("959t F4: partial move through dispatch keeps the record and the intent, admission stays blocked",
+          r7a is False and rec7.exists() and ip7.exists() and blocked_while_broken is True, str((r7a, ip7.exists(), blocked_while_broken)))
+    # prune must keep the pending destination even when it is old and beyond the keep limits
+    os.utime(q7, (1, 1))
+    worker.prune_gdelt_quarantine()
+    check("959t F7: a pending quarantine destination is excluded from retention pruning", Path(q7).exists())
+    # storage restored: the NORMAL admission check replays and completes the same quarantine
+    blocked_after = worker._done_or_pending(jid7)
+    check("959t F4/F7: admission replays into the same destination, both source paths gone, record and intent removed",
+          blocked_after is False and not rec7.exists() and not ip7.exists()
+          and not (wd7 / "gdelt-state").exists() and not (wd7 / "gdelt-out").exists()
+          and (Path(q7) / "gdelt-state" / "f").exists() and (Path(q7) / "gdelt-out" / "f").exists(),
+          str((blocked_after, rec7.exists(), ip7.exists())))
+    # a later attempt's intent (different identity) is never removed by a stale record
+    ip7.write_text('{"job": "x", "attempt": 2}')
+    rec7.write_text(json.dumps({"qdir": q7, "workdir": str(wd7), "intent": "stale-identity"}))
+    worker._gdelt_replay_quarantine(jid7)
+    check("959t F7: a record bound to another intent identity leaves the current intent alone", ip7.exists())
+    ip7.unlink(missing_ok=True); rec7.unlink(missing_ok=True)
     # F8
     res, _ = _run_capture({"id": "r-f8", "job": live}, worker.OUT / "t959r-f8",
                           lambda c: (_ for _ in ()).throw(OSError("EMFILE")))

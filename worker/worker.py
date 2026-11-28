@@ -7123,7 +7123,11 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         if qdir is None:
             qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
             qdir.mkdir(parents=True, exist_ok=True)
-            _write_synced(rec, json.dumps({"qdir": str(qdir)}))
+            # 959t F7: the record also binds the workdir and the intent
+            # identity, so admission can replay the move on its own.
+            _write_synced(rec, json.dumps({
+                "qdir": str(qdir), "workdir": str(wd),
+                "intent": _gdelt_intent_identity(job_id)}))
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
@@ -7136,6 +7140,38 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         _fsync_dir(root)
         return True
     except OSError:
+        return False
+
+
+def _gdelt_replay_quarantine(job_id):
+    """959t F7: admission-side replay of an unfinished quarantine move. Moves
+    whatever is left of the recorded workdir pair into the RECORDED
+    destination, confirms both original paths are gone, drops the record and
+    only then releases the retained intent (bound to the recorded intent
+    identity, so a later attempt's intent is never removed). Returns True
+    when nothing is pending or the replay completed."""
+    root = JOB_STATE / "gdelt-quarantine"
+    rec = root / ("%s.pending.json" % job_id)
+    try:
+        if not rec.exists():
+            return True
+        data = json.loads(rec.read_text())
+        qdir, wd = Path(data["qdir"]), Path(data["workdir"])
+        expect = data.get("intent")
+        qdir.mkdir(parents=True, exist_ok=True)
+        for name in ("gdelt-state", "gdelt-out"):
+            if (wd / name).exists():
+                os.rename(wd / name, qdir / name)
+        _fsync_dir(wd)
+        _fsync_dir(qdir)
+        if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
+            return False
+        rec.unlink(missing_ok=True)
+        _fsync_dir(root)
+        if isinstance(expect, str):
+            _gdelt_release_intent(job_id, expect=expect)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
@@ -7229,6 +7265,7 @@ def _gdelt_retry_cleanup(job_id):
     """Retry a recorded intent cleanup (see _gdelt_release_intent). Once the
     replayed intent is gone, release the bus claim THIS host placed; the
     marker stays (as claim_pending) until that release is confirmed."""
+    _gdelt_replay_quarantine(job_id)   # 959t F7
     try:
         mp = _gdelt_cleanup_marker(job_id)
         if mp.exists():
@@ -7678,6 +7715,18 @@ def prune_gdelt_quarantine():
     except OSError:
         return
     cutoff = time.time() - GDELT_QUARANTINE_KEEP_DAYS * 86400
+    # 959t F7: a destination named by an unfinished (pending) move is kept
+    # until the move completes.
+    pending = set()
+    try:
+        for r in qroot.glob("*.pending.json"):
+            try:
+                pending.add(str(Path(json.loads(r.read_text())["qdir"])))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+    except OSError:
+        pass
+    items = [d for d in items if str(d) not in pending]
     for k, d in enumerate(items):
         try:
             if k >= GDELT_QUARANTINE_KEEP_MAX or d.stat().st_mtime < cutoff:
