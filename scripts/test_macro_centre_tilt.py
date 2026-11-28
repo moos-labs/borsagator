@@ -239,7 +239,8 @@ def test_build_rows_gaps_and_repairs():
         R.bs.score_capture = lambda staged: ([{"entrant": "other"}], ["note: per-entrant skip"])
         R.bs.score_capture = lambda staged: ([], ["cap-rejected: manifest ticker/cutoff differs from cell path"])
         rows, gaps2 = R.build_rows(["/x/cell61/2026-01-01/BBB.CA.fixed"], None)
-        check("callers that pass no repairs list still see the notice in gaps (unchanged)", any("rebuilt to 21" in g for g in gaps2))
+        check("repairs=None, rebuilt window, then score_capture rejection: gaps hold only the rejection reason (958s)",
+              gaps2 == ["cap-rejected: manifest ticker/cutoff differs from cell path"], str(gaps2))
     finally:
         (R.bs.score_capture, R.A._stage, R._extend_realised, R.price_reference, R.read_ohlc, R.sigmas) = saved
 
@@ -354,7 +355,21 @@ def test_958p_notices_follow_retention():
         reps, inf = [], []
         rows, gaps = R.build_rows(cap, None, reps, inf)
         check("no-rows rejection after repair: no repair notice", reps == [] and gaps == ["cap-rejected: x"], str((reps, gaps)))
+        # repairs=None: notice goes to gaps only when retained (958s)
+        R.sigmas = lambda ohlc: {"s60": 0.01}
+        R.bs.score_capture = lambda staged: (scored, [])
+        rows, gaps = R.build_rows(cap, None)
+        check("repairs=None, retained capture: repair notice lands in gaps once", len(gaps) == 1 and "rebuilt to 21" in gaps[0] and len(rows) == 1, str((rows, gaps)))
+        R.sigmas = lambda ohlc: {"s60": None}
+        rows, gaps = R.build_rows(cap, None)
+        check("repairs=None + rebuilt window + OHLC failure: gaps == the OHLC reason only (958s)", gaps == ["%s: no usable pre-cutoff OHLC history" % cap[0]] and rows == [], str((rows, gaps)))
+        def boom2(staged):
+            raise RuntimeError("boom")
+        R.bs.score_capture = boom2
+        rows, gaps = R.build_rows(cap, None)
+        check("repairs=None + rebuilt window + exception: gaps hold only the exception", len(gaps) == 1 and "scoring failed" in gaps[0], str(gaps))
         # dropped-info count only for retained captures
+        R.bs.score_capture = lambda staged: (scored, ["a", "b"])
         R.bs.score_capture = lambda staged: (scored, ["a", "b"])
         R.sigmas = lambda ohlc: {"s60": None}
         buf = io.StringIO()

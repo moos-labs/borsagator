@@ -265,8 +265,10 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
     gaps carries every real exclusion, including the rejection reasons
     score_capture returns. A successful repair (realised window rebuilt
     from price.csv) is not an exclusion: when `repairs` is a list the
-    notice goes there; when it is None the notice stays in gaps, as
-    before, for callers that do not separate them. score_capture's lines
+    notice goes there; when it is None the notice goes to gaps for
+    callers that do not separate them, but only when the capture is
+    retained (scored and past the OHLC check). A rejected capture carries
+    exactly its rejection reason(s) in gaps and never the repair notice. score_capture's lines
     are split by outcome: when it returns NO rows the capture was
     rejected and its reasons are real exclusions (gaps); when it returns
     rows the capture is scored and its lines are informational
@@ -294,9 +296,6 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
                     os.path.basename(cap).upper())):
                 held_repair = ("%s: realised window rebuilt to 21 sessions "
                                "from price.csv" % cap)
-                if repairs is None:
-                    gaps.append(held_repair)
-                    held_repair = None
             scored, scored_gaps = bs.score_capture(staged)
             if scored:
                 held_info = list(scored_gaps)
@@ -324,7 +323,10 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
         # are not released.
         if scored:
             if held_repair is not None:
-                repairs.append(held_repair)
+                if repairs is not None:
+                    repairs.append(held_repair)
+                else:
+                    gaps.append(held_repair)
             if info is not None:
                 info.extend(held_info)
             else:
