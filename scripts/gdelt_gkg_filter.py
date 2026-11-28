@@ -358,10 +358,9 @@ def list_files(master_specs, start, end, skipped=None):
                     # 959r F2: done.txt/absent.txt are keyed by basename
                     # only, so one basename in two streams would share a
                     # checkpoint key. Refuse before scheduling anything.
-                    if base_stream.setdefault(base, stream) != stream:
-                        sys.exit(f"master listing assigns {base} to more "
-                                 f"than one stream ({base_stream[base]}, "
-                                 f"{stream}); refusing")
+                    # 959t F1: register only after the URL parses, so an
+                    # unparseable entry is skipped and never blocks a valid
+                    # entry that shares its basename.
                     # 959p F9: compare EFFECTIVE urls, after the same
                     # http-to-https normalisation fetch() applies.
                     try:
@@ -370,6 +369,10 @@ def list_files(master_specs, start, end, skipped=None):
                         if skipped is not None:
                             skipped.append(base)
                         continue
+                    if base_stream.setdefault(base, stream) != stream:
+                        sys.exit(f"master listing assigns {base} to more "
+                                 f"than one stream ({base_stream[base]}, "
+                                 f"{stream}); refusing")
                     eff = ("https" + url[len("http"):]
                            if scheme == "http" else url)
                     if key in seen:
@@ -413,7 +416,9 @@ def reconcile_orphan_rows(path, done_names):
             nm = json.loads(raw.decode("utf-8")).get("file")
         except (ValueError, AttributeError):   # UnicodeDecodeError is a ValueError
             nm = None
-        return nm is not None and nm not in done_names
+        # 959t F2: only string identities absent from done_names are orphans;
+        # non-string values (lists, dicts) are kept, never hashed.
+        return isinstance(nm, str) and nm not in done_names
 
     # Pass 1: count orphans without retaining any line (bounded memory).
     dropped = 0

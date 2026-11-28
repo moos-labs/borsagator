@@ -284,6 +284,38 @@ def test_list_files_and_range():
         check("stream tag", all(s == "english" for _, s in files))
 
 
+def test_959t_filter_f1_f2():
+    """959t F1: a malformed URL sharing a basename with a valid entry in the
+    other stream is skipped, the valid entry is kept. F2: non-string file
+    identities never raise and are kept; string orphans are dropped."""
+    good = "https://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip"
+    bad = "http://[bad/20240515090000.gkg.csv.zip"
+    with tempfile.TemporaryDirectory() as d:
+        en, tr = os.path.join(d, "en.txt"), os.path.join(d, "tr.txt")
+        open(en, "w").write("1 m " + good + "\n")
+        open(tr, "w").write("1 m " + bad + "\n")
+        sk = []
+        files = G.list_files([(en, "english"), (tr, "translation")],
+                             "20240501000000", "20240531235959", sk)
+        check("959t F1: valid entry kept, malformed skipped",
+              files == [(good, "english")] and sk == ["20240515090000.gkg.csv.zip"], str(files) + str(sk))
+        # two parseable entries in two streams still conflict
+        open(tr, "w").write("1 m " + good + "\n")
+        try:
+            G.list_files([(en, "english"), (tr, "translation")],
+                         "20240501000000", "20240531235959", [])
+            check("959t F1: parseable cross-stream conflict still refused", False)
+        except SystemExit as e:
+            check("959t F1: parseable cross-stream conflict still refused", "more than one stream" in str(e))
+        p = os.path.join(d, "m.jsonl")
+        rows = [{"file": "a"}, {"file": []}, {"file": {"x": 1}}, {"file": "gone"}, {"file": 5}]
+        open(p, "w").write("".join(json.dumps(r) + "\n" for r in rows))
+        n = G.reconcile_orphan_rows(p, {"a"})
+        kept = [json.loads(l) for l in open(p)]
+        check("959t F2: non-string kept, only string orphan dropped, no TypeError",
+              n == 1 and kept == [r for r in rows if r["file"] != "gone"], str(n) + str(kept))
+
+
 def test_fetch_guards():
     try:
         G.fetch("https://example.com/evil.zip")
@@ -1291,7 +1323,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
