@@ -61,7 +61,9 @@ def load(roots, lo, hi, ohlcv_dir):
     _, caps = T.cell_caps(roots, lo, hi)
     rows, gaps = R.build_rows(caps)
     usable, ex = T.prepare(rows, closes)
-    return caps, usable, ["excluded: %s" % g for g in gaps] + ex
+    # 969b G3: incomplete capture directories stay intended (maturity only);
+    # scoring uses the loadable caps. The first return is the intended set.
+    return caps + T.incomplete_caps(roots, lo, hi), usable, ["excluded: %s" % g for g in gaps] + ex
 
 
 def main(argv=None):
@@ -111,6 +113,10 @@ def main(argv=None):
         print("COUNTS ONLY: %d fully mature clusters < %d, no statistic printed" % (len(mature), MIN_CLUSTERS))
         return 0
     wk = [r for r in week if r["base"] in mature] if a.mode == "score" else week
+    if not wk:
+        # 969b G4: evaluate_pairs returns only n and weights for an empty horizon
+        print("COUNTS ONLY: no week rows in cells %d-%d, no statistic printed" % (lo, hi))
+        return 0
     res = T.evaluate_pairs(wk, (fa, 1.0), a.reps, a.seed)["week"]
     print("%s week: n=%d, %d cutoffs, crossed-edge rows=%d" % (
         "SCORED" if a.mode == "score" else "DESCRIPTIVE ONLY", res["n"], res["cutoffs"], res["crossed"]))

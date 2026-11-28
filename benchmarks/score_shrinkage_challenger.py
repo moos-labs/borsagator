@@ -16,6 +16,7 @@ import datetime
 import json
 import math
 import os
+import re
 import random
 import sys
 
@@ -167,8 +168,10 @@ def mature_clusters(caps, horizon_rows):
     eligibility filter applies: a captured ticker whose row for this
     horizon is dropped (capture rejection, v2_sigma missing, short history,
     no realised close) stays intended, so its cluster is not mature.
-    A cutoff counts only when every intended ticker has a usable row for
-    the horizon. Duplicates collapse and other cutoffs never count."""
+    caps must hold every capture-shaped directory of the range, the
+    incomplete ones too (incomplete_caps); an incomplete capture is intended
+    and never has a row. A cutoff counts only when every intended ticker has
+    a usable row for the horizon. Duplicates collapse and other cutoffs never count."""
     intended = {}
     for c in caps:
         cutoff = os.path.basename(os.path.dirname(c))
@@ -288,10 +291,35 @@ def f3(v):
 
 
 def cell_caps(roots, lo, hi):
+    """(all captures, in-range numbered captures). 969b G1: the cell bounds go
+    to find_captures, which applies them BEFORE it picks the per-(cutoff,
+    ticker) winner, so a cell-91 rerun cannot displace the cell-48
+    observation of the same cutoff and ticker. A numbered path still beats an
+    unnumbered one inside find_captures; an unnumbered survivor is dropped
+    here (no cell number, no range)."""
     allc = A.find_captures(roots, None)
-    caps = [c for c in allc if A.cell_number(c) is not None
-            and lo <= A.cell_number(c) <= hi]
+    caps = [c for c in A.find_captures(roots, lo, hi)
+            if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
     return allc, caps
+
+
+_INCOMPLETE = re.compile(r"^incomplete capture (.*): missing ")
+
+
+def incomplete_caps(roots, lo, hi):
+    """969b G3: capture-shaped directories (<cutoff>/<TICKER>) in the cell
+    range that find_captures skipped as incomplete (a scoring input is
+    missing). They stay INTENDED: a cutoff with such a ticker is not mature.
+    Callers pass caps + incomplete_caps(...) to mature_clusters; the loadable
+    caps alone still feed scoring."""
+    rej = []
+    A.find_captures(roots, lo, hi, rej)
+    out = []
+    for m in rej:
+        g = _INCOMPLETE.match(m)
+        if g:
+            out.append(g.group(1))
+    return out
 
 
 def main(argv=None):
@@ -330,6 +358,7 @@ def main(argv=None):
     # Reference set = the in-range captures only: an out-of-range capture
     # (for example a 91+ cell in fit mode) must never supply the price
     # series for an in-range row's realised-window rebuild.
+    intended = caps + incomplete_caps(a.captures, mn, mx)
     pend = []
     rows, gaps = R.build_rows(caps, pending=pend)
     usable, ex = prepare(rows, closes)
@@ -391,7 +420,7 @@ def main(argv=None):
     print("\n".join(notes))
     mature = {}
     for h in HORIZONS:
-        mt, al = mature_clusters(caps, [r for r in usable if r["horizon"] == h])
+        mt, al = mature_clusters(intended, [r for r in usable if r["horizon"] == h])
         mature[h] = (len(mt), len(al))
         print("%s: fully mature cutoff clusters=%d of %d (registered minimum %d; intended rows = captured "
               "tickers of the cutoff, no eligibility filter)" % (h, len(mt), len(al), MIN_CLUSTERS))

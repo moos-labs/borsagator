@@ -37,7 +37,30 @@ def run_all():
     check("real above the upper edge is outside the full interval", outside["in_x"] is False)
     x = [mk(0.0, q=(-1.0, -0.5), half=0.2)]  # crossed edges fall back to v2
     lo, hi = M.edges(x[0], 1.0, 0.0)
-    check("crossed edges fall back to v2", (lo, hi) == (-0.2, 0.2) or lo < hi, str((lo, hi)))
+    check("crossed edges fall back to v2", (lo, hi) == (-0.2, 0.2), str((lo, hi)))
+    # 969b G2: an empty horizon neither divides by zero nor prints a None diff
+    check("969b G2: summary of no rows is (None, None)", M.summary([], 0.1, 1.0) == (None, None))
+    import contextlib, io, json, tempfile
+    saved = (M.T.cell_caps, M.R.build_rows, M.T.prepare, M.T.load_closes)
+    M.T.cell_caps = lambda roots, lo, hi: ([], [])
+    M.R.build_rows = lambda caps: ([], [])
+    M.T.prepare = lambda rows, closes: ([], [])
+    with tempfile.TemporaryDirectory() as d:
+        wf = os.path.join(d, "w.json"); json.dump({"weights": [0.1, 1.0]}, open(wf, "w"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--captures", "x", "--ohlcv-dir", d, "--weights", wf])
+        except (ZeroDivisionError, TypeError) as e:
+            rc = repr(e)
+        finally:
+            M.T.cell_caps, M.R.build_rows, M.T.prepare, M.T.load_closes = saved
+    check("969b G2: main on an empty horizon prints a counts-only line and returns 0",
+          rc == 0 and "COUNTS ONLY: no week rows" in buf.getvalue(), str((rc, buf.getvalue())))
+    # 969b G7: a non-v2 ordered interval must fail the exact-fallback check
+    check("969b G7: the exact v2 fallback is (-half, half), not any ordered interval",
+          M.edges(mk(0.0, q=(-1.0, -0.5), half=0.2), 1.0, 0.0) == (-0.2, 0.2)
+          and M.edges(mk(0.0, q=(-1.0, 1.0), half=0.2), 1.0, 0.0) != (-0.2, 0.2))
 
 
 class Suite(unittest.TestCase):

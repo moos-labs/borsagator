@@ -581,6 +581,30 @@ def test_966d_nonfinite_window_and_fold_gate():
           "counts_only" not in f["2025-01-11"] and f["2025-01-01"] == {"counts_only": 9}, str((f["2025-01-11"], f["2025-01-01"])))
 
 
+def test_969b_g1_g3_discovery():
+    import tempfile
+    def cap(root, run, cutoff, tk, complete=True):
+        d = os.path.join(root, run, cutoff, tk)
+        os.makedirs(os.path.join(d, "digest"))
+        open(os.path.join(d, "manifest.json"), "w").write("{}")
+        open(os.path.join(d, "realised.json"), "w").write("{}")
+        if complete:
+            open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+        return d
+    with tempfile.TemporaryDirectory() as root:
+        c48 = cap(root, "run-cell48", "2026-01-01", "A.CA")
+        cap(root, "run-cell91", "2026-01-01", "A.CA")
+        bad = cap(root, "run-cell48", "2026-01-01", "B.CA", complete=False)
+        _, caps = T.cell_caps([root], 48, 90)
+        check("969b G1: the cell-91 rerun does not displace the cell-48 capture", caps == [c48], str(caps))
+        inc = T.incomplete_caps([root], 48, 90)
+        check("969b G3: the incomplete in-range capture directory is reported", inc == [bad], str(inc))
+        rows = [{"base": "2026-01-01", "ticker": "A.CA"}]
+        check("969b G3: with the incomplete ticker intended the cutoff is not mature",
+              T.mature_clusters(caps + inc, rows)[0] == set() and T.mature_clusters(caps, rows)[0] == {"2026-01-01"})
+        check("969b G3: out-of-range incomplete directories are not intended", T.incomplete_caps([root], 91, 10 ** 6) == [])
+
+
 def run_all():
     for fn in (test_constants, test_quantile, test_baseline_window_and_history, test_no_lookahead,
                test_realised_date, test_mix_edges, test_prepare_exclusions, test_fit_threshold_and_freeze,
@@ -588,7 +612,7 @@ def run_all():
                test_reference_set_is_in_range_only, test_seed_refused_before_loading,
                test_crossed_rows_listed_before_statistics, test_fit_lists_crossed_training_rows, test_leave_out_prints_exclusions_first,
                test_freeze_gate_uses_capture_endpoint, test_rebuild_notices_are_not_exclusions, test_leave_out_lists_crossed_rows, test_mature_cluster_counting,
-               test_966c_captured_outcome_and_pending_records_and_gate, test_966d_nonfinite_window_and_fold_gate):
+               test_966c_captured_outcome_and_pending_records_and_gate, test_966d_nonfinite_window_and_fold_gate, test_969b_g1_g3_discovery):
         fn()
 
 

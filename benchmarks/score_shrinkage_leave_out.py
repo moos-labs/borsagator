@@ -64,6 +64,7 @@ def main(argv=None):
     closes = {fn[:-4].replace("_", "."): T.load_closes(os.path.join(a.ohlcv_dir, fn))
               for fn in sorted(os.listdir(a.ohlcv_dir)) if fn.endswith(".csv")}
     allc, caps = T.cell_caps(a.captures, lo, hi)
+    intended = caps + T.incomplete_caps(a.captures, lo, hi)
     # In-range captures only as the reference set (see the challenger).
     pend = []
     rows, gaps = R.build_rows(caps, pending=pend)
@@ -84,7 +85,7 @@ def main(argv=None):
     print("\n".join(crossed))
     mature = {}
     for h in T.HORIZONS:
-        mt, al = T.mature_clusters(caps, [r for r in usable if r["horizon"] == h])
+        mt, al = T.mature_clusters(intended, [r for r in usable if r["horizon"] == h])
         mature[h] = (len(mt), len(al))
     gated = T.gate_horizons(mature)
     for h in T.HORIZONS:
@@ -95,7 +96,7 @@ def main(argv=None):
             continue
         for key, label in (("base", "cutoff"), ("ticker", "ticker")):
             print("%s, leave one %s out (diff = challenger minus v2 RangeSkill):" % (h, label))
-            for v, st in build_folds(hp, w[0], w[1], key, caps):
+            for v, st in build_folds(hp, w[0], w[1], key, intended):
                 if st is None:
                     print("  %s: n/a" % v)
                 elif "counts_only" in st:

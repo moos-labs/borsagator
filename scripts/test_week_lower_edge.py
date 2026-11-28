@@ -75,8 +75,67 @@ def test_refusals():
     check("reps and seed refused", r1 == 2 and r2 == 2)
 
 
+def _cap(root, run, cutoff, tk, complete=True):
+    d = os.path.join(root, run, cutoff, tk)
+    os.makedirs(os.path.join(d, "digest"))
+    open(os.path.join(d, "manifest.json"), "w").write("{}")
+    if complete:
+        open(os.path.join(d, "realised.json"), "w").write("{}")
+        open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+    else:
+        open(os.path.join(d, "realised.json"), "w").write("{}")   # ensemble.json missing
+    return d
+
+
+def test_969b_g1_cell_bounds_before_dedup():
+    with tempfile.TemporaryDirectory() as root:
+        c48 = _cap(root, "run-cell48", "2026-01-01", "A.CA")
+        _cap(root, "run-cell91", "2026-01-01", "A.CA")   # lexically later rerun, out of range
+        _, caps = W.T.cell_caps([root], 48, 90)
+        check("969b G1: a cell-91 rerun does not hide the cell-48 observation", caps == [c48], str(caps))
+        _, caps91 = W.T.cell_caps([root], 91, 10 ** 6)
+        check("969b G1: the cell-91 range still sees its own capture", len(caps91) == 1 and "cell91" in caps91[0], str(caps91))
+
+
+def test_969b_g3_incomplete_capture_stays_intended():
+    with tempfile.TemporaryDirectory() as root:
+        _cap(root, "run-cell48", "2026-01-01", "A.CA")
+        _cap(root, "run-cell48", "2026-01-01", "B.CA", complete=False)
+        _cap(root, "run-cell48", "2026-02-01", "A.CA")
+        _cap(root, "run-cell48", "2026-02-01", "B.CA")
+        closes = os.path.join(root, "ohlcv"); os.makedirs(closes)
+        caps, _, _ = W.load([root], 48, 90, closes)
+        names = sorted((os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps)
+        check("969b G3: load returns the incomplete B.CA among the intended captures",
+              ("2026-01-01", "B.CA") in names and len(names) == 4, str(names))
+        rows = [mk(base="2026-01-01", tk="A.CA"), mk(base="2026-02-01", tk="A.CA"), mk(base="2026-02-01", tk="B.CA")]
+        mature, allc = W.mature_clusters(caps, rows)
+        check("969b G3: a cutoff with one complete and one incomplete ticker is not mature",
+              mature == {"2026-02-01"} and allc == {"2026-01-01", "2026-02-01"}, str((mature, allc)))
+
+
+def test_969b_g4_empty_week_describe():
+    saved = W.load
+    W.load = lambda roots, lo, hi, d: ([], [], [])
+    with tempfile.TemporaryDirectory() as d:
+        af = os.path.join(d, "a.json"); json.dump({"a": 0.1}, open(af, "w"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = W.main(["describe", "--captures", "x", "--ohlcv-dir", d, "--a-file", af])
+        except KeyError as e:
+            rc = "KeyError %s" % e
+        finally:
+            W.load = saved
+    out = buf.getvalue()
+    check("969b G4: describe with no week rows prints a counts-only line and returns 0",
+          rc == 0 and "COUNTS ONLY: no week rows" in out and "RangeSkill" not in out, str((rc, out)))
+
+
 def run_all():
-    for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_refusals):
+    for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_refusals,
+               test_969b_g1_cell_bounds_before_dedup, test_969b_g3_incomplete_capture_stays_intended,
+               test_969b_g4_empty_week_describe):
         fn()
 
 

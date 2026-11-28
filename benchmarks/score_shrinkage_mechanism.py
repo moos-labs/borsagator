@@ -70,6 +70,8 @@ def summary(rows, a, b):
         sh.append((lo + hi) / 2.0)
         wr.append((hi - lo) / (2.0 * r["half"]))
     n = len(rows)
+    if n == 0:
+        return None, None   # 969b G2: an empty horizon has no mean
     return sum(sh) / n, sum(wr) / n
 
 
@@ -96,8 +98,14 @@ def main(argv=None):
     print("COUNTS cells %d-%d, %s: %d rows, %d cutoffs, %d tickers, frozen pair a=%s b=%s, no refit"
           % (lo_c, hi_c, a.horizon, len(hp), len({r["base"] for r in hp}),
              len({r["ticker"] for r in hp}), pa, pb))
+    if not hp:
+        print("COUNTS ONLY: no %s rows in cells %d-%d, no statistic printed" % (a.horizon, lo_c, hi_c))
+        return 0
     full, cen, wid = (diff(hp, pa, pb, k) for k in ("full", "centre", "width"))
     sh, wr = summary(hp, pa, pb)
+    if None in (full, cen, wid):
+        print("COUNTS ONLY: RangeSkill is undefined for these %d rows, no decomposition printed" % len(hp))
+        return 0
     print("DECOMPOSITION (RangeSkill diff vs v2): full %+.3f, centre-only %+.3f, width-only %+.3f, remainder %+.3f"
           % (full, cen, wid, full - cen - wid))
     print("mean centre shift %+.3f pct points, mean width ratio challenger/v2 %.3f" % (sh, wr))
