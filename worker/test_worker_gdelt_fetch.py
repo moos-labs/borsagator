@@ -566,7 +566,9 @@ def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
         config = {"config.json": {"start": window[0], "end": window[1]}}
     if macro and macro_config and "config.json" in config and "macro_config.json" not in config:
         # macro rows carry their own config, bound like the main one
-        config = dict(config, **{"macro_config.json": dict(config["config.json"])})
+        # 959y F10: the real macro_config carries themes_sha256 only (no aliases digest)
+        config = dict(config, **{"macro_config.json": {k: v for k, v in config["config.json"].items()
+                                                       if k != "aliases_sha256"}})
     # 959w F6: restore compares the aliases/themes digests, so a helper run
     # carries the current ones unless a test supplies its own value.
     dg = worker._gdelt_input_digests()
@@ -766,7 +768,7 @@ def test_timeout_archives_partial_output():
     def runner(cmd):
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_text('{"a": 1}\n{"a": 2}\n')
-        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"start": "20240501000000", "end": "20240501000000"}))
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000"}))
         (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\nf2\nf3\n")
         raise _sp.TimeoutExpired(cmd, 7200, output=b"partial-out", stderr="partial-err")
     wd = worker.OUT / "t959-timeout"
@@ -992,14 +994,17 @@ def test_959v_timeout_publishable_only_when_window_bound():
                 (st / "macro_config.json").write_text(json.dumps(macro))
             raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
         return runner
-    cases = [("bound", {"start": "20240501000000", "end": "20240501000000"}, "timeout"),
+    _dg = worker._gdelt_input_digests()
+    _a, _t = {_dg["config.json"][0]: _dg["config.json"][1]}, {_dg["macro_config.json"][0]: _dg["macro_config.json"][1]}
+    cases = [("bound", dict(_a, start="20240501000000", end="20240501000000"), "timeout"),
              ("no config", None, "timeout-unbound"),
              ("unreadable config", "{not json", "timeout-unbound"),
              ("config without window", {"x": 1}, "timeout-unbound"),
-             ("other window", {"start": "20240601000000", "end": "20240601000000"}, "timeout-unbound")]
-    okc = {"start": "20240501000000", "end": "20240501000000"}
-    badc = {"start": "20240601000000", "end": "20240601000000"}
-    macro_cases = [("macro config only, bound", None, okc, "timeout"),
+             ("other window", dict(_a, start="20240601000000", end="20240601000000"), "timeout-unbound")]
+    okc = dict(_a, start="20240501000000", end="20240501000000")
+    badc = dict(_t, start="20240601000000", end="20240601000000")
+    okm = dict(_t, start="20240501000000", end="20240501000000")
+    macro_cases = [("macro config only, bound", None, okm, "timeout"),
                    ("bound config + other-window macro config", okc, badc, "timeout-unbound")]
     for i, (label, cfg, want) in enumerate(cases):
         res, _ = _run_capture({"id": "v-f7-%d" % i, "job": base}, worker.OUT / ("t959v-f7-%d" % i), make(cfg))
@@ -1035,7 +1040,7 @@ def test_timeout_with_truncated_utf8_record():
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_bytes(b'{"a": 1}\n{"a": "\xd8')   # cut inside a 2-byte character
         (out / "macro_matches.jsonl").write_bytes(b'{"m": "\xe2\x82')   # cut inside a 3-byte character
-        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"start": "20240501000000", "end": "20240501000000"}))
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000"}))
         raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
     wd = worker.OUT / "t959-utf8"
     res, _ = _run_capture(job, wd, runner)
@@ -2342,15 +2347,18 @@ def test_959q_findings():
     _fixtures_env()
     o_root, o_url = worker.ROOT, os.environ.pop("GATOR_BUS_URL", None)
     worker.ROOT = Path(tempfile.mkdtemp())
+    root_f1 = worker.ROOT
     try:
         res, seen = _run_capture({"id": "q-f1", "job": fixjob + " --resume-from q-pred"},
-                                 worker.OUT / "t959q-f1", lambda c: _Res())
+                                 worker.OUT / "t959q-f1", lambda c: _Res(), archive=None)
         res2, seen2 = _run_capture({"id": "q-f1b", "job": fixjob},
-                                   worker.OUT / "t959q-f1b", lambda c: _Res())
+                                   worker.OUT / "t959q-f1b", lambda c: _Res(), archive=None)
     finally:
         worker.ROOT = o_root
         if o_url is not None:
             os.environ["GATOR_BUS_URL"] = o_url
+    check("959y F6: neither no-archive run created archive-push",
+          not (root_f1 / "archive-push").exists())
     check("959q F1: --resume-from without an archive returns archive-check-failed, filter not launched",
           res == {"gdelt-fetch": "archive-check-failed"} and "cmd" not in seen, str(res))
     check("959q F1: no predecessor and no archive stays a valid fresh start (filter launched)",
@@ -2735,7 +2743,7 @@ def test_959t_worker_f5_f6():
         if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
                 or "rev-parse -q --verify refs/remotes" in cmd:
             return real_sh("true", timeout=10)
-        if cmd.startswith("cp -r"):
+        if cmd.startswith("cp -r") or "-exec cp -r" in cmd:   # 959y F5: the publisher's find ... -exec cp -r form
             staged5.append(cmd)
         return real_sh(cmd, *a, **k)
     o_sh5, o_root5 = worker.sh, worker.ROOT
@@ -2746,6 +2754,25 @@ def test_959t_worker_f5_f6():
         worker.sh, worker.ROOT = o_sh5, o_root5
     check("959t F5: a checkout whose HEAD differs from the archive tip stages nothing and fails",
           r5 is False and not staged5, str((r5, staged5)))
+    # 959y F5: positive control, the spy must see staging when the tip matches
+    ctl = []
+    def sh5c(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:
+            return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
+        if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd or " push" in cmd:
+            return real_sh("true", timeout=10)
+        if cmd.startswith("cp -r") or "-exec cp -r" in cmd:
+            ctl.append(cmd)
+        return real_sh(cmd, *a, **k)
+    worker.sh, worker.ROOT = sh5c, root5
+    try:
+        worker.publish({"id": "j5c", "job": "x"}, res5, {})
+    except BaseException:
+        pass
+    finally:
+        worker.sh, worker.ROOT = o_sh5, o_root5
+    check("959y F5: the staging spy detects the publisher's staging command when the tip matches", bool(ctl), str(ctl))
     # F9: a failed history lookup with several candidates propagates, no timestamp fallback
     _make_archive_run("2026-11-27", "100400", "x", "s-f9", "A\n", mode="fixtures")
     _make_archive_run("2026-11-27", "090000", "x", "s-f9", "B\n", mode="fixtures")   # published later, clock behind
@@ -3431,8 +3458,11 @@ def test_959x_worker_findings():
         (wd / "gdelt-state").mkdir(parents=True)
         (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, start="20240101000000", end="20240131235959")))
         res = worker.run_gdelt_fetch({"id": "x-f6c", "job": live}, wd)
+        # 959y F8: a stale local checkpoint is now refused BEFORE any download
+        # (it used to be caught only after the master failure).
         check("959x F6: a checkpoint bound to another window is not published either",
-              res == {"gdelt-fetch": "master-download-unbound"}, str(res))
+              res == {"gdelt-fetch": "local-state-mismatch"} and worker._gdelt_no_publish(res["gdelt-fetch"])
+              and not (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
         wd = worker.OUT / "t959x-f6-fresh"
         if wd.exists():
             _sh.rmtree(wd)
@@ -3588,6 +3618,149 @@ def test_959x_worker_findings():
     ip.unlink(missing_ok=True); rec.unlink(missing_ok=True)
 
 
+def test_959y_worker():
+    import io as _io
+    import urllib.error as _ue
+    from urllib.request import Request
+    # F7: an unreadable pending record stops pruning
+    q = worker.JOB_STATE / "gdelt-quarantine"
+    if q.exists():
+        _sh.rmtree(q)
+    q.mkdir(parents=True)
+    now = time.time()
+    for k in range(worker.GDELT_QUARANTINE_KEEP_MAX + 2):
+        d = q / ("y7-%d" % k); (d / "gdelt-state").mkdir(parents=True)
+        os.utime(d, (now - k * 60,) * 2)
+    (q / "bad.pending.json").write_text("{not json")
+    worker.prune_gdelt_quarantine()
+    check("959y F7: an unparseable pending record skips pruning (nothing removed)",
+          len([p for p in q.iterdir() if p.is_dir()]) == worker.GDELT_QUARANTINE_KEEP_MAX + 2)
+    (q / "bad.pending.json").unlink()
+    worker.prune_gdelt_quarantine()
+    check("959y F7: readable pending records allow the normal count retention",
+          len([p for p in q.iterdir() if p.is_dir()]) == worker.GDELT_QUARANTINE_KEEP_MAX)
+    _sh.rmtree(q)
+    # F13: digest mismatch is not window-bound
+    sd = Path(tempfile.mkdtemp())
+    dg = worker._gdelt_input_digests()
+    good = {"start": "20240501000000", "end": "20240501000000", dg["config.json"][0]: dg["config.json"][1]}
+    (sd / "config.json").write_text(json.dumps(good))
+    check("959y F13: matching window and digest is window-bound",
+          worker._gdelt_state_window_bound(sd, "20240501000000", "20240501000000") is True)
+    (sd / "config.json").write_text(json.dumps(dict(good, aliases_sha256="0" * 64)))
+    check("959y F13: matching window but stale aliases digest is not window-bound",
+          worker._gdelt_state_window_bound(sd, "20240501000000", "20240501000000") is False)
+    (sd / "config.json").write_text(json.dumps({"start": "20240501000000", "end": "20240501000000"}))
+    check("959y F13: a config with no digest is not window-bound",
+          worker._gdelt_state_window_bound(sd, "20240501000000", "20240501000000") is False)
+    # F9: no durable quarantine root parks the pair in place
+    root = worker.JOB_STATE / "gdelt-quarantine"
+    jid = "y-f9"
+    wd = worker.OUT / "ty-f9"
+    if wd.exists():
+        _sh.rmtree(wd)
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd / n).mkdir(parents=True); (wd / n / "f").write_text("x")
+    worker._intent_path(jid).write_text(json.dumps({"job": "x", "attempt": 1}))
+    o_edd = worker._ensure_durable_dir
+    def bad_edd(p, *a, **k):
+        if Path(p) == root:
+            raise OSError("no space")
+        return o_edd(p, *a, **k)
+    worker._ensure_durable_dir = bad_edd
+    try:
+        r = worker._gdelt_quarantine_checkpoint(jid, wd)
+    except BaseException as e:
+        r = repr(e)
+    finally:
+        worker._ensure_durable_dir = o_edd
+        worker._intent_path(jid).unlink(missing_ok=True)
+    check("959y F9: a failing quarantine root returns False and leaves no pair under the live names",
+          r is False and not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists()
+          and len(list(wd.iterdir())) == 2, str((r, list(wd.iterdir()))))
+    # F11: archive URL fallback and a named outcome instead of KeyError
+    o_env = os.environ.pop("GATOR_BUS_URL", None)
+    o_gb = worker.git_bus
+    try:
+        worker.git_bus = lambda cmd, timeout=120: _Res(0, "https://example.invalid/bus.git\n", "")
+        u1 = worker._archive_url()
+        worker.git_bus = lambda cmd, timeout=120: _Res(1, "", "")
+        u2 = worker._archive_url()
+        o_r = worker.ROOT
+        worker.ROOT = Path(tempfile.mkdtemp())
+        try:
+            r11 = worker._publish_run({"id": "y11", "job": "x"}, Path(tempfile.mkdtemp()), {})
+        except KeyError:
+            r11 = "KeyError"
+        finally:
+            worker.ROOT = o_r
+    finally:
+        worker.git_bus = o_gb
+        if o_env is not None:
+            os.environ["GATOR_BUS_URL"] = o_env
+    check("959y F11: the BUS origin URL is used when GATOR_BUS_URL is unset", u1 == "https://example.invalid/bus.git", u1)
+    check("959y F11: no URL anywhere gives '' and publish returns False, no KeyError", u2 == "" and r11 is False, str((u2, r11)))
+    _fixtures_env()
+    o_root11 = worker.ROOT
+    worker.ROOT = Path(tempfile.mkdtemp())
+    o_env = os.environ.pop("GATOR_BUS_URL", None)
+    worker.git_bus = lambda cmd, timeout=120: _Res(1, "", "")
+    try:
+        res11, seen11 = _run_capture({"id": "y-f11", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"},
+                                     worker.OUT / "ty-f11", lambda c: _Res(), archive=None)
+        pub = worker.publish({"id": "y-f11b", "job": "x"}, Path(tempfile.mkdtemp()), {})
+    except KeyError as e:
+        pub = "KeyError"
+    finally:
+        worker.git_bus = o_gb
+        worker.ROOT = o_root11
+        if o_env is not None:
+            os.environ["GATOR_BUS_URL"] = o_env
+    check("959y F11: publish with no archive and no URL returns False (no exception)", pub is False, str(pub))
+    # F12: redirects
+    class _R(_Resp):
+        def __init__(self, url):
+            _Resp.__init__(self, b"x"); self._u = url
+        def geturl(self): return self._u
+        def close(self): pass
+    o_uo = worker.urlopen
+    try:
+        worker.urlopen = lambda req, timeout=None: _R("http://data.gdeltproject.org/x")
+        try:
+            worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5); a = "ok"
+        except _ue.HTTPError:
+            a = "refused"
+        worker.urlopen = lambda req, timeout=None: _R("https://evil.example/x")
+        try:
+            worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5); b = "ok"
+        except _ue.HTTPError:
+            b = "refused"
+        worker.urlopen = lambda req, timeout=None: _R("https://data.gdeltproject.org/y")
+        c = worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5).geturl()
+    finally:
+        worker.urlopen = o_uo
+    check("959y F12: a redirect to http on the approved host is refused", a == "refused", a)
+    check("959y F12: a redirect to another host is refused", b == "refused", b)
+    check("959y F12: https on the approved host is accepted", c == "https://data.gdeltproject.org/y", c)
+    h = worker._ApprovedRedirects("data.gdeltproject.org")
+    rq = Request("https://data.gdeltproject.org/a")
+    def hop(u):
+        try:
+            h.redirect_request(rq, _io.BytesIO(b""), 302, "Found", {}, u); return "followed"
+        except _ue.HTTPError:
+            return "refused"
+    check("959y F12: the real redirect handler refuses a foreign or http hop and follows an approved one",
+          hop("https://evil.example/") == "refused" and hop("http://data.gdeltproject.org/") == "refused"
+          and hop("https://data.gdeltproject.org/b") == "followed")
+    # F10: a bounds-omitting config is not restored
+    _make_archive_run("2026-11-27", "120000", "x", "y-f10", "A\n", matches='{"file": "f1"}\n', macro='{"file": "f1"}\n',
+                      config={"config.json": {"start": "20240501000000", "end": "20240501000000"}, "macro_config.json": {}})
+    res10, seen10 = _run_capture({"id": "y-f10b", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures --resume-from y-f10"},
+                                 worker.OUT / "ty-f10", lambda c: _Res())
+    check("959y F10: a macro_config with no bounds is refused though config.json has them",
+          res10 == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen10, str(res10))
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -3600,6 +3773,7 @@ def main():
     test_959k()
     test_959l()
     test_959u_worker()
+    test_959y_worker()
     test_959v_archive_rebase_recovery()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()

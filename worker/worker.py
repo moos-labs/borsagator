@@ -56,7 +56,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from zoneinfo import ZoneInfo
 
 # 959s F5: overall wall deadline (seconds, monotonic) for the whole GDELT
@@ -3158,6 +3159,59 @@ def _publish_clean_residue(arch):
     return ok
 
 
+_STD_URLOPEN = urlopen   # 959y F12: the real urlopen; tests replace the module name
+
+
+class _ApprovedRedirects(HTTPRedirectHandler):
+    """959y F12: follow a redirect only to HTTPS on the approved host."""
+    def __init__(self, host):
+        self.host = host
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        p = urlsplit(newurl)
+        if p.scheme != "https" or p.netloc != self.host:
+            raise HTTPError(req.full_url, code, "redirect to a disallowed URL refused",
+                            headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen_approved(req, host, timeout):
+    """urlopen that validates every redirect hop against `host`. When the
+    module-level urlopen name has been replaced (tests, the call seam), that
+    function is called as before and the final URL it reports is checked."""
+    if urlopen is _STD_URLOPEN:
+        return build_opener(_ApprovedRedirects(host)).open(req, timeout=timeout)
+    r = urlopen(req, timeout=timeout)
+    final = getattr(r, "geturl", None)
+    if callable(final):
+        try:
+            fu = final()
+        except Exception:
+            fu = None
+        if isinstance(fu, str):
+            p = urlsplit(fu)
+            if p.scheme != "https" or p.netloc != host:
+                r.close()
+                raise HTTPError(req.full_url, 0, "redirected to a disallowed URL", None, None)
+    return r
+
+
+
+def _archive_url():
+    """959y F11: the URL the archive checkout is cloned from: GATOR_BUS_URL,
+    else the bus checkout's origin remote (the same fallback
+    _ensure_pub_clone uses; BUS was cloned from that URL). "" when neither
+    exists. The URL is never logged."""
+    url = os.environ.get("GATOR_BUS_URL")
+    if url:
+        return url
+    try:
+        r = git_bus("remote get-url origin", timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
 def publish(job, results_dir, manifest):
     """959p F10: every failure path (False return or exception) leaves no
     uncommitted run directory in the archive checkout."""
@@ -3175,7 +3229,14 @@ def publish(job, results_dir, manifest):
 def _publish_run(job, results_dir, manifest):
     arch = ROOT / "archive-push"
     if not arch.exists():
-        url = os.environ["GATOR_BUS_URL"]
+        url = _archive_url()
+        if not url:
+            # 959y F11: no URL and no checkout: a failed publication (the
+            # caller's unconfirmed-publication recovery keeps the intent
+            # retryable), never a KeyError.
+            print("publish: no archive URL (GATOR_BUS_URL unset and BUS has "
+                  "no origin remote)", flush=True)
+            return False
         # Issue #257: sh() never raises — an unchecked clone failure
         # used to fall through and commit against whatever was on
         # disk. Every copy/add/commit step below is enforced the
@@ -4694,7 +4755,25 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     # installed (the handler could publish it under THIS
                     # plan's bounds when the filter never runs to refuse it).
                     cfg_bounds.append((str(c["start"]), str(c["end"])))
+                elif window is not None:
+                    # 959y F10: a config that omits both bounds contributes no
+                    # window, and the filter would not refuse it; with a job
+                    # window every present config must carry it, whatever its
+                    # sibling provides.
+                    raise GdeltRestoreMismatch(
+                        "restored %s carries no window bounds" % cfg_name)
                 c["out"] = out_abs
+                if window is not None and digests and cfg_name in digests:
+                    # 959y F10: after the out rebind the config must be the
+                    # exact object the filter expects (digest, window, out).
+                    dkey, dwant = digests[cfg_name]
+                    exp = {dkey: dwant, "start": str(window[0]),
+                           "end": str(window[1]), "out": out_abs}
+                    if {k: (str(v) if k in ("start", "end") else v)
+                            for k, v in c.items()} != exp:
+                        raise GdeltRestoreMismatch(
+                            "restored %s differs from the config the filter "
+                            "expects for this job" % cfg_name)
                 cp.write_text(json.dumps(c, indent=1))
         if window is not None:
             want_w = (str(window[0]), str(window[1]))
@@ -4840,6 +4919,7 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "checkpoint-io-failed", "setup-io-failed",
                     "timeout-unbound",   # 959v F7
                     "master-download-unbound",   # 959x F6
+                    "local-state-mismatch",      # 959y F8
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
                     # stall deferral: a missing predecessor may appear (archive
@@ -4884,9 +4964,19 @@ def _gdelt_refusal_marked(stdout_text):
     return "gkg-filter-refusal" in lines
 GDELT_INCOMPLETE = ("budget-exhausted", "timeout", "unfinished",
                     "master-download-failed", "checkpoint-io-incomplete")
-def _gdelt_state_window_bound(state_dir, start, end):
+def _gdelt_state_window_bound(state_dir, start, end, digests=None):
     """959v F7: True only when the state dir holds a readable config.json or
-    macro_config.json and every config present carries this job's window."""
+    macro_config.json and every config present carries this job's window.
+    959y F13: and every config present carries the CURRENT input digest
+    (aliases for config.json, themes for macro_config.json); an unreadable
+    input or a missing/mismatched digest is not bound."""
+    if digests is None:
+        try:
+            digests = _gdelt_input_digests()
+        except OSError:
+            return False
+    if not _gdelt_local_state_compatible(state_dir, (start, end), digests):
+        return False
     bounds = []
     for name in ("config.json", "macro_config.json"):
         cp = Path(state_dir) / name
@@ -5018,7 +5108,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     rollback_failed = False
     lookup_failed = False
     arch = ROOT / "archive-push"
-    url = os.environ.get("GATOR_BUS_URL")
+    url = _archive_url()   # 959y F11: env, else the bus checkout's origin
     archive_configured = arch.exists() or bool(url)
     fetched = False
     for _attempt in range(2):   # one retry of the archive lookup
@@ -5111,6 +5201,27 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             pass
         return {"gdelt-fetch": status}
 
+    # 959y F8: whatever state_dir holds NOW (a restored snapshot, a kept local
+    # checkpoint, or a local-only one when no run was published) must match
+    # the job window and the current input digests BEFORE any download or the
+    # filter: the filter refuses a stale pair and that refusal would be
+    # published and marked done. Fresh starts (no config) stay valid.
+    try:
+        _local_ok = _gdelt_local_state_compatible(
+            state_dir, (start, end), _gdelt_input_digests())
+        _local_err = None
+    except OSError as e:
+        _local_ok, _local_err = False, e
+    if not _local_ok:
+        status = "setup-io-failed" if _local_err else "local-state-mismatch"
+        try:
+            (run_dir / "gdelt-fetch.log").write_text(
+                "%s: local checkpoint does not match the job window or the "
+                "current inputs, nothing published\n" % status)
+        except OSError:
+            pass
+        return {"gdelt-fetch": status}
+
     # (a) Download master lists (live mode only)
     master_path = None
     trans_path = None
@@ -5137,7 +5248,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         raise TimeoutError(
                             "master download exceeded the overall "
                             "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
-                    with urlopen(req, timeout=min(300, _left)) as r, open(dest, "wb") as out:
+                    with _urlopen_approved(req, GDELT_ALLOWED_HOST, min(300, _left)) as r, open(dest, "wb") as out:
                         # 959q F6: count the bytes written and compare with
                         # the declared Content-Length when present.
                         got = 0
@@ -7291,15 +7402,23 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         root = JOB_STATE / "gdelt-quarantine"
         # 959u F7: durable parents before the record is written or either
         # source directory moves (same pattern as the cleanup marker).
-        _ensure_durable_dir(root)
-        rec = root / ("%s.pending.json" % job_id)
-        qdir = None
         # 959v F5: the identity bound to the record is the intent of THIS
         # admission. No intent means there is nothing to bind: hold (False)
         # instead of writing an identity-less record.
         ident = _gdelt_intent_identity(job_id)
         if ident is None:
             return False
+        try:
+            _ensure_durable_dir(root)
+        except OSError:
+            # 959y F9: no durable quarantine root, so no record can exist.
+            # Park the unsafe pair in place (the 959w F7 pattern, a rename
+            # that needs no new space) so the held intent never ends with
+            # the pair still under the live gdelt-state/gdelt-out names.
+            _gdelt_park_unsafe_pair(wd, ident)
+            return False
+        rec = root / ("%s.pending.json" % job_id)
+        qdir = None
         if rec.exists():
             try:
                 data = json.loads(rec.read_text())
@@ -7859,7 +7978,19 @@ def _execute_body(job):
                 manifest["gdelt_fetch"] = {}
         manifest["finished"] = now()
         try:
-            archive_sha = publish(job, workdir, manifest)
+            if not (ROOT / "archive-push").exists() and not _archive_url():
+                # 959y F11: neither an archive checkout nor a URL to clone it
+                # from. A NAMED retryable outcome (recorded in the manifest
+                # tools and the log), never a KeyError escaping the handler:
+                # nothing is published, the unconfirmed-publication recovery
+                # below keeps the intent available for a retry.
+                manifest["tools"]["gdelt-publish"] = "archive-url-unavailable"
+                print("publish: archive-url-unavailable (no archive-push "
+                      "checkout, GATOR_BUS_URL unset, BUS has no origin "
+                      "remote); nothing published", flush=True)
+                archive_sha = None
+            else:
+                archive_sha = publish(job, workdir, manifest)
         except (subprocess.TimeoutExpired, OSError):
             # 959q F3: an OSError is NOT proof the push did not land; same
             # unconfirmed-publication recovery as a timeout.
@@ -8078,14 +8209,19 @@ def prune_gdelt_quarantine():
     # 959t F7: a destination named by an unfinished (pending) move is kept
     # until the move completes.
     pending = set()
+    # 959y F7: a pending record that cannot be read or parsed may name a
+    # destination we cannot see, so pruning is skipped for this pass.
+    unreadable = False
     try:
         for r in qroot.glob("*.pending.json"):
             try:
                 pending.add(str(Path(json.loads(r.read_text())["qdir"])))
             except (OSError, ValueError, KeyError, TypeError):
-                pass
+                unreadable = True
     except OSError:
-        pass
+        unreadable = True
+    if unreadable:
+        return
     items = [d for d in items if str(d) not in pending]
     for k, d in enumerate(items):
         try:

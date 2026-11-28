@@ -104,7 +104,7 @@ import argparse, contextlib, csv, hashlib, io, json, os, re, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 # 27-column GKG 2.x layout, both streams (see module docstring).
 C_ID, C_DATE, C_SOURCE, C_URL, C_THEMES, C_LOCS, C_ORGS, C_TONE = 0, 1, 3, 4, 7, 10, 14, 15
@@ -360,6 +360,16 @@ def list_files(master_specs, start, end, skipped=None):
                                 skipped.append(b)
                                 break
                     continue
+                # 959y F1: field 2 of a well-formed record is the checksum. An
+                # in-window archive token there means the record is malformed
+                # (junk in field 3), so it is unresolved work, not silence.
+                b2 = parts[1].rsplit("/", 1)[-1]
+                t2 = b2.split(".")[0]
+                if (b2.endswith(".gkg.csv.zip") and t2.isdigit()
+                        and len(t2) == 14 and start <= t2 <= end):
+                    if skipped is not None:
+                        skipped.append(b2)
+                    continue
                 url = parts[2]
                 base = url.rsplit("/", 1)[-1]
                 if not base.endswith(".gkg.csv.zip"):
@@ -407,6 +417,43 @@ def list_files(master_specs, start, end, skipped=None):
                     files.append((url, stream))
     return sorted(files)
 
+_STD_URLOPEN = urlopen   # 959y F12: the real urlopen; tests replace the module name
+
+
+class _ApprovedRedirects(HTTPRedirectHandler):
+    """959y F12: follow a redirect only to HTTPS on the approved host."""
+    def __init__(self, host):
+        self.host = host
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        p = urlsplit(newurl)
+        if p.scheme != "https" or p.netloc != self.host:
+            raise HTTPError(req.full_url, code, "redirect to a disallowed URL refused",
+                            headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen_approved(req, host, timeout):
+    """urlopen that validates every redirect hop against `host`. When the
+    module-level urlopen name has been replaced (tests, the call seam), that
+    function is called as before and the final URL it reports is checked."""
+    if urlopen is _STD_URLOPEN:
+        return build_opener(_ApprovedRedirects(host)).open(req, timeout=timeout)
+    r = urlopen(req, timeout=timeout)
+    final = getattr(r, "geturl", None)
+    if callable(final):
+        try:
+            fu = final()
+        except Exception:
+            fu = None
+        if isinstance(fu, str):
+            p = urlsplit(fu)
+            if p.scheme != "https" or p.netloc != host:
+                r.close()
+                raise HTTPError(req.full_url, 0, "redirected to a disallowed URL", None, None)
+    return r
+
+
 def fetch(url, timeout=90):
     parts = urlsplit(url)
     if parts.netloc != ALLOWED_HOST:
@@ -416,7 +463,7 @@ def fetch(url, timeout=90):
     elif parts.scheme != "https":
         raise ValueError(f"refusing non-HTTPS scheme: {parts.scheme}")
     req = Request(url, headers={"User-Agent": "gdelt-gkg-filter/1.0 (research index)"})
-    with urlopen(req, timeout=timeout) as r:
+    with _urlopen_approved(req, ALLOWED_HOST, timeout) as r:
         data = r.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"file over {MAX_FILE_BYTES} bytes")
@@ -572,12 +619,29 @@ def ck_setup(opened=()):
         sys.exit(CHECKPOINT_IO_EXIT)
 
 
+def eff_url(url):
+    """The URL fetch() actually requests: http is upgraded to https."""
+    return "https" + url[len("http"):] if url.startswith("http://") else url
+
+
+def _rebind_out(old):
+    """959y F2: a saved config written before --out was resolved names the
+    lexical (abspath) form. Compare its out by realpath, so a config whose
+    out resolves to the same directory is still compatible."""
+    if isinstance(old, dict) and isinstance(old.get("out"), str):
+        old = dict(old, out=os.path.realpath(old["out"]))
+    return old
+
+
 def run_fetch(a):
     # 959x F1: resolve the state directory ONCE (symlinks and "..") so that
     # creation, sync and every checkpoint file use the same real directory.
     # makedirs_durable normalises lexically (abspath) while the OS resolves
     # symlinks, so the raw path could name two different directories.
     a.state = os.path.realpath(a.state)
+    # 959y F2: the same for --out: creation, config binding and every JSONL
+    # path use the one resolved directory.
+    a.out = os.path.realpath(a.out)
     with ck_setup():
         makedirs_durable(a.state)
         makedirs_durable(a.out)
@@ -585,7 +649,7 @@ def run_fetch(a):
     a.end = a.end.ljust(14, "9")
     aliases_sha = hashlib.sha256(open(a.aliases, "rb").read()).hexdigest()
     config = {"aliases_sha256": aliases_sha, "start": a.start, "end": a.end,
-              "out": os.path.abspath(a.out)}
+              "out": a.out}
     config_path = os.path.join(a.state, "config.json")
     if os.path.exists(config_path):
         with ck_setup():          # a read OSError is retryable (75), not a refusal
@@ -597,7 +661,7 @@ def run_fetch(a):
             sys.exit(f"state config unreadable ({e}); rebind with a fresh --out "
                      f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, transient.txt and matches.jsonl")
-        if old != config:
+        if _rebind_out(old) != config:
             sys.exit(f"state config mismatch: {old} vs {config}; rebind with a "
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt and transient.txt, "
@@ -622,11 +686,15 @@ def run_fetch(a):
     # with fsync as discovered, so a budget-killed run still records
     # them and a resumed run does not re-download them.
     absent_path = os.path.join(a.state, "absent.txt")
+    # 959y F3: absent.txt stays names only; absent_urls.txt binds each absent
+    # name to the effective URL that answered 404 ("name url" per line). A
+    # name is suppressed only while the listing still names that same URL.
+    absent_urls_path = os.path.join(a.state, "absent_urls.txt")
     # transient.txt: one line per TRANSIENT failure of a file (never absent,
     # never done). Persisted across runs so a later run scans files that
     # have not failed (or failed less often) before repeating the failures.
     transient_path = os.path.join(a.state, "transient.txt")
-    for pth in (matches_path, done_path, absent_path, transient_path):
+    for pth in (matches_path, done_path, absent_path, absent_urls_path, transient_path):
         with ck_setup():
             cut = truncate_incomplete_tail(pth)
         if cut:
@@ -634,6 +702,7 @@ def run_fetch(a):
     # Checkpoint READS are retryable I/O too: an OSError here is exit 75
     # (safe=0, nothing published), never an exit-1 the worker could archive.
     done, absent, transient = set(), set(), {}
+    absent_urls = set()   # (name, effective url) pairs
     with ck_setup():
         if os.path.exists(done_path):
             with open(done_path, encoding="utf-8") as _f:
@@ -641,6 +710,12 @@ def run_fetch(a):
         if os.path.exists(absent_path):
             with open(absent_path, encoding="utf-8") as _f:
                 absent = set(_f.read().split())
+        if os.path.exists(absent_urls_path):
+            with open(absent_urls_path, encoding="utf-8") as _f:
+                for _ln in _f:
+                    _p = _ln.split()
+                    if len(_p) == 2:
+                        absent_urls.add((_p[0], _p[1]))
         if os.path.exists(transient_path):
             with open(transient_path, encoding="utf-8") as _f:
                 for nm in _f.read().split():
@@ -657,7 +732,7 @@ def run_fetch(a):
         theme2family, geo_countries, geo_names, feature_tokens, tsha = load_themes(a.themes)
         macro = (theme2family, geo_countries, geo_names, feature_tokens)
         mcfg = {"themes_sha256": tsha, "start": a.start, "end": a.end,
-                "out": os.path.abspath(a.out)}
+                "out": a.out}
         mcfg_path = os.path.join(a.state, "macro_config.json")
         if os.path.exists(mcfg_path):
             with ck_setup():
@@ -669,7 +744,7 @@ def run_fetch(a):
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, transient.txt and macro_matches.jsonl")
-            if oldm != mcfg:
+            if _rebind_out(oldm) != mcfg:
                 sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt and transient.txt, "
@@ -708,7 +783,9 @@ def run_fetch(a):
     skipped_listing = []
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
         name = u.rsplit("/", 1)[-1]
-        if name in absent:
+        # 959y F3: both the basename AND the effective URL must still match;
+        # a legacy name-only record (no url binding) is retried once.
+        if name in absent and (name, eff_url(u)) in absent_urls:
             continue
         need_c = name not in done
         need_m = macro is not None and name not in macro_done
@@ -767,6 +844,7 @@ def run_fetch(a):
     with ck_setup(opened):
         done_f = _open(done_path)
         absent_f = _open(absent_path)
+        absent_u_f = _open(absent_urls_path)
         out_f = _open(matches_path)
         macro_f = _open(macro_matches_path) if macro else None
         mdone_f = _open(md_path) if macro else None
@@ -784,12 +862,20 @@ def run_fetch(a):
             i = 0
             while i < len(files):
                 chunk = files[i:i + batch]
-                for name, stream, nbytes, rows, mrows, bad, need_c, need_m, err in ex.map(work, chunk):
+                for _it, (name, stream, nbytes, rows, mrows, bad, need_c, need_m, err) in zip(chunk, ex.map(work, chunk)):
                     if err:
                         # NOT marked done either way: retried on the next run.
                         phase = "record"   # absent/transient records only
                         if err.startswith("absent: "):
                             n_absent += 1
+                            _eff = eff_url(_it[0])
+                            if (name, _eff) not in absent_urls:
+                                # binding first: a crash between the two leaves
+                                # a binding without the name, which suppresses nothing
+                                absent_urls.add((name, _eff))
+                                absent_u_f.write(f"{name} {_eff}\n")
+                                absent_u_f.flush()
+                                os.fsync(absent_u_f.fileno())
                             if name not in absent:
                                 absent.add(name)
                                 absent_f.write(name + "\n")
@@ -848,7 +934,8 @@ def run_fetch(a):
         # skip hint is at risk.
         data_close_err = hint_close_err = None
         for f, is_data in ((done_f, True), (out_f, True), (macro_f, True),
-                           (mdone_f, True), (absent_f, False), (transient_f, False)):
+                           (mdone_f, True), (absent_f, False), (absent_u_f, False),
+                           (transient_f, False)):
             if f is None:
                 continue
             try:
