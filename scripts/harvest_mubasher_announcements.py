@@ -71,8 +71,31 @@ def parse_date(s):
         y, hm = rest.split(" ")
         hh, mm = hm.split(":")
         return dt.datetime(int(y), MON[m], int(d), int(hh), int(mm))
-    except (ValueError, KeyError, AttributeError):
+    except (ValueError, KeyError, AttributeError, OverflowError):
+        # 981g H1: an oversized year (or day/hour) raises OverflowError from
+        # datetime(); it is an undated record like any other bad stamp.
         return None
+
+
+class Throttle:
+    """981g H2: ONE delay between consecutive requests, shared by lookups,
+    page requests and ticker transitions (including after a terminal page).
+    wait() sleeps `pause` before every request except the first one this
+    object sees; pause <= 0 disables the delay."""
+
+    def __init__(self, pause=0.5, sleep=None):
+        self.pause, self.sleep, self.requests = pause, sleep, 0
+
+    def wait(self):
+        if self.requests and self.pause and self.pause > 0:
+            (self.sleep or time.sleep)(self.pause)
+        self.requests += 1
+
+    def wrap(self, get):
+        def throttled(url):
+            self.wait()
+            return get(url)
+        return throttled
 
 
 class _Text(html.parser.HTMLParser):
@@ -165,10 +188,15 @@ def lookup_cid(sym, base, get):
     return hits[0]["id"] if hits else None
 
 
-def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
-                   size=100, max_pages=400):
+def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
+                   size=100, max_pages=400, throttle=None):
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
-    or the first page holding an item older than `since`."""
+    or the first page holding an item older than `since`. 981g H2: every
+    request (the lookup and each page) goes through one Throttle; the caller
+    passes a shared one so the delay also spans ticker transitions."""
+    if throttle is None:
+        throttle = Throttle(pause, sleep)
+    get = throttle.wrap(get)
     cid = lookup_cid(sym, base, get)
     meta = {"symbol": sym, "cid": cid, "pages_read": 0, "total_elements": None,
             "order_ok": True, "stopped": None, "undated": 0}
@@ -223,7 +251,6 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if d.get("isLast"):
             meta["stopped"] = "isLast"
             break
-        sleep(pause)
     else:
         meta["stopped"] = "max_pages"
     return rows, meta
@@ -380,6 +407,7 @@ def main(argv=None):
           % (len(syms), a.since, a.out))
     t0 = time.time()
     incomplete = []
+    throttle = Throttle(a.pause)   # 981g H2: one throttle for the whole run
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
@@ -405,7 +433,8 @@ def main(argv=None):
                 continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u), pause=a.pause)
+                                        lambda u: http_get(u), pause=a.pause,
+                                        throttle=throttle)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
             return 2

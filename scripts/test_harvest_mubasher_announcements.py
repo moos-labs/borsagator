@@ -642,6 +642,84 @@ def test_981f_malformed_payloads():
     check("981f G4: run exits 0", rc == 0, out)
 
 
+def test_981g_fixes():
+    import contextlib
+    import io
+    # H1: an oversized year is an undated stamp, not a crash
+    for stamp in ("01-Jan-99999999999999999999 10:00", "01-Jan-2023 99999999999999999999:00",
+                  "99999999999999999999-Jan-2023 10:00"):
+        try:
+            got, raised = H.parse_date(stamp), False
+        except OverflowError:
+            got, raised = "x", True
+        check("981g H1: parse_date(%r) returns None, no OverflowError" % stamp[:24], got is None and not raised)
+    check("981g H1: a valid stamp is unchanged", H.parse_date("10-Mar-2023 09:30") == dt.datetime(2023, 3, 10, 9, 30))
+    check("981g H1: other bad stamps still None", H.parse_date("garbage") is None and H.parse_date(None) is None)
+    rows, m = run([[item(1, "01-Jan-99999999999999999999 10:00"), item(2, "10-Mar-2023 09:00")]])
+    check("981g H1: harvest counts the oversized stamp as undated and keeps the dated row",
+          m["undated"] == 1 and sorted(rows) == ["2"], str((m, sorted(rows))))
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    def get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [
+                {"id": 62, "symbol": "POUL", "market": "CASE"}, {"id": 63, "symbol": "TMGH", "market": "CASE"}]}}}
+        cid = url.split("/companyProfiles/")[1].split("/")[0]
+        c = [item(1, "01-Jan-99999999999999999999 10:00")] if cid == "62" else [item(5, "10-Mar-2023 09:00")]
+        return {"data": {"content": c, "totalElements": 1, "isLast": True}}
+    H.http_get = get
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,TMGH", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("981g H1: one malformed timestamp no longer stops the batch: both tickers stored, exit 0",
+          rc == 0 and os.path.exists(os.path.join(d, "_state", "TMGH.json")) and "INCOMPLETE" not in buf.getvalue(), buf.getvalue())
+
+    # H2: one throttle across lookups, pages and ticker transitions
+    events = []
+    o_sleep = H.time.sleep
+    def two_pages(url):
+        if "/search/global" in url:
+            events.append("lookup")
+            sym = url.split("query=")[1].split("&")[0]
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": sym, "market": "CASE"}]}}}
+        p = int(url.rsplit("page=", 1)[1])
+        events.append("page%d" % p)
+        return {"data": {"content": [item(9 - p, "10-Mar-2023 09:00")], "totalElements": 2, "isLast": p == 1}}
+    H.http_get = two_pages
+    H.time.sleep = lambda s: events.append("sleep%s" % s)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL,TMGH", "--out", tempfile.mkdtemp(), "--pause", "0.7"])
+        ev = list(events)
+        del events[:]
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL,TMGH", "--out", tempfile.mkdtemp(), "--pause", "0"])
+        ev0 = list(events)
+    finally:
+        H.http_get, H.time.sleep = o_get, o_sleep
+    want = ["lookup", "sleep0.7", "page0", "sleep0.7", "page1", "sleep0.7", "lookup", "sleep0.7", "page0", "sleep0.7", "page1"]
+    check("981g H2: a delay precedes every request but the first: lookup, page, terminal page, next ticker's lookup",
+          rc == 0 and ev == want, str(ev))
+    check("981g H2: --pause 0 disables every delay", "sleep0" not in " ".join(ev0) and not any(e.startswith("sleep") for e in ev0)
+          and ev0.count("lookup") == 2 and ev0.count("page1") == 2, str(ev0))
+    # unit: Throttle itself, shared object across calls
+    log = []
+    th = H.Throttle(1.5, sleep=lambda s: log.append(s))
+    g = th.wrap(lambda u: u)
+    out = [g("a"), g("b"), g("c")]
+    check("981g H2: Throttle sleeps before the 2nd and 3rd request only, with the pause", log == [1.5, 1.5] and out == ["a", "b", "c"], str(log))
+    th0 = H.Throttle(0, sleep=lambda s: log.append("zero"))
+    th0.wrap(lambda u: u)("a"); th0.wrap(lambda u: u)("b")
+    check("981g H2: a zero pause never sleeps", "zero" not in log)
+    # harvest_ticker without a shared throttle still spaces its own lookup and pages
+    got = []
+    H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), fake([[item(9, "10-Mar-2023 09:00")], [item(8, "09-Mar-2023 09:00")]]),
+                     sleep=lambda s: got.append(s), pause=0.3)
+    check("981g H2: a standalone harvest_ticker call sleeps between its lookup and two pages (2 sleeps)", got == [0.3, 0.3], str(got))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -649,6 +727,7 @@ def main():
     test_table()
     test_http_guard()
     test_981_fixes()
+    test_981g_fixes()
     test_981b_state_before_archive()
     test_981c_order_and_failure()
     test_981d_store_failure_continues()
