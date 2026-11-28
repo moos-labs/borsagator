@@ -3198,7 +3198,11 @@ def _publish_run(job, results_dir, manifest):
     stage = Path(tempfile.mkdtemp(prefix="publish-stage-",
                                   dir=str(Path(results_dir).parent)))
     try:
-        if sh(f"cp -r {results_dir}/. {stage}/",
+        # 959v F3: gdelt-out/ is excluded from the staging copy itself (it
+        # was copied in full and stripped afterwards); the local copy under
+        # results_dir stays intact and the canonical parts ride in gdelt/.
+        if sh(f"find {results_dir} -mindepth 1 -maxdepth 1 "
+              f"! -name gdelt-out -exec cp -r {{}} {stage}/ \\;",
               timeout=300).returncode != 0:
             print(f"publish: fleet copy to {dest} failed", flush=True)
             return False

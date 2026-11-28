@@ -2165,7 +2165,7 @@ def test_959p_worker_findings():
             # 959r F9: the checkout has no origin here; the remote-sync
             # steps (now checked) are stubbed as successful.
             return real_sh("true", timeout=10)
-        if cmd.startswith("cp -r"):
+        if cmd.startswith("cp -r") or "-exec cp -r" in cmd:
             stage_seen.append(cmd)
         if " mv " in cmd:
             return real_sh("false", timeout=10)
@@ -2405,6 +2405,26 @@ def test_959q_findings():
           b"".join(_sp.run(["git", "show", "HEAD:" + t], cwd=arch, capture_output=True).stdout for t in parts) == body)
     check("959q F9: local gdelt-out/matches.jsonl is untouched for retries",
           (wd / "gdelt-out" / "matches.jsonl").read_bytes() == body)
+    # 959v F3: with the post-copy strip disabled, gdelt-out/ still never reaches the stage
+    jid3 = "v-f3"
+    wd3 = worker.OUT / "t959v-f3"
+    if wd3.exists():
+        _sh.rmtree(wd3)
+    res3, _s3 = _run_capture({"id": jid3, "job": fixjob}, wd3, runner)
+    o_sh = worker.sh
+    def sh_nostrip(cmd, *a, **k):
+        if "rm -rf" in cmd and cmd.rstrip().endswith("/gdelt-out"):
+            return _Res()
+        return o_sh(cmd, *a, **k)
+    worker.sh = sh_nostrip
+    try:
+        sha3 = worker.publish({"id": jid3, "job": fixjob}, wd3, {"job": fixjob})
+    finally:
+        worker.sh = o_sh
+    tree3 = [t for t in _git("ls-tree", "-r", "--name-only", "HEAD", cwd=arch).splitlines() if "__" + jid3 in t]
+    check("959v F3: staging copy excludes gdelt-out/ itself (strip disabled), state and parts kept, local copy intact",
+          bool(sha3) and not any("/gdelt-out/" in t for t in tree3) and any("/gdelt-state/done.txt" in t for t in tree3)
+          and (wd3 / "gdelt-out" / "matches.jsonl").exists(), str(tree3))
     # F10: fixtures mode passes --offline; live mode does not
     res, seen = _run_capture({"id": "q-f10", "job": fixjob}, worker.OUT / "t959q-f10", lambda c: _Res())
     check("959q F10: fixtures mode launches the filter with --offline", "--offline" in shlex.split(seen["cmd"]))
