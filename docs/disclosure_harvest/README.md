@@ -119,3 +119,21 @@ Command: `harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sour
   the history; I did not check which, so treat GOUR's 2022-2023 count of 0 as "as returned by this id",
   not as a confirmed absence.
 - Not done: timestamp check against EGX NewsDetails (carried item, per Moos); session-date counts.
+
+## 6. Session-date counts and disclosure_counts.py compatibility (INS-IMPROVE-173)
+
+Rule: `scripts/disclosure_counts.py` session rule as written there (Mubasher time read as Cairo
+local, 14:30 close, Sun-Thu, no holiday calendar; the rule is still PENDING Moos's confirmation and
+the 20-item EGX NewsDetails timestamp check is still not done, so these are counts under that rule).
+Files: `full/session_summary.tsv` (one row per ticker file, 34 rows) and `full/session_counts.tsv`
+(ticker, session, n; 5,257 rows with n > 0), made by `scripts/session_count_table.py`.
+
+Compatibility run: `disclosure_counts.load_counts()` on `full/ann2/` loads all 34 files with no
+change needed. Per file, every JSONL line parses (unparsed 0 on all 34), ids are unique within each
+ticker (no duplicates collapsed), and the items assigned to sessions equal the table's
+rows_since_2022 for every ticker (7,093 in total; FAIT and FAITA each 227, counted per file). The
+`_state/` subdirectory is ignored. Tickers map to `<T>.CA` (FAIT.CA, FAITA.CA). `attachments` is a
+list of URLs on all lines checked (ISPH, 349 of 349); the module does not read it. No fix to
+disclosure_counts.py was needed, so it is unchanged.
+Existing tests: test_disclosure_counts 23 passed, 0 failed; new test_session_count_table 8 passed,
+0 failed (4 mutants, all caught).
