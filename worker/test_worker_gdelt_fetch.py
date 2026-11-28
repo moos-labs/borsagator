@@ -566,6 +566,12 @@ def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
     if macro and macro_config and "config.json" in config and "macro_config.json" not in config:
         # macro rows carry their own config, bound like the main one
         config = dict(config, **{"macro_config.json": dict(config["config.json"])})
+    # 959w F6: restore compares the aliases/themes digests, so a helper run
+    # carries the current ones unless a test supplies its own value.
+    dg = worker._gdelt_input_digests()
+    config = {k: (dict(v, **{dg[k][0]: v.get(dg[k][0], dg[k][1])})
+                  if isinstance(v, dict) and k in dg else v)
+              for k, v in config.items()}
     d = worker.ROOT / "archive-push" / "worker-runs" / date / ("%s__%s__%s" % (hms, slug_tail, jobid))
     (d / "gdelt").mkdir(parents=True, exist_ok=True)
     if with_state:
@@ -868,7 +874,7 @@ def test_restore_brings_back_absent_state():
 def test_master_download_failed_publishes_restored_matches():
     _fixtures_env()
     jid = "mdf-1"
-    cfg = {"config.json": {"aliases_sha256": "abc", "start": "20240501000000", "end": "20240501999999", "out": "/old/out"}}
+    cfg = {"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501999999", "out": "/old/out"}}
     _make_archive_run("2026-11-27", "100000", "x", jid, "f1\n", matches='{"file": "f1", "company": "OLD"}\n',
                       macro='{"file": "f1", "theme": "OLDMACRO"}\n', config=cfg, mode="live")
     def boom(req, timeout=300):
@@ -948,6 +954,7 @@ def test_execute_releases_bus_claim_for_incomplete_run():
 
 def test_959v_timeout_publishable_only_when_window_bound():
     _fixtures_env()
+    _ensure_remote()   # 959w F2: the archive lookup must not reach a developer's archive
     base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
     def make(cfg, macro=None):
         def runner(cmd):
@@ -976,6 +983,24 @@ def test_959v_timeout_publishable_only_when_window_bound():
     for j, (label, cfg, macro, want) in enumerate(macro_cases):
         res, _ = _run_capture({"id": "v-f7m-%d" % j, "job": base}, worker.OUT / ("t959v-f7m-%d" % j), make(cfg, macro))
         check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
+    # 959w F2: with a bus URL set and no archive checkout, the run must not clone
+    prev_url = os.environ.get("GATOR_BUS_URL")
+    os.environ["GATOR_BUS_URL"] = "/nonexistent/developer-archive.git"
+    o_sh2, cl = worker.sh, []
+    def spy2(cmd, *a, **k):
+        cl.append(cmd)
+        return o_sh2(cmd, *a, **k)
+    worker.sh = spy2
+    try:
+        res, _ = _run_capture({"id": "w-f2", "job": base}, worker.OUT / "t959w-f2", make(okc))
+    finally:
+        worker.sh = o_sh2
+        if prev_url is None:
+            os.environ.pop("GATOR_BUS_URL", None)
+        else:
+            os.environ["GATOR_BUS_URL"] = prev_url
+    check("959w F2: the timeout case runs against the local archive stub: no clone, status timeout",
+          res == {"gdelt-fetch": "timeout"} and not any("git clone" in c for c in cl), str((res, [c for c in cl if "clone" in c])))
     check("959v F7: timeout-unbound is a no-publish status and not incomplete-archived",
           worker._gdelt_no_publish("timeout-unbound") and "timeout-unbound" not in worker.GDELT_INCOMPLETE)
 
@@ -1089,7 +1114,7 @@ def test_download_failure_reports_restored_progress():
     mdone = "".join("m%d\n" % i for i in range(7))
     d = _make_archive_run("2026-11-27", "100000", "x", jid, done,
                           matches='{"c": 1}\n{"c": 2}\n', macro='{"m": 1}\n',
-                          config={"config.json": {"aliases_sha256": "a", "start": "20240501000000", "end": "20240501999999", "out": "/o"}}, mode="live")
+                          config={"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501999999", "out": "/o"}}, mode="live")
     (d / "gdelt-state" / "macro_done.txt").write_text(mdone)
     _git("add", "-A", str(d), cwd=worker.ROOT / "archive-push"); _git("commit", "-m", "macro done", cwd=worker.ROOT / "archive-push")
     _git("push", "origin", "HEAD:archive", cwd=worker.ROOT / "archive-push")
@@ -1150,7 +1175,7 @@ def test_sidecar_reports_absent_both_paths():
     done = "".join("f%d\n" % i for i in range(5))
     d = _make_archive_run("2026-11-27", "110000", "x", jid, done,
                           matches='{"c": 1}\n', macro='{"m": 1}\n',
-                          config={"config.json": {"aliases_sha256": "a", "start": "20240501000000", "end": "20240501999999", "out": "/o"}},
+                          config={"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501999999", "out": "/o"}},
                           extra_state={"absent.txt": "a1\na2\n\na3\n"}, mode="live")
     def boom(req, timeout=300):
         raise OSError("down")
@@ -1877,7 +1902,7 @@ def test_959n_worker_findings():
         arch = worker.ROOT / "archive-push"
         _git("add", "-A", str(d), cwd=arch); _git("commit", "-m", "side " + d.name, cwd=arch)
         _git("push", "origin", "HEAD:archive", cwd=arch)
-    badcfg = {"config.json": {"aliases_sha256": "a", "start": "20230101000000", "end": "20230101000000", "out": "/o"}}
+    badcfg = {"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20230101000000", "end": "20230101000000", "out": "/o"}}
     _make_archive_run("2026-11-27", "100000", "x", "n-f8a", "OLDWINDOW\n", config=badcfg,
                       window=("20240501000000", "20240501000000"))   # sidecar matches; only the config differs
     res, seen = _run_capture({"id": "n-f8a", "job": base}, worker.OUT / "t959n-f8a", lambda c: _Res())
@@ -1889,7 +1914,7 @@ def test_959n_worker_findings():
     res, seen = _run_capture({"id": "n-f8b", "job": base}, worker.OUT / "t959n-f8b", lambda c: _Res())
     check("959n F8: a bound-less sidecar with a bound-less checkpoint is refused",
           res == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen, str(res))
-    okcfg = {"config.json": {"aliases_sha256": "a", "start": "20240501000000", "end": "20240501000000", "out": "/o"}}
+    okcfg = {"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": "/o"}}
     d = _make_archive_run("2026-11-27", "100200", "x", "n-f8c", "LEGACY-OK\n", config=okcfg)
     side_only(d, {"mode": "fixtures"})
     res, seen = _run_capture({"id": "n-f8c", "job": base}, worker.OUT / "t959n-f8c", lambda c: _Res())
@@ -2652,6 +2677,8 @@ def test_959t_worker_f5_f6():
         seen.append(cmd)
         if "rev-parse HEAD" in cmd:
             return real_sh("echo abc123", timeout=10)
+        if "symbolic-ref -q HEAD" in cmd:   # 959w F3: attached to the local archive branch
+            return real_sh("echo refs/heads/archive", timeout=10)
         if "merge-base --is-ancestor" in cmd or "update-ref" in cmd:
             return real_sh("false", timeout=10)
         return real_sh("true", timeout=10)
@@ -2663,6 +2690,11 @@ def test_959t_worker_f5_f6():
         worker.sh = o_sh
     check("959t F5: update-ref failure makes cleanup fail (unconfirmed commit still ahead)",
           res is False and any("update-ref" in c for c in seen), str((res, seen)))
+    check("959w F3: attached branch: cleanup tries to preserve the ahead commit on refs/unconfirmed",
+          any("update-ref refs/unconfirmed/abc123 abc123" in c for c in seen), str(seen))
+    check("959w F3: attached branch: a failed update-ref never resets onto the remote tip",
+          not any("reset -q --hard refs/remotes/origin/archive" in c for c in seen)
+          and any("reset -q --hard HEAD" in c for c in seen), str(seen))
     # F5b: HEAD must equal the refreshed archive tip, not merely descend from it
     root5 = Path(tempfile.mkdtemp())
     arch5 = root5 / "archive-push"; arch5.mkdir()
@@ -3098,6 +3130,209 @@ def test_959u_worker():
     worker._intent_path(jid).unlink(missing_ok=True)
 
 
+def test_959w_f4_to_f8():
+    import contextlib
+    import subprocess as sp
+    _fixtures_env()
+    real_sh = worker.sh
+    # F4: detached HEAD: the checkout needs a resolved dsha AND a successful update-ref
+    def detached(dsha, ur_ok):
+        seen = []
+        ur = [ur_ok] if not isinstance(ur_ok, list) else list(ur_ok)
+        def fsh(cmd, *a, **k):
+            seen.append(cmd)
+            if "symbolic-ref -q HEAD" in cmd:
+                return real_sh("false", timeout=10)
+            if "rev-parse HEAD" in cmd:
+                return real_sh("echo %s" % dsha if dsha else "true", timeout=10)
+            if "update-ref" in cmd:
+                ok = ur.pop(0) if len(ur) > 1 else ur[0]
+                return real_sh("true" if ok else "false", timeout=10)
+            if "merge-base --is-ancestor" in cmd:
+                return real_sh("false", timeout=10)
+            return real_sh("true", timeout=10)
+        arch = Path(tempfile.mkdtemp())
+        o = worker.sh
+        worker.sh = fsh
+        try:
+            res = worker._publish_clean_residue(arch)
+        finally:
+            worker.sh = o
+        return res, seen
+    res, seen = detached("abc123", False)
+    check("959w F4: update-ref failure on a detached HEAD: no checkout, cleanup fails",
+          res is False and not any("checkout -q -f archive" in c for c in seen), str((res, seen)))
+    check("959w F4: update-ref failure: nothing is reset onto the remote tip",
+          not any("reset -q --hard refs/remotes" in c for c in seen), str(seen))
+    res, seen = detached("abc123", [False, True])   # a LATER update-ref of the same sha succeeds
+    check("959w F4: an unpreserved detached commit is never reset onto the remote tip, even if a later update-ref works",
+          res is False and not any("reset -q --hard refs/remotes" in c for c in seen)
+          and any("reset -q --hard HEAD" in c for c in seen), str((res, seen)))
+    res, seen = detached("", True)
+    check("959w F4: an empty detached sha: no checkout, no update-ref of an empty name, cleanup fails",
+          res is False and not any("checkout -q -f archive" in c for c in seen)
+          and not any("update-ref refs/unconfirmed/ " in c for c in seen), str((res, seen)))
+    res, seen = detached("abc123", True)
+    check("959w F4: a resolved sha with a successful update-ref still reaches the checkout",
+          any("checkout -q -f archive" in c for c in seen), str(seen))
+
+    # F5: a failed copy of one entry stops the publish before anything is moved or committed
+    root5 = Path(tempfile.mkdtemp())
+    arch5 = root5 / "archive-push"; arch5.mkdir()
+    for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        sp.run(["git", "-C", str(arch5)] + c, check=True)
+    (arch5 / "keep.txt").write_text("k")
+    sp.run(["git", "-C", str(arch5), "add", "-A"], check=True)
+    sp.run(["git", "-C", str(arch5), "commit", "-qm", "base"], check=True)
+    res5 = root5 / "results"; res5.mkdir()
+    (res5 / "a.txt").write_text("a")
+    (res5 / "b.txt").write_text("b")
+    (res5 / "bad.txt").write_text("bad"); os.chmod(res5 / "bad.txt", 0)
+    (res5 / "gdelt-out").mkdir(); (res5 / "gdelt-out" / "x").write_text("x")
+    ran = []
+    def fsh5(cmd, *a, **k):
+        if "rev-parse refs/remotes/origin/archive" in cmd:
+            return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
+        if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
+                or "rev-parse -q --verify refs/remotes" in cmd:
+            return real_sh("true", timeout=10)
+        ran.append(cmd)
+        return real_sh(cmd, *a, **k)
+    o_sh, o_root = worker.sh, worker.ROOT
+    worker.sh, worker.ROOT = fsh5, root5
+    try:
+        r5 = worker.publish({"id": "w5", "job": "x"}, res5, {})
+    finally:
+        worker.sh, worker.ROOT = o_sh, o_root
+        os.chmod(res5 / "bad.txt", 0o600)
+    check("959w F5: one failing copy fails the publish", r5 is False, str(r5))
+    check("959w F5: nothing is moved into the archive checkout after the failed copy",
+          not any(" mv " in c for c in ran) and not (arch5 / "worker-runs").exists(), str([c for c in ran if " mv " in c]))
+    check("959w F5: the staging directory is discarded", not list(root5.glob("publish-stage-*")))
+    check("959w F5: the copy excludes gdelt-out and uses the checked form",
+          any("find" in c and "! -name gdelt-out" in c and c.rstrip().endswith("+") for c in ran), str([c for c in ran if "find" in c]))
+
+    # F6: aliases/themes digests are validated BEFORE the snapshot installs
+    dg = worker._gdelt_input_digests()
+    win = {"start": "20240501000000", "end": "20240501000000", "out": "/o"}
+    for label, cfg in (
+            ("aliases", {"config.json": dict(win, aliases_sha256="0" * 64)}),
+            ("themes", {"config.json": dict(win, aliases_sha256=dg["config.json"][1]),
+                        "macro_config.json": dict(win, themes_sha256="1" * 64)}),
+            ("missing digest", {"config.json": dict(win, aliases_sha256=None)})):
+        jid = "w-f6-" + label.replace(" ", "")
+        d = _make_archive_run("2026-11-27", "100000", "x", jid, "SNAP\n", config=cfg, macro="{}\n" if label == "themes" else None)
+        wd = worker.OUT / ("t959w-f6-" + label.replace(" ", ""))
+        if wd.exists():
+            _sh.rmtree(wd)
+        res, seen = _run_capture({"id": jid, "job": FIXJOB}, wd, lambda c: _Res())
+        check("959w F6: a checkpoint with a different %s digest is refused before install, filter not run" % label,
+              res == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen
+              and not (wd / "gdelt-state" / "done.txt").exists(), str((res, seen.get("state_text"))))
+    check("959w F6: the refusal status is an existing no-publish status that leaves the job open",
+          worker._gdelt_no_publish("resume-mode-mismatch"))
+    jid = "w-f6-ok"
+    _make_archive_run("2026-11-27", "100000", "x", jid, "SNAP-OK\n", config={"config.json": dict(win)})
+    wd = worker.OUT / "t959w-f6-ok"
+    if wd.exists():
+        _sh.rmtree(wd)
+    res, seen = _run_capture({"id": jid, "job": FIXJOB}, wd, lambda c: _Res())
+    check("959w F6: a matching checkpoint stays resumable with out rebound",
+          seen.get("state_text") == "SNAP-OK\n"
+          and json.loads((wd / "gdelt-state" / "config.json").read_text())["out"] == str(wd / "gdelt-out"), str((res, seen.get("state_text"))))
+
+    # F7: the initial record write fails (ENOSPC): pair parked in place, intent kept, recovered later
+    root = worker.JOB_STATE / "gdelt-quarantine"
+    jid = "w-f7"
+    wd = worker.OUT / jid
+    if wd.exists():
+        _sh.rmtree(wd)
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd / n).mkdir(parents=True, exist_ok=True); (wd / n / "f").write_text(n)
+    ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True); ip.write_text('{"job": "x", "attempt": 1}')
+    (root / (jid + ".pending.json")).unlink(missing_ok=True)
+    o_ws, o_la = worker._write_synced, worker._local_claim_attempt
+    worker._local_claim_attempt = lambda j: "att-W7"
+    def enospc(path, text):
+        raise OSError(28, "No space left on device")
+    worker._write_synced = enospc
+    try:
+        r = worker._gdelt_quarantine_checkpoint(jid, wd)
+    finally:
+        worker._write_synced = o_ws
+    parked = sorted(p.name for p in wd.glob(".gdelt-restore-unsafe-*"))
+    check("959w F7: a failed record write holds the job (False) and keeps the intent", r is False and ip.exists(), str((r, ip.exists())))
+    check("959w F7: the unsafe pair is no longer at its reusable paths and is parked under the intent's identity",
+          not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists() and len(parked) == 2, str(parked))
+    check("959w F7: no pending record exists yet", not (root / (jid + ".pending.json")).exists())
+    check("959w F7: a held attempt cannot be admitted over it (intent still blocks)", worker._intent_path(jid).exists())
+    worker._release_claim, o_rc7 = (lambda j, only_own=False, expect_attempt=False: True), worker._release_claim
+    try:
+        r2 = worker._gdelt_replay_quarantine(jid)   # admission after space is back
+    finally:
+        worker._release_claim, worker._local_claim_attempt = o_rc7, o_la
+    qd = sorted(root.glob(jid + "-*"))
+    check("959w F7: admission replay recovers the parked pair into a quarantine directory and releases the intent",
+          r2 is True and not ip.exists() and not (root / (jid + ".pending.json")).exists()
+          and qd and (qd[-1] / "gdelt-state" / "f").read_text() == "gdelt-state"
+          and (qd[-1] / "gdelt-out" / "f").read_text() == "gdelt-out"
+          and not list(wd.glob(".gdelt-restore-unsafe-*")), str((r2, qd)))
+    # F7: replay with a still-failing record write keeps everything and retries later
+    jid = "w-f7b"; wd = worker.OUT / jid
+    if wd.exists():
+        _sh.rmtree(wd)
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd / n).mkdir(parents=True, exist_ok=True)
+    ip = worker._intent_path(jid); ip.write_text('{"job": "x", "attempt": 2}')
+    worker._write_synced = enospc
+    try:
+        worker._gdelt_quarantine_checkpoint(jid, wd)
+        r3 = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._write_synced = o_ws
+    check("959w F7: while the disk is still full replay returns False, keeps the intent and the parked pair",
+          r3 is False and ip.exists() and len(list(wd.glob(".gdelt-restore-unsafe-*"))) == 2, str(r3))
+    ip.unlink(missing_ok=True)
+    for q in wd.glob(".gdelt-restore-unsafe-*"):
+        _sh.rmtree(q)
+
+    # F8: an unreadable intent keeps BOTH records
+    jid = "w-f8"; wd = worker.OUT / jid
+    if wd.exists():
+        _sh.rmtree(wd)
+    for n in ("gdelt-state", "gdelt-out"):
+        (wd / n).mkdir(parents=True, exist_ok=True); (wd / n / "f").write_text(n)
+    ip = worker._intent_path(jid)
+    ip.unlink(missing_ok=True)
+    ip.mkdir()      # exists but cannot be read as a file: identity is None
+    q = root / (jid + "-q"); q.mkdir(exist_ok=True)
+    rec = root / (jid + ".pending.json")
+    rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": "a" * 64, "claim_attempt": "att-X"}))
+    rel = []
+    o_rc8 = worker._release_claim
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False: rel.append(j) or True
+    try:
+        r8 = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._release_claim = o_rc8
+    check("959w F8: an unreadable intent: replay returns False and keeps the pending record",
+          r8 is False and rec.exists(), str(r8))
+    check("959w F8: the intent path is untouched, no claim released, nothing moved",
+          ip.exists() and not rel and (wd / "gdelt-state" / "f").exists() and not (q / "gdelt-state").exists(), str(rel))
+    ip.rmdir(); rec.unlink(missing_ok=True)
+    # F8 control: a readable intent of a different attempt still retires the stale record
+    ip.write_text('{"job": "x", "attempt": "B"}')
+    rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": "b" * 64, "claim_attempt": "att-X"}))
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True
+    try:
+        r8b = worker._gdelt_replay_quarantine(jid)
+    finally:
+        worker._release_claim = o_rc8
+    check("959w F8: a readable different-attempt intent still retires the stale record",
+          r8b is True and not rec.exists() and ip.exists(), str(r8b))
+    ip.unlink(missing_ok=True)
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -3155,6 +3390,7 @@ def main():
     test_959r_worker_findings()
     test_959s_worker_findings()
     test_959t_worker_f5_f6()
+    test_959w_f4_to_f8()
     print("\n%d passed" % PASSED)
     return 0
 

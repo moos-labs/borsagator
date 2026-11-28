@@ -347,6 +347,18 @@ def list_files(master_specs, start, end, skipped=None):
             for line in f:
                 parts = line.split()
                 if len(parts) != 3:
+                    # 959w F1: a malformed line (e.g. size + URL, no
+                    # checksum) naming an in-window archive is unresolved
+                    # work, not silence. Blank, unrelated and out-of-window
+                    # lines stay ignored.
+                    if skipped is not None:
+                        for tok in parts:
+                            b = tok.rsplit("/", 1)[-1]
+                            t = b.split(".")[0]
+                            if (b.endswith(".gkg.csv.zip") and t.isdigit()
+                                    and len(t) == 14 and start <= t <= end):
+                                skipped.append(b)
+                                break
                     continue
                 url = parts[2]
                 base = url.rsplit("/", 1)[-1]

@@ -1402,6 +1402,48 @@ def test_959v_offline_refuses_unresolved_listing():
         G.list_files, G.fetch = orig_lf, orig_fetch
 
 
+def test_959w_f1_malformed_in_window_master_line():
+    H = "http://data.gdeltproject.org/gdeltv2/"
+    def master(d, lines):
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return m
+    with tempfile.TemporaryDirectory() as d:
+        m = master(d, ["123 " + H + "20240515091500.gkg.csv.zip",
+                       "123 " + H + "20230101000000.gkg.csv.zip",
+                       "",
+                       "garbage line without an archive",
+                       "123 abc " + H + "20240515090000.gkg.csv.zip"])
+        sk = []
+        files = G.list_files([(m, "english")], "20240515", "20240515235959", sk)
+        check("959w F1: a 2-field in-window line is reported unresolved", sk == ["20240515091500.gkg.csv.zip"], str(sk))
+        check("959w F1: the valid 3-field line is still listed", [u.rsplit("/", 1)[-1] for u, _ in files] == ["20240515090000.gkg.csv.zip"], str(files))
+        sk2 = []
+        G.list_files([(master(d, ["123 " + H + "20230101000000.gkg.csv.zip", "", "x"]), "english")],
+                     "20240515", "20240515235959", sk2)
+        check("959w F1: out-of-window, blank and unrelated lines stay silent", sk2 == [], str(sk2))
+        G.list_files([(m, "english")], "20240515", "20240515235959")
+        check("959w F1: skipped=None keeps working", True)
+        m2 = master(d, ["123 " + H + "20240515091500.gkg.csv.zip"])
+        class R:
+            pass
+        r = R()
+        r.state, r.out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(r.out)
+        r.start, r.end = "20240515", "20240515"
+        r.aliases, r.master, r.master_translation = ALIASES_CSV, m2, None
+        r.workers, r.budget_seconds, r.offline = 1, 0, True
+        buf, msg = io.StringIO(), None
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.run_fetch(r)
+        except SystemExit as e:
+            msg = str(e)
+        check("959w F1: offline run with only a 2-field in-window master refuses, not exit 0",
+              msg is not None and "--offline" in msg and "20240515091500.gkg.csv.zip" in msg, str((msg, buf.getvalue()[-200:])))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1410,7 +1452,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

@@ -3091,6 +3091,7 @@ def _publish_clean_residue(arch):
     target = "HEAD"
     fetch_ok = True
     attached_ok = True
+    keep_head = False
     try:
         # 959v F6: an interrupted rebase (push_archive timed out mid-rebase)
         # is recovered first; abort is a harmless failure when none is
@@ -3100,14 +3101,20 @@ def _publish_clean_residue(arch):
         if not _archive_head_attached(arch):
             det = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
             dsha = (det.stdout or "").strip() if det.returncode == 0 else ""
-            if dsha:
-                sh(f"git -C {arch} update-ref refs/unconfirmed/{dsha} {dsha}",
-                   timeout=60)
-            sh(f"git -C {arch} checkout -q -f archive", timeout=120)
-            attached_ok = _archive_head_attached(arch)
+            # 959w F4: the checkout only runs once the detached commit is
+            # resolved AND preserved on its own ref (same rule as 959t F5).
+            # Otherwise HEAD stays on the unconfirmed commit, nothing is
+            # reset onto another commit, and cleanup reports failure.
+            if dsha and sh(f"git -C {arch} update-ref refs/unconfirmed/{dsha} {dsha}",
+                           timeout=60).returncode == 0:
+                sh(f"git -C {arch} checkout -q -f archive", timeout=120)
+                attached_ok = _archive_head_attached(arch)
+            else:
+                attached_ok = False
+                keep_head = True
         head = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
-        if head.returncode == 0:
-            sha = (head.stdout or "").strip()
+        sha = (head.stdout or "").strip() if head.returncode == 0 else ""
+        if sha:     # 959w F4: an empty sha names no commit to preserve
             # 959r F9: a failed or timed-out fetch means the remote could not
             # be observed. The local commit is then preserved on its own ref
             # (never dropped) and cleanup reports failure, which blocks the
@@ -3134,6 +3141,8 @@ def _publish_clean_residue(arch):
                     fetch_ok = False
     except subprocess.TimeoutExpired:
         fetch_ok = False
+    if keep_head:
+        target = "HEAD"     # 959w F4: never reset off an unpreserved commit
     try:
         ok = sh(f"git -C {arch} reset -q --hard {target}", timeout=120).returncode == 0
         ok = sh(f"git -C {arch} clean -fdq", timeout=120).returncode == 0 and ok
@@ -3240,8 +3249,11 @@ def _publish_run(job, results_dir, manifest):
         # 959v F3: gdelt-out/ is excluded from the staging copy itself (it
         # was copied in full and stripped afterwards); the local copy under
         # results_dir stays intact and the canonical parts ride in gdelt/.
+        # 959w F5: the batched `-exec ... +` form makes find exit non-zero
+        # when ANY cp invocation fails; with `\\;` a failed cp was lost and
+        # a partial stage went on to be committed.
         if sh(f"find {results_dir} -mindepth 1 -maxdepth 1 "
-              f"! -name gdelt-out -exec cp -r {{}} {stage}/ \\;",
+              f"! -name gdelt-out -exec cp -r -t {stage} {{}} +",
               timeout=300).returncode != 0:
             print(f"publish: fleet copy to {dest} failed", flush=True)
             return False
@@ -4535,8 +4547,22 @@ def _fsync_tree(root):
         _fsync_dir(dp)
 
 
+def _gdelt_input_digests():
+    """959w F6: the digests the filter itself computes from its inputs
+    (gdelt_gkg_filter.run_fetch / load_themes), keyed by channel config
+    file name -> (field, sha256). An unreadable input raises OSError."""
+    aliases = CODE / "evaluation" / "gdelt_alias_table.csv"
+    themes = CODE / "evaluation" / "gdelt_macro_themes.csv"
+    a_sha = hashlib.sha256(aliases.read_bytes()).hexdigest()
+    with open(themes, newline="", encoding="utf-8") as f:
+        t_sha = hashlib.sha256(f.read().encode("utf-8")).hexdigest()
+    return {"config.json": ("aliases_sha256", a_sha),
+            "macro_config.json": ("themes_sha256", t_sha)}
+
+
 def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
-                          strict=False, picked=None, window=None):
+                          strict=False, picked=None, window=None,
+                          digests=None):
     """Restore the latest published run for src_id (its gdelt-state/ plus
     gdelt/matches.jsonl and gdelt/macro_matches.jsonl) into state_dir /
     out_dir as ONE snapshot. State records files as done, so the matches
@@ -4610,6 +4636,15 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     raise GdeltRestoreMismatch(
                         "restored %s carries exactly one window bound"
                         % cfg_name)
+                if digests and cfg_name in digests:
+                    # 959w F6: a same-window checkpoint built from other
+                    # aliases/themes files must not install; the filter would
+                    # refuse it later and the run would publish the refusal.
+                    dkey, dwant = digests[cfg_name]
+                    if c.get(dkey) != dwant:
+                        raise GdeltRestoreMismatch(
+                            "restored %s %s differs from the current filter "
+                            "input digest" % (cfg_name, dkey))
                 if window is not None and "start" in c and "end" in c:
                     # 959n F8: a checkpoint for another window must never be
                     # installed (the handler could publish it under THIS
@@ -4990,7 +5025,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 if not (local and _gdelt_binding(state_dir) == picked[0]):
                     _gdelt_restore_remote(arch, src, state_dir, out_dir,
                                           mode=mode, picked=picked,
-                                          window=(start, end))
+                                          window=(start, end),
+                                          digests=_gdelt_input_digests())
         except GdeltRestoreRollbackFailed:
             rollback_failed = True
         except GdeltRestoreMismatch as e:
@@ -7212,15 +7248,25 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
                 qdir = None
         if qdir is None:
             qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
-            qdir.mkdir(parents=True, exist_ok=True)
-            # 959t F7: the record also binds the workdir and the intent
-            # identity, so admission can replay the move on its own.
-            # 959v F4: and the claim attempt held NOW, so a later attempt's
-            # replacement claim is never released for this record.
-            _write_synced(rec, json.dumps({
-                "qdir": str(qdir), "workdir": str(wd),
-                "intent": ident,
-                "claim_attempt": _local_claim_attempt(job_id)}))
+            try:
+                qdir.mkdir(parents=True, exist_ok=True)
+                # 959t F7: the record also binds the workdir and the intent
+                # identity, so admission can replay the move on its own.
+                # 959v F4: and the claim attempt held NOW, so a later
+                # attempt's replacement claim is never released for this
+                # record.
+                _write_synced(rec, json.dumps({
+                    "qdir": str(qdir), "workdir": str(wd),
+                    "intent": ident,
+                    "claim_attempt": _local_claim_attempt(job_id)}))
+            except OSError:
+                # 959w F7: no record could be persisted (e.g. ENOSPC). The
+                # unsafe pair is parked IN PLACE by rename (needs no new
+                # space), under a name bound to this attempt's intent, so it
+                # cannot be reused; admission recovers it later. The intent
+                # is kept and the caller holds the job.
+                _gdelt_park_unsafe_pair(wd, ident)
+                return False
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
@@ -7236,6 +7282,59 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         return True
     except OSError:
         return False
+
+
+_GDELT_PARK_PREFIX = ".gdelt-restore-unsafe-"   # stripped from a published run by _strip_restore_stages
+
+
+def _gdelt_park_unsafe_pair(wd, ident):
+    """959w F7: rename the unsafe state/out pair aside inside workdir. Best
+    effort: a rename that fails leaves that directory where it is."""
+    for name in ("gdelt-state", "gdelt-out"):
+        try:
+            if (Path(wd) / name).exists():
+                os.rename(Path(wd) / name,
+                          Path(wd) / ("%s%s-%s" % (_GDELT_PARK_PREFIX, ident[:12], name)))
+        except OSError:
+            pass
+
+
+def _gdelt_recover_parked(job_id):
+    """959w F7: admission-side recovery when no pending record exists. If the
+    retained intent has a pair parked for ITS identity, write the record now
+    (space may be back), put the pair back under its names and let the normal
+    replay move it into the quarantine destination and release the intent.
+    Returns True when nothing is parked or the replay completed."""
+    ident = _gdelt_intent_identity(job_id)
+    if ident is None:
+        return True
+    wd = OUT / job_id
+    names = ("gdelt-state", "gdelt-out")
+    parked = [(wd / ("%s%s-%s" % (_GDELT_PARK_PREFIX, ident[:12], n)), wd / n)
+              for n in names]
+    if not any(src.exists() for src, _ in parked):
+        return True
+    root = JOB_STATE / "gdelt-quarantine"
+    rec = root / ("%s.pending.json" % job_id)
+    try:
+        _ensure_durable_dir(root)
+        qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
+        qdir.mkdir(parents=True, exist_ok=True)
+        _write_synced(rec, json.dumps({
+            "qdir": str(qdir), "workdir": str(wd), "intent": ident,
+            "claim_attempt": _local_claim_attempt(job_id)}))
+        for src, dst in parked:
+            if src.exists():
+                if dst.exists():
+                    raise OSError("%s already exists" % dst)
+                os.rename(src, dst)
+    except OSError:
+        try:
+            rec.unlink(missing_ok=True)   # retry the whole recovery next time
+        except OSError:
+            pass
+        return False
+    return _gdelt_replay_quarantine(job_id)
 
 
 def _gdelt_drop_quarantine_record(job_id):
@@ -7294,7 +7393,7 @@ def _gdelt_replay_quarantine(job_id):
     rec = root / ("%s.pending.json" % job_id)
     try:
         if not rec.exists():
-            return True
+            return _gdelt_recover_parked(job_id)    # 959w F7
         data = json.loads(rec.read_text())
         qdir, wd = Path(data["qdir"]), Path(data["workdir"])
         expect = data.get("intent")
@@ -7302,11 +7401,17 @@ def _gdelt_replay_quarantine(job_id):
             # 959v F5: a record with no intent identity cannot proceed;
             # keep it as evidence and hold.
             return False
-        if _intent_path(job_id).exists() \
-                and _gdelt_intent_identity(job_id) != expect:
-            # 959v F8: a different attempt's intent is live. The shared
-            # workdir belongs to it: move nothing, retire the stale record.
-            return _gdelt_retire_stale_record(job_id, data)
+        if _intent_path(job_id).exists():
+            cur = _gdelt_intent_identity(job_id)
+            if cur is None:
+                # 959w F8: the intent exists but its digest is unreadable.
+                # Same rule as _gdelt_release_intent: retain BOTH records.
+                return False
+            if cur != expect:
+                # 959v F8: a different attempt's intent is live. The shared
+                # workdir belongs to it: move nothing, retire the stale
+                # record.
+                return _gdelt_retire_stale_record(job_id, data)
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
