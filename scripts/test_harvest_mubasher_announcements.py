@@ -280,6 +280,58 @@ def test_981b_state_before_archive():
         H.http_get = o_get
 
 
+def test_981c_order_and_failure():
+    import contextlib
+    import io
+    # F1: order violation on page 0, old item present, qualifying item on page 1
+    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "09-Mar-2023 09:00")],
+             [item(6, "08-Mar-2023 09:00")]]
+    rows, m = run(pages)
+    check("981c F1: after an order violation paging continues past the cutoff page",
+          sorted(rows) == ["6", "7", "9"] and m["pages_read"] == 2 and m["order_ok"] is False, str((sorted(rows), m)))
+    check("981c F1: the run ends at isLast, not at the cutoff", m["stopped"] == "isLast", str(m))
+    # a violation across pages (page 1 newer than page 0) with the old item on page 0
+    rows, m = run([[item(9, "10-Mar-2023 09:00")], [item(8, "11-Mar-2023 09:00"), item(7, "31-Dec-2021 09:00")],
+                   [item(6, "08-Mar-2023 09:00")]])
+    check("981c F1: cross-page violation also keeps paging",
+          sorted(rows) == ["6", "8", "9"] and m["pages_read"] == 3 and m["order_ok"] is False, str((sorted(rows), m)))
+    # ordered results still stop at the cutoff page
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
+    check("981c F1: ordered results still stop at the cutoff page",
+          m["pages_read"] == 1 and m["stopped"] == "reached before --since" and sorted(rows) == ["9"], str((sorted(rows), m)))
+    # violation, never reaching isLast: max_pages still ends the loop (incomplete)
+    pg = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "09-Mar-2023 09:00")]] + \
+         [[item(6 - i, "01-Mar-2023 09:00")] for i in range(4)]
+    _, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), fake(pg), sleep=lambda s: None, max_pages=2)
+    check("981c F1: a violation run is still bounded by max_pages", m["stopped"] == "max_pages" and m["pages_read"] == 2, str(m))
+    # F2: an OSError ticker is INCOMPLETE, exit 3, no state, later tickers still run
+    d = tempfile.mkdtemp()
+    base_get = fake([[item(1, "01-Mar-2023 09:00")]])
+    def get(url):
+        if "query=BAD" in url:
+            raise OSError("network down")
+        return base_get(url)
+    o_get = H.http_get
+    H.http_get = get
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "BAD,POUL", "--out", d, "--pause", "0"])
+        out = buf.getvalue()
+        check("981c F2: a failed ticker returns exit 3", rc == 3, out)
+        check("981c F2: the failed ticker is in the INCOMPLETE summary", "INCOMPLETE tickers (1): BAD" in out, out)
+        check("981c F2: no state or archive for the failed ticker",
+              not os.path.exists(os.path.join(d, "_state", "BAD.json")) and not os.path.exists(os.path.join(d, "BAD.jsonl")))
+        check("981c F2: the remaining ticker is still stored",
+              os.path.exists(os.path.join(d, "POUL.jsonl")) and os.path.exists(os.path.join(d, "_state", "POUL.json")))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc2 = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("981c F2: an all-good run still returns 0", rc2 == 0, buf.getvalue())
+    finally:
+        H.http_get = o_get
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -288,6 +340,7 @@ def main():
     test_http_guard()
     test_981_fixes()
     test_981b_state_before_archive()
+    test_981c_order_and_failure()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

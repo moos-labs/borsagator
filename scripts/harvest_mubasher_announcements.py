@@ -175,7 +175,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
             prev_min = min(stamps)
-        if old_seen:
+        # 981c F1: the date cutoff ends paging only while the pages have been
+        # newest first; after an ordering violation keep going to isLast or
+        # an empty page, so no qualifying item further on is skipped.
+        if old_seen and meta["order_ok"]:
             meta["stopped"] = "reached before --since"
             break
         if d.get("isLast"):
@@ -349,6 +352,7 @@ def main(argv=None):
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
