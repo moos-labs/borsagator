@@ -1,0 +1,70 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; exclusions=6
+day: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+week: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+month: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+Shift per row (pp), arm B: row, shift, centre (QRF q50 -> B centre)
+  COMI.CA 2025-08-15 day: q50 +0.0000 B centre +0.0379 shift +0.0379
+  COMI.CA 2025-08-15 week: q50 -0.1578 B centre -0.0732 shift +0.0847
+  COMI.CA 2025-08-15 month: q50 +0.8696 B centre +1.0431 shift +0.1735
+  ETEL.CA 2025-08-15 day: q50 +0.0000 B centre +0.1623 shift +0.1623
+  ETEL.CA 2025-08-15 week: q50 -0.2198 B centre +0.1432 shift +0.3630
+  ETEL.CA 2025-08-15 month: q50 +0.4415 B centre +1.1854 shift +0.7439
+  HRHO.CA 2025-08-15 day: q50 -0.3520 B centre -0.7448 shift -0.3929
+  HRHO.CA 2025-08-15 week: q50 +0.0000 B centre -0.8784 shift -0.8784
+  HRHO.CA 2025-08-15 month: q50 +0.3106 B centre -1.4897 shift -1.8003
+  SWDY.CA 2025-08-15 day: q50 +0.0000 B centre -0.2511 shift -0.2511
+  SWDY.CA 2025-08-15 week: q50 -0.2778 B centre -0.8393 shift -0.5615
+  SWDY.CA 2025-08-15 month: q50 +0.2564 B centre -0.8943 shift -1.1507
+  TMGH.CA 2025-08-15 day: q50 -0.1399 B centre -0.3411 shift -0.2013
+  TMGH.CA 2025-08-15 week: q50 -0.6341 B centre -1.0842 shift -0.4501
+  TMGH.CA 2025-08-15 month: q50 +0.3106 B centre -0.6118 shift -0.9224
+  COMI.CA 2025-11-14 day: q50 -0.3205 B centre -0.3800 shift -0.0595
+  COMI.CA 2025-11-14 week: q50 +0.0000 B centre -0.1331 shift -0.1331
+  COMI.CA 2025-11-14 month: q50 +2.0000 B centre +1.7273 shift -0.2727
+  ETEL.CA 2025-11-14 day: q50 +0.0000 B centre -0.0339 shift -0.0339
+  ETEL.CA 2025-11-14 week: q50 +0.4110 B centre +0.3350 shift -0.0759
+  ETEL.CA 2025-11-14 month: q50 +0.4292 B centre +0.2736 shift -0.1556
+  HRHO.CA 2025-11-14 day: q50 -0.1028 B centre -0.2249 shift -0.1221
+  HRHO.CA 2025-11-14 week: q50 +0.2086 B centre -0.0643 shift -0.2730
+  HRHO.CA 2025-11-14 month: q50 +0.7310 B centre +0.1716 shift -0.5594
+  SWDY.CA 2025-11-14 day: q50 -0.1454 B centre -0.4580 shift -0.3127
+  SWDY.CA 2025-11-14 week: q50 +0.0000 B centre -0.6991 shift -0.6991
+  SWDY.CA 2025-11-14 month: q50 +0.8333 B centre -0.5994 shift -1.4328
+  TMGH.CA 2025-11-14 day: q50 +0.0000 B centre -0.0576 shift -0.0576
+  TMGH.CA 2025-11-14 week: q50 +0.0000 B centre -0.1288 shift -0.1288
+  TMGH.CA 2025-11-14 month: q50 +1.8041 B centre +1.5401 shift -0.2640
+SHIFT + ASYMMETRIC width, k = frozen v2 k {"day": 1.15, "week": 1.28, "month": 1.2}, lookback 20, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+ARM lambda_0.25_cap_0.25 (the 188 arm)
+  day n=10 2 cutoffs 5 tickers
+    RangeSkill -0.039 CI cutoff [-0.235, -0.006]; coverage 0.400 CI cutoff [0.200, 0.600]
+    upper-edge coverage 0.500, lower-edge coverage 0.900
+    frozen v2: RangeSkill -0.008 coverage 0.700 upper 0.800 lower 0.900; arm minus v2 -0.031 CI cutoff [-0.339, 0.021]
+  week n=10 2 cutoffs 5 tickers
+    RangeSkill 0.017 CI cutoff [-0.165, 0.100]; coverage 0.700 CI cutoff [0.600, 0.800]
+    upper-edge coverage 0.800, lower-edge coverage 0.900
+    frozen v2: RangeSkill -0.001 coverage 0.600 upper 0.900 lower 0.700; arm minus v2 0.017 CI cutoff [-0.164, 0.101]
+  month n=10 2 cutoffs 5 tickers
+    RangeSkill 0.107 CI cutoff [0.066, 0.162]; coverage 0.800 CI cutoff [0.600, 1.000]
+    upper-edge coverage 0.900, lower-edge coverage 0.900
+    frozen v2: RangeSkill 0.013 coverage 0.800 upper 0.900 lower 0.900; arm minus v2 0.094 CI cutoff [0.073, 0.122]
+ARM lambda_0.5_cap_0.5 (variant B)
+  day n=10 2 cutoffs 5 tickers
+    RangeSkill -0.044 CI cutoff [-0.304, -0.000]; coverage 0.400 CI cutoff [0.200, 0.600]
+    upper-edge coverage 0.500, lower-edge coverage 0.900
+    frozen v2: RangeSkill -0.008 coverage 0.700 upper 0.800 lower 0.900; arm minus v2 -0.036 CI cutoff [-0.408, 0.027]
+  week n=10 2 cutoffs 5 tickers
+    RangeSkill -0.002 CI cutoff [-0.239, 0.108]; coverage 0.700 CI cutoff [0.600, 0.800]
+    upper-edge coverage 0.800, lower-edge coverage 0.900
+    frozen v2: RangeSkill -0.001 coverage 0.600 upper 0.900 lower 0.700; arm minus v2 -0.001 CI cutoff [-0.239, 0.108]
+  month n=10 2 cutoffs 5 tickers
+    RangeSkill 0.114 CI cutoff [0.078, 0.162]; coverage 0.800 CI cutoff [0.600, 1.000]
+    upper-edge coverage 0.900, lower-edge coverage 0.900
+    frozen v2: RangeSkill 0.013 coverage 0.800 upper 0.900 lower 0.900; arm minus v2 0.101 CI cutoff [0.086, 0.122]
