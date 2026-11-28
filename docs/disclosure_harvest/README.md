@@ -89,3 +89,33 @@ synthetic pages (date parsing, HTML to text, stop rule, boundary at
 `--since`, dedup, order flag, undated, CASE lookup, FAITA alias, merge
 on re-run, atomic write, http refused). Five mutants (boundary, order flag,
 stop rule, merge, CASE filter) were each caught.
+
+## 5. Full 34-ticker run (INS-IMPROVE-171-FULL, measured)
+
+List: `sharia/benchmark/sources/egx33.json` (blob 9c565849624552708dd813f8a9138fa3a212f0b3 on this
+branch's base, `constituent_count` 34), read with `--tickers-json`; a trailing `.CA` is stripped.
+Command: `harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json
+--out docs/disclosure_harvest/full/ann2 --table docs/disclosure_harvest/full/count_table.tsv`
+
+- Run time: **60.4 s** for 34 tickers, 87 announcement pages plus 34 id lookups, one run, no retries
+  needed, no HTTP errors, every ticker stored. (The earlier 1.5-2.5 min extrapolation was an
+  overestimate; this is the measured figure.)
+- Count table: `docs/disclosure_harvest/full/count_table.tsv` (columns ticker, lookup_symbol, cid,
+  api_total, rows_since_2022, n_2022, n_2023, pages_read, order_ok, undated, stop_reason). Per-ticker
+  JSONL and state: `docs/disclosure_harvest/full/ann2/` (about 3.76 MB).
+- order_ok True and undated 0 on all 34. 33 tickers stopped by "reached before --since", GOUR by isLast.
+- **FAIT / FAITA**: both are in the list. FAITA is looked up as FAIT, so both resolve to cid 306
+  (api_total 928, 227 rows since 2022, 2022: 45, 2023: 42) and their JSONL files are identical
+  (compared row by row: 227 = 227, equal). Both are kept as separate rows and files so the
+  per-ticker consumer finds `FAITA.jsonl` under its own name; they are ONE company's announcements, so
+  any total across tickers must count the pair once.
+- Totals as printed by the table: api_total 26,402, rows_since_2022 7,093, 2022: 1,913, 2023: 1,485
+  (summed over the 34 rows, FAITA included). Counting the FAIT/FAITA pair once: 33 companies,
+  rows_since_2022 6,866.
+- Cross-check against Moos's relayed figures (his Slack message): TMGH 881, SAUD 638, MASR 1,391 and
+  FAIT 928 equal the api_total here. POUL (813) is not in the 34.
+- **Flag, GOUR**: cid 119411, api_total 15, all on one page, 0 rows in 2022 and 0 in 2023. The stop reason is
+  isLast, not the date rule. Low coverage may be a recent listing or a CASE id that carries only part of
+  the history; I did not check which, so treat GOUR's 2022-2023 count of 0 as "as returned by this id",
+  not as a confirmed absence.
+- Not done: timestamp check against EGX NewsDetails (carried item, per Moos); session-date counts.

@@ -1,0 +1,12 @@
+{
+ "symbol": "SKPC",
+ "cid": 1267,
+ "pages_read": 3,
+ "total_elements": 870,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 211,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:04.921039+00:00"
+}

@@ -1,0 +1,12 @@
+{
+ "symbol": "AMOC",
+ "cid": 1262,
+ "pages_read": 2,
+ "total_elements": 975,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 157,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:05:24.304045+00:00"
+}

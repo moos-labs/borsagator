@@ -240,19 +240,63 @@ def year_counts(rows):
     return dict(sorted(c.items()))
 
 
+TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
+              "n_2022", "n_2023", "pages_read", "order_ok", "undated",
+              "stop_reason"]
+
+
+def count_row(out_dir, sym):
+    """One count-table row from the stored state and JSONL, or a row with
+    only the reason when the ticker was not stored (never a zero)."""
+    sp = os.path.join(out_dir, "_state", sym + ".json")
+    if not os.path.exists(sp):
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "not stored (no CASE id or run failed)"}
+    st = json.load(open(sp, encoding="utf-8"))
+    rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
+    yc = year_counts(rows)
+    return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+            "cid": st.get("cid"), "api_total": st.get("total_elements"),
+            "rows_since_2022": len(rows), "n_2022": yc.get(2022, 0),
+            "n_2023": yc.get(2023, 0), "pages_read": st.get("pages_read"),
+            "order_ok": st.get("order_ok"), "undated": st.get("undated"),
+            "stop_reason": st.get("stopped")}
+
+
+def write_table(out_dir, syms, path):
+    lines = ["\t".join(TABLE_COLS)]
+    for sym in syms:
+        r = count_row(out_dir, sym)
+        lines.append("\t".join("" if r.get(c) is None else str(r.get(c))
+                               for c in TABLE_COLS))
+    write_atomic(path, "\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.
                                  RawDescriptionHelpFormatter)
-    ap.add_argument("--tickers", required=True,
+    ap.add_argument("--tickers", default=None,
                     help="comma list, or @file with one ticker per line")
+    ap.add_argument("--tickers-json", default=None,
+                    help="JSON with rows[].ticker (e.g. sharia/benchmark/"
+                    "sources/egx33.json); a trailing .CA is stripped")
+    ap.add_argument("--table", default=None,
+                    help="write the per-ticker count table (TSV) here")
     ap.add_argument("--out", default="ann2")
     ap.add_argument("--since", default="2022-01-01")
     ap.add_argument("--base", default=BASE)
     ap.add_argument("--pause", type=float, default=0.5)
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
-    if a.tickers.startswith("@"):
+    if a.tickers_json:
+        with open(a.tickers_json, encoding="utf-8") as f:
+            syms = [r["ticker"].upper().rsplit(".CA", 1)[0]
+                    for r in json.load(f)["rows"]]
+    elif not a.tickers:
+        ap.error("--tickers or --tickers-json is required")
+    elif a.tickers.startswith("@"):
         with open(a.tickers[1:], encoding="utf-8") as f:
             syms = [l.strip().upper() for l in f if l.strip()]
     else:
@@ -290,6 +334,8 @@ def main(argv=None):
                  st["pages_read"], st["stopped"], st["order_ok"],
                  st["undated"], yc))
     print("  elapsed %.1f s" % (time.time() - t0))
+    if a.table:
+        write_table(a.out, syms, a.table)
     return 0
 
 

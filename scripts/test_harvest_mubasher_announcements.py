@@ -118,6 +118,30 @@ def test_store():
     check("year counts", H.year_counts(o) == {2023: 3})
 
 
+def test_table():
+    d = tempfile.mkdtemp()
+    since = dt.datetime(2022, 1, 1)
+    rows = {"1": H.to_row(item(1, "01-Jan-2022 09:00")), "2": H.to_row(item(2, "02-Jan-2023 09:00")),
+            "3": H.to_row(item(3, "03-Jan-2023 09:00")), "4": H.to_row(item(4, "03-Jan-2024 09:00"))}
+    meta = {"symbol": "FAITA", "cid": 306, "pages_read": 3, "total_elements": 928,
+            "order_ok": True, "stopped": "reached before --since", "undated": 0}
+    H.store(d, "FAITA", rows, meta, since)
+    r = H.count_row(d, "FAITA")
+    check("table row counts by year", (r["rows_since_2022"], r["n_2022"], r["n_2023"]) == (4, 1, 2), str(r))
+    check("table row carries cid, api total, alias lookup symbol",
+          r["cid"] == 306 and r["api_total"] == 928 and r["lookup_symbol"] == "FAIT" and r["pages_read"] == 3)
+    miss = H.count_row(d, "NOPE")
+    check("unstored ticker has a reason and no counts (never zero)",
+          "not stored" in miss["stop_reason"] and miss.get("rows_since_2022") is None)
+    out = os.path.join(d, "t.tsv")
+    import io, contextlib
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["FAITA", "NOPE"], out)
+    lines = open(out).read().splitlines()
+    check("tsv header and rows", lines[0].split("\t") == H.TABLE_COLS and len(lines) == 3
+          and lines[1].split("\t")[0] == "FAITA" and lines[2].split("\t")[2] == "")
+
+
 def test_http_guard():
     try:
         H.http_get("http://english.mubasher.info/x")
@@ -131,6 +155,7 @@ def main():
     test_parse_and_text()
     test_harvest()
     test_store()
+    test_table()
     test_http_guard()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
