@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_hybrid_qrf_parkinson_91plus.py (INS-IMPROVE-185). Stdlib only,
+fixed synthetic rows."""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_hybrid_qrf_parkinson_91plus as M  # noqa: E402
+
+N = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    N["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL", name, detail)
+
+
+def row(h="day", real=0.0, park=0.02, v2=0.03, t="AAA"):
+    return {"ticker": t, "as_of": "2025-08-15", "horizon": h, "real": real, "mult": 1.0,
+            "v2_sigma": v2, "sig": {"park60": park}, "naive_half": 3.0}
+
+
+def main():
+    want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
+    cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
+    sess = {"day": 1, "week": 5, "month": 21}
+    for h in sess:
+        p, d = M.hybrid_pairs([row(h)], want, cen)
+        k = M.ens_mod.V2_BAND_K[h]
+        check("half uses frozen v2 k and park60 %s" % h,
+              abs(p[0]["half_park"] - k * 0.02 * math.sqrt(sess[h]) * 100) < 1e-9, str(p))
+        check("v2 half uses v2_sigma %s" % h,
+              abs(p[0]["half_v2"] - k * 0.03 * math.sqrt(sess[h]) * 100) < 1e-9)
+        check("centre is the stored q50 %s" % h, p[0]["centre"] == 0.5)
+    half = 1.15 * 0.02 * 100  # 2.3
+    # centre 0.5: interval [-1.8, 2.8]
+    ps = [M.hybrid_pairs([row(real=x)], want, cen)[0][0] for x in (2.8, 2.9, -1.8, -1.9, 0.0)]
+    check("coverage is about the centre, edges inclusive",
+          [q["in_ch"] for q in ps] == [True, False, True, False, True], str([q["in_ch"] for q in ps]))
+    check("Winkler about the centre", abs(ps[4]["is_ch"] - 2 * half) < 1e-9
+          and abs(ps[1]["is_ch"] - (2 * half + 10 * (2.9 - 2.8))) < 1e-9, str(ps[1]["is_ch"]))
+    check("v2 column is centred at 0 with half about 3.45", [q["in_v2"] for q in
+          [M.hybrid_pairs([row(real=x)], want, cen)[0][0] for x in (3.4, 3.5, -3.4, -3.5)]]
+          == [True, False, True, False])
+    p, d = M.hybrid_pairs([row(real=3.0)], want, {k: 0.0 for k in cen})
+    check("centre 0 gives symmetric test", p[0]["in_ch"] is False and abs(p[0]["is_ch"] - (2 * half + 10 * (3.0 - half))) < 1e-9, str(p))
+    p, d = M.hybrid_pairs([row()], want, {})
+    check("missing centre listed", p == [] and "no stored QRF centre" in d[0], str(d))
+    p, d = M.hybrid_pairs([row(park=None)], want, cen)
+    check("missing park60 listed", p == [] and "park60" in d[0])
+    p, d = M.hybrid_pairs([row(v2=0)], want, cen)
+    check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])
+    p, d = M.hybrid_pairs([row(t="ZZZ")], want, cen)
+    check("outside row set listed", p == [] and "outside" in d[0])
+    cs = M.load_centres()
+    check("stored centres load for 30 rows", len(cs) == 30 and all(isinstance(v, float) for v in cs.values()))
+    check("stored centres are the arm (a) QRF medians, not zeros", sum(1 for v in cs.values() if v != 0.0) == 21)
+    check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
+    check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
+    check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    print("test_score_hybrid_qrf_parkinson_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
+    return 1 if N["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
