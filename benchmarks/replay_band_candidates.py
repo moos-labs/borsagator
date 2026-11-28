@@ -259,6 +259,13 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
+class RebuildNote(str):
+    """986a G1: a build_rows gap note that records a realised-window rebuild.
+    The capture is still scored and still used; it is NOT removed. A str
+    subclass, so every existing consumer sees the same text; callers that
+    must tell it apart from a removal test the type, never the wording."""
+
+
 def build_rows(capture_dirs, ref_dirs=None):
     """One row per matured, non-gap (capture, horizon) with realised
     move, naive band, v2 sigma, and each candidate's daily sigma."""
@@ -275,8 +282,9 @@ def build_rows(capture_dirs, ref_dirs=None):
             staged = A._stage(cap, "v2", tmp)
             if _extend_realised(staged, prices.get(
                     os.path.basename(cap).upper())):
-                gaps.append("%s: realised window rebuilt to 21 sessions "
-                            "from price.csv" % cap)
+                gaps.append(RebuildNote(
+                    "%s: realised window rebuilt to 21 sessions "
+                    "from price.csv" % cap))
             scored, _g = bs.score_capture(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))

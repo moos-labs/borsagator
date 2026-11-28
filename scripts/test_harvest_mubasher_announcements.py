@@ -211,6 +211,114 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
+def test_986a_fixes():
+    import contextlib
+    import io
+    since = dt.datetime(2023, 1, 1)
+    # G2: after an ordering violation an old item does not end paging
+    pages = [[item(8, "05-Mar-2023 09:00"), item(9, "10-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
+             [item(7, "20-Mar-2023 09:00")]]
+    rows, m = run(pages, since=since)
+    check("986a G2: order_ok False, so an old item does not stop paging", m["order_ok"] is False
+          and m["pages_read"] == 2 and m["stopped"] == "isLast", str(m))
+    check("986a G2: the eligible item on the next page is fetched", "7" in rows and "8" in rows and "6" not in rows, str(sorted(rows)))
+    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "05-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
+             [item(7, "20-Mar-2023 09:00")]]
+    rows, m = run(pages, since=since)
+    check("986a G2: verified newest-first pages keep the date-based early stop",
+          m["order_ok"] is True and m["pages_read"] == 1 and m["stopped"] == "reached before --since", str(m))
+    # G2 through main: a failed ordering assumption writes no early-stop completion state
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    pages = [[item(8, "05-Mar-2023 09:00"), item(9, "10-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
+             [item(7, "20-Mar-2023 09:00")]]
+    H.http_get = fake(pages)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
+    finally:
+        H.http_get = o_get
+    st = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    ids = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
+    check("986a G2: main stores the item from page 2 and the state records the full read",
+          rc == 0 and "7" in ids and st["stopped"] == "isLast" and st["order_ok"] is False, str((rc, ids, st)))
+
+    # G3: the old state is removed (durably) BEFORE the JSONL is replaced
+    d = tempfile.mkdtemp()
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")),
+                        "2": H.to_row(item(2, "01-Jan-2023 00:00"))}, meta, dt.datetime(2022, 1, 1))
+    state = os.path.join(d, "_state", "POUL.json")
+    check("986a G3: premise, a completion state exists", os.path.exists(state))
+    events = []
+    o_wa, o_fd = H.write_atomic, H._fsync_dir
+    def spy_wa(path, text):
+        events.append(("write", os.path.basename(path), os.path.exists(state)))
+        if os.path.basename(path) == "POUL.json":
+            raise OSError("simulated crash before the new state")
+        return o_wa(path, text)
+    def spy_fd(path):
+        events.append(("fsync", os.path.basename(path.rstrip("/")), os.path.exists(state)))
+        return o_fd(path)
+    H.write_atomic, H._fsync_dir = spy_wa, spy_fd
+    try:
+        try:
+            H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
+            crashed = False
+        except OSError:
+            crashed = True
+    finally:
+        H.write_atomic, H._fsync_dir = o_wa, o_fd
+    check("986a G3: a crash between the JSONL and the state leaves NO stale state", crashed and not os.path.exists(state))
+    jl = [e for e in events if e[:2] == ("write", "POUL.jsonl")]
+    fs = [i for i, e in enumerate(events) if e[:2] == ("fsync", "_state")]
+    wi = events.index(jl[0])
+    check("986a G3: the state directory is synced after the delete and before the JSONL write",
+          fs and fs[0] < wi and events[fs[0]][2] is False and jl[0][2] is False, str(events))
+    ids = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
+    check("986a G3: the JSONL was replaced with the narrowed rows", ids == ["3", "2"], str(ids))
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        d2 = d
+        H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00")]])
+        try:
+            rc = H.main(["--tickers", "POUL", "--out", d2, "--pause", "0", "--since", "2023-01-01"])
+        finally:
+            H.http_get = o_get
+    check("986a G3: with no state the next run does not skip the ticker", "skipped" not in buf.getvalue() and rc == 0 and os.path.exists(state), buf.getvalue())
+    # a first store with no earlier state still works
+    d3 = tempfile.mkdtemp()
+    H.store(d3, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00"))}, meta, dt.datetime(2022, 1, 1))
+    check("986a G3: a first store writes its state", os.path.exists(os.path.join(d3, "_state", "POUL.json")))
+
+    # G4: a requested ticker whose requests fail gives a nonzero status
+    good = fake([[item(9, "10-Mar-2023 09:00")]])
+    def flaky(url):
+        if "FAIL" in url:
+            raise OSError("down")
+        return good(url)
+    d = tempfile.mkdtemp()
+    H.http_get = flaky
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "FAIL,POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
+        out = buf.getvalue()
+        check("986a G4: one failed ticker among two: nonzero status, listed",
+              rc == 4 and "FAILED tickers (1): FAIL" in out, str((rc, out)))
+        check("986a G4: the completed ticker's file and state are preserved",
+              os.path.exists(os.path.join(d, "_state", "POUL.json")) and os.path.exists(os.path.join(d, "POUL.jsonl")))
+        check("986a G4: the failed ticker has no state", not os.path.exists(os.path.join(d, "_state", "FAIL.json")))
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc_all = H.main(["--tickers", "FAIL", "--out", tempfile.mkdtemp(), "--pause", "0"])
+        check("986a G4: every requested ticker failing is nonzero too", rc_all == 4)
+        H.http_get = good
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc_ok = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
+        check("986a G4: a clean re-run (resume) returns 0", rc_ok == 0 and "skipped" in buf.getvalue(), buf.getvalue())
+    finally:
+        H.http_get = o_get
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -218,6 +326,7 @@ def main():
     test_table()
     test_http_guard()
     test_981_fixes()
+    test_986a_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

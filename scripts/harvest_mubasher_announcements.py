@@ -175,7 +175,11 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
             prev_min = min(stamps)
-        if old_seen:
+        # 986a G2 (port of 981c F1): the date cutoff ends paging only while
+        # the pages have been newest first; after an ordering violation keep
+        # going to isLast or an empty page, so no qualifying item further on
+        # is skipped and no completion state is written on a failed assumption.
+        if old_seen and meta["order_ok"]:
             meta["stopped"] = "reached before --since"
             break
         if d.get("isLast"):
@@ -222,6 +226,15 @@ def load_existing(path):
 def store(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
+    # 986a G3: the JSONL and the completion state are two atomic writes. A
+    # crash between them must not leave the OLD state beside a rewritten JSONL
+    # (a narrowed --since drops older rows that the stale state would make a
+    # later run skip). Remove the old state first and make that durable; the
+    # new state is written after the replacement, as before.
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    if os.path.exists(state_path):
+        os.unlink(state_path)
+        _fsync_dir(os.path.join(out_dir, "_state"))
     merged = load_existing(path)
     merged.update(new_rows)
     # 981 F3: state records `since`, so the stored rows must honour it: rows
@@ -235,8 +248,7 @@ def store(out_dir, sym, new_rows, meta, since):
                                for r in ordered))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
-    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
-                 json.dumps(st, indent=1))
+    write_atomic(state_path, json.dumps(st, indent=1))
     return ordered, st
 
 
@@ -318,7 +330,7 @@ def main(argv=None):
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
-    incomplete = []
+    incomplete, failed = [], []
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
@@ -339,6 +351,7 @@ def main(argv=None):
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+            failed.append(sym)   # 986a G4: remembered, reported, nonzero exit
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
@@ -361,8 +374,13 @@ def main(argv=None):
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         write_table(a.out, syms, a.table)
+    if failed:
+        print("FAILED tickers (%d): %s" % (len(failed), ", ".join(failed)))
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
+    if failed:
+        return 4   # 986a G4: a requested ticker failed (completed files stay, re-run resumes)
+    if incomplete:
         return 3
     return 0
 

@@ -83,16 +83,26 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
     for a, h in keys:
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
-        ent = cache.setdefault(key, {"n": None, "q": {}})
-        if ent["n"] is not None and all(t in ent["q"] for t in need):
-            continue
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        # 986a G8: an entry is bound to the model settings, the training
+        # rows (S.train_identity) and each ticker's CURRENT scored vector;
+        # a missing or mismatched fingerprint invalidates it.
+        tid = S.train_identity(tr, n_trees, extra=[QLO, QMID, QHI])
+        ent = cache.get(key)
+        if not isinstance(ent, dict) or ent.get("id") != tid:
+            ent = cache[key] = {"n": None, "id": tid, "q": {}, "xs": {}}
+        ent.setdefault("q", {})
+        ent.setdefault("xs", {})
+        stale = S.stale_tickers(ent, tid, need, "q")
+        if not stale and ent["n"] is not None:
+            continue
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=S.SEED).fit(
                 [v for v, _ in tr], [y for _, y in tr])
-            for t, x in need.items():
-                ent["q"][t] = quantiles(model, x, (QLO, QMID, QHI))
+            for t in stale:
+                ent["q"][t] = quantiles(model, need[t], (QLO, QMID, QHI))
+                ent["xs"][t] = S.vector_identity(need[t])
         if save:
             save(cache)
     pa, pb = [], []

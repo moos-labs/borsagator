@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import score_conformal_qrf_91plus as C  # noqa: E402
 
+
 PASSED = FAILED = 0
 
 
@@ -82,9 +83,70 @@ def test_guards():
         check("guard %s refused" % argv, rc == 2 and "refusing" in buf.getvalue(), buf.getvalue())
 
 
+def test_986a_g1_split_gaps():
+    note = C.R.RebuildNote("/c/1: realised window rebuilt to 21 sessions from price.csv")
+    plain_same_words = "/c/2: realised window rebuilt to 21 sessions from price.csv"
+    fail = "/c/3: scoring failed: boom"
+    nohist = "/c/4: no usable pre-cutoff OHLC history"
+    rebuilt, removed = C.split_gaps([note, plain_same_words, fail, nohist])
+    check("986a G1: a rebuild note is told apart by record type, not wording",
+          rebuilt == [note] and removed == [plain_same_words, fail, nohist], str((rebuilt, removed)))
+    check("986a G1: the note keeps its text for printing", str(rebuilt[0]) == str(note) and isinstance(rebuilt[0], str))
+    check("986a G1: build_rows marks its rebuild notes with the type (source check)",
+          "RebuildNote(" in open(C.R.__file__, encoding="utf-8").read())
+    r2, x2 = C.split_gaps([])
+    check("986a G1: empty input", r2 == [] and x2 == [])
+
+
+def test_986a_g6_reference_arm_same_history():
+    seen = []
+
+    def fake_q(a, rows):
+        seen.append(sorted(r["ticker"] for r in rows))
+        return (1.0, 0.2)
+    orig = C.RA.q_for
+    C.RA.q_for = fake_q
+    try:
+        tg = [row("A", "2025-08-15", "day", 0.0)]
+        cen = {("A", "2025-08-15", "day"): 0.0, ("H1", "2024-01-31", "day"): 0.001}
+        hist_raw = [row("H1", "2024-01-31", "day", 0.01), row("H2", "2024-01-31", "day", 0.02)]
+        hist_res = C.residual_rows(hist_raw, cen)
+        C.band_pairs(tg, cen, hist_raw, hist_res)
+    finally:
+        C.RA.q_for = orig
+    check("986a G6: arm (a) and the reference arm calibrate on the same centred rows",
+          seen == [["H1"], ["H1"]], str(seen))
+
+
+def test_986a_g5_budget_blocks():
+    S = C.S
+    orig = S.scored_vector
+    S.scored_vector = lambda store, t, a, c, d, p: ((None, "no vector") if t == "BAD" else ([0.5], None))
+    pool = {"day": [("2025-08-01", [float(i)], 0.1 * i) for i in range(5)], "week": [], "month": []}
+    tr = list(pool["day"])
+    tid = S.train_identity([(v, y) for (m, v, y) in tr], 100)
+    sub = [row("AAA", "2025-08-15", "day", 0.01), row("BAD", "2025-08-15", "day", 0.01),
+           row("ZER", "2025-08-15", "day", 0.01, sigma=0)]
+    full = {"2025-08-15 day": {"n": 5, "id": tid, "c": {"AAA": 1.0}, "xs": {"AAA": S.vector_identity([0.5])}}}
+    try:
+        check("986a G5: a finished cache does not block when rows are unscorable (no centre is ever cached for them)",
+              C.budget_blocks(sub, "2025-08-15", "day", pool, None, None, None, None, full) is False)
+        check("986a G5: an unfinished cache still blocks",
+              C.budget_blocks(sub, "2025-08-15", "day", pool, None, None, None, None, {}) is True)
+        check("986a G5: only unscorable rows: complete with no cache key",
+              C.budget_blocks(sub[1:], "2025-08-15", "day", pool, None, None, None, None, {}) is False)
+        check("986a G5: no training rows for the key: complete",
+              C.budget_blocks([row("AAA", "2025-08-15", "week", 0.01)], "2025-08-15", "week", pool, None, None, None, None, {}) is False)
+    finally:
+        S.scored_vector = orig
+
+
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
     test_guards()
+    test_986a_g1_split_gaps()
+    test_986a_g6_reference_arm_same_history()
+    test_986a_g5_budget_blocks()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

@@ -170,11 +170,82 @@ def test_boot_and_refusals():
         check("refuses %s" % name, rc == 2 and "refusing" in buf.getvalue())
 
 
+def test_986a_g7_cache_identity():
+    """Cached centres are reused only when model settings, training rows and
+    the scored vector match."""
+    orig_sv, orig_q = S.scored_vector, S.Q.QRF
+    fits = []
+
+    class Fake:
+        def __init__(self, n_trees=100, seed=0, **kw):
+            fits.append(n_trees)
+
+        def fit(self, X, y):
+            return self
+
+        def quantile(self, x, q):
+            return x[0]
+    S.Q.QRF = Fake
+    vec = {"v": [0.5]}
+    S.scored_vector = lambda store, t, a, c, d, p: (list(vec["v"]), None)
+    rows = [{"ticker": "AAA", "as_of": "2025-08-15", "horizon": "day", "real": 1.0,
+             "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0}]
+    pool = {"day": [("2025-08-01", [float(i)], 0.01 * i) for i in range(9)], "week": [], "month": []}
+    try:
+        cache = {}
+        pairs, _, _ = S.centres(rows, pool, None, None, None, None, cache=cache)
+        e = cache["2025-08-15 day"]
+        check("986a G7: first call fits once and stores identity and vector fingerprints",
+              fits == [100] and e.get("id") and e["xs"].get("AAA") and pairs[0]["centre"] == 0.5, str(cache))
+        S.centres(rows, pool, None, None, None, None, cache=cache)
+        check("986a G7: unchanged inputs resume without a refit", fits == [100], str(fits))
+        S.centres(rows, pool, None, None, None, None, n_trees=5, cache=cache)
+        check("986a G7: a 5-tree run does not reuse 100-tree centres (and vice versa)", fits == [100, 5], str(fits))
+        p100, _, _ = S.centres(rows, pool, None, None, None, None, n_trees=100, cache=cache)
+        check("986a G7: back to 100 trees refits (the entry now holds the 5-tree identity)", fits == [100, 5, 100], str(fits))
+        pool2 = dict(pool, day=pool["day"] + [("2025-08-02", [7.0], 0.5)])
+        S.centres(rows, pool2, None, None, None, None, cache=cache)
+        check("986a G7: a changed training row invalidates the entry", len(fits) == 4, str(fits))
+        vec["v"] = [0.8]
+        p2, _, _ = S.centres(rows, pool2, None, None, None, None, cache=cache)
+        check("986a G7: a changed scored feature vector is refitted, not served stale",
+              len(fits) == 5 and p2[0]["centre"] == 0.8, str((fits, p2[0]["centre"])))
+        legacy = {"2025-08-15 day": {"n": 9, "c": {"AAA": -9.0}}}
+        p3, _, _ = S.centres(rows, pool2, None, None, None, None, cache=legacy)
+        check("986a G7: an entry with no fingerprints is never reused", len(fits) == 6 and p3[0]["centre"] == 0.8)
+        # a ticker added later reuses the same fit identity but fits for the new vector
+        rows2 = rows + [dict(rows[0], ticker="BBB")]
+        S.centres(rows2, pool2, None, None, None, None, cache=cache)
+        check("986a G7: a second ticker on a cached fit is computed, the first is kept",
+              set(cache["2025-08-15 day"]["c"]) == {"AAA", "BBB"}, str(cache))
+    finally:
+        S.scored_vector, S.Q.QRF = orig_sv, orig_q
+
+
+def test_986a_g5_needs_fit():
+    pool = {"day": [("2025-08-01", [float(i)], 0.1 * i) for i in range(5)], "week": [], "month": []}
+    need = {"AAA": [0.5], "BBB": [0.6]}
+    tr = [(v, y) for (m, v, y) in pool["day"] if m <= "2025-08-15"]
+    tid = S.train_identity(tr, 100)
+    good = {"2025-08-15 day": {"n": 5, "id": tid, "c": {"AAA": 1.0, "BBB": 2.0},
+                               "xs": {t: S.vector_identity(v) for t, v in need.items()}}}
+    check("986a G5: every scorable ticker cached: no fit left", S.needs_fit("2025-08-15", "day", need, pool, good) is False)
+    part = {"2025-08-15 day": dict(good["2025-08-15 day"], c={"AAA": 1.0})}
+    check("986a G5: a scorable ticker with no cached centre: a fit remains", S.needs_fit("2025-08-15", "day", need, pool, part) is True)
+    check("986a G5: no scorable ticker (all unscorable): complete with an empty cache", S.needs_fit("2025-08-15", "day", {}, pool, {}) is False)
+    check("986a G5: no training rows: nothing can be fitted, complete", S.needs_fit("2025-08-15", "week", need, pool, {}) is False)
+    stale = {"2025-08-15 day": dict(good["2025-08-15 day"], id="x" * 64)}
+    check("986a G5: a cached entry with another identity still needs a fit", S.needs_fit("2025-08-15", "day", need, pool, stale) is True)
+    check("986a G5: no cache entry at all needs a fit", S.needs_fit("2025-08-15", "day", need, pool, {}) is True)
+
+
 def main():
     test_dense_equals_build_features()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_boot_and_refusals()
+    test_986a_g7_cache_identity()
+    test_986a_g5_needs_fit()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

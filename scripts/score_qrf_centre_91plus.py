@@ -32,6 +32,7 @@ than 20261125. Cells 1-90 are never scored.
 import argparse
 import bisect
 import csv
+import hashlib
 import datetime as dt
 import json
 import math
@@ -165,14 +166,46 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
-def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
-            cache=None, save=None):
-    """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
-    cache {"a h": {"n": training rows, "c": {ticker: centre}}} lets a run
-    that hit a time limit resume: a (cutoff, horizon) whose tickers are all
-    cached is not refitted. The cached value is the same deterministic
-    prediction a fresh fit gives (fixed seed); save(cache) persists it."""
-    cache = {} if cache is None else cache
+def _fp(obj):
+    return hashlib.sha256(json.dumps(
+        obj, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _model_code_id():
+    """Hash of the model source (scripts/qrf_centre.py): a model change must
+    not reuse predictions cached under the old code."""
+    with open(Q.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def train_identity(tr, n_trees, extra=None):
+    """959x/986a G7: identity of one cached fit. Covers the model settings
+    (n_trees, seed, extra such as quantile levels, the model source) and the
+    EFFECTIVE training inputs (every (vector, target) row)."""
+    return _fp({"n_trees": n_trees, "seed": SEED, "extra": extra,
+                "model": _model_code_id(),
+                "tr": [[list(v), y] for v, y in tr]})
+
+
+def vector_identity(x):
+    """Identity of one scored feature vector."""
+    return _fp(list(x))
+
+
+def stale_tickers(ent, tid, need, field):
+    """Tickers of `need` ({ticker: vector}) whose cached value is not valid
+    for this fit identity: no entry, or the entry or the scored vector was
+    built from other inputs (missing fingerprints count as mismatched)."""
+    if not isinstance(ent, dict) or ent.get("id") != tid:
+        return sorted(need)
+    vals, xs = ent.get(field) or {}, ent.get("xs") or {}
+    return sorted(t for t, x in need.items()
+                  if t not in vals or xs.get(t) != vector_identity(x))
+
+
+def usable_rows(rows, store, counts, decisions, cpi):
+    """([(row, as_of, horizon, vector)], dropped lines). A row is scorable
+    when it has a v2 sigma and a usable feature vector."""
     usable, dropped = [], []
     for r in rows:
         a, h = str(r["as_of"])[:10], r["horizon"]
@@ -185,20 +218,54 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             dropped.append("excluded row %s: %s" % (tag, why))
             continue
         usable.append((r, a, h, x))
+    return usable, dropped
+
+
+def needs_fit(a, h, need, pool, cache, n_trees=100, field="c", extra=None):
+    """986a G5: True when scoring (a, h) would still have to fit. No scorable
+    ticker, or no training rows (nothing can be fitted), means complete."""
+    if not need:
+        return False
+    tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+    if not tr:
+        return False
+    return bool(stale_tickers(cache.get("%s %s" % (a, h)),
+                              train_identity(tr, n_trees, extra), need, field))
+
+
+def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
+            cache=None, save=None):
+    """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
+    cache {"a h": {"n": training rows, "id": fit identity, "c": {ticker:
+    centre}, "xs": {ticker: vector identity}}} lets a run that hit a time
+    limit resume. 986a G7: an entry is reused only when its identity (model
+    settings, training inputs) and the ticker's scored vector match; anything
+    else, including an entry with no fingerprints, is refitted. The cached
+    value is the same deterministic prediction a fresh fit gives (fixed
+    seed); save(cache) persists it."""
+    cache = {} if cache is None else cache
+    usable, dropped = usable_rows(rows, store, counts, decisions, cpi)
     keys = sorted({(a, h) for _, a, h, _ in usable})
     for a, h in keys:
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
-        ent = cache.setdefault(key, {"n": None, "c": {}})
-        if ent["n"] is not None and all(t in ent["c"] for t in need):
-            continue
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        tid = train_identity(tr, n_trees)
+        ent = cache.get(key)
+        if not isinstance(ent, dict) or ent.get("id") != tid:
+            ent = cache[key] = {"n": None, "id": tid, "c": {}, "xs": {}}
+        ent.setdefault("c", {})
+        ent.setdefault("xs", {})
+        stale = stale_tickers(ent, tid, need, "c")
+        if not stale and ent["n"] is not None:
+            continue
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=SEED).fit(
                 [v for v, _ in tr], [y for _, y in tr])
-            for t, x in need.items():
-                ent["c"][t] = model.quantile(x, 0.5)
+            for t in stale:
+                ent["c"][t] = model.quantile(need[t], 0.5)
+                ent["xs"][t] = vector_identity(need[t])
         if save:
             save(cache)
     pairs = []
