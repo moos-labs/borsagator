@@ -1,6 +1,6 @@
 {
-  "last_run_utc": "2026-11-28T22:04:35Z",
-  "run_id": "guard-2026-11-28T2147Z",
+  "last_run_utc": "2026-11-28T23:02:28Z",
+  "run_id": "guard-2026-11-28T2247Z",
   "status": "ok",
   "workflow": "ledger-guard",
   "note": "Written by every completed ledger-guard run; the watchdog (ledger-guard-watchdog.yml) pages when this is older than 90 minutes."
