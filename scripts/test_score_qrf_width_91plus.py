@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_qrf_width_91plus.py on fixed synthetic inputs."""
+import contextlib
+import io
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_qrf_width_91plus as W  # noqa: E402
+
+PASSED = FAILED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+    else:
+        FAILED += 1
+        print("FAIL: %s %s" % (name, detail))
+
+
+def tiny_model():
+    X = [[float(i % 7), float(i % 3)] for i in range(60)]
+    y = [((i * 37) % 23) / 10.0 - 1.0 for i in range(60)]
+    return W.Q.QRF(n_trees=10, seed=5).fit(X, y)
+
+
+def test_quantiles():
+    m = tiny_model()
+    for x in ([1.0, 2.0], [5.0, 0.0], [3.0, 1.0]):
+        got = W.quantiles(m, x, (0.1, 0.5, 0.9))
+        want = [m.quantile(x, q) for q in (0.1, 0.5, 0.9)]
+        check("quantiles equal QRF.quantile %s" % x, got == want, "%s %s" % (got, want))
+        check("quantiles ordered", got[0] <= got[1] <= got[2])
+
+
+def row(t, a, h, real, sigma=0.02):
+    return {"ticker": t, "as_of": a, "horizon": h, "real": real, "v2_sigma": sigma,
+            "mult": 1.0, "naive_half": 0.03}
+
+
+def test_band_arithmetic():
+    orig = W.S.scored_vector
+    W.S.scored_vector = lambda store, t, a, c, d, p: ([0.0], None) if t != "BAD" else (None, "no vector")
+    try:
+        rows = [row("AAA", "2025-08-15", "day", 0.011), row("BBB", "2025-08-15", "day", 0.05),
+                row("CCC", "2025-08-15", "day", -0.025),
+                row("NVDA", "2025-08-15", "day", 0.0), row("BAD", "2025-08-15", "day", 0.0),
+                row("ZER", "2025-08-15", "day", 0.0, sigma=0)]
+        want = {(t, "2025-08-15", "day") for t in ("AAA", "BBB", "CCC", "BAD", "ZER")}
+        cache = {"2025-08-15 day": {"n": 9, "q": {t: [-0.02, 0.01, 0.04] for t in ("AAA", "BBB", "CCC")}}}
+        pa, pb, dropped, info = W.band_pairs(rows, want, {}, None, None, None, None, cache=cache)
+    finally:
+        W.S.scored_vector = orig
+    check("three usable rows", len(pa) == 3 and len(pb) == 3, "%d %d" % (len(pa), len(pb)))
+    check("half is (q90-q10)/2", all(abs(p["half_qrf"] - 0.03) < 1e-12 for p in pa))
+    check("arm a centre is q50", all(p["centre"] == 0.01 for p in pa))
+    check("arm b centre is zero", all(p["centre"] == 0.0 for p in pb))
+    a = {p["ticker"]: p for p in pa}
+    b = {p["ticker"]: p for p in pb}
+    check("a covers 0.011 in [-0.02,0.04]", a["AAA"]["in_ch"] is True)
+    check("a misses 0.05", a["BBB"]["in_ch"] is False)
+    check("b covers 0.011 in [-0.03,0.03]", b["AAA"]["in_ch"] is True)
+    check("a misses -0.025 (band starts -0.02)", a["CCC"]["in_ch"] is False)
+    check("b covers -0.025", b["CCC"]["in_ch"] is True)
+    check("b misses 0.05", b["BBB"]["in_ch"] is False)
+    check("a/b share v2 half", a["AAA"]["half_v2"] == b["AAA"]["half_v2"] and a["AAA"]["half_v2"] > 0)
+    check("outside row set listed", any("outside the 179 row set: NVDA" in d for d in dropped))
+    check("unscorable listed", any("BAD" in d and "no vector" in d for d in dropped))
+    check("zero sigma listed", any("ZER" in d and "v2_sigma" in d for d in dropped))
+    check("fit info", info == {"2025-08-15 day": 9})
+    check("mean ratio", abs(W.mean_ratio(pa, "day") - 0.03 / a["AAA"]["half_v2"]) < 1e-12)
+    check("mean ratio none", W.mean_ratio(pa, "week") is None)
+
+
+def test_asymmetric_asks_half_from_width_not_centre():
+    orig = W.S.scored_vector
+    W.S.scored_vector = lambda *a: ([0.0], None)
+    try:
+        cache = {"2025-08-15 week": {"n": 1, "q": {"AAA": [-0.01, 0.00, 0.05]}}}
+        pa, pb, _, _ = W.band_pairs([row("AAA", "2025-08-15", "week", -0.029)],
+                                    {("AAA", "2025-08-15", "week")}, {}, None, None, None, None, cache=cache)
+    finally:
+        W.S.scored_vector = orig
+    check("half 0.03", abs(pa[0]["half_qrf"] - 0.03) < 1e-12)
+    check("a band [-0.03,0.03] misses -0.031-ish? centre 0 -> covers -0.029", pa[0]["in_ch"] is True)
+    check("b covers -0.029", pb[0]["in_ch"] is True)
+
+
+def test_guards():
+    for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"]):
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                rc = W.main(["--captures", "x", "--store", "x", "--harvest", "x",
+                             "--decisions", "x", "--cpi", "x"] + argv)
+        except SystemExit as e:
+            rc = e.code
+        check("guard %s refused" % argv, rc not in (0, None) or "refusing" in buf.getvalue(),
+              "%r %r" % (rc, buf.getvalue()))
+
+
+if __name__ == "__main__":
+    test_quantiles()
+    test_band_arithmetic()
+    test_asymmetric_asks_half_from_width_not_centre()
+    test_guards()
+    print("passed %d failed %d" % (PASSED, FAILED))
+    sys.exit(1 if FAILED else 0)
