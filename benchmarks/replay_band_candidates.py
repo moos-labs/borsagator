@@ -262,8 +262,13 @@ def _extend_realised(staged, ref, need=21):
 def _realised_endpoints(staged):
     """Sorted session dates of the staged realised.json (after any
     extension): the list realised_move_pct is measured from."""
-    with open(os.path.join(staged, "realised.json"), encoding="utf-8") as f:
-        rl = json.load(f)
+    try:
+        with open(os.path.join(staged, "realised.json"), encoding="utf-8") as f:
+            rl = json.load(f)
+    except FileNotFoundError:
+        # no staged realised.json: no endpoints, rows carry real_end None and
+        # the freeze gate falls back to the OHLCV date (score_shrinkage_challenger)
+        return []
     return sorted(str(s.get("date"))[:10] for s in (rl.get("sessions") or []))
 
 
@@ -276,16 +281,36 @@ def endpoint_date(session_dates, as_of, horizon):
     return after[n - 1] if len(after) >= n else None
 
 
-def build_rows(capture_dirs, ref_dirs=None, pending=None):
+def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
+               pending=None):
     """One row per matured, non-gap (capture, horizon) with realised
     move, naive band, v2 sigma, and each candidate's daily sigma.
+    gaps carries every real exclusion, including the rejection reasons
+    score_capture returns. A successful repair (realised window rebuilt
+    from price.csv) is not an exclusion: when `repairs` is a list the
+    notice goes there; when it is None the notice goes to gaps for
+    callers that do not separate them, but only when the capture is
+    retained (scored and past the OHLC check). A rejected capture carries
+    exactly its rejection reason(s) in gaps and never the repair notice. score_capture's lines
+    are split by outcome: when it returns NO rows the capture was
+    rejected and its reasons are real exclusions (gaps); when it returns
+    rows the capture is scored and its lines are informational
+    (per-entrant skips and the like), which go to `info` when a list is
+    passed; when it is None they are dropped, and ONE count line
+    ("note: N informational score_capture lines dropped ...") is printed
+    to stdout so the drop is visible, never listed as an exclusion.
     When `pending` is a list, one record per captured (ticker, cutoff,
     horizon) that is NOT matured (status pending etc.) is appended to it
     as (ticker, as_of, horizon, status); those rows never enter `rows`."""
     rows, gaps = [], []
+    n_info_dropped = 0
     prices = price_reference(ref_dirs if ref_dirs is not None
                              else capture_dirs)
     for cap in capture_dirs:
+        # Notices are held per capture and emitted only once the capture
+        # is finally retained (past score_capture and the OHLC check), so
+        # a rejected capture is never listed as scored (958p).
+        held_repair, held_info = None, []
         # Stage with the ledger session counts (1/5/21): older
         # captures carry the Kronos-bar month session estimate, so
         # their month rows would stay "pending". This is the same
@@ -295,15 +320,24 @@ def build_rows(capture_dirs, ref_dirs=None, pending=None):
             staged = A._stage(cap, "v2", tmp)
             if _extend_realised(staged, prices.get(
                     os.path.basename(cap).upper())):
-                gaps.append("%s: realised window rebuilt to 21 sessions "
-                            "from price.csv" % cap)
-            scored, _g = bs.score_capture(staged)
+                held_repair = ("%s: realised window rebuilt to 21 sessions "
+                               "from price.csv" % cap)
+            scored, scored_gaps = bs.score_capture(staged)
+            if scored:
+                held_info = list(scored_gaps)
+            else:
+                gaps.extend(scored_gaps)
             real_end = _realised_endpoints(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        if not scored:
+            # Rejected by score_capture: its reasons are already in gaps,
+            # so the OHLC check must not add a second exclusion for the
+            # same capture (958q). Its held notices are not released.
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))
@@ -311,12 +345,39 @@ def build_rows(capture_dirs, ref_dirs=None, pending=None):
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
             continue
+        # Retained = rows returned AND the OHLC check passed: release the
+        # held notices. A no-rows capture is already in gaps; its notices
+        # are not released.
+        if scored:
+            if held_repair is not None:
+                if repairs is not None:
+                    repairs.append(held_repair)
+                else:
+                    gaps.append(held_repair)
+            if info is not None:
+                info.extend(held_info)
+            else:
+                n_info_dropped += len(held_info)
         for r in scored:
             if (pending is not None and r.get("entrant") == "naive-range"
                     and r.get("status") != "matured"
                     and not r.get("dividend_gap")):
                 pending.append((r["ticker"], r["as_of"], r["horizon"],
                                 r.get("status")))
+            if r.get("entrant") == "naive-range" and (
+                    r.get("status") != "matured" or r.get("dividend_gap")):
+                # every dropped naive-range horizon gets its own reason
+                if r.get("status") != "matured":
+                    why = "pending, %s sessions available" % r.get(
+                        "sessions_available", 0) if r.get(
+                        "status") == "pending" else "status %s" % r.get("status")
+                    if r.get("status") == "invalid" and r.get("invalid_reason"):
+                        # 958u: keep the specific cause score_capture gives
+                        why += ": %s" % r.get("invalid_reason")
+                else:
+                    why = "dividend_gap %s" % r.get("dividend_gap")
+                gaps.append("%s %s %s: no matured row (%s)" % (
+                    r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):
@@ -334,6 +395,10 @@ def build_rows(capture_dirs, ref_dirs=None, pending=None):
                 # own staged realised sessions), see _realised_endpoints
                 "real_end": endpoint_date(real_end, r["as_of"],
                                           r["horizon"])})
+    if n_info_dropped:
+        print("note: %d informational score_capture lines dropped "
+              "(scored captures, no info list passed; not exclusions)"
+              % n_info_dropped, flush=True)
     return rows, gaps
 
 
