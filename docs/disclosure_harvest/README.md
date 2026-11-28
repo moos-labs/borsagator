@@ -29,8 +29,8 @@ not measured by me; everything marked "measured" was run in this task.
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing
   file by id. Corrupt existing lines are skipped on load.
 - **Session-date rule**: not applied at harvest. The store keeps the raw
-  stamp. `scripts/disclosure_counts.py` owns the rule (at or before 14:30
-  Sun-Thu is that day's session, else the next trading day; Mubasher time
+  stamp. `scripts/disclosure_counts.py` owns the rule (before 14:30
+  Sun-Thu is that day's session, else the next trading day, so 14:30 itself is next day (INS-IMPROVE-175); Mubasher time
   read as Cairo local, UNVERIFIED). The 20-item EGX NewsDetails timestamp
   comparison has not been run (Moos), so that rule stays unverified, and
   whether Mubasher id equals EGX NewsID is unverified.
@@ -123,7 +123,7 @@ Command: `harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sour
 ## 6. Session-date counts and disclosure_counts.py compatibility (INS-IMPROVE-173)
 
 Rule: `scripts/disclosure_counts.py` session rule as written there (Mubasher time read as Cairo
-local, 14:30 close, Sun-Thu, no holiday calendar; the rule is still PENDING Moos's confirmation and
+local, 14:30 close (>= 14:30 is next day, INS-IMPROVE-175), Sun-Thu, no holiday calendar; the rule is still PENDING Moos's confirmation and
 the 20-item EGX NewsDetails timestamp check is still not done, so these are counts under that rule).
 Files: `full/session_summary.tsv` (one row per ticker file, 34 rows) and `full/session_counts.tsv`
 (ticker, session, n; 5,257 rows with n > 0), made by `scripts/session_count_table.py`.

@@ -14,9 +14,10 @@ SESSION-DATE RULE (PENDING Moos's confirmation, stated here so it is
 checkable): the Mubasher time is read as Cairo local time (the API does
 not state a timezone; hours cluster 08-10 and 14-15, consistent with
 Cairo, UNVERIFIED). EGX trades Sunday to Thursday and closes 14:30.
-An item stamped at or before 14:30 on a trading day belongs to that
-day's session; an item stamped after 14:30, or on Friday or Saturday,
-belongs to the next trading day. No holiday calendar is applied (a
+An item stamped before 14:30 on a trading day belongs to that
+day's session; an item stamped at 14:30 or later, or on Friday or
+Saturday, belongs to the next trading day (>= 14:30, aligned with the
+174 check; evidence: ETEL 06-Apr-2026 14:30 is EGX 07/04, one item). No holiday calendar is applied (a
 holiday session is not skipped), and the Mubasher time can trail the
 EGX time by up to a day (POUL dividend example), so counts are a lower
 bound on news timing accuracy until the 20-item EGX check is done.
@@ -56,7 +57,7 @@ def session_date(stamp):
     if t is None:
         return None
     d = t.date()
-    after_close = (t.hour, t.minute) > CLOSE
+    after_close = (t.hour, t.minute) >= CLOSE
     if d.weekday() not in TRADING_DAYS or after_close:
         d += dt.timedelta(days=1)
     while d.weekday() not in TRADING_DAYS:

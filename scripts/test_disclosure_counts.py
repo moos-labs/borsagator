@@ -36,8 +36,12 @@ def test_parse_and_session_rule():
     # 2026-11-12 is a Thursday (trading day), 11-13 Friday, 11-15 Sunday
     check("before close, trading day: same day",
           DC.session_date("12-Nov-2026 08:44") == "2026-11-12")
-    check("exactly 14:30: same day",
-          DC.session_date("12-Nov-2026 14:30") == "2026-11-12")
+    check("14:29 Thursday: same day",
+          DC.session_date("12-Nov-2026 14:29") == "2026-11-12")
+    check("exactly 14:30: next trading day (>= rule)",
+          DC.session_date("12-Nov-2026 14:30") == "2026-11-15")
+    check("ETEL boundary item, Monday 14:30: Tuesday",
+          DC.session_date("06-Apr-2026 14:30") == "2026-04-07")
     check("14:31 Thursday: next trading day is Sunday",
           DC.session_date("12-Nov-2026 14:31") == "2026-11-15")
     check("Friday morning: Sunday",
