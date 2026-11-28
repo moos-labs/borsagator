@@ -39,10 +39,10 @@ def test_skill_and_draws():
     d2 = {round(x, 6) for x in M.draws(pairs, 2, 200, 3)}
     check("2-cluster draws pool two dates", d2 == {0.0, 0.5}, str(d2))
     import random
-    rng = random.Random(3)
+    rng = random.Random(7)
     first = rng.sample(["d1", "d2", "d3"], 1)[0]
     exp = {"d1": 0.5, "d2": -0.5, "d3": 0.5}[first]
-    check("seed drives the first draw", abs(M.draws(pairs, 1, 1, 3)[0] - exp) < 1e-12)
+    check("seed drives the first draw", abs(M.draws(pairs, 1, 1, 7)[0] - exp) < 1e-12)
 
 
 def test_screen_rows_shape():
