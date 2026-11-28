@@ -697,11 +697,17 @@ def run_fetch(a):
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
-    if getattr(a, "offline", False) and files:
+    if getattr(a, "offline", False) and (files or skipped_listing):
         # 959q F10: offline (fixture) mode has no local data source for an
         # archive entry; refuse instead of downloading from the GDELT host.
+        # 959v F1: a malformed in-window listing entry is unfinished work
+        # too, so it also refuses, and the reason names it.
         sys.exit(f"--offline: {len(files)} listed archive file(s) would need "
-                 f"a download; refusing")
+                 f"a download and {len(skipped_listing)} in-window listing "
+                 f"entr{'y' if len(skipped_listing) == 1 else 'ies'} could "
+                 f"not be resolved"
+                 + (": " + ", ".join(skipped_listing[:20]) if skipped_listing else "")
+                 + "; refusing")
     # Stable sort: fewest recorded transient failures first, listing order
     # inside a tier. Files never attempted (or never failed) run before
     # repeat failures, so a failing prefix cannot starve the rest.

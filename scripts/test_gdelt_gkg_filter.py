@@ -1363,6 +1363,45 @@ def test_959s_filter_f1_f2():
             G.time = orig
 
 
+def test_959v_offline_refuses_unresolved_listing():
+    orig_lf, orig_fetch = G.list_files, G.fetch
+    def run(listing, skipped_names):
+        def lf(specs, s0, e0, skipped=None):
+            if skipped is not None:
+                skipped.extend(skipped_names)
+            return listing
+        G.list_files = lf
+        G.fetch = lambda url, timeout=90: (_ for _ in ()).throw(AssertionError("download attempted"))
+        with tempfile.TemporaryDirectory() as d:
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            class R:
+                pass
+            r = R()
+            r.state, r.out, r.start, r.end = st, out, "20240515", "20240515"
+            r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
+            r.workers, r.budget_seconds, r.offline = 1, 0, True
+            buf = io.StringIO()
+            msg = None
+            try:
+                with contextlib.redirect_stdout(buf):
+                    G.run_fetch(r)
+            except SystemExit as e:
+                msg = str(e)
+            return msg, buf.getvalue()
+    try:
+        msg, _ = run([], ["20240515091500.gkg.csv.zip"])
+        check("959v F1: offline refuses when only a malformed in-window entry is unresolved",
+              msg is not None and "--offline" in msg and "20240515091500.gkg.csv.zip" in msg
+              and "0 listed archive file" in msg and "1 in-window listing entry" in msg, str(msg))
+        msg, _ = run([("http://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip", "english")], [])
+        check("959v F1: offline still refuses a file still to do", msg is not None and "1 listed archive file" in msg, str(msg))
+        msg, out = run([], [])
+        check("959v F1: offline with an empty or out-of-window listing does not refuse", msg is None, str((msg, out[-200:])))
+    finally:
+        G.list_files, G.fetch = orig_lf, orig_fetch
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1371,7 +1410,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
