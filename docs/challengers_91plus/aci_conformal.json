@@ -1,0 +1,125 @@
+{
+ "challenger": "aci_conformal",
+ "descriptive": true,
+ "reps": 5000,
+ "seed": 20261125,
+ "scorer_rows_total": 36,
+ "rows_in_179_set": 30,
+ "tickers_outside_179_set": [
+  "NVDA"
+ ],
+ "not_scored": [],
+ "scorer_gaps": [
+  "/tmp/arch/worker-runs/2026-11-23/150649__run-backtest-2023-12-29-etel-ca__w5-backtest-436-cell2-r2/backtest/2023-12-29/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/181052__run-backtest-2023-12-29-hrho-ca__w5-backtest-436-cell15/backtest/2023-12-29/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/151256__run-backtest-2023-12-29-nvda__w5-backtest-436-cell5/backtest/2023-12-29/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/180453__run-backtest-2023-12-29-swdy-ca__w5-backtest-436-cell14/backtest/2023-12-29/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/144417__run-backtest-2023-12-29-tmgh-ca__w5-backtest-436-cell4/backtest/2023-12-29/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/171428__run-backtest-2024-03-31-comi-ca__w5-backtest-436-cell6/backtest/2024-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/172038__run-backtest-2024-03-31-etel-ca__w5-backtest-436-cell7/backtest/2024-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/224052__run-backtest-2024-03-31-hrho-ca__w5-backtest-436-cell21/backtest/2024-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/173308__run-backtest-2024-03-31-nvda__w5-backtest-436-cell9/backtest/2024-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/223457__run-backtest-2024-03-31-swdy-ca__w5-backtest-436-cell20/backtest/2024-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/172649__run-backtest-2024-03-31-tmgh-ca__w5-backtest-436-cell8/backtest/2024-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/175853__run-backtest-2024-06-30-nvda__w5-backtest-436-cell13/backtest/2024-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/221114__run-backtest-2024-09-30-comi-ca__w5-backtest-436-cell16/backtest/2024-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/221711__run-backtest-2024-09-30-etel-ca__w5-backtest-436-cell17/backtest/2024-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/005017__run-backtest-2024-09-30-hrho-ca__w5-backtest-436-cell29/backtest/2024-09-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/222859__run-backtest-2024-09-30-nvda__w5-backtest-436-cell19/backtest/2024-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/003359__run-backtest-2024-09-30-swdy-ca__w5-backtest-436-cell28/backtest/2024-09-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-23/222311__run-backtest-2024-09-30-tmgh-ca__w5-backtest-436-cell18/backtest/2024-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-24/232820__run-backtest-2024-12-31-comi-ca__w5-backtest-436-cell24/backtest/2024-12-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-24/234451__run-backtest-2024-12-31-etel-ca__w5-backtest-436-cell25/backtest/2024-12-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/012245__run-backtest-2024-12-31-hrho-ca__w5-backtest-436-cell31/backtest/2024-12-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/001731__run-backtest-2024-12-31-nvda__w5-backtest-436-cell27/backtest/2024-12-31/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/010614__run-backtest-2024-12-31-swdy-ca__w5-backtest-436-cell30/backtest/2024-12-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/000122__run-backtest-2024-12-31-tmgh-ca__w5-backtest-436-cell26/backtest/2024-12-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/032434__run-backtest-2025-03-31-comi-ca__w5-backtest-436-cell32/backtest/2025-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/034041__run-backtest-2025-03-31-etel-ca__w5-backtest-436-cell33/backtest/2025-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/044617__run-backtest-2025-03-31-hrho-ca__w5-backtest-436-cell37/backtest/2025-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/041309__run-backtest-2025-03-31-nvda__w5-backtest-436-cell35/backtest/2025-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/042939__run-backtest-2025-03-31-swdy-ca__w5-backtest-436-cell36/backtest/2025-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/035655__run-backtest-2025-03-31-tmgh-ca__w5-backtest-436-cell34/backtest/2025-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/050234__run-backtest-2025-06-30-comi-ca__w5-backtest-436-cell38/backtest/2025-06-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/051826__run-backtest-2025-06-30-etel-ca__w5-backtest-436-cell39/backtest/2025-06-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/084143__run-backtest-2025-06-30-hrho-ca__w5-backtest-436-cell43/backtest/2025-06-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/080847__run-backtest-2025-06-30-nvda__w5-backtest-436-cell41/backtest/2025-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/082523__run-backtest-2025-06-30-swdy-ca__w5-backtest-436-cell42/backtest/2025-06-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/075236__run-backtest-2025-06-30-tmgh-ca__w5-backtest-436-cell40/backtest/2025-06-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/085755__run-backtest-2025-09-30-comi-ca__w5-backtest-436-cell44/backtest/2025-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/091419__run-backtest-2025-09-30-etel-ca__w5-backtest-436-cell45/backtest/2025-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/094630__run-backtest-2025-09-30-nvda__w5-backtest-436-cell47/backtest/2025-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv",
+  "/tmp/arch/worker-runs/2026-11-25/093011__run-backtest-2025-09-30-tmgh-ca__w5-backtest-436-cell46/backtest/2025-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv"
+ ],
+ "results": {
+  "day": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.6,
+   "cov_v2": 0.7,
+   "cov_ch_ci_cutoff": [
+    0.2,
+    1.0
+   ],
+   "rs_ch": -0.037786419982497765,
+   "rs_v2": -0.007930720145852055,
+   "rs_ch_ci_cutoff": [
+    -0.05967862504888943,
+    0.091363821226778
+   ],
+   "delta": -0.02985569983664571,
+   "delta_ci_cutoff": [
+    -0.0327663116160537,
+    -0.012684920911586905
+   ],
+   "boot_draws_with_skill": 5000
+  },
+  "week": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.7,
+   "cov_v2": 0.6,
+   "cov_ch_ci_cutoff": [
+    0.4,
+    1.0
+   ],
+   "rs_ch": -0.03667137634528905,
+   "rs_v2": -0.0006750406826607769,
+   "rs_ch_ci_cutoff": [
+    -0.05371725076556633,
+    -0.028825201729597127
+   ],
+   "delta": -0.035996335662628276,
+   "delta_ci_cutoff": [
+    -0.05309693588733655,
+    -0.028124970892007273
+   ],
+   "boot_draws_with_skill": 5000
+  },
+  "month": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.7,
+   "cov_v2": 0.8,
+   "cov_ch_ci_cutoff": [
+    0.6,
+    0.8
+   ],
+   "rs_ch": -0.028763332170266054,
+   "rs_v2": 0.012545718834176212,
+   "rs_ch_ci_cutoff": [
+    -0.1142204086832912,
+    0.08837496253810473
+   ],
+   "delta": -0.041309051004442265,
+   "delta_ci_cutoff": [
+    -0.10668221029996183,
+    0.04829968254974959
+   ],
+   "boot_draws_with_skill": 5000
+  }
+ }
+}

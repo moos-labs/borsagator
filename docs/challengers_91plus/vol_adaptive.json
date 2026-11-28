@@ -1,0 +1,84 @@
+{
+ "challenger": "vol_adaptive",
+ "descriptive": true,
+ "reps": 5000,
+ "seed": 20261125,
+ "scorer_rows_total": 36,
+ "rows_in_179_set": 30,
+ "tickers_outside_179_set": [
+  "NVDA"
+ ],
+ "not_scored": [],
+ "scorer_gaps": [],
+ "results": {
+  "day": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.4,
+   "cov_v2": 0.7,
+   "cov_ch_ci_cutoff": [
+    0.2,
+    0.6
+   ],
+   "rs_ch": -0.03392372973647784,
+   "rs_v2": -0.007930720145852055,
+   "rs_ch_ci_cutoff": [
+    -0.05087538416772075,
+    0.0660803699899738
+   ],
+   "delta": -0.025993009590625782,
+   "delta_ci_cutoff": [
+    -0.037968372148391105,
+    -0.023963070734885017
+   ],
+   "boot_draws_with_skill": 5000
+  },
+  "week": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.6,
+   "cov_v2": 0.6,
+   "cov_ch_ci_cutoff": [
+    0.4,
+    0.8
+   ],
+   "rs_ch": -0.011770727652730129,
+   "rs_v2": -0.0006750406826607769,
+   "rs_ch_ci_cutoff": [
+    -0.0468842272936596,
+    0.06451361913438625
+   ],
+   "delta": -0.011095686970069352,
+   "delta_ci_cutoff": [
+    -0.04618399645606974,
+    0.06513393401261602
+   ],
+   "boot_draws_with_skill": 5000
+  },
+  "month": {
+   "n": 10,
+   "cutoffs": 2,
+   "tickers": 5,
+   "cov_ch": 0.8,
+   "cov_v2": 0.8,
+   "cov_ch_ci_cutoff": [
+    0.6,
+    1.0
+   ],
+   "rs_ch": 0.038216556806343505,
+   "rs_v2": 0.012545718834176212,
+   "rs_ch_ci_cutoff": [
+    -0.053967802952712196,
+    0.16457611813901918
+   ],
+   "delta": 0.025670837972167293,
+   "delta_ci_cutoff": [
+    -0.04642960456938283,
+    0.12450083815066404
+   ],
+   "boot_draws_with_skill": 5000
+  }
+ }
+}
