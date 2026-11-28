@@ -4721,6 +4721,7 @@ def run_gdelt_fetch(job, workdir):
 # Unknown resume state: nothing is published and the claim is released.
 GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "checkpoint-io-failed", "setup-io-failed",
+                    "timeout-unbound",   # 959v F7
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
                     # stall deferral: a missing predecessor may appear (archive
@@ -4765,6 +4766,22 @@ def _gdelt_refusal_marked(stdout_text):
     return "gkg-filter-refusal" in lines
 GDELT_INCOMPLETE = ("budget-exhausted", "timeout", "unfinished",
                     "master-download-failed", "checkpoint-io-incomplete")
+def _gdelt_state_window_bound(state_dir, start, end):
+    """959v F7: True only when the state dir holds a readable config.json or
+    macro_config.json and every config present carries this job's window."""
+    bounds = []
+    for name in ("config.json", "macro_config.json"):
+        cp = Path(state_dir) / name
+        if not cp.exists():
+            continue
+        try:
+            c = json.loads(cp.read_text())
+            bounds.append((str(c["start"]), str(c["end"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+    return bool(bounds) and all(b == (str(start), str(end)) for b in bounds)
+
+
 GDELT_CHECKPOINT_IO_RC = 75   # scripts/gdelt_gkg_filter.CHECKPOINT_IO_EXIT
 
 
@@ -5231,7 +5248,13 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # must not publish (timeout is in GDELT_INCOMPLETE, hence archived).
         status = "checkpoint-io-failed"
     elif timed_out:
-        status = "timeout"
+        # 959v F7: "timeout" is archived as the newest resume point, and the
+        # restore side refuses a checkpoint with no window-bound config
+        # (959u F3). Publish a timeout only when setup established the
+        # window-bound config; otherwise nothing is published (retryable, the
+        # next attempt resumes from the last valid snapshot or starts fresh).
+        status = ("timeout" if _gdelt_state_window_bound(
+            state_dir, start, end) else "timeout-unbound")
     elif rc == GDELT_CHECKPOINT_IO_RC:
         # Retryable checkpoint I/O failure (distinct from deterministic
         # refusals, which stay "exit-1"). Incomplete only when the filter

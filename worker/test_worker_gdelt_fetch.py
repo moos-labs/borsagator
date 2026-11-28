@@ -736,6 +736,7 @@ def test_timeout_archives_partial_output():
     def runner(cmd):
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_text('{"a": 1}\n{"a": 2}\n')
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"start": "20240501000000", "end": "20240501000000"}))
         (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\nf2\nf3\n")
         raise _sp.TimeoutExpired(cmd, 7200, output=b"partial-out", stderr="partial-err")
     wd = worker.OUT / "t959-timeout"
@@ -945,6 +946,30 @@ def test_execute_releases_bus_claim_for_incomplete_run():
     check("incomplete run's own refresh thread was captured and stopped right after it returned", inc_stopped)
     check("the refresh thread was running while the job executed", seen["refresh_threads_running"] >= 1)
 
+def test_959v_timeout_publishable_only_when_window_bound():
+    _fixtures_env()
+    base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    def make(cfg):
+        def runner(cmd):
+            out = Path(_tok(cmd, "--out"))
+            (out / "matches.jsonl").write_text('{"a": 1}\n')
+            st = Path(_tok(cmd, "--state"))
+            (st / "done.txt").write_text("f1\n")
+            if cfg is not None:
+                (st / "config.json").write_text(cfg if isinstance(cfg, str) else json.dumps(cfg))
+            raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+        return runner
+    cases = [("bound", {"start": "20240501000000", "end": "20240501000000"}, "timeout"),
+             ("no config", None, "timeout-unbound"),
+             ("unreadable config", "{not json", "timeout-unbound"),
+             ("config without window", {"x": 1}, "timeout-unbound"),
+             ("other window", {"start": "20240601000000", "end": "20240601000000"}, "timeout-unbound")]
+    for i, (label, cfg, want) in enumerate(cases):
+        res, _ = _run_capture({"id": "v-f7-%d" % i, "job": base}, worker.OUT / ("t959v-f7-%d" % i), make(cfg))
+        check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
+    check("959v F7: timeout-unbound is a no-publish status and not incomplete-archived",
+          worker._gdelt_no_publish("timeout-unbound") and "timeout-unbound" not in worker.GDELT_INCOMPLETE)
+
 def test_timeout_with_truncated_utf8_record():
     _fixtures_env()
     job = {"id": "to-utf8", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"}
@@ -952,6 +977,7 @@ def test_timeout_with_truncated_utf8_record():
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_bytes(b'{"a": 1}\n{"a": "\xd8')   # cut inside a 2-byte character
         (out / "macro_matches.jsonl").write_bytes(b'{"m": "\xe2\x82')   # cut inside a 3-byte character
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"start": "20240501000000", "end": "20240501000000"}))
         raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
     wd = worker.OUT / "t959-utf8"
     res, _ = _run_capture(job, wd, runner)
@@ -2930,6 +2956,7 @@ def main():
     test_master_download_failed_publishes_restored_matches()
     test_unfinished_status_from_filter_output()
     test_execute_releases_bus_claim_for_incomplete_run()
+    test_959v_timeout_publishable_only_when_window_bound()
     test_timeout_with_truncated_utf8_record()
     test_stuck_incomplete_job_yields_the_lane()
     test_progressing_incomplete_job_resumes_and_is_not_demoted()
