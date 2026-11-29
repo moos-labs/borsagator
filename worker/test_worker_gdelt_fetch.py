@@ -755,17 +755,20 @@ def _run_capture(job, wd, runner, archive="local"):
         worker.sh = orig_sh
     return res, seen
 
-def _bound_config(wd, macro=False, start="20240501000000", end="20240501000000"):
+def _bound_config(wd, macro=False, start="20240501000000", end="20240501000000", state=None, out=None):
     """959ap-3: the config.json (and macro_config.json) the filter bound for this window and
     these inputs, so a fixture with completed archives is a reusable checkpoint."""
     d = worker._gdelt_input_digests()
-    st = Path(wd) / "gdelt-state"
+    # 959aw aw-6: a caller that runs under its own --state / --out passes them, so the config lands in
+    # THAT checkpoint (default: the workdir's gdelt-state and gdelt-out, as before)
+    st = Path(state) if state is not None else Path(wd) / "gdelt-state"
+    outp = str(out) if out is not None else str(Path(wd) / "gdelt-out")
     st.mkdir(parents=True, exist_ok=True)
     (st / "config.json").write_text(json.dumps({
-        "aliases_sha256": d["config.json"][1], "start": start, "end": end, "out": str(Path(wd) / "gdelt-out")}))
+        "aliases_sha256": d["config.json"][1], "start": start, "end": end, "out": outp}))
     if macro:
         (st / "macro_config.json").write_text(json.dumps({
-            "themes_sha256": d["macro_config.json"][1], "start": start, "end": end, "out": str(Path(wd) / "gdelt-out")}))
+            "themes_sha256": d["macro_config.json"][1], "start": start, "end": end, "out": outp}))
 
 
 def _block_urlopen():
@@ -3616,7 +3619,9 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_text('{"a": 1}\n')
         (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\n")
-        _bound_config(worker.OUT / "t959aq15-post")
+        # 959aw aw-6: the config belongs to the checkpoint THIS command runs on (--state / --out), so the
+        # EIO case below binds its own t959aq15-eio checkpoint instead of rewriting the ENOSPC fixture's
+        _bound_config(None, state=_tok(cmd, "--state"), out=_tok(cmd, "--out"))
         return _Res()
     worker.shutil.copy2 = raiser(_errno.ENOSPC)
     try:
@@ -3646,6 +3651,14 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
     finally:
         worker.shutil.copy2 = o_cp
     check("959aq-15: an EIO copy failure stays checkpoint-io-failed", res == {"gdelt-fetch": "checkpoint-io-failed"}, str(res))
+    # 959aw aw-6: the EIO fixture is itself a bound reusable checkpoint (own config.json, out = its own gdelt-out)
+    pe = worker.OUT / "t959aq15-eio"
+    cfg_e = json.loads((pe / "gdelt-state" / "config.json").read_text()) if (pe / "gdelt-state" / "config.json").exists() else None
+    check("959aw aw-6: the EIO checkpoint carries its own bound config.json whose out is its own gdelt-out",
+          cfg_e is not None and cfg_e["out"] == str(pe / "gdelt-out"), str(cfg_e))
+    cfg_p = json.loads((pw / "gdelt-state" / "config.json").read_text())
+    check("959aw aw-6: the ENOSPC fixture's config still points at its own gdelt-out (not rewritten by the EIO case)",
+          cfg_p["out"] == str(pw / "gdelt-out"), str(cfg_p))
     # master-download-failure path
     _make_archive_run("2026-11-27", "100300", "x", "aq15-md", "f1\n", matches='{"file": "f1"}\n', mode="live",
                       window=("20240501000000", "20240501000000"))
@@ -4239,8 +4252,13 @@ def test_959u_worker():
     rec = qroot / (jid + ".pending.json")
     rec.write_text(json.dumps({"qdir": str(qd), "workdir": str(wd), "intent": worker._gdelt_intent_identity(jid)}))
     o_fs = worker._fsync_dir
+    fired = []
     def fs_root_fails(d):
-        if Path(d) == qroot:
+        # 959aw aw-7: the fault is injected only on a root sync that happens AFTER the record is gone
+        # (replay order: release intent, hand off claim, unlink record, sync root). A sync while the
+        # record still exists is passed through, so a replay that synced before unlinking never fires it.
+        if Path(d) == qroot and not rec.exists():
+            fired.append(1)
             raise OSError("sync root failed")
         return o_fs(d)
     worker._fsync_dir = fs_root_fails
@@ -4248,6 +4266,8 @@ def test_959u_worker():
         r = worker._gdelt_replay_quarantine(jid)
     finally:
         worker._fsync_dir = o_fs
+    check("959aw aw-7: the post-unlink root-sync fault fired", len(fired) >= 1, str(fired))
+    check("959aw aw-7: the record was already gone when the fault fired", not rec.exists())
     check("959u F4: a failed root sync after the replay leaves no held intent", r is False and not ip.exists(), str((r, ip.exists())))
     check("959u F4: the next admission is not blocked", worker._done_or_pending(jid) is False)
     # a failed intent release keeps the record for the next replay
