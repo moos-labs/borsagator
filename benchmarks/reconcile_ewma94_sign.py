@@ -49,10 +49,27 @@ def variant_pairs(rows, naive, mult_on):
     return out
 
 
+def finite_skill(pairs, name):
+    """995e e-1: A.range_skill with every SUMMED interval score checked for finiteness BEFORE the
+    skill is formed (an overflowed denominator can give a finite but misleading 1.0, so checking
+    the final skill alone is not enough). A non-finite sum gives None, the value of an undefined
+    skill. Finite results are those of A.range_skill, unchanged."""
+    if not pairs:
+        return None
+    try:
+        n = math.fsum(p["is_naive"] for p in pairs)
+        m = math.fsum(p["is_" + name] for p in pairs)
+    except (OverflowError, ValueError):
+        return None
+    if not (math.isfinite(n) and math.isfinite(m)):
+        return None
+    return A.range_skill(pairs, name)
+
+
 def summary(pairs):
     return {"rows": len(pairs), "clusters": len({p["as_of"] for p in pairs}),
             "tickers": len({p["ticker"] for p in pairs}),
-            "rs_ch": A.range_skill(pairs, "ch"), "rs_v2": A.range_skill(pairs, "v2"),
+            "rs_ch": finite_skill(pairs, "ch"), "rs_v2": finite_skill(pairs, "v2"),
             "cov_ch": sum(p["in_ch"] for p in pairs) / len(pairs) if pairs else None}
 
 

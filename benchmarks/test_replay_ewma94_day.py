@@ -237,6 +237,25 @@ def test_out_of_range_cells_not_read():
     check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
 
 
+def test_995e_non_finite_realised_move():
+    import json
+    rows = [row("A", "2026-01-01", 0.5, 0.01, 0.01), row("B", "2026-01-01", float("nan"), 0.01, 0.01),
+            row("C", "2026-01-01", float("inf"), 0.01, 0.01), row("D", "2026-01-01", None, 0.01, 0.01),
+            row("E", "2026-01-01", float("-inf"), 0.01, 0.01)]
+    pairs, excluded, _o = E.score_rows(rows)
+    check("995e e-2: only the finite realised move is paired", [p["ticker"] for p in pairs] == ["A"], str(pairs))
+    check("995e e-2: each bad row is listed with the realised-move reason before pairing",
+          sorted(e["ticker"] for e in excluded) == ["B", "C", "D", "E"]
+          and all(e["reason"] == "missing or non-finite realised move" for e in excluded), str(excluded))
+    try:
+        json.dumps(pairs, allow_nan=False); ok = True
+    except ValueError:
+        ok = False
+    check("995e e-2: the paired rows serialise as standard JSON (no NaN/Infinity)", ok)
+    pairs2, ex2, _ = E.score_rows([row("F", "2026-01-01", float("nan"), 0.01, 0)])
+    check("995e e-2: a double-bad row is listed once", pairs2 == [] and len(ex2) == 1)
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -316,4 +335,5 @@ def test_995d_d3_descriptive_bounds():
 
 if __name__ == "__main__":
     test_995d_d3_descriptive_bounds()
+    test_995e_non_finite_realised_move()
     sys.exit(main())

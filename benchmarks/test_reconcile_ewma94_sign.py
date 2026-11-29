@@ -155,8 +155,31 @@ def test_995d_d1_d2():
     check("d-2: the text states the excluded count", "non-finite v2 sigma / s60 ratio, excluded from the mean: 1" in buf.getvalue(), buf.getvalue())
 
 
+def test_995e_finite_skill():
+    def pr(n, c, v):
+        return {"is_naive": n, "is_ch": c, "is_v2": v, "in_ch": True, "in_v2": True, "in_naive": True, "ticker": "A", "as_of": "d"}
+    fin = [pr(2.0, 1.0, 1.5), pr(2.0, 1.0, 1.5)]
+    check("995e e-1: finite sums give the A.range_skill value unchanged",
+          M.finite_skill(fin, "ch") == M.A.range_skill(fin, "ch") == 0.5 and M.finite_skill(fin, "v2") == M.A.range_skill(fin, "v2"))
+    check("995e e-1: no pairs or a zero naive loss stay None",
+          M.finite_skill([], "ch") is None and M.finite_skill([pr(0.0, 1.0, 1.0)], "ch") is None)
+    den = [pr(1e308, 1.0, 1.0), pr(1e308, 1.0, 1.0)]     # the naive sum overflows
+    raw = M.A.range_skill(den, "ch")
+    check("995e e-1: an overflowed DENOMINATOR is None (the raw skill would be the finite, misleading %r)" % raw,
+          raw == 1.0 and M.finite_skill(den, "ch") is None)
+    num = [pr(1.0, 1e308, 1.0), pr(1.0, 1e308, 1.0)]     # the challenger sum overflows
+    check("995e e-1: an overflowed NUMERATOR is None", M.finite_skill(num, "ch") is None and M.finite_skill(num, "v2") is not None)
+    nan = [pr(1.0, float("nan"), 1.0)]
+    check("995e e-1: a NaN score is None", M.finite_skill(nan, "ch") is None)
+    s = M.summary(num)
+    check("995e e-1: summary carries None for the overflowed skill only", s["rs_ch"] is None and s["rs_v2"] is not None, str(s))
+    import json as _j
+    check("995e e-1: the summary serialises as strict JSON", _j.dumps(M.summary(den), allow_nan=False) is not None)
+
+
 def main():
     test_995d_d1_d2()
+    test_995e_finite_skill()
     for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
         t()
     print("test_reconcile_ewma94_sign: %d passed, %d failed" % (C["pass"], C["fail"]))

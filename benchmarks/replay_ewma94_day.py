@@ -125,7 +125,11 @@ def score_rows(rows):
             continue
         se = (r.get("sig") or {}).get("ewma94")
         reason = None
-        if not r.get("v2_sigma"):
+        if R.bs.fnum(r.get("real")) is None:
+            # 995e e-2 (994c item 3): a capture whose realised move is missing or non-finite (close
+            # "NaN" gives a NaN move) would pair into NaN interval scores and non-standard JSON
+            reason = "missing or non-finite realised move"
+        elif not r.get("v2_sigma"):
             reason = "no usable v2 sigma"
         elif not se:
             reason = "no usable ewma94 sigma (fewer than 25 returns)"
