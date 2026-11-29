@@ -38,6 +38,8 @@ Known weighting effect **(mine, flagged)**: raw interval scores grow with sqrt(s
 
 ## 3. Scoring protocol on cells 48-102 (descriptive only)
 
+Implemented scope (1032a a-5): `benchmarks/score_pooled_scale_196.py` scores cells 48-90 only. The cells 91-102 statistics below need a separate implementation or dispatch; the guard against loading cells 91+ stays.
+
 - Cells 48-90 (the descriptive window): per-horizon mean interval score of P and of frozen v2 (day, week, month) with the P-minus-v2 difference, and per-horizon RangeSkill of P and of frozen v2 on the same rows, the P-minus-v2 difference with its CI, P coverage with its CI, row counts and cutoff-cluster counts.
 - Cells 91-102: the same statistics, labelled descriptive. The 194 pre-registration states that the 91-102 run has 2 cutoff clusters per horizon, so it is COUNTS ONLY under the loop bar (fewer than 10 clusters). Nothing from 91-102 is a verdict.
 - Statistics (as 194 and round104): cutoff-clustered percentile bootstrap, 5000 reps, seed 20261125; the scorer refuses any other reps or seed.
@@ -50,7 +52,7 @@ benchmarks/loop_bar.py, unchanged, on untouched cells (91 and above) only. Per h
 
 ## 5. Leakage guards
 
-1. The scorer refuses a fit range other than cells 1-47 and a score range other than 48-102 for the descriptive run; it refuses a verdict run until the frozen `s` file exists at a recorded commit.
+1. The scorer refuses a fit range other than cells 1-47 and a score range other than 48-102 for the descriptive run (1032a a-5, as IMPLEMENTED: `main_score` accepts and scores cells 48-90 only and never loads cells 91+; statistics for cells 91-102 need a separate, explicitly dispatched implementation or run); it refuses a verdict run until the frozen `s` file exists at a recorded commit.
 2. `s` is frozen before any cell 48+ row is loaded. The fit and describe modes never load a hold-out cell (91+). Hold-out rows are loaded only in a separate, explicitly dispatched run.
 3. One scalar, no per-ticker, per-horizon, per-regime or per-cell parameter, no second fit after seeing a descriptive result.
 4. sigma60 and RISK_MULT are the values stored with each row by the frozen v2 path; the scorer does not recompute them with data after the row's as-of date.

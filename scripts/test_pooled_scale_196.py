@@ -158,8 +158,98 @@ def test_score_pairs_and_describe():
     check("describe refuses another seed", ok)
 
 
+def test_1032a():
+    import tempfile, json
+    # a-1: empty / blank source commit refused before anything is loaded or written
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "o.json")
+        for sc in ("", "   "):
+            try:
+                P.main_fit(["--captures", d, "--out", out, "--source-commit", sc])
+                msg = None
+            except SystemExit as e:
+                msg = str(e.code)
+            check("1032a a-1: blank source commit %r refused, nothing written" % sc, msg and "source-commit" in msg and not os.path.exists(out), str(msg))
+        try:
+            P.main_fit(["--captures", d, "--out", out])
+            msg = None
+        except SystemExit as e:
+            msg = e.code
+        check("1032a a-1: omitting --source-commit is an argument error", msg == 2, str(msg))
+        # a-2: an in-range capture with ensemble.json but no realised.json is recorded in capture_gaps (fit) and gaps (score)
+        cap = os.path.join(d, "runs", "x-cell5", "2024-01-02", "AAA")
+        os.makedirs(os.path.join(cap, "digest"))
+        open(os.path.join(cap, "manifest.json"), "w").write("{}")
+        open(os.path.join(cap, "digest", "ensemble.json"), "w").write("{}")
+        try:
+            P.main_fit(["--captures", os.path.join(d, "runs"), "--out", out, "--source-commit", "abc"])
+        except BaseException:
+            pass
+        if os.path.exists(out):
+            art = json.load(open(out))
+            check("1032a a-2: fit records the incomplete capture", any("incomplete capture" in g and "realised.json" in g for g in art["capture_gaps"]), str(art["capture_gaps"]))
+        else:
+            check("1032a a-2: fit wrote an artefact for the incomplete-capture fixture", False)
+        # a-4: edge fit refused before captures are touched
+        fz = os.path.join(d, "fz.json")
+        for edge in (True, None):
+            json.dump({"s": 1.5, "edge": edge, "fit_cells": [1, 47]}, open(fz, "w"))
+            try:
+                P.main_score(["--captures", d, "--frozen", fz, "--out", os.path.join(d, "s.json")])
+                msg = None
+            except SystemExit as e:
+                msg = str(e.code)
+            check("1032a a-4: frozen edge=%r refused" % edge, msg and "edge" in msg, str(msg))
+        # a-2 score: incomplete capture appears in _meta.gaps
+        json.dump({"s": 1.01, "edge": False, "fit_cells": [1, 47], "source_commit": "abc"}, open(fz, "w"))
+        cap2 = os.path.join(d, "runs2", "x-cell50", "2024-02-02", "BBB")
+        os.makedirs(os.path.join(cap2, "digest"))
+        open(os.path.join(cap2, "manifest.json"), "w").write("{}")
+        open(os.path.join(cap2, "digest", "ensemble.json"), "w").write("{}")
+        so = os.path.join(d, "s.json")
+        try:
+            P.main_score(["--captures", os.path.join(d, "runs2"), "--frozen", fz, "--out", so])
+        except BaseException:
+            pass
+        if os.path.exists(so):
+            check("1032a a-2: score records the incomplete capture in _meta.gaps", any("incomplete capture" in g for g in json.load(open(so))["_meta"]["gaps"]))
+        else:
+            check("1032a a-2: score wrote an output for the incomplete-capture fixture", False)
+    # a-3 / b-3: all three arms rounded to two decimals before interval score and coverage
+    r = {"cell": 5, "ticker": "A", "as_of": "2024-01-02", "horizon": "day", "mult": 1.0, "naive_half": 2.0,
+         "v2_sigma": 0.01405, "real": 1.4195}
+    pr, _ = P.score_pairs([r], 1.01)
+    check("1032a b-3: P raw half 1.41905 is published as 1.42 so 1.4195 is covered", pr[0]["in_p"] is True, str(pr))
+    hv = R.half_pct(0.01405, "day", R.ens_mod.V2_BAND_K["day"], 1.0)
+    r2 = dict(r, v2_sigma=1.4191 / (R.ens_mod.V2_BAND_K["day"] * 100.0))
+    r2["real"] = 1.4195
+    pv, _ = P.score_pairs([r2], 1.01)
+    check("1032a a-3: v2 raw half 1.4191 is published as 1.42 so 1.4195 is covered (unrounded: a miss)", pv[0]["in_v2"] is True, str(pv))
+    r3 = dict(r, v2_sigma=1.4249 / 100.0, real=1.4245)
+    p3, _ = P.score_pairs([r3], 1.0)
+    check("1032a b-3: P1 raw half 1.4249 is published as 1.42 so 1.4245 is a miss (the band narrows)", p3[0]["in_p1"] is False, str(p3))
+    check("1032a a-3/b-3: interval scores use the rounded half on all arms",
+          abs(p3[0]["is_p1"] - R.row_is(r3, 1.42)) < 1e-12 and abs(pv[0]["is_v2"] - R.row_is(r2, 1.42)) < 1e-12 and abs(pr[0]["is_p"] - R.row_is(r, 1.42)) < 1e-12, str((p3, pv, pr)))
+    # b-1
+    check("1032a b-1: both --frozen forms select scoring; no option keeps fit mode",
+          P.is_score_mode(["--frozen", "x.json"]) and P.is_score_mode(["--captures", "c", "--frozen=x.json"]) and not P.is_score_mode(["--captures", "c", "--out", "o"])
+          and not P.is_score_mode(["--frozenx", "a"]))
+    # b-2: point difference
+    rs = []
+    for i in range(12):
+        for h in ("day",):
+            rs.append({"cell": 50, "ticker": "T%d" % i, "as_of": "2024-02-%02d" % (1 + i), "horizon": h, "mult": 1.0, "naive_half": 2.0,
+                       "v2_sigma": 0.01, "real": 0.4 * (i % 4)})
+    pp, _ = P.score_pairs(rs, 1.2)
+    import score_adoption_594 as A
+    dsc = P.describe(pp)["day"]
+    exp = A.range_skill(pp, "p") - A.range_skill(pp, "v2")
+    check("1032a b-2: skill_p_minus_v2 is the point difference of the two skills", dsc["skill_p_minus_v2"] is not None and abs(dsc["skill_p_minus_v2"] - exp) < 1e-12, str(dsc["skill_p_minus_v2"]))
+    check("1032a b-2: undefined skill gives None (no rows)", P.describe([])["day"]["skill_p_minus_v2"] is None)
+
+
 def main():
-    for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule, test_gate_boundary_and_flat_ties,
+    for t in (test_1032a, test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule, test_gate_boundary_and_flat_ties,
               test_per_horizon_scores_and_degradation, test_exclusions_listed, test_freeze_artifact, test_score_pairs_and_describe):
         t()
     print("test_pooled_scale_196: %d passed, %d failed" % (PASSED, FAILED))

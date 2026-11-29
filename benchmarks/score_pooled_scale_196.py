@@ -106,13 +106,16 @@ def main_fit(argv=None):
     ap = argparse.ArgumentParser(description="196 fit: cells 1-47 only")
     ap.add_argument("--captures", nargs="+", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--source-commit", default="")
+    ap.add_argument("--source-commit", required=True)
     a = ap.parse_args(argv)
-    caps = A.find_captures(a.captures, min_cell=FIT_CELLS[0], max_cell=FIT_CELLS[1])
+    if not a.source_commit.strip():        # 1032a a-1: provenance is refused before any row is loaded or artifact written
+        raise SystemExit("refused: --source-commit must be a non-empty commit of the fit-rows source")
+    rejects = []
+    caps = A.find_captures(a.captures, min_cell=FIT_CELLS[0], max_cell=FIT_CELLS[1], rejects=rejects)
     unnumbered = [c for c in caps if A.cell_number(c) is None]     # unnumbered captures never enter the fit; listed
     caps = [c for c in caps if A.cell_number(c) is not None]
     rows, gaps = R.build_rows(caps, caps)
-    gaps = list(gaps) + ["unnumbered capture not used: %s" % c for c in unnumbered]
+    gaps = list(gaps) + ["unnumbered capture not used: %s" % c for c in unnumbered] + list(rejects)   # 1032a a-2
     check_fit_cells({r.get("cell") for r in rows})
     fit = fit_pooled(rows)
     fit["_rows"] = [r for r in rows if _usable(r) is None]
@@ -142,9 +145,10 @@ def score_pairs(rows, s):
             dropped.append((r.get("ticker"), r.get("as_of"), r.get("horizon"), why))
             continue
         h = r["horizon"]
-        v2 = R.half_pct(r["v2_sigma"], h, R.ens_mod.V2_BAND_K[h], r["mult"])
-        p = R.half_pct(r["v2_sigma"], h, s, r["mult"])
-        p1 = R.half_pct(r["v2_sigma"], h, 1.0, r["mult"])
+        # 1032a a-3/b-3: every arm is scored at the published two-decimal endpoint (centre 0, so the half-width is rounded)
+        v2 = round(R.half_pct(r["v2_sigma"], h, R.ens_mod.V2_BAND_K[h], r["mult"]), 2)
+        p = round(R.half_pct(r["v2_sigma"], h, s, r["mult"]), 2)
+        p1 = round(R.half_pct(r["v2_sigma"], h, 1.0, r["mult"]), 2)
         pairs.append({"ticker": r["ticker"], "as_of": r["as_of"], "horizon": h, "cell": r["cell"],
                       "is_naive": RB.row_is(r, r["naive_half"]), "is_v2": RB.row_is(r, v2),
                       "is_p": RB.row_is(r, p), "is_p1": RB.row_is(r, p1),
@@ -188,6 +192,8 @@ def describe(pairs, reps=REPS, seed=SEED):
                   "is_p_minus_v2_ci": ci(d_is),
                   "skill_p": A.range_skill(hp, "p"), "skill_p1": A.range_skill(hp, "p1"), "skill_v2": A.range_skill(hp, "v2"),
                   "skill_p_ci": ci(sk_p), "skill_p_minus_v2_ci": ci(d_sk),
+                  "skill_p_minus_v2": (None if A.range_skill(hp, "p") is None or A.range_skill(hp, "v2") is None
+                                       else A.range_skill(hp, "p") - A.range_skill(hp, "v2")),
                   "coverage_p": _mean([dict(x=1.0 * p["in_p"]) for p in hp], "x"), "coverage_p_ci": ci(cov_p),
                   "coverage_v2": _mean([dict(x=1.0 * p["in_v2"]) for p in hp], "x"),
                   "coverage_p1": _mean([dict(x=1.0 * p["in_p1"]) for p in hp], "x"), "boot_draws": len(sk_p)}
@@ -205,8 +211,12 @@ def main_score(argv=None):
     fz = json.load(open(a.frozen, encoding="utf-8"))
     if fz.get("s") is None or fz.get("fit_cells") != list(FIT_CELLS):
         raise SystemExit("refused: no frozen s on cells 1-47")
-    caps = [c for c in A.find_captures(a.captures, min_cell=SCORE_CELLS[0], max_cell=SCORE_CELLS[1]) if A.cell_number(c) is not None]
+    if fz.get("edge") is not False:      # 1032a a-4: an edge fit (or an artifact without the flag) is counts-only, never described
+        raise SystemExit("refused: frozen fit is an edge fit (edge=%r); counts only, no descriptive scoring" % (fz.get("edge"),))
+    rejects = []
+    caps = [c for c in A.find_captures(a.captures, min_cell=SCORE_CELLS[0], max_cell=SCORE_CELLS[1], rejects=rejects) if A.cell_number(c) is not None]
     rows, gaps = R.build_rows(caps, caps)
+    gaps = list(gaps) + list(rejects)      # 1032a a-2
     cells = sorted({r["cell"] for r in rows})
     if cells and (cells[0] < SCORE_CELLS[0] or cells[-1] > SCORE_CELLS[1]):
         raise SystemExit("refused: score cells outside 48-90: %s" % cells)
@@ -220,5 +230,10 @@ def main_score(argv=None):
     return 0
 
 
+def is_score_mode(argv):
+    """1032a b-1: score mode when --frozen is given in either form, '--frozen PATH' or '--frozen=PATH'."""
+    return any(x == "--frozen" or x.startswith("--frozen=") for x in argv)
+
+
 if __name__ == "__main__":
-    sys.exit(main_score() if "--frozen" in sys.argv else main_fit())
+    sys.exit(main_score() if is_score_mode(sys.argv[1:]) else main_fit())
