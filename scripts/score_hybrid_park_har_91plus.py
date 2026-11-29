@@ -78,7 +78,13 @@ def build_all(caps, want):
     sigma) stays, so that row's HAR reason is still reported once. Unrelated gaps are untouched."""
     rows, gaps = [], []
     for cap in caps:
-        rc, gc = L.build_rows([cap], caps)
+        try:
+            rc, gc = L.build_rows([cap], caps)
+        except (AttributeError, TypeError, ValueError, KeyError) as e:
+            # 1002b b-2: one capture whose ensemble cannot be read (for example a non-object one that
+            # R.build_rows already recorded) is an exclusion for that capture; the others keep their rows
+            gaps.append("%s: log-HAR build failed (%s: %s)" % (cap, type(e).__name__, e))
+            continue
         gc = list(gc)
         for r in rc:
             a_, h = str(r["as_of"])[:10], r["horizon"]

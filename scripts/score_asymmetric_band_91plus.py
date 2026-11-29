@@ -76,7 +76,12 @@ def build(caps):
     sig = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
+        if not isinstance(ens, dict):
+            # 1002b b-1: a rejected capture can carry a non-object ensemble (a list); it has no side sigmas,
+            # is recorded as a gap, and the other captures keep scoring
+            gaps.append("%s: ensemble.json is not an object, side sigmas not built" % cap)
+            continue
+        ohlc = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
         sig[A.cell_number(cap)] = side_sigmas(ohlc)
     return rows, gaps, sig
 

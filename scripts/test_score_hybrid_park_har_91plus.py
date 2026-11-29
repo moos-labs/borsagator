@@ -127,6 +127,30 @@ def test_1001a_one_har_exclusion_per_row():
     check("1001a: two captures give two HAR exclusions in total", sum("log-HAR under" in e for e in ex) == 2, str(ex))
 
 
+def test_1002b_failed_capture_is_an_exclusion():
+    """1002b b-2: build_all records a capture whose log-HAR build raises as a gap and keeps the rows and
+    gaps of the other captures."""
+    bad, good = "/r/cell91/2025-08-15/AAA", "/r/cell92/2025-08-16/BBB"
+    okrow = dict(row("day", t="BBB", a="2025-08-16"))
+    okrow[H.L.KEY] = 0.02
+    def fake(caps, refs):
+        if caps[0] == bad:
+            raise AttributeError("'list' object has no attribute 'get'")
+        return [okrow], ["note-from-good"]
+    saved = H.L.build_rows
+    H.L.build_rows = fake
+    try:
+        rows, gaps = H.build_all([bad, good], {("BBB", "2025-08-16", "day")})
+    except Exception as e:
+        rows, gaps = None, [repr(e)]
+    finally:
+        H.L.build_rows = saved
+    check("b-2: the failing capture does not stop build_all", rows is not None, str(gaps))
+    check("b-2: it is listed once as a failure with its path and error type",
+          sum(1 for g in gaps if bad in g and "AttributeError" in g) == 1, str(gaps))
+    check("b-2: the good capture's row and gap are kept", rows == [okrow] and "note-from-good" in gaps, str((rows, gaps)))
+
+
 def main():
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     sess = {"day": 1, "week": 5, "month": 21}
@@ -158,6 +182,7 @@ def main():
     check("refuses cell outside 91-102", H.main(["--captures", "x", "--max-cell", "103"]) == 2)
     test_1002a_bounds_and_repairs()
     test_1001a_one_har_exclusion_per_row()
+    test_1002b_failed_capture_is_an_exclusion()
     print("test_score_hybrid_park_har_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

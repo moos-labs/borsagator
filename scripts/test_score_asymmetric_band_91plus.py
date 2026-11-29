@@ -82,6 +82,26 @@ def test_1002a_bounds_and_repairs():
     check("1002a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
 
 
+def test_1002b_non_object_ensemble():
+    """1002b b-1: build() skips a capture whose ensemble is not an object (no AttributeError), lists it,
+    and keeps the side sigmas of valid captures."""
+    bad, good = "/r/cell91/2025-08-15/AAA", "/r/cell92/2025-08-16/BBB"
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda caps, refs: ([], [])
+    M.bs.load_json = lambda path: [1, 2] if "AAA" in path else {"base_date": "2025-08-16"}
+    M.R.read_ohlc = lambda cap, d: ("ohlc", cap, d)
+    M.side_sigmas = lambda ohlc: ("S", ohlc[2])
+    try:
+        rows, gaps, sig = M.build([bad, good])
+    except Exception as e:
+        rows, gaps, sig = None, repr(e), None
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    check("b-1: a list ensemble does not stop the build", rows is not None, str(gaps))
+    check("b-1: the rejected capture is listed once, with its path", sum(1 for g in gaps if bad in g and "not an object" in g) == 1, str(gaps))
+    check("b-1: the valid capture keeps its side sigmas, the bad one has none", sig == {92: ("S", "2025-08-16")}, str(sig))
+
+
 def main():
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
@@ -152,6 +172,7 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     test_1002a_bounds_and_repairs()
+    test_1002b_non_object_ensemble()
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 
