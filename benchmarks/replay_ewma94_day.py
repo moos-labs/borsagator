@@ -36,7 +36,11 @@ Usage:
   python3 benchmarks/replay_ewma94_day.py score --source cells \\
       --captures DIR ... [--min-cell 91] [--reps 5000] [--json OUT]
   python3 benchmarks/replay_ewma94_day.py score --source ledger \\
-      --captures DIR ...   (a ledger capture root, read separately)
+      --captures DIR ...   (a forward-ledger sweep root: sweeps/<date>/<run>/ensemble.json)
+  995i: --source cells keeps only cutoffs after 2023-12-28 (the registered holdout bound);
+  --source ledger discovers dated sweep directories with a root ensemble.json, scores those
+  that carry manifest.json, realised.json and an OHLC csv, and lists every other sweep as an
+  excluded capture with the names of what it lacks. --min-cell/--max-cell do not apply to it.
   python3 benchmarks/replay_ewma94_day.py score --descriptive \\
       --captures DIR ... --min-cell 48 --max-cell 90
 """
@@ -45,7 +49,9 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +67,9 @@ MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
 CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
+HOLDOUT_AFTER = "2023-12-28"   # prereg: the 91+ holdout holds cutoffs strictly after this date
+LEDGER_NEEDS = ("manifest.json", "realised.json")
+LEDGER_OHLC = (("collected", "pandas-ta", "indicators.csv"), ("collected", "talib", "indicators.csv"))
 
 
 def _is_capture(dp, fn):
@@ -74,7 +83,7 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
-def select_captures(roots, min_cell, max_cell=None):
+def select_captures(roots, min_cell, max_cell=None, holdout_after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
     995a: BOTH cell bounds are applied BEFORE the one-observation-per-(cutoff, ticker) dedup
@@ -90,7 +99,11 @@ def select_captures(roots, min_cell, max_cell=None):
                 found.append(dp)
     for dp in sorted(set(found)):
         n = A.cell_number(dp)
-        if n is None:
+        cutoff = os.path.basename(os.path.dirname(dp))
+        if holdout_after and n is not None and n >= CLEAN_MIN_CELL and cutoff <= holdout_after:
+            # 995i i-1: the registered date bound, applied before the dedup like the cell bounds
+            excl.append((dp, "cutoff %s is not after the registered holdout bound %s" % (cutoff, holdout_after)))
+        elif n is None:
             excl.append((dp, "unnumbered capture"))
         elif n < min_cell:
             excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
@@ -102,6 +115,66 @@ def select_captures(roots, min_cell, max_cell=None):
                 excl.append((kept[key], "superseded by a later in-range rerun %s" % dp))
             kept[key] = dp
     return [kept[k] for k in sorted(kept)], excl
+
+
+def select_ledger_sweeps(roots):
+    """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
+    at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
+    (kept[(date, TICKER, path)], excluded[(path, reason)]). A sweep that lacks a field the scorer
+    needs is excluded with the missing names, never dropped silently. Latest path wins per
+    (date, ticker), the loser is listed as superseded. Nothing is read from a sweep that is not
+    a dated sweep directory with a root ensemble.json."""
+    found = []
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp or "ensemble.json" not in fn:
+                continue
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))):
+                found.append(dp)
+    kept, excl = {}, []
+    for dp in sorted(set(found)):
+        date = os.path.basename(os.path.dirname(dp))
+        try:
+            with open(os.path.join(dp, "ensemble.json"), encoding="utf-8") as fh:
+                ens = json.load(fh)
+        except (OSError, ValueError) as e:
+            excl.append((dp, "unreadable ensemble.json: %s" % type(e).__name__))
+            continue
+        tk = ens.get("ticker") if isinstance(ens, dict) else None
+        if not isinstance(tk, str) or not tk.strip():
+            excl.append((dp, "ensemble.json has no ticker"))
+            continue
+        missing = [n for n in LEDGER_NEEDS if not os.path.exists(os.path.join(dp, n))]
+        if not any(os.path.exists(os.path.join(dp, *o)) for o in LEDGER_OHLC):
+            missing.append("collected/pandas-ta|talib/indicators.csv")
+        if missing:
+            excl.append((dp, "sweep lacks %s (not scorable: the realised outcome is not stored in the sweep)"
+                         % ", ".join(missing)))
+            continue
+        key = (date, tk.strip().upper())
+        if key in kept:
+            excl.append((kept[key], "superseded by a later sweep %s" % dp))
+        kept[key] = dp
+    return [(k[0], k[1], kept[k]) for k in sorted(kept)], excl
+
+
+def stage_ledger(sweeps, tmp):
+    """Copy each kept sweep into the numbered-capture-free layout <tmp>/<date>/<TICKER>/ that
+    the shared scorer reads (root ensemble.json becomes digest/ensemble.json)."""
+    out = []
+    for date, tk, sp in sweeps:
+        dst = os.path.join(tmp, date, tk)
+        os.makedirs(os.path.join(dst, "digest"))
+        for n in LEDGER_NEEDS:
+            shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
+        shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
+        for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
+            src = os.path.join(sp, *rel)
+            if os.path.exists(src):
+                os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
+                shutil.copy(src, os.path.join(dst, *rel))
+        out.append(dst)
+    return out
 
 
 def cov_overlaps(ci, band=COV_BAND):
@@ -218,9 +291,21 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
 
 
 def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
-    kept, excl = select_captures(captures, min_cell, max_cell)
-    allc = len(kept) + len(excl)
-    rows, gaps = R.build_rows(kept, kept)
+    tmp = None
+    if source == "ledger":
+        sweeps, excl = select_ledger_sweeps(captures)
+        tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
+        try:
+            kept = stage_ledger(sweeps, tmp)
+            allc = len(kept) + len(excl)
+            rows, gaps = R.build_rows(kept, kept)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        kept, excl = select_captures(captures, min_cell, max_cell,
+                                     None if descriptive else HOLDOUT_AFTER)
+        allc = len(kept) + len(excl)
+        rows, gaps = R.build_rows(kept, kept)
     pairs, excluded, other = score_rows(rows)
     c = counts(pairs)
     res = cond = None
@@ -263,7 +348,7 @@ def main(argv=None):
             print("refusing: --descriptive reads cells up to %d only"
                   % SEEN_MAX_CELL)
             return 2
-    elif a.min_cell < CLEAN_MIN_CELL:
+    elif a.source == "cells" and a.min_cell < CLEAN_MIN_CELL:
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
         return 2

@@ -274,12 +274,88 @@ def test_995f_nonfinite_interval_score():
     check("995f: the remaining pairs give a finite RangeSkill that serialises as standard JSON", sk == sk and json.dumps(sk, allow_nan=False) is not None)
 
 
+def _mk_sweep(d, date, run, ticker=None, files=("manifest.json", "realised.json"), ohlc=True, ens=None):
+    p = os.path.join(d, "sweeps", date, run)
+    os.makedirs(p)
+    import json
+    with open(os.path.join(p, "ensemble.json"), "w") as fh:
+        fh.write(ens if ens is not None else json.dumps({"ticker": ticker, "base_date": date}))
+    for f in files:
+        open(os.path.join(p, f), "w").write("{}")
+    if ohlc:
+        os.makedirs(os.path.join(p, "collected", "pandas-ta"))
+        open(os.path.join(p, "collected", "pandas-ta", "indicators.csv"), "w").write("Date,Open,High,Low,Close\n")
+    return p
+
+
+def test_995i_findings():
+    """995i i-1: the registered cutoff bound; i-2: --source ledger discovers the sweep layout."""
+    # i-1: a cell-91 capture at or before 2023-12-28 is excluded with a reason, before the dedup
+    d = tempfile.mkdtemp()
+    old = _mk_capture(d, "z", 91, "2023-12-28", "AAA")
+    new = _mk_capture(d, "a", 91, "2023-12-29", "AAA")
+    oth = _mk_capture(d, "a", 92, "2024-03-01", "BBB")
+    kept, excl = E.select_captures([d], 91, None, E.HOLDOUT_AFTER)
+    check("i-1: the 2023-12-28 cutoff is excluded, 2023-12-29 and later are kept", sorted(kept) == sorted([new, oth]), str(kept))
+    check("i-1: the excluded capture is listed with the bound", len(excl) == 1 and excl[0][0] == old and "2023-12-28" in excl[0][1], str(excl))
+    check("i-1: without the bound the old capture is kept (select_captures default unchanged)", old in E.select_captures([d], 91)[0])
+    seen = {}
+    saved = R.build_rows
+    R.build_rows = lambda caps, refs=None: (seen.setdefault("k", list(caps)) and [], [])
+    try:
+        E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.build_rows = saved
+    check("i-1: the scoring path (run) applies the bound", old not in seen["k"] and new in seen["k"], str(seen))
+    # i-2: ledger layout
+    d2 = tempfile.mkdtemp()
+    ok = _mk_sweep(d2, "2026-11-20", "0601__sweep-a", "AAA.CA")
+    ok_late = _mk_sweep(d2, "2026-11-20", "0701__sweep-b", "AAA.CA")
+    norealised = _mk_sweep(d2, "2026-11-21", "0601__sweep-c", "BBB.CA", files=("manifest.json",))
+    noohlc = _mk_sweep(d2, "2026-11-22", "0601__sweep-d", "CCC.CA", ohlc=False)
+    badjson = _mk_sweep(d2, "2026-11-23", "0601__sweep-e", ens="[")
+    notick = _mk_sweep(d2, "2026-11-24", "0601__sweep-f", ens="[]")
+    sweeps, excl = E.select_ledger_sweeps([d2])
+    check("i-2: only the complete sweep is kept, latest path wins per (date, ticker)", [x[2] for x in sweeps] == [ok_late], str(sweeps))
+    why = dict(excl)
+    check("i-2: the superseded sweep is listed", "superseded" in why.get(ok, ""), str(excl))
+    check("i-2: a sweep without realised.json is excluded naming it", "realised.json" in why.get(norealised, "") and "manifest.json" not in why.get(norealised, ""), str(excl))
+    check("i-2: a sweep without OHLC is excluded naming it", "indicators.csv" in why.get(noohlc, ""), str(excl))
+    check("i-2: unreadable and ticker-less ensembles are excluded with their own reasons", "unreadable" in why.get(badjson, "") and "no ticker" in why.get(notick, ""), str(excl))
+    d4 = tempfile.mkdtemp()
+    lo = _mk_sweep(d4, "2026-11-20", "0601__a", "aaa.ca")
+    up = _mk_sweep(d4, "2026-11-20", "0701__b", "AAA.CA")
+    sw4, ex4 = E.select_ledger_sweeps([d4])
+    check("i-2: tickers differing only in case are one observation (later wins, loser listed)", [x[2] for x in sw4] == [up] and [e[0] for e in ex4] == [lo], str((sw4, ex4)))
+    check("i-2: every sweep is accounted for (kept + excluded = 6)", len(sweeps) + len(excl) == 6, str((len(sweeps), len(excl))))
+    # a numbered capture tree is not a ledger sweep and is not picked up
+    d3 = tempfile.mkdtemp()
+    _mk_capture(d3, "a", 91, "2026-01-05", "AAA")
+    check("i-2: the cells layout is not discovered as a ledger sweep", E.select_ledger_sweeps([d3]) == ([], []))
+    # run(): the ledger source stages the layout the scorer reads and reports counts, never an empty silent list
+    seen2 = {}
+    R.build_rows = lambda caps, refs=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
+    try:
+        c, ex, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
+    finally:
+        R.build_rows = saved
+    check("i-2: the scorer receives the staged <date>/<TICKER> layout with all scoring inputs", seen2.get("ok") == [True] and seen2.get("names") == [os.path.join("2026-11-20", "AAA.CA")], str(seen2))
+    check("i-2: counts cover kept and excluded sweeps", info["found"] == 6 and info["kept"] == 1 and len(info["excluded"]) == 5, str(info["found"]))
+    check("i-2: staged copies are removed after scoring", not os.path.exists(seen2["k"][0]))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--captures", d2, "--source", "ledger", "--min-cell", "1"])
+    out = buf.getvalue()
+    check("i-2: --source ledger with an unused --min-cell runs and prints each excluded sweep with its reason",
+          rc == 0 and out.count("excluded capture:") == 5 and "captures found 6, kept 1, excluded 5" in out, out[:300])
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
-              test_995f_nonfinite_interval_score):
+              test_995f_nonfinite_interval_score, test_995i_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
