@@ -12,8 +12,10 @@ Usage: python3 scripts/fetch_crypto_ohlcv.py [--out-dir ohlcv/yahoo]
 import csv
 import datetime as dt
 import json
+import math
 import os
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -78,6 +80,9 @@ def parse_validate(payload, today):
         if None in (o, h, l, c):
             errs.append("%s null in open/high/low/close" % day)
             continue
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (o, h, l, c)):
+            errs.append("%s non-finite open/high/low/close" % day)   # 989b item 2
+            continue
         if not (h >= max(o, c) and l <= min(o, c)):
             errs.append("%s high/low bounds violated" % day)
         if not c > 0:
@@ -117,6 +122,13 @@ def merge_existing(path, rows):
         for k in COLUMNS[1:]:
             if o[k] in ("", None):
                 continue
+            if n[k] is None:   # 989b item 3: a missing replacement is a listed change
+                try:
+                    float(o[k])
+                except ValueError:
+                    continue
+                changed.append("%s %s stored %s != fetched missing" % (d, k, o[k]))
+                break
             if float(o[k]) != float(n[k]):
                 changed.append("%s %s stored %s != fetched %s"
                                % (d, k, o[k], n[k]))
@@ -128,12 +140,26 @@ def merge_existing(path, rows):
 
 
 def write_csv(path, rows):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(COLUMNS)
-        for r in rows:
-            w.writerow([r[c] for c in COLUMNS])
+    """989b item 1: write a temporary file in the same directory, then replace the
+    destination atomically; a failed write removes the temporary file and keeps the old CSV."""
+    d = os.path.dirname(path) or "."
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=d)
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(COLUMNS)
+            for r in rows:
+                w.writerow([r[c] for c in COLUMNS])
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv=None):

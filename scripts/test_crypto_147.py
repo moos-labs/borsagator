@@ -172,6 +172,105 @@ class TestFetch989a(unittest.TestCase):
         self.assertEqual(buf.getvalue().count("REFUSED"), 2)
 
 
+class TestFetch989b(unittest.TestCase):
+    DAYS = [D(2026, 1, 1) + dt.timedelta(days=i) for i in range(3)]
+
+    def test_non_finite_prices_refused(self):
+        for field in ("open", "high", "low", "close"):
+            for bad in (float("inf"), float("-inf"), float("nan")):
+                def m(res, field=field, bad=bad):
+                    res["indicators"]["quote"][0][field][1] = bad
+                    if field in ("high", "close") and bad == float("inf"):
+                        res["indicators"]["quote"][0]["high"][1] = bad
+                        res["indicators"]["quote"][0]["close"][1] = bad
+                with self.assertRaises(F.Refusal, msg=(field, bad)):
+                    F.parse_validate(payload(self.DAYS, mutate=m), D(2026, 1, 10))
+        # the reviewed case: high = close = inf, open 100, low 98
+        def m2(res):
+            q = res["indicators"]["quote"][0]
+            q["high"][2] = q["close"][2] = float("inf")
+        with self.assertRaises(F.Refusal) as c:
+            F.parse_validate(payload(self.DAYS, mutate=m2), D(2026, 1, 10))
+        self.assertIn("non-finite", str(c.exception))
+        rows, _ = F.parse_validate(payload(self.DAYS), D(2026, 1, 10))
+        self.assertEqual(len(rows), 3)
+
+    def test_null_refetched_value_is_a_listed_refusal_and_eth_still_runs(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "BTC-USD.csv")
+        rows, _ = F.parse_validate(payload(self.DAYS), D(2026, 1, 10))
+        F.write_csv(p, rows)
+        for key, col in (("volume", "volume"), ("adjclose", "adjclose")):
+            def m(res, key=key):
+                if key == "volume":
+                    res["indicators"]["quote"][0]["volume"][1] = None
+                else:
+                    res["indicators"]["adjclose"][0]["adjclose"][1] = None
+            new, _ = F.parse_validate(payload(self.DAYS, mutate=m), D(2026, 1, 10))
+            with self.assertRaises(F.Refusal) as c:
+                F.merge_existing(p, new)
+            self.assertIn("2026-01-02 %s" % col, str(c.exception))
+            self.assertIn("missing", str(c.exception))
+        def both(res):
+            res["indicators"]["quote"][0]["volume"][1] = None
+            res["indicators"]["adjclose"][0]["adjclose"][1] = None
+        new, _ = F.parse_validate(payload(self.DAYS, mutate=both), D(2026, 1, 10))
+        with self.assertRaises(F.Refusal) as c:
+            F.merge_existing(p, new)
+        self.assertEqual(str(c.exception).count("2026-01-02"), 1)   # one listing per date, like the numeric rule
+        # a stored blank with a null refetch stays accepted; matching numbers stay valid
+        self.assertEqual(len(F.merge_existing(p, rows)), 3)
+        import io, contextlib
+        seen = []
+        real = F.fetch
+        def fake(sym, p1, p2):
+            seen.append(sym)
+            return payload(self.DAYS, mutate=lambda res: res["indicators"]["quote"][0]["volume"].__setitem__(1, None))
+        F.fetch = fake
+        try:
+            od = tempfile.mkdtemp()
+            F.write_csv(os.path.join(od, "BTC-USD.csv"), rows)
+            F.write_csv(os.path.join(od, "ETH-USD.csv"), rows)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = F.main(["--out-dir", od])
+        finally:
+            F.fetch = real
+        self.assertEqual((rc, seen), (1, ["BTC-USD", "ETH-USD"]))
+        self.assertEqual(buf.getvalue().count("REFUSED"), 2)
+
+    def test_failed_write_keeps_existing_csv_and_leaves_no_temp(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "BTC-USD.csv")
+        rows, _ = F.parse_validate(payload(self.DAYS), D(2026, 1, 10))
+        F.write_csv(p, rows)
+        before = open(p, encoding="utf-8").read()
+        class Boom(dict):
+            def __getitem__(self, k):
+                if k == "close" and self.get("date") == "2026-01-03":
+                    raise OSError("disk full")
+                return dict.__getitem__(self, k)
+        bad = [dict(r) for r in rows]
+        bad[2] = Boom(bad[2])
+        with self.assertRaises(OSError):
+            F.write_csv(p, bad)
+        self.assertEqual(open(p, encoding="utf-8").read(), before)
+        self.assertEqual(sorted(os.listdir(d)), ["BTC-USD.csv"])
+        # a failure at replace time also removes the temporary file
+        real = os.replace
+        os.replace = lambda a, b: (_ for _ in ()).throw(OSError("replace failed"))
+        try:
+            with self.assertRaises(OSError):
+                F.write_csv(p, rows)
+        finally:
+            os.replace = real
+        self.assertEqual((open(p, encoding="utf-8").read(), sorted(os.listdir(d))), (before, ["BTC-USD.csv"]))
+        # success path replaces and leaves one file
+        more, _ = F.parse_validate(payload(self.DAYS + [D(2026, 1, 4)]), D(2026, 1, 10))
+        F.write_csv(p, more)
+        self.assertEqual((len(list(csv.DictReader(open(p, encoding="utf-8")))), sorted(os.listdir(d))), (4, ["BTC-USD.csv"]))
+
+
 class TestScorer(unittest.TestCase):
     def test_cutoffs(self):
         cs = S.cutoffs()
