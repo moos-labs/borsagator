@@ -2066,6 +2066,30 @@ def test_981v_findings():
     cp = os.path.join(d, "_state", "_generation")
     check("981v v-3: a failed write raises and leaves the previous generation readable", failed and open(cp).read().strip() == "1", repr(open(cp).read()))
     check("981v v-3: the next call continues at 2, not a restart at 1", H.next_generation(d) == 2)
+    # 981w w-1: a stop partway through the update never leaves a decreased counter. A partial
+    # write of "100" over "99" used to leave "19"; now the swap is atomic.
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    cp = os.path.join(d, "_state", "_generation")
+    open(cp, "w").write("99")
+    real_write = os.write
+    def short_write_then_die(fd, data):
+        real_write(fd, data[:1])
+        raise OSError("stopped after one byte")
+    with um.patch.object(H.os, "write", short_write_then_die):
+        try:
+            H.next_generation(d); died = False
+        except OSError:
+            died = True
+    check("981w w-1: a partial write leaves the counter at the complete old value 99 and consumes no generation",
+          died and open(cp).read().strip() == "99", repr(open(cp).read()))
+    check("981w w-1: the next call takes 100", H.next_generation(d) == 100)
+    d = tempfile.mkdtemp()
+    seen = []
+    real_replace = os.replace
+    with um.patch.object(H.os, "replace", lambda a, b: (seen.append((os.path.basename(a), os.path.basename(b))), real_replace(a, b))[1]):
+        H.next_generation(d)
+    check("981w w-1: a temp file is replaced over the counter", seen == [("_generation.tmp", "_generation")], str(seen))
     # v-4: the Superseded success path needs the same base, company id and cutoff
     def run(d, base_kw, meta_cid=7, gen=5, extra=()):
         m = dict(meta, cid=meta_cid)

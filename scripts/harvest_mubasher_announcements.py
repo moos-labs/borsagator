@@ -514,28 +514,44 @@ def next_generation(out_dir):
     sdir = os.path.join(out_dir, "_state")
     os.makedirs(sdir, exist_ok=True)
     cpath = os.path.join(sdir, "_generation")
-    fd = os.open(cpath, os.O_RDWR | os.O_CREAT, 0o644)
+    # 981w w-1: the counter is replaced atomically (temp file in the same directory,
+    # fsync, os.replace, fsync of the directory), so it always holds a COMPLETE old or
+    # new value and never a half-written, decreased one. os.replace swaps the inode, so
+    # the exclusive lock lives on a separate, never-replaced lock file.
+    lfd = os.open(cpath + ".lock", os.O_RDWR | os.O_CREAT, 0o644)
     try:
         if fcntl is not None:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-        raw = os.read(fd, 64).decode("ascii", "replace").strip()
+            fcntl.flock(lfd, fcntl.LOCK_EX)
+        try:
+            with open(cpath, "rb") as _cf:
+                raw = _cf.read(64).decode("ascii", "replace").strip()
+        except FileNotFoundError:
+            raw = ""
         try:
             cur = int(raw) if raw else 0
         except ValueError:
             cur = 0
         gen = cur + 1
-        # 981v v-3: write the new value OVER the old text first, then truncate to
-        # its length: the file is never empty during the update, so a stop between
-        # the two calls leaves a readable generation (never a restart at 1).
         data = str(gen).encode("ascii")
-        os.lseek(fd, 0, os.SEEK_SET)
-        _n = 0
-        while _n < len(data):
-            _n += os.write(fd, data[_n:])
-        os.ftruncate(fd, len(data))
-        os.fsync(fd)
+        tmp = cpath + ".tmp"
+        tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            _n = 0
+            while _n < len(data):
+                _n += os.write(tfd, data[_n:])
+            os.fsync(tfd)
+        finally:
+            os.close(tfd)
+        os.replace(tmp, cpath)
+        # the directory fsync is inline (not _fsync_dir) so the store path's fsync
+        # sequence, which existing tests count, is unchanged
+        dfd = os.open(sdir, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
     finally:
-        os.close(fd)
+        os.close(lfd)
     return gen
 
 
