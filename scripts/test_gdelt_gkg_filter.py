@@ -1410,7 +1410,9 @@ def test_959l_reads_retryable_and_replay_reconciled():
         os.remove(os.path.join(st, "absent.txt"))
         mp = os.path.join(out, "matches.jsonl")
         with open(mp, "w") as f:
-            f.write(json.dumps({"file": nm[0], "r": 1}) + "\n")
+            # 959au au-2: the done file's committed row now names its stream (this legacy fixture
+            # had no stream, which au-2 no longer binds silently to the listing's stream)
+            f.write(json.dumps({"file": nm[0], "stream": "english", "r": 1}) + "\n")
             f.write(json.dumps({"file": nm[1], "r": 2}) + "\n")
             f.write(json.dumps({"file": nm[1], "r": 3}) + "\n")
         with open(os.path.join(st, "done.txt"), "w") as f:
@@ -2699,11 +2701,69 @@ def test_959am_stream_binding():
             code = e.code
         check("959am-1: the same basename under another stream is refused, not skipped",
               isinstance(code, str) and "different stream" in code and "n1.gkg.csv.zip" in code, str(code))
-        # legacy mark (no binding file): accepted and bound to the listing's stream
+        # legacy mark (no binding file). 959au au-2 changed this: with NO committed rows for the
+        # archive nothing establishes its stream, so it is no longer bound to the listing's stream
+        # (the old assertion here encoded that behaviour). Explicit migration is the way forward.
         os.remove(os.path.join(st, "done_streams.txt"))
+        code = None
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        except SystemExit as e:
+            code = e.code
+        check("959au au-2: a legacy mark whose rows do not establish a stream is refused, not bound",
+              isinstance(code, str) and "explicit migration" in code and "n1.gkg.csv.zip" in code
+              and not os.path.exists(os.path.join(st, "done_streams.txt")), str(code))
+        with open(os.path.join(st, "done_streams.txt"), "w") as _f:
+            _f.write("n1.gkg.csv.zip english\n")
         _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
-        check("959am-1: a legacy basename-only mark is accepted and bound to the listed stream",
-              fetched == [] and open(os.path.join(st, "done_streams.txt")).read().split() == ["n1.gkg.csv.zip", "english"])
+        check("959am-1/au-2: after explicit migration the same checkpoint resumes under english", fetched == [])
+
+
+def test_959au_2_legacy_stream_from_committed_rows():
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    name = "n1.gkg.csv.zip"
+    def legacy(rows_by_file, macro_rows=()):
+        d = os.path.realpath(tempfile.mkdtemp())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        os.remove(os.path.join(st, "done_streams.txt"))
+        with open(os.path.join(out, "matches.jsonl"), "w") as f:
+            for fn, sm in rows_by_file:
+                f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "x"}) + "\n")
+            f.write("[]\nnot json\n")
+        return d, st, out
+    def run(st, out, stream):
+        try:
+            return None, _run_fetch_with(st, out, ["n1"], lambda u: good, stream=stream)[1]
+        except SystemExit as e:
+            return e.code, None
+    # english rows + a translation listing: refused as a conflict, nothing bound
+    d, st, out = legacy([(name, "english")])
+    code, _ = run(st, out, "translation")
+    check("959au au-2: rows establish english, a translation listing is refused",
+          isinstance(code, str) and "stream english from committed rows" in code and not os.path.exists(os.path.join(st, "done_streams.txt")), str(code))
+    # the same checkpoint under english resumes and is bound to english
+    code, fetched = run(st, out, "english")
+    check("959au au-2: a verified english checkpoint resumes under english and is bound",
+          code is None and fetched == [] and open(os.path.join(st, "done_streams.txt")).read().split() == [name, "english"], str(code))
+    # rows naming two streams: conflict, not silently bound
+    d, st, out = legacy([(name, "english"), (name, "translation")])
+    code, _ = run(st, out, "english")
+    check("959au au-2: rows naming several streams are refused",
+          isinstance(code, str) and "several streams" in code, str(code))
+    # rows of another archive establish nothing for this one
+    d, st, out = legacy([("other.gkg.csv.zip", "english")])
+    code, _ = run(st, out, "english")
+    check("959au au-2: rows of a different archive do not establish the stream",
+          isinstance(code, str) and "explicit migration" in code, str(code))
+    # translation rows + translation listing resumes under translation
+    d, st, out = legacy([(name, "translation")])
+    code, fetched = run(st, out, "translation")
+    check("959au au-2: translation rows resume under translation", code is None and fetched == [], str(code))
 
 
 def test_959ap_1_binding_follows_the_committing_stream():
@@ -3151,7 +3211,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

@@ -1013,6 +1013,7 @@ def run_fetch(a):
     files = []
     skipped_listing = []
     stream_conflicts, legacy_bind = [], {}
+    legacy_cands, legacy_unbound = [], []
     # 959aq-2: the macro completion ledger is a stream-identity record even when this
     # run has no --themes (a company-only rebuild can leave it as the ONLY ledger that
     # marks an archive complete). Read it here, read-only, for the stream-conflict
@@ -1041,15 +1042,55 @@ def run_fetch(a):
             if _b is not None and _b != s:
                 stream_conflicts.append(f"{name} (saved stream {_b}, listed {s})")
             elif _b is None and not _absent_hit:
-                # legacy basename-only mark (no saved stream): accepted, and bound
-                # to the stream that lists it now (959am design choice)
-                legacy_bind[name] = s
+                # legacy basename-only mark (no saved stream). 959au au-2: it is NOT bound to
+                # whichever stream lists it now; the stream is established below from the
+                # committed rows, and refused when no channel can establish it.
+                legacy_cands.append((name, s))
         if _absent_hit:
             continue
         need_c = name not in done
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
+    if legacy_cands:
+        # 959au au-2: the stream of a legacy completed archive (done marker, no done_streams.txt
+        # entry) is the one named by its COMMITTED rows (both channels' row files carry file and
+        # stream). One stream: it must equal the listing's stream (a verified checkpoint resumes
+        # under its own stream) or the archive is a conflict. Several streams, or none (an
+        # archive with no match rows establishes nothing): not bound silently; the operator
+        # migrates explicitly by adding a "NAME STREAM" line to done_streams.txt.
+        _want = {n for n, _s in legacy_cands}
+        _est = {}
+        for _rp in (matches_path, macro_matches_path):
+            try:
+                with open(_rp, encoding="utf-8") as _rf:
+                    for _ln in _rf:
+                        try:
+                            _rec = json.loads(_ln)
+                        except ValueError:
+                            continue
+                        if (isinstance(_rec, dict) and _rec.get("file") in _want
+                                and isinstance(_rec.get("stream"), str)):
+                            _est.setdefault(_rec["file"], set()).add(_rec["stream"])
+            except FileNotFoundError:
+                pass
+        for _n, _s in legacy_cands:
+            _st = _est.get(_n, set())
+            if len(_st) == 1:
+                _e = next(iter(_st))
+                if _e == _s:
+                    legacy_bind[_n] = _s
+                else:
+                    stream_conflicts.append(f"{_n} (stream {_e} from committed rows, listed {_s})")
+            elif len(_st) > 1:
+                stream_conflicts.append(f"{_n} (committed rows name several streams: {', '.join(sorted(_st))})")
+            else:
+                legacy_unbound.append(_n)
+    if legacy_unbound and not stream_conflicts:
+        sys.exit("a completed archive has no saved stream in " + streams_path + " and its committed "
+                 "rows do not establish one: " + ", ".join(legacy_unbound[:20])
+                 + "; it is not bound to the listing's stream. Add a line \"NAME STREAM\" for each to "
+                 "that file (explicit migration) or use a fresh --state AND a fresh --out directory.")
     if stream_conflicts:
         sys.exit("a completed archive is listed under a different stream than the one "
                  "saved in " + streams_path + ": " + ", ".join(stream_conflicts[:20])
