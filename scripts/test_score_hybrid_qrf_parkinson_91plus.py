@@ -50,12 +50,12 @@ def main():
     check("centre 0 gives symmetric test", p[0]["in_ch"] is False and abs(p[0]["is_ch"] - (2 * half + 10 * (3.0 - half))) < 1e-9, str(p))
     p, d = M.hybrid_pairs([row()], want, {})
     check("missing centre listed", p == [] and "no stored QRF centre" in d[0], str(d))
-    # 1003a: a zero park60 (60 valid flat bars) is a value, scored with a zero-width band
+    # 1003b: a zero park60 (60 valid flat bars) is excluded with its own reason (same text as 1006d d-4)
     p, d = M.hybrid_pairs([row(park=0.0, real=0.5)], want, cen)
-    check("1003a: park60 0.0 is scored, not listed as under 60 bars", len(p) == 1 and d == []
-          and p[0]["half_park"] == 0.0 and p[0]["in_ch"] is True, str((p, d)))
-    p, d = M.hybrid_pairs([row(park=0.0, real=0.6)], want, cen)
-    check("1003a: a zero-width band misses a move off the centre", p[0]["in_ch"] is False)
+    check("1003b: park60 0.0 is excluded with its own reason, not scored", p == [] and len(d) == 1
+          and d[0].endswith("zero park60 sigma (60 valid bars, every high-low range zero)")
+          and "excluded row" in d[0], str((p, d)))
+    check("1003b: the zero-sigma reason does not say under 60 valid bars", "under 60" not in d[0], d[0])
     check("1003a: park60 None still says under 60 valid bars",
           "under 60 valid bars" in M.hybrid_pairs([row(park=None)], want, cen)[1][0])
     p, d = M.hybrid_pairs([row(park=None)], want, cen)

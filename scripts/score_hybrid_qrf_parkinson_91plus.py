@@ -11,8 +11,8 @@ Design choice (mine): the q50 centres are READ from docs/qrf_width_91plus/
 score_width_91_102.json arm (a) (the 181 output, per row, "centre"), not re-fitted.
 They are the walk-forward QRF predictions of 179/181 (fit on rows with maturity on
 or before each cutoff, seed 20261125, 100 trees), so the centre is identical to the
-181 arm (a). A row without a stored centre, or with no park60 sigma or v2_sigma,
-is listed and not scored.
+181 arm (a). A row without a stored centre, or with no park60 sigma, a zero park60 sigma (60 valid
+bars, every high-low range zero: its own reason) or no v2_sigma, is listed and not scored.
 Scored against frozen v2 (stored v2_sigma, centre 0) on the 179 row set. Refuses
 reps other than 5000, a seed other than 20261125, any cell outside 91-102.
 """
@@ -53,8 +53,11 @@ def hybrid_pairs(rows, want, centres):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
         sp = (r.get("sig") or {}).get("park60")
-        if sp is None:   # 1003a: only a missing sigma is excluded; 0.0 (60 valid bars, flat) is scored
+        if sp is None:   # a missing sigma: fewer than 60 valid bars
             dropped.append("excluded row %s: no park60 sigma (under 60 valid bars)" % tag)
+            continue
+        if not sp:       # 1003b (same rule and text as 1006d d-4): 60 valid bars, every high-low range zero
+            dropped.append("excluded row %s: zero park60 sigma (60 valid bars, every high-low range zero)" % tag)
             continue
         if centres.get(key) is None:
             dropped.append("excluded row %s: no stored QRF centre" % tag)
