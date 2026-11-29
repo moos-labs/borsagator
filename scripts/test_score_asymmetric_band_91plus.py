@@ -37,6 +37,44 @@ def sig(r):
     return math.sqrt(r * r / LN4)
 
 
+def test_1004a_bounds_and_repairs():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = {}
+    for root, cell in (("a", 91), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        caps[cell] = pth
+    seen = {}
+    note = M.S.R.RebuildNote("%s: realised window rebuilt to 21 sessions from price.csv" % caps[91])
+    removed = "%s: no usable pre-cutoff OHLC history" % caps[91]
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    buf = io.StringIO()
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [], {}
+    saved = (M.build, M.S.evaluate)
+    M.build = fake_build
+    try:
+        M.S.evaluate = fake_eval
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.build, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+
+
 def main():
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
@@ -106,6 +144,7 @@ def main():
     check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    test_1004a_bounds_and_repairs()
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

@@ -99,7 +99,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
     mom = build_mom(caps)
@@ -108,7 +108,8 @@ def main(argv=None):
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0
     c1, info = shifted_centres(rows, centres, sig, mom, LAMBDA)
     pairs, _ = HA.hybrid_pairs(rows, want, c1, sig)                    # A, lam 0.25
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, excl_gaps = S.split_gaps(gaps)   # 1004a: a rebuilt window is a repair, its rows are scored
+    ex = ["excluded: %s" % g for g in excl_gaps] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
@@ -123,6 +124,8 @@ def main(argv=None):
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("SHIFT per row (pp): M, shift, 186 centre, A centre")
     for p in pairs:
         key = (p["ticker"], p["as_of"], p["horizon"])
@@ -152,7 +155,7 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "results": res,
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs], "results": res,
                        "results_186": res0, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 

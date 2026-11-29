@@ -28,6 +28,49 @@ def row(h="day", real=0.0, t="AAA"):
             "v2_sigma": 0.02, "naive_half": 3.0}
 
 
+def test_1004a_bounds_and_repairs():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = {}
+    for root, cell in (("a", 91), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        caps[cell] = pth
+    seen = {}
+    note = M.S.R.RebuildNote("%s: realised window rebuilt to 21 sessions from price.csv" % caps[91])
+    removed = "%s: no usable pre-cutoff OHLC history" % caps[91]
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    buf = io.StringIO()
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [note, removed], {}
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None: {})
+    try:
+        M.S.evaluate = fake_eval
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+    check("1004a: a rebuilt window is a repair, not an exclusion", "repaired: " + str(note) in text
+          and "excluded: " + str(note) not in text, text[-600:])
+    check("1004a: a removed capture is still an exclusion and the count excludes the repair",
+          "excluded: " + removed in text and "exclusions=1" in text, text[-600:])
+    check("1004a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
+
+
 def main():
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
@@ -94,4 +137,5 @@ def main():
 
 
 if __name__ == "__main__":
+    test_1004a_bounds_and_repairs()
     sys.exit(main())
