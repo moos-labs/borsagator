@@ -79,7 +79,7 @@ def main():
     S = CONF.S
     for obj, name, val in ((S.RM, "load_decisions", lambda p: ([], [])),
                            (S.DC, "load_counts", lambda p: {}),
-                           (CONF.Q, "load_cpi", lambda p: {})):
+                           (CONF.Q, "load_cpi", lambda p, skipped=None: {})):
         stubs.append((obj, name, getattr(obj, name)))
         setattr(obj, name, val)
     try:
