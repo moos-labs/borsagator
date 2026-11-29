@@ -41,7 +41,7 @@ def boot_lower(vals, reps=D.REPS, seed=D.SEED):
 
 
 def load(data_dir, name, asof, egp):
-    s, counts = D.load_sessions(os.path.join(data_dir, name + ".csv"), holdout="9999-12-31")
+    s, counts = D.load_sessions(os.path.join(data_dir, name + ".csv"), holdout=asof)
     s = [x for x in s if x[0] < asof]
     if egp:
         s = [x for x in s if x[0] >= D.EGP_FLOAT_FIRST and x[0] not in D.EGP_EXCLUDED]

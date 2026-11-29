@@ -60,6 +60,45 @@ def run_dir(end="2026-03-31", flat_from=None, asof="2026-04-01", drop_sar=()):
     return H.run(d, asof, reps=200), d
 
 
+def test_990d():
+    # d-1: a jump-excluded PENDING cutoff still keeps its month out of the mature set
+    sess = series("2026-03-31")
+    sess = sess[:-1] + [(sess[-1][0], sess[-1][1] * 1.3)]      # a jump on the last session
+    rows_all, d_all = H.build_rows(sess, 5, True, False)
+    rows_dj, d_dj = H.build_rows(sess, 5, True, True)
+    check("990d d-1: the jump variant drops the pending last cutoff (fixture check)", d_dj >= 1 and len(rows_dj) < len(rows_all), str((d_all, d_dj)))
+    check("990d d-1: the dropped pending cutoff's month is recorded as pending", "2026-03" in rows_dj.pending and "2026-03" in rows_all.pending, str(rows_dj.pending))
+    mc_all, mc_dj = H.mature_clusters(rows_all), H.mature_clusters(rows_dj)
+    check("990d d-1: the jump variant has the same mature clusters as the unfiltered one on the intended grid (March not mature)",
+          mc_dj == mc_all and "2026-03" not in mc_dj and {"2026-01", "2026-02"} <= mc_dj, str((mc_all, mc_dj)))
+    check("990d d-1: the dropped cutoff stays out of the scored rows", all(r["cutoff"] != rows_all[-1]["cutoff"] for r in rows_dj))
+    check("990d d-1: a plain list (no metadata) behaves as before", H.mature_clusters([dict(r) for r in rows_all]) == mc_all)
+    # d-2: warm-up per cutoff, not per file
+    sh = [x for x in series("2026-04-30") if x[0] >= "2025-12-15"]
+    dates = [x[0] for x in sh]
+    i0 = next(k for k, x in enumerate(dates) if x >= "2026-01-01")
+    rows, dropped = H.build_rows(sh, 5, False, False)
+    first_ok = next(k for k in range(i0, len(dates), 5) if k >= 60)
+    check("990d d-2: the fixture first cutoff lacks warm-up and a later one has it", i0 < 60 <= first_ok < len(dates), str((i0, first_ok)))
+    check("990d d-2: cutoffs with a full warm-up are still scored, on the grid anchored at the first 2026 session",
+          rows and rows[0]["cutoff"] == dates[first_ok] and (first_ok - i0) % 5 == 0, str([r["cutoff"] for r in rows[:2]]))
+    wd = rows.warmup_dropped
+    check("990d d-2: every skipped cutoff is listed with its reason, in order, from the first cutoff",
+          [w["cutoff"] for w in wd] == [dates[k] for k in range(i0, first_ok, 5)] and all("SIGMA_WINDOW" in w["reason"] for w in wd), str(wd))
+    check("990d d-2: nothing before 2026-01-01 and no skipped cutoff in the rows", all(r["cutoff"] >= "2026-01-01" for r in rows) and not ({w["cutoff"] for w in wd} & {r["cutoff"] for r in rows}))
+    d = tempfile.mkdtemp()
+    for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED", "SAREGP_DERIVED", "AEDEGP_DERIVED"):
+        write(os.path.join(d, n + ".csv"), sh)
+    res = H.run(d, "2026-05-01", reps=50)
+    c0 = next(iter(res["cells"].values()))
+    info = next(iter(c0["horizons"].values()))
+    check("990d d-2: the run reports the skipped cutoffs under the horizon info", info["cutoffs_dropped_no_warmup"] == H.build_rows(sh, 1, False, False)[0].warmup_dropped and len(info["cutoffs_dropped_no_warmup"]) == 47, str(len(info["cutoffs_dropped_no_warmup"])))
+    # a file whose every cutoff lacks warm-up: empty rows, all listed (explained, not silent)
+    tiny = [x for x in series("2026-02-27") if x[0] >= "2025-12-29"]
+    rt, _ = H.build_rows(tiny, 5, False, False)
+    check("990d d-2: with no cutoff having warm-up the rows are empty and each cutoff is listed", len(rt) == 0 and len(rt.warmup_dropped) > 0, str(len(rt.warmup_dropped)))
+
+
 def test_all():
     check("zero-move interval score is 10 x |real|", H.zero_is(0.5) == 5.0 and H.zero_is(-0.25) == 2.5 and H.zero_is(0) == 0)
     # partial day dropped: a bar dated on/after asof is removed, an earlier one is kept
@@ -289,5 +328,6 @@ if __name__ == "__main__":
     test_all()
     test_review_990a()
     test_990b()
+    test_990d()
     print("test_score_fx_holdout: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

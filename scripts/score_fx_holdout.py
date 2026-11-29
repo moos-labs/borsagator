@@ -62,25 +62,47 @@ def load_all(path, asof):
     return s, counts
 
 
+class Rows(list):
+    """990d: the scored rows plus what the intended grid says about maturity and warm-up.
+    `pending` = calendar months holding an intended cutoff with no realised close yet, recorded
+    BEFORE jump exclusion (d-1); `warmup_dropped` = [{"cutoff", "reason"}] for cutoffs without a
+    full sigma window (d-2). Both are metadata; the list itself is only the scored rows."""
+    pending = frozenset()
+    warmup_dropped = ()
+
+
 def build_rows(sessions, h, egp, drop_jumps):
-    """(rows, intended, dropped_jump). Cutoffs: the first session dated >=
-    HOLDOUT_START, then every h sessions. A cutoff whose realised close (index
-    + h) does not exist yet is an INTENDED row that is not matured."""
+    """(rows, dropped_jump). Cutoffs: the first session dated >= HOLDOUT_START, then every h
+    sessions (the grid is anchored on that first cutoff, whatever the history before it). A
+    cutoff whose realised close (index + h) does not exist yet is an INTENDED row that is not
+    matured. 990d d-1: its month is recorded in rows.pending even when the jump filter drops the
+    cutoff, so maturity follows the intended grid for every variant. 990d d-2: warm-up is per
+    cutoff: a cutoff with fewer than SIGMA_WINDOW prior returns is listed in rows.warmup_dropped
+    with its reason and later cutoffs with a full window are still scored (design choice mine:
+    skip, not reject)."""
     if egp:
         sessions = [s for s in sessions if s[0] >= D.EGP_FLOAT_FIRST and s[0] not in D.EGP_EXCLUDED]
     dates = [s[0] for s in sessions]
     closes = [s[1] for s in sessions]
     flags = D.jump_flags(closes) if egp else [False] * len(closes)
     i0 = next((k for k, d in enumerate(dates) if d >= HOLDOUT_START), None)
-    rows, dropped = [], 0
-    if i0 is None or i0 < D.SIGMA_WINDOW:
+    rows, dropped = Rows(), 0
+    pend, warm = set(), []
+    rows.pending, rows.warmup_dropped = pend, warm
+    if i0 is None:
         return rows, dropped
     i = i0
     while i < len(closes):
+        matured = i + h < len(closes)
+        if not matured:
+            pend.add(dates[i][:7])
+        if i < D.SIGMA_WINDOW:
+            warm.append({"cutoff": dates[i], "reason": "only %d prior returns, SIGMA_WINDOW is %d" % (i, D.SIGMA_WINDOW)})
+            i += h
+            continue
         rets = [math.log(closes[j] / closes[j - 1]) for j in range(i - D.SIGMA_WINDOW + 1, i + 1)]
         mean = sum(rets) / len(rets)
         sigma = math.sqrt(sum((x - mean) ** 2 for x in rets) / (len(rets) - 1))
-        matured = i + h < len(closes)
         end = min(i + h, len(closes) - 1)
         if drop_jumps and any(flags[i - D.SIGMA_WINDOW + 1:end + 1]):
             dropped += 1
@@ -93,11 +115,13 @@ def build_rows(sessions, h, egp, drop_jumps):
 
 
 def mature_clusters(rows):
-    """Clusters whose every intended row has a realised close."""
+    """Clusters whose every intended row has a realised close. 990d d-1: a month in rows.pending
+    (an intended cutoff without a realised close, even one the jump filter dropped) is not mature."""
+    pend = getattr(rows, "pending", ())
     by = {}
     for r in rows:
         by.setdefault(r["cluster"], []).append(r["matured"])
-    return {k for k, v in by.items() if all(v)}
+    return {k for k, v in by.items() if all(v) and k not in pend}
 
 
 def fill(rows, hname):
@@ -249,7 +273,8 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         key = "%s/%s" % (hname, vname)
         info = {"rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
                 "rows_in_mature_clusters": len(scored), "clusters_total": len({r["cluster"] for r in rows}),
-                "clusters_mature": len(mature), "rows_dropped_for_jump_days": dropped}
+                "clusters_mature": len(mature), "rows_dropped_for_jump_days": dropped,
+                "cutoffs_dropped_no_warmup": list(getattr(rows, "warmup_dropped", ()))}
         if not scored:
             info["n"] = 0
             cell["horizons"][key] = info

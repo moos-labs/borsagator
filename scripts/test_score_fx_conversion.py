@@ -154,6 +154,24 @@ def test_990b():
         rc = C.main(["--data", d, "--asof", "2026-04-01", "--out-json", os.path.join(d, "o.json")])
     check("conversion refuses a non-finite close (rc 2) with file and date", rc == 2 and "EURUSD.csv" in buf.getvalue() and "2025-01-03" in buf.getvalue(), buf.getvalue())
 
+    # 990d d-3: a non-finite close dated AFTER --asof is dropped before parsing; one inside the window still refuses
+    d3 = tempfile.mkdtemp()
+    with open(os.path.join(d3, "EURUSD.csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose\n2026-03-30,,,1.1,,\n2026-03-31,,,1.2,,\n2026-04-02,,,1e309,,\n")
+    try:
+        got = C.load(d3, "EURUSD", "2026-04-01", False)
+        err = None
+    except Exception as e:   # noqa: BLE001
+        got, err = None, e
+    check("990d d-3: a non-finite close after asof does not stop a historical run", err is None and [x[0] for x in got] == ["2026-03-30", "2026-03-31"], repr(err))
+    with open(os.path.join(d3, "EURUSD.csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose\n2026-03-30,,,1.1,,\n2026-03-31,,,nan,,\n2026-04-02,,,1.3,,\n")
+    try:
+        C.load(d3, "EURUSD", "2026-04-01", False)
+        err2 = None
+    except Exception as e:   # noqa: BLE001
+        err2 = e
+    check("990d d-3: a non-finite close inside the window is still refused with file and date", err2 is not None and "2026-03-31" in str(err2), repr(err2))
     # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
     d = tempfile.mkdtemp()
     out = os.path.join(d, "o.json")
