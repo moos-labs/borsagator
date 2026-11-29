@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, sys
+import math, os, statistics, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decompose_v2_half as D
@@ -102,5 +102,54 @@ def main():
     for nm, e in (("-0.01 sigma_daily", ens(sigma_daily=-0.01)), ("-1e-300 sigma_daily", ens(sigma_daily=-1e-300))):
         c, why = D.classify(row(-1.0, 1.0), e)
         check("991e: %s reaches the non-positive line, not the no-sigma line" % nm, c is None and why == "non-positive sigma in sweep ensemble.json", str((c, why)))
+    # 991g g-1: the group median must not overflow, and the JSON must be strict
+    import io, json as _js, contextlib, tempfile
+    near = [D.classify(row(-1, 1), ens(sigma_daily=8e-311))[0] for _ in range(2)]
+    check("991g g-1: setup, both near-max ratios are finite (the row guard passes them)",
+          all(math.isfinite(r["ratio"]) and r["ratio"] > 1e308 for r in near), str([r["ratio"] for r in near]))
+    check("991g g-1: statistics.median on this pair is infinite (the defect being pinned)",
+          math.isinf(statistics.median([r["ratio"] for r in near])))
+    sg = D.summarise(near)["none|sigma_daily|absent"]
+    check("991g g-1: two near-max rows give a finite ratio_median equal to the ratio",
+          math.isfinite(sg["ratio_median"]) and sg["ratio_median"] == near[0]["ratio"], str(sg))
+    check("991g g-1: the summary serialises strictly (no Infinity or NaN)", bool(_js.dumps(D.summarise(near), allow_nan=False)))
+    check("991g g-1: median unchanged for ordinary data: odd count middle value, even count mean of the middle pair",
+          D._median([3.0, 1.0, 2.0]) == 2.0 and D._median([4.0, 1.0, 2.0, 3.0]) == 2.5 and D._median([5.0]) == 5.0
+          and D._median([1.0, 2.0]) == 1.5 and D._median([-3.0, 3.0]) == 0.0)
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "sw"))
+    _js.dump(ens(sigma_daily=8e-311), open(os.path.join(d, "sw", "ensemble.json"), "w"))
+    _js.dump({"forecasts_detail": [dict(row(-1, 1), horizon="day", status="matured", sweep="sw", ticker="T%d" % i) for i in range(2)]},
+             open(os.path.join(d, "ledger.json"), "w"))
+    out = os.path.join(d, "o.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out])
+    def no_const(c):
+        raise ValueError(c)
+    txt = open(out).read()
+    try:
+        data = _js.loads(txt, parse_constant=no_const)
+    except ValueError as e:
+        data = None
+    check("991g g-1: main writes strict JSON (Infinity/NaN literals absent) with a finite median",
+          rc == 0 and data is not None and "Infinity" not in txt and "NaN" not in txt
+          and math.isfinite(data["groups"]["none|sigma_daily|absent"]["ratio_median"]), txt[:300])
+    # a non-finite value reaching the writer refuses the whole file instead of writing Infinity
+    o2 = D.classify
+    def bad(r, e):
+        c, w = o2(r, e)
+        c["ratio"] = float("inf")
+        return c, w
+    D.classify = bad
+    out2 = os.path.join(d, "o2.json")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out2])
+        raised = False
+    except (ValueError, OverflowError):
+        raised = True
+    finally:
+        D.classify = o2
+    check("991g g-1: an infinite value at the writer raises and no file is left behind", raised and not os.path.exists(out2))
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())

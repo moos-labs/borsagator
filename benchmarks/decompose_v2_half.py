@@ -18,7 +18,6 @@ import argparse
 import json
 import math
 import os
-import statistics
 import sys
 
 sys.dont_write_bytecode = True
@@ -75,6 +74,17 @@ def classify(row, ens):
             and abs(centre - ex) <= 0.011}, None
 
 
+def _median(q):
+    """Median that cannot overflow (991g g-1): statistics.median adds the middle pair before halving, so two
+    finite ratios near DBL_MAX give inf. The middle pair is averaged as a/2 + b/2 instead. Input is finite
+    (classify excludes non-finite rows), so the result is finite."""
+    v = sorted(q)
+    n = len(v)
+    if n % 2:
+        return v[n // 2]
+    return v[n // 2 - 1] / 2.0 + v[n // 2] / 2.0
+
+
 def summarise(rs):
     out = {}
     for key in sorted({(r["era"], r["sigma_key"], r["band_cal"]) for r in rs}):
@@ -82,7 +92,7 @@ def summarise(rs):
         q = [r["ratio"] for r in g]
         out["|".join(key)] = {
             "rows": len(g), "ratio_min": min(q),
-            "ratio_median": statistics.median(q), "ratio_max": max(q),
+            "ratio_median": _median(q), "ratio_max": max(q),
             "centre_zero": sum(1 for r in g if abs(r["centre"]) < 1e-9),
             "centre_is_expected_move": sum(1 for r in g
                                            if r["centre_is_expected_move"]),
@@ -125,8 +135,11 @@ def main(argv=None):
                  v["ratio_max"], v["centre_zero"], v["centre_is_expected_move"],
                  v["levels"]))
     if a.json:
-        json.dump({"groups": summ, "rows": rs, "excluded": excl},
-                  open(a.json, "w", encoding="utf-8"), indent=1)
+        # 991g g-1: strict JSON. A non-finite value reaching the writer raises instead of emitting Infinity/NaN,
+        # and the file is written only after the whole payload serialised (no half-written file).
+        payload = json.dumps({"groups": summ, "rows": rs, "excluded": excl}, indent=1, allow_nan=False)
+        with open(a.json, "w", encoding="utf-8") as fh:
+            fh.write(payload)
     return 0
 
 
