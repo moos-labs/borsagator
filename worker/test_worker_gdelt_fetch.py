@@ -4919,6 +4919,48 @@ def test_959ai_worker_findings():
           okm is False and (wm / "gdelt-state").exists() and (wm / "gdelt-out").exists(), str(okm))
 
 
+def test_959ak_job_runs_skip_history_scan():
+    _fixtures_env()
+    _ensure_remote()
+    arch = worker.ROOT / "archive-push"
+    r1 = _make_archive_run("2026-11-26", "100000", "x", "ak10-one", "A\n")
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    o_go, seen = worker._git_out, []
+    def spy(a, *args):
+        seen.append(args[0])
+        return o_go(a, *args)
+    worker._git_out = spy
+    try:
+        runs0 = worker._gdelt_job_runs(arch, "ak10-none")
+        n0 = seen.count("log")
+        runs1 = worker._gdelt_job_runs(arch, "ak10-one")
+        n1 = seen.count("log")
+    finally:
+        worker._git_out = o_go
+    check("959ak-10: no run and one run read no history", runs0 == [] and runs1 == [_rel(r1)] and n0 == 0 and n1 == 0, str((runs0, runs1, n0, n1)))
+    _make_archive_run("2026-11-27", "100000", "x", "ak10-one", "A\nB\n")
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    seen.clear(); worker._git_out = spy
+    try:
+        runs2 = worker._gdelt_job_runs(arch, "ak10-one")
+    finally:
+        worker._git_out = o_go
+    check("959ak-10: two runs still read the publication order", len(runs2) == 2 and seen.count("log") == 1, str((runs2, seen)))
+    def log_fail(a, *args):
+        if args[0] == "log":
+            raise RuntimeError("log failed")
+        return o_go(a, *args)
+    worker._git_out = log_fail
+    try:
+        try:
+            worker._gdelt_job_runs(arch, "ak10-one"); raised = False
+        except RuntimeError:
+            raised = True
+    finally:
+        worker._git_out = o_go
+    check("959ak-10: with two runs a failed history read still propagates", raised)
+
+
 def test_959ah_worker_findings():
     _fixtures_env()
     _ensure_remote()
@@ -5155,6 +5197,7 @@ def main():
     test_959ag_staged_rows_need_completion_markers()
     test_959ah_worker_findings()
     test_959ai_worker_findings()
+    test_959ak_job_runs_skip_history_scan()
     print("\n%d passed" % PASSED)
     return 0
 

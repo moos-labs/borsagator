@@ -4609,7 +4609,12 @@ def _gdelt_job_runs(arch, src_id):
     # midnight date dir would misorder. Runs the log does not show fall
     # back to name order, before the logged ones.
     order = {}
-    try:
+    # 959ak (959-10): with fewer than two runs there is no order to establish,
+    # so the history scan (git log over all of worker-runs) is skipped.
+    if len(runs) >= 2:
+        # A failed history read with several candidates must not fall back to
+        # clock-derived names (it could pick an older run) (959t F9): it
+        # propagates so the caller reports archive-check-failed.
         log = _git_out(arch, "log", "--topo-order", "--reverse", "--format=",
                        "--name-only", "--diff-filter=A", GDELT_RESTORE_REF,
                        "--", "worker-runs")
@@ -4617,13 +4622,6 @@ def _gdelt_job_runs(arch, src_id):
             parts = line.split("/")
             if len(parts) >= 3 and parts[0] == "worker-runs":
                 order.setdefault("/".join(parts[:3]), len(order))
-    except Exception:
-        # 959t F9: with several candidates a failed history read must not
-        # fall back to clock-derived names (it could pick an older run);
-        # propagate so the caller reports archive-check-failed.
-        if len(runs) > 1:
-            raise
-        order = {}
     runs.sort(key=lambda p: (p in order, order.get(p, 0),
                              p.split("/")[-2], p.split("/")[-1]))
     return runs
