@@ -79,6 +79,9 @@ def parse_date(s):
     try:
         d, m, rest = s.strip().split("-", 2)
         y, hm = rest.split(" ")
+        if len(y) != 4:
+            # 981t t-1: the year has exactly four digits ("202" is not 0202).
+            raise ValueError("year is not four digits")
         hh, mm = hm.split(":")
         return dt.datetime(int(y), MON[m], int(d), int(hh), int(mm))
     except (ValueError, KeyError, AttributeError, OverflowError):
@@ -774,7 +777,9 @@ def table_path_conflict(out_dir, syms, table):
     _state or a .jsonl directly in --out), else None. Paths are resolved."""
     rt = os.path.realpath(table)
     ro = os.path.realpath(out_dir)
-    rs = os.path.join(ro, "_state")
+    # 981t t-2: a symlinked _state directory is resolved too, so the protected
+    # path is where the harvest files really live.
+    rs = os.path.realpath(os.path.join(ro, "_state"))
     if os.path.dirname(rt) == rs or rt == rs:
         return "inside the harvest state directory %s" % rs
     if os.path.dirname(rt) == ro and rt.endswith(".jsonl"):
@@ -937,6 +942,8 @@ def main(argv=None):
                   "are kept; a plain rerun skips this ticker, so the refresh "
                   "needs another --force" % (sym, a.since))
 
+    skipped = []                   # 981t t-3: tickers a plain run skipped
+
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force:
@@ -959,6 +966,7 @@ def main(argv=None):
                 failed[sym] = "state read: %s" % e
                 continue
             if skip:
+                skipped.append(sym)
                 continue
         try:
             fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
@@ -1034,6 +1042,21 @@ def main(argv=None):
              % (sym, st["cid"], st["rows"], st["total_elements"],
                 st["pages_read"], st["stopped"], st["order_ok"],
                 st["undated"], yc))
+    # 981t t-3: a ticker skipped on a matching state may have been republished
+    # by another run for a different cutoff before the table write: its row
+    # would be reason-only, so it is not complete for this --since.
+    for sym in skipped:
+        try:
+            with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
+                _cur = json.load(_f)
+            _ok = isinstance(_cur, dict) and _cur.get("since") == a.since
+        except (OSError, ValueError):
+            _ok = False
+        if not _ok:
+            print("  %s: skipped, but the stored state no longer matches --since %s "
+                  "(republished by another run)" % (sym, a.since))
+            incomplete.append(sym)
+            failed[sym] = "state changed after skip"
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         write_table(a.out, syms, a.table, failed, a.since)

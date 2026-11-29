@@ -2132,6 +2132,46 @@ def test_981s_findings():
     check("981s s-8: the Unicode fixture writes UTF-8", 'open(sp, "w", encoding="utf-8").write(json.dumps(st, ensure_ascii=False))' in src)
 
 
+def test_981t_findings():
+    import contextlib, io, unittest.mock as um
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+    # t-1: the year has exactly four digits
+    check("981t t-1: a three-digit year is undated", H.parse_date("10-Jun-202 09:00") is None)
+    check("981t t-1: a zero-padded five-digit year is undated", H.parse_date("10-Jun-02023 09:00") is None)
+    check("981t t-1: a four-digit year stays valid", H.parse_date("10-Jun-2023 09:00") == dt.datetime(2023, 6, 10, 9, 0))
+    # t-2: a symlinked _state directory is protected at its real location
+    base = tempfile.mkdtemp()
+    out = os.path.join(base, "out"); real = os.path.join(base, "real_state")
+    os.makedirs(out); os.makedirs(real)
+    os.symlink(real, os.path.join(out, "_state"))
+    r = H.table_path_conflict(out, ["POUL"], os.path.join(real, "report.tsv"))
+    check("981t t-2: a report inside the real directory behind a symlinked _state is refused", r is not None, str(r))
+    check("981t t-2: a separate report path stays valid", H.table_path_conflict(out, ["POUL"], os.path.join(base, "rep.tsv")) is None)
+    # t-3: a skipped ticker republished for another cutoff after the skip decision
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": row("1")}, meta, since, None, 1)
+    real_lock = H.read_lock
+    @contextlib.contextmanager
+    def lock_then_republish(out_dir, sym):
+        with real_lock(out_dir, sym):
+            yield
+        # the shared lock is released: another run republishes for another cutoff
+        H.store(d, sym, {"2": row("2")}, meta, dt.datetime(2023, 1, 1), None, 2)
+    with um.patch.object(H, "read_lock", lock_then_republish):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    check("981t t-3: a skip republished with another cutoff gives exit 3",
+          rc == 3 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": row("1")}, meta, since, None, 1)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    check("981t t-3: an untouched skip stays complete (exit 0)", rc == 0, str(rc))
+
+
 def main():
     _guard(test_parse_and_text)
     _guard(test_harvest)
@@ -2157,6 +2197,7 @@ def main():
     _guard(test_981q_findings)
     _guard(test_981r_findings)
     _guard(test_981s_findings)
+    _guard(test_981t_findings)
     left = [d for d in _MADE if os.path.exists(d)]
     check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
