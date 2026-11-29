@@ -84,6 +84,16 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
+def _is_incomplete_capture(dp, fn):
+    """995o 1: a capture-shaped directory (dated cutoff parent, outside .tmp-/.old-) that holds
+    manifest.json and digest/ensemble.json but no realised.json: an interrupted capture."""
+    if ".tmp-" in dp or ".old-" in dp:
+        return False
+    return ("manifest.json" in fn and "realised.json" not in fn
+            and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))
+            and bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp)))))
+
+
 def select_captures(roots, min_cell, max_cell=None, holdout_after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
@@ -93,11 +103,14 @@ def select_captures(roots, min_cell, max_cell=None, holdout_after=None):
     with its reason, and an in-range capture that loses the dedup to a later in-range rerun is
     listed as superseded. (Design choice, mine: kept local rather than editing the shared
     A.find_captures, whose main version already takes min_cell and max_cell.)"""
-    kept, excl, found = {}, [], []
+    kept, excl, found, incomplete = {}, [], [], set()
     for root in roots:
         for dp, _dn, fn in os.walk(root):
             if _is_capture(dp, fn):
                 found.append(dp)
+            elif _is_incomplete_capture(dp, fn):
+                found.append(dp)
+                incomplete.add(dp)
     for dp in sorted(set(found)):
         n = A.cell_number(dp)
         cutoff = os.path.basename(os.path.dirname(dp))
@@ -110,6 +123,10 @@ def select_captures(roots, min_cell, max_cell=None, holdout_after=None):
             excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
         elif max_cell is not None and n > max_cell:
             excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
+        elif dp in incomplete:
+            # 995o 1: in scope (cell and date filters passed) but not scorable: listed, never kept, and
+            # never entering the dedup (it can neither displace nor supersede a complete capture)
+            excl.append((dp, "missing realised.json"))
         else:
             key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
             if key in kept:      # sorted ascending: the later path wins
@@ -200,21 +217,31 @@ def select_ledger_sweeps(roots):
     return [(k[0], k[1], kept[k]) for k in sorted(kept)], excl
 
 
-def stage_ledger(sweeps, tmp):
+def stage_ledger(sweeps, tmp, failures=None):
     """Copy each kept sweep into the numbered-capture-free layout <tmp>/<date>/<TICKER>/ that
-    the shared scorer reads (root ensemble.json becomes digest/ensemble.json)."""
+    the shared scorer reads (root ensemble.json becomes digest/ensemble.json).
+    995o 2: a staging failure on one sweep (an unreadable file, a directory where a file should be)
+    removes that sweep's partial staged directory and records (sweep path, reason) in `failures`
+    when given; the remaining sweeps are still staged."""
     out = []
     for date, tk, sp in sweeps:
         dst = os.path.join(tmp, date, tk)
-        os.makedirs(os.path.join(dst, "digest"))
-        for n in LEDGER_NEEDS:
-            shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
-        shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
-        for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
-            src = os.path.join(sp, *rel)
-            if os.path.exists(src):
-                os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
-                shutil.copy(src, os.path.join(dst, *rel))
+        try:
+            os.makedirs(os.path.join(dst, "digest"))
+            for n in LEDGER_NEEDS:
+                shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
+            shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
+            for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
+                src = os.path.join(sp, *rel)
+                if os.path.exists(src):
+                    os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
+                    shutil.copy(src, os.path.join(dst, *rel))
+        except OSError as e:
+            shutil.rmtree(dst, ignore_errors=True)
+            if failures is None:
+                raise
+            failures.append((sp, "staging failed: %s" % type(e).__name__))
+            continue
         out.append(dst)
     return out
 
@@ -339,7 +366,9 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
         sweeps, excl = select_ledger_sweeps(captures)
         tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
         try:
-            kept = stage_ledger(sweeps, tmp)
+            stage_fail = []
+            kept = stage_ledger(sweeps, tmp, stage_fail)
+            excl = excl + stage_fail   # 995o 2: listed with the other excluded sweeps
             allc = len(kept) + len(excl)
             rows, gaps = R.build_rows(kept, kept, dropped=dropped)
         finally:

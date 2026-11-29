@@ -497,13 +497,102 @@ def test_995m_f1_inverted_bound_is_for_cell_scoring_only():
     check("995m F1: the refusal text is kept", "above --max-cell" in buf.getvalue(), buf.getvalue())
 
 
+def test_995o_incomplete_captures_and_staging_failures():
+    import json
+    import stat
+    # 1: manifest + digest/ensemble.json, no realised.json: listed with the reason, filters and dedup kept
+    d = tempfile.mkdtemp()
+    def cap(name, cutoff, tk, files=("manifest.json", "realised.json")):
+        p = os.path.join(d, name, cutoff, tk)
+        os.makedirs(os.path.join(p, "digest"))
+        for f in files:
+            open(os.path.join(p, f), "w").write("{}")
+        open(os.path.join(p, "digest", "ensemble.json"), "w").write("{}")
+        return p
+    inc = cap("x-cell91", "2026-01-05", "AAA", files=("manifest.json",))
+    good = cap("x-cell91", "2026-01-05", "BBB")
+    inc_hi = cap("x-cell95", "2026-01-06", "CCC", files=("manifest.json",))       # above max-cell 92
+    inc_lo = cap("x-cell70", "2026-01-07", "DDD", files=("manifest.json",))       # below min-cell 91
+    inc_un = cap("x-nocell", "2026-01-08", "EEE", files=("manifest.json",))       # unnumbered
+    inc_old = cap("x-cell91", "2023-06-01", "FFF", files=("manifest.json",))      # not after the holdout bound
+    inc_tmp = os.path.join(d, ".tmp-x-cell91", "2026-01-09", "GGG")
+    os.makedirs(os.path.join(inc_tmp, "digest")); open(os.path.join(inc_tmp, "manifest.json"), "w").write("{}"); open(os.path.join(inc_tmp, "digest", "ensemble.json"), "w").write("{}")
+    nodate = os.path.join(d, "x-cell91", "notadate", "HHH")
+    os.makedirs(os.path.join(nodate, "digest")); open(os.path.join(nodate, "manifest.json"), "w").write("{}"); open(os.path.join(nodate, "digest", "ensemble.json"), "w").write("{}")
+    kept, excl = E.select_captures([d], 91, 92, E.HOLDOUT_AFTER)
+    why = dict(excl)
+    check("995o 1: the incomplete in-scope capture is listed as missing realised.json and not kept",
+          why.get(inc) == "missing realised.json" and inc not in kept and good in kept, str((kept, excl)))
+    check("995o 1: cell and date filters still apply first (reasons unchanged for out-of-range, unnumbered, pre-bound)",
+          "above max-cell" in why[inc_hi] and "below min-cell" in why[inc_lo] and why[inc_un] == "unnumbered capture"
+          and "holdout bound" in why[inc_old], str(why))
+    check("995o 1: a .tmp- path and a non-dated parent are not capture-shaped and stay unlisted", inc_tmp not in why and nodate not in why, str(why))
+    # dedup: an incomplete later rerun neither displaces nor supersedes the complete capture
+    rr = cap("z-cell91", "2026-01-05", "BBB", files=("manifest.json",))
+    kept2, excl2 = E.select_captures([d], 91, 92, E.HOLDOUT_AFTER)
+    check("995o 1: an incomplete later rerun does not displace the complete capture, and is listed",
+          good in kept2 and dict(excl2).get(rr) == "missing realised.json" and not any("superseded" in w for _, w in excl2), str((kept2, excl2)))
+    # 2: per-sweep staging failure
+    d2 = tempfile.mkdtemp()
+    s1 = _mk_sweep(d2, "2026-11-21", "r1", "AAA.CA", cutoff="2026-11-21")
+    s2 = _mk_sweep(d2, "2026-11-22", "r2", "BBB.CA", cutoff="2026-11-22")
+    s3 = _mk_sweep(d2, "2026-11-23", "r3", "CCC.CA", cutoff="2026-11-23")
+    os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))   # a directory where a file belongs
+    sweeps, ex0 = E.select_ledger_sweeps([d2])
+    check("995o 2: discovery still accepts the sweep whose realised.json is a directory", len(sweeps) == 3 and ex0 == [], str((sweeps, ex0)))
+    tmp = tempfile.mkdtemp()
+    fails = []
+    staged = E.stage_ledger(sweeps, tmp, fails)
+    check("995o 2: the bad sweep is recorded with its path and a reason, the others are staged",
+          len(staged) == 2 and len(fails) == 1 and fails[0][0] == s2 and fails[0][1].startswith("staging failed:"), str((staged, fails)))
+    check("995o 2: the partial staged directory of the failed sweep is removed", not os.path.exists(os.path.join(tmp, "2026-11-22", "BBB.CA")), str(os.listdir(tmp)))
+    raised = False
+    try:
+        E.stage_ledger(sweeps, tempfile.mkdtemp())
+    except OSError:
+        raised = True
+    check("995o 2: without a failures list the error still propagates (existing contract)", raised)
+    # an unreadable file (copy raises PermissionError) is handled the same way
+    os.rmdir(os.path.join(s2, "realised.json")); open(os.path.join(s2, "realised.json"), "w").write("{}")
+    real_copy = E.shutil.copy
+    def flaky(src, dst, *a, **k):
+        if os.sep + "r1" + os.sep in src and src.endswith("realised.json"):
+            raise PermissionError("denied")
+        return real_copy(src, dst, *a, **k)
+    E.shutil.copy = flaky
+    try:
+        fails2 = []
+        staged2 = E.stage_ledger(sweeps, tempfile.mkdtemp(), fails2)
+    finally:
+        E.shutil.copy = real_copy
+    check("995o 2: an unreadable realised.json (PermissionError) is recorded and the rest staged",
+          len(staged2) == 2 and len(fails2) == 1 and fails2[0][0] == s1 and "PermissionError" in fails2[0][1], str(fails2))
+    # run(): the failed sweep is listed among the excluded captures, counted, and run does not raise
+    os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))
+    saved = E.R.build_rows
+    E.R.build_rows = lambda caps, caps2, dropped=None: ([], [])
+    try:
+        c, excluded, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
+    finally:
+        E.R.build_rows = saved
+    check("995o 2: run reports the staging failure as an excluded capture with the reason and counts it",
+          (s2, "staging failed: IsADirectoryError") in info["excluded"] and info["found"] == 3 and info["kept"] == 2, str(info))
+    check("995o 2: the staged temp directory is gone after run", not any(n.startswith("ledger-sweeps-") and os.path.exists(os.path.join(tempfile.gettempdir(), n, "2026-11-22")) for n in os.listdir(tempfile.gettempdir())))
+    # 3: the corrected provenance wording is in the prereg
+    pr = open(os.path.join(ROOT, "docs", "ewma94_day_challenger_prereg.md"), encoding="utf-8").read()
+    check("995o 3: the prereg states both sigma sources and that the histories may differ",
+          "A._sigma60" in pr and "sigma60_daily" in pr and "R.read_ohlc" in pr and "may therefore differ" in pr, "")
+    check("995o 3: the false common-source claims are gone",
+          "same OHLC history source as the scorers use for the v2 sigma" not in pr and "same OHLC source as v2's sigma" not in pr)
+
+
 def main():
     for t in (test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
               test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995k_manifest_cutoff_identity, test_995k_dropped_rows_accounted,
-              test_995l_l1_fit_and_score_report_dropped_rows):
+              test_995l_l1_fit_and_score_report_dropped_rows, test_995o_incomplete_captures_and_staging_failures):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

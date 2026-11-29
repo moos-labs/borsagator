@@ -7,7 +7,7 @@ Source: the long-history screen of benchmarks/screen_band_models.py on ohlcv/yah
 
 ## Challenger (fixed, nothing fitted)
 - Day horizon only (1 session). Week and month are not part of this challenger.
-- Sigma: R.sigmas(...)["ewma94"] from benchmarks/replay_band_candidates.py as it stands (function _ewma): daily log returns of the closes up to and including the base date, lambda 0.94, variance seeded with the mean of the first 20 squared returns, then the recursion over all later returns; None below 25 returns. The same function and the same OHLC history source as the scorers use for the v2 sigma (the capture's indicator CSV via R.read_ohlc). Lambda is not tuned.
+- Sigma: R.sigmas(...)["ewma94"] from benchmarks/replay_band_candidates.py as it stands (function _ewma): daily log returns of the closes up to and including the base date, lambda 0.94, variance seeded with the mean of the first 20 squared returns, then the recursion over all later returns; None below 25 returns. Source of the two sigmas (corrected, 995o): the challenger's ewma94 comes from R.read_ohlc on the capture's indicator CSV (pandas-ta, else talib). The frozen v2 sigma does not come from that history: R.build_rows takes v2_sigma from the stored ensemble sigma60_daily or sigma_daily through A._sigma60, and the ensemble producer can select a different collected CSV. The two histories may therefore differ; the v2 comparison column is the frozen stored v2 band, unchanged. Lambda is not tuned.
 - Band: centre 0, half = 1.15 x sigma_ewma94 x sqrt(1) x 100 percent, with the frozen v2 day k = 1.15 (ens_mod.V2_BAND_K["day"]).
 - RISK_MULT: my choice, not in the dispatch. The screen used no RISK_MULT (v2 and the challenger were both unscaled). For 91+ and the ledger the challenger band is multiplied by the same RISK_MULT as the v2 band on that row, so only the sigma differs from v2. Flagged for Moos to confirm or reverse before the first scoring.
 - Comparison column: frozen v2 on the same rows. Naive band as in the existing scorers (benchmarks/replay_band_candidates.py row_is / naive_half).
@@ -27,4 +27,4 @@ Bootstrap: 5000 reps, seed 20261125, resampling cutoff dates. Fewer than 10 clus
 The scorer prints captures, rows, cutoff clusters and tickers per source before any statistic, lists every excluded row with its reason, and uses no verdict word in its output. No scoring is part of this PR.
 
 ## Choices that are mine
-RISK_MULT applied as above; ewma history taken from the same OHLC source as v2's sigma; day horizon only; per-source separate readings.
+RISK_MULT applied as above; ewma94 from the capture indicator CSV via R.read_ohlc, v2 sigma from the stored ensemble sigma60_daily/sigma_daily (the two histories may differ); day horizon only; per-source separate readings.
