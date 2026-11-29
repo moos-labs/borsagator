@@ -85,7 +85,7 @@ def fnum(v):
 
 
 def ensemble_base_date(ens):
-    """1005n n-2: the ISO date (first 10 chars) of ens["base_date"], or None when the
+    """1005n n-2: the canonical ISO date (YYYY-MM-DD, parsed from the first 10 chars) of ens["base_date"], or None when the
     ensemble is not an object, the field is missing, empty, not text or not an ISO date.
     Callers reject such a capture: reading OHLC with no usable base_date would keep every
     bar, including bars after the as-of date."""
@@ -94,12 +94,12 @@ def ensemble_base_date(ens):
     v = ens.get("base_date")
     if not isinstance(v, str):
         return None
-    d = v.strip()[:10]
     try:
-        datetime.date.fromisoformat(d)
+        # 1005o o-1: return the PARSED date in canonical YYYY-MM-DD. A compact "20250815" parses
+        # (Python 3.11+) but as raw text sorts after every ISO date, which would keep post-cutoff bars.
+        return datetime.date.fromisoformat(v.strip()[:10]).isoformat()
     except ValueError:
         return None
-    return d
 
 
 def load_json(path):

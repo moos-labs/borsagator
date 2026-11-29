@@ -206,8 +206,44 @@ def test_1005n_base_date_validation():
         R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised = saved
 
 
+def test_1005o_compact_base_date_is_canonical():
+    """1005o o-1: ensemble_base_date returns the parsed date in canonical YYYY-MM-DD. A compact
+    "20250815" (accepted by date.fromisoformat on Python 3.11+, rejected before) must yield
+    "2025-08-15", so the OHLC read cut excludes post-cutoff bars such as 2025-08-18."""
+    import datetime
+    import tempfile
+    f = R.bs.ensemble_base_date
+    check("o-1: canonical inputs unchanged", f({"base_date": "2025-08-15"}) == "2025-08-15"
+          and f({"base_date": "2025-08-15T10:00:00"}) == "2025-08-15" and f({"base_date": " 2025-08-15 "}) == "2025-08-15")
+    try:
+        datetime.date.fromisoformat("20250815")
+        compact_ok = True
+    except ValueError:
+        compact_ok = False
+    got = f({"base_date": "20250815"})
+    # the premise differs by interpreter: 3.11+ parses the compact form, older ones refuse it
+    check("o-1: a compact base_date is the canonical cutoff (or refused where the interpreter cannot parse it)",
+          got == "2025-08-15" if compact_ok else got is None, str((got, compact_ok, sys.version_info[:2])))
+    check("o-1: a compact date with a time suffix is canonical too (or refused)",
+          f({"base_date": "20250815T10:00:00"}) in ("2025-08-15", None))
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "cap")
+    os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+    with open(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), "w") as fh:
+        fh.write("Date,Open,High,Low,Close\n")
+        for dt in ("2025-08-14", "2025-08-15", "2025-08-18", "2025-08-19"):
+            fh.write("%s,10,11,9,10\n" % dt)
+    cut = f({"base_date": "20250815" if compact_ok else "2025-08-15"})
+    bars = R.read_ohlc(cap, cut)
+    check("o-1: the cut taken from the ensemble keeps 2 bars (<= 2025-08-15) and drops 2025-08-18 and later", len(bars) == 2, str((cut, len(bars))))
+    # the old behaviour (raw prefix) would have kept every bar
+    check("o-1 premise: the raw compact prefix as the cut keeps all 4 bars, so the canonical form is what matters",
+          len(R.read_ohlc(cap, "20250815")) == 4)
+
+
 if __name__ == "__main__":
     test_1005n_base_date_validation()
+    test_1005o_compact_base_date_is_canonical()
     test_estimators()
     test_fit_k()
     test_keep_rule()
