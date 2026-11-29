@@ -3369,6 +3369,107 @@ def test_981ae_ae2_generation_lock_without_fcntl():
         H.fcntl, H.LOCK_WAIT_S = old_f, old_w
 
 
+def test_981ae_ae3_recursion_markers():
+    deep = "[" * 200000 + "]" * 200000
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "DPX", "cid": 62, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    rows = {"1": H.to_row(item(1, "01-Jan-2023 09:00"))}
+    d = tempfile.mkdtemp()
+    H.store(d, "DPX", rows, meta, since, H.BASE)
+    sp = os.path.join(d, "_state", "DPX.json")
+    with open(sp, "w") as f:
+        f.write(deep)
+    ns = type("A", (), {})(); ns.since, ns.base, ns.out = "2022-01-01", H.BASE, d
+    try:
+        sk = H._skip_decision(ns, "DPX", sp)
+    except RecursionError:
+        sk = "RecursionError"
+    check("981ae ae-3: _skip_decision treats a too-deep marker as not skippable", sk is False, str(sk))
+    try:
+        om = H._old_marker(d, "DPX", "2022-01-01", H.BASE)
+    except RecursionError:
+        om = "RecursionError"
+    check("981ae ae-3: _old_marker treats a too-deep marker as absent", om is False, str(om))
+    try:
+        cr = H.count_row(d, "DPX")
+        cr_ok = "state unreadable" in str(cr.get("stop_reason"))
+    except RecursionError:
+        cr_ok = False
+    check("981ae ae-3: count_row gives a reason-only row for a too-deep marker", cr_ok)
+    try:
+        H.store(d, "DPX", rows, meta, since, H.BASE)
+        st_res = "stored"
+    except RecursionError:
+        st_res = "RecursionError"
+    except Exception as e:
+        st_res = "other:" + type(e).__name__
+    check("981ae ae-3: store with a too-deep marker does not raise RecursionError", st_res != "RecursionError", st_res)
+    # the same for the source record
+    d2 = tempfile.mkdtemp()
+    H.store(d2, "DPX", rows, meta, since, H.BASE)
+    with open(os.path.join(d2, "_state", "DPX.source.json"), "w") as f:
+        f.write(deep)
+    try:
+        H.store(d2, "DPX", rows, meta, since, H.BASE)
+        st2 = "ok"
+    except RecursionError:
+        st2 = "RecursionError"
+    except Exception as e:
+        st2 = "other"
+    check("981ae ae-3: store with a too-deep source record does not raise RecursionError", st2 != "RecursionError", st2)
+
+
+def test_981ae_ae3_skip_paths():
+    import contextlib, io
+    deep = "[" * 200000 + "]" * 200000
+    pages = [[item(3, "03-Jan-2023 09:00")]]
+    def fake(pgs):
+        it = iter(pgs)
+        return lambda url, *a, **k: {"content": next(it, []), "last": True, "totalElements": 1} if False else None
+    d = tempfile.mkdtemp()
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    H.store(d, "POUL", {"3": H.to_row(item(3, "03-Jan-2023 09:00"))}, meta, since, H.BASE)
+    sp = os.path.join(d, "_state", "POUL.json")
+    ns = type("A", (), {})(); ns.since, ns.base, ns.out = "2022-01-01", H.BASE, d
+    check("981ae ae-3: control, the stored state skips", H._skip_decision(ns, "POUL", sp) is True)
+    real_load, n = H.json.load, [0]
+    def load(f, *a, **k):
+        r = real_load(f, *a, **k)
+        n[0] += 1
+        if n[0] == 1:
+            with open(sp, "w") as g:
+                g.write(deep)
+        return r
+    H.json.load = load
+    try:
+        try:
+            sk = H._skip_decision(ns, "POUL", sp)
+        except RecursionError:
+            sk = "RecursionError"
+    finally:
+        H.json.load = real_load
+    check("981ae ae-3: a marker that turns too deep between the two skip reads is not skipped", sk is False, str(sk))
+    # the final republish check in main
+    d3 = tempfile.mkdtemp()
+    H.store(d3, "POUL", {"3": H.to_row(item(3, "03-Jan-2023 09:00"))}, meta, since, H.BASE)
+    with open(os.path.join(d3, "_state", "POUL.json"), "w") as g:
+        g.write(deep)
+    o_sd = H._skip_decision
+    H._skip_decision = lambda a, sym, sp: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            try:
+                rc = H.main(["--tickers", "POUL", "--out", d3, "--pause", "0", "--since", "2022-01-01"])
+            except RecursionError:
+                rc = "RecursionError"
+    finally:
+        H._skip_decision = o_sd
+    check("981ae ae-3: the final skipped-ticker recheck treats a too-deep marker as not matching (rc 3)", rc == 3, str(rc))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3377,6 +3478,8 @@ def main():
         _guard(test_parse_and_text)
         _guard(test_981ae_ae1_directory_fsync_platform_aware)
         _guard(test_981ae_ae2_generation_lock_without_fcntl)
+        _guard(test_981ae_ae3_recursion_markers)
+        _guard(test_981ae_ae3_skip_paths)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)

@@ -717,7 +717,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         try:
             with open(_pf, encoding="utf-8") as _f:
                 _old = json.load(_f)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if not isinstance(_old, dict):
             continue
@@ -955,7 +955,7 @@ def _count_row_read(out_dir, sym, since=None):
         with open(sp, "rb") as f:
             raw_state = f.read()
         st = json.loads(raw_state.decode("utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "state unreadable: %s" % e}
     if not isinstance(st, dict):
@@ -1105,7 +1105,7 @@ def _old_marker(out_dir, sym, since_str, base=None):
         with open(os.path.join(out_dir, "_state", sym + ".json"),
                   encoding="utf-8") as f:
             st = json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return False
     return (isinstance(st, dict) and st.get("since") == since_str
             and _stored_base(st) == (BASE if base is None else base)
@@ -1120,7 +1120,7 @@ def _skip_decision(a, sym, sp):
     try:
         with open(sp, encoding="utf-8") as _f:
             _st = json.load(_f)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
 
     def _matches(st):
@@ -1141,7 +1141,7 @@ def _skip_decision(a, sym, sp):
             try:
                 with open(sp, encoding="utf-8") as _f2:
                     _st2 = json.load(_f2)
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 _st2 = None
             if not _matches(_st2):
                 _say("  %s: state changed during the skip check; re-harvesting" % sym)
@@ -1420,7 +1420,7 @@ def main(argv=None):
             with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
                 _cur = json.load(_f)
             _ok = isinstance(_cur, dict) and _cur.get("since") == a.since
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             _ok = False
         if not _ok:
             _say("  %s: skipped, but the stored state no longer matches --since %s "
