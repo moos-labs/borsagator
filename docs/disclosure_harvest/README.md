@@ -27,7 +27,10 @@ not measured by me; everything marked "measured" was run in this task.
   id desc, same schema `scripts/disclosure_counts.py` reads) and
   `ann2/_state/<TICKER>.json` (cid, total_elements, pages_read, rows,
   since, stop reason, order_ok, undated, finished_at). Atomic write (temp,
-  fsync, rename, dir fsync).
+  fsync, rename, dir fsync). Durability by platform (981ae): on POSIX the directory is fsynced
+  after every rename. Windows cannot open a directory, so there the directory sync is skipped;
+  file fsync and the atomic rename stay, but a power loss right after a rename may lose that
+  rename (the previous complete file is then still in place).
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing
   file by id. Corrupt existing lines are skipped on load.
 - **Session-date rule**: not applied at harvest. The store keeps the raw
@@ -65,7 +68,7 @@ not measured by me; everything marked "measured" was run in this task.
 Command (a fresh output directory each time: with `--force` the pull is refetched but still merges into an existing output, so a reused directory would not repeat the proof):
 
 ```sh
-OUT=$(mktemp -d /tmp/poul-proof.XXXXXX)
+OUT=$(mktemp -d /tmp/poul-proof.XXXXXX) || exit 1
 python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out "$OUT" --force
 ```
 
@@ -94,7 +97,8 @@ not re-run.)
   Method (981h H1): `--since` defaults to 2022-01-01, so a pull with no
   `--since` stopped after 2 pages under the old rule (158 rows, as above); the 9-page pull needs
   a cutoff earlier than the oldest row, for example
-  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out "$(mktemp -d /tmp/poul-full.XXXXXX)"`
+  `OUT=$(mktemp -d /tmp/poul-full.XXXXXX) && python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out "$OUT"`
+  (the harvest runs only when `mktemp -d` succeeded)
   (a fresh directory each time: a second run into the same directory finds the matching marker
   and skips POUL, so it would not repeat the full-history pull).
   The exact `--since` value and output directory used for the original
@@ -160,7 +164,7 @@ describe the fresh harvest while the committed archives and session tables descr
 The rebuild command above stays unchanged.
 
 ```sh
-ROOT=$(mktemp -d /tmp/egx33-fresh.XXXXXX)
+ROOT=$(mktemp -d /tmp/egx33-fresh.XXXXXX) || exit 1
 python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out "$ROOT/ann2" --table "$ROOT/count_table.tsv"
 ```
 
