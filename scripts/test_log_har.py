@@ -144,10 +144,51 @@ def test_unnumbered_and_json():
         H.build_rows = real_build
 
 
+def test_1005m_m1_rejected_capture_not_enriched():
+    """1005m m-1: a capture R.build_rows rejected (its ensemble.json is a list) is not
+    reloaded; the valid sibling still gets its row."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    def fake_build(caps, refs):
+        if caps[0].endswith("BAD"):
+            return [], ["%s: scoring failed: x" % caps[0]]
+        return [{"horizon": "day", "sig": {"s60": 0.01}}], []
+    H.R.build_rows = fake_build
+    H.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    H.R.read_ohlc = lambda cap, base: bars(200, wobble=0.3)
+    try:
+        rows, gaps = H.build_rows(["/r/c/BAD", "/r/c/GOOD"], ["/r/c/BAD", "/r/c/GOOD"])
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+    check("1005m m-1: the valid capture keeps its row, the rejected one adds none", len(rows) == 1, str(rows))
+    check("1005m m-1: the rejection is recorded once", sum("BAD" in g for g in gaps) == 1, str(gaps))
+
+
+def test_1005n_n2_n4_base_date_rejected():
+    """1005n n-2/n-4: L.build_rows does not read OHLC for a capture whose ensemble has no valid
+    base_date or is not an object, even when R.build_rows returned rows; it lists the capture."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    seen = []
+    H.R.build_rows = lambda caps, refs: ([{"horizon": "day", "sig": {"s60": 0.01}}], [])
+    H.R.read_ohlc = lambda cap, base: seen.append(base) or bars(200, wobble=0.3)
+    try:
+        for name, ens in (("missing", {}), ("empty", {"base_date": ""}), ("list", [1])):
+            H.bs.load_json = lambda path, e=ens: e
+            del seen[:]
+            rows, gaps = H.build_rows(["/r/c/AAA"], ["/r/c/AAA"])
+            check("1005n n-2/n-4: %s base_date -> no row, no OHLC read, listed" % name,
+                  rows == [] and seen == [] and len(gaps) == 1 and "base_date" in gaps[0], str((rows, seen, gaps)))
+        H.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+        rows, gaps = H.build_rows(["/r/c/AAA"], ["/r/c/AAA"])
+        check("1005n n-2: a valid base_date keeps the row and cuts the read", len(rows) == 1 and seen[-1] == "2025-08-15")
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+
+
 def main():
-    for fn in (test_constants, test_rv, test_solve, test_forecast,
+    for fn in (test_1005n_n2_n4_base_date_rejected, test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json):
+               test_unnumbered_and_json,
+               test_1005m_m1_rejected_capture_not_enriched):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

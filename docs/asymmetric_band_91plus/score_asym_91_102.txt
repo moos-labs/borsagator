@@ -1,0 +1,39 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; exclusions=6
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+SIDE DAYS per row (day-horizon rows, one per capture): n_up n_down fallback legs
+  COMI.CA 2025-08-15: up 30 down 22 fallback none
+  ETEL.CA 2025-08-15: up 25 down 28 fallback none
+  HRHO.CA 2025-08-15: up 25 down 28 fallback none
+  SWDY.CA 2025-08-15: up 24 down 30 fallback none
+  TMGH.CA 2025-08-15: up 27 down 24 fallback none
+  COMI.CA 2025-11-14: up 33 down 26 fallback none
+  ETEL.CA 2025-11-14: up 32 down 26 fallback none
+  HRHO.CA 2025-11-14: up 29 down 27 fallback none
+  SWDY.CA 2025-11-14: up 25 down 34 fallback none
+  TMGH.CA 2025-11-14: up 35 down 25 fallback none
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+ASYMMETRIC Parkinson band, k = frozen v2 k {"day": 1.15, "week": 1.28, "month": 1.2}, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers
+  arm: coverage 0.400 CI cutoff [0.200, 0.600] RangeSkill -0.003 CI cutoff [-0.027, 0.001]
+  arm: above upper band 0.500, below lower band 0.100
+  frozen v2: coverage 0.700 RangeSkill -0.008, above 0.200 below 0.100
+  arm minus v2 RangeSkill: 0.005 CI cutoff [-0.131, 0.028]
+week: n=10, 2 cutoffs, 5 tickers
+  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill 0.019 CI cutoff [-0.090, 0.069]
+  arm: above upper band 0.200, below lower band 0.200
+  frozen v2: coverage 0.600 RangeSkill -0.001, above 0.100 below 0.300
+  arm minus v2 RangeSkill: 0.019 CI cutoff [-0.089, 0.069]
+month: n=10, 2 cutoffs, 5 tickers
+  arm: coverage 0.900 CI cutoff [0.800, 1.000] RangeSkill 0.109 CI cutoff [0.071, 0.162]
+  arm: above upper band 0.100, below lower band 0.000
+  frozen v2: coverage 0.800 RangeSkill 0.013, above 0.100 below 0.100
+  arm minus v2 RangeSkill: 0.097 CI cutoff [0.078, 0.122]

@@ -1,0 +1,120 @@
+history verified against ohlcv_yahoo_6381b0f4.sha256 (37 files)
+gk60 dropped: it reads the open and at least one history file has no Open column; models s20,ewma94,blend2060,park60, family size 24
+
+HISTORY FILES: 37 read; bars used = valid bars dated <= 2023-12-28
+file | raw rows | bars used | first | last | day windows pre/post | scored day windows pre/post | reason
+ACGC_CA.csv | 3180 | 2481 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ADIB_CA.csv | 3183 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+AMOC_CA.csv | 3180 | 2481 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ARCC_CA.csv | 3089 | 2390 | 2014-05-18 | 2023-12-28 | 82/25 | 82/25 | -
+ATQA_CA.csv | 2986 | 2287 | 2014-10-26 | 2023-12-28 | 77/25 | 61/25 | -
+CLHO_CA.csv | 2462 | 1763 | 2016-11-15 | 2023-12-28 | 52/24 | 52/24 | -
+COMI_CA.csv | 3184 | 2485 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+EFID_CA.csv | 2863 | 2164 | 2015-04-02 | 2023-12-28 | 71/24 | 71/24 | -
+EFIH_CA.csv | 1237 | 536 | 2021-10-20 | 2023-12-28 | 0/20 | 0/20 | no pre-regime window (history too short or entirely on the other side of 2021-09-05)
+EGAL_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+EGAS_CA.csv | 3182 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ETEL_CA.csv | 3183 | 2484 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ETRS_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+FAITA_CA.csv | 3182 | 2483 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+FAIT_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+HRHO_CA.csv | 3186 | 2487 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ICFC_CA.csv | 2014 | 1315 | 2018-09-02 | 2023-12-28 | 30/24 | 30/24 | -
+IFAP_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ISPH_CA.csv | 2203 | 1504 | 2017-12-12 | 2023-12-28 | 39/24 | 39/24 | -
+JUFO_CA.csv | 3180 | 2481 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+LCSW_CA.csv | 3183 | 2484 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+MASR_CA.csv | 3184 | 2485 | 2014-01-02 | 2023-12-28 | 86/24 | 74/24 | -
+MCQE_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+MPCO_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+MTIE_CA.csv | 2371 | 1670 | 2017-04-11 | 2023-12-28 | 47/24 | 47/24 | -
+NVDA.csv | 3245 | 2515 | 2014-01-02 | 2023-12-28 | 87/25 | 87/25 | -
+OCDI_CA.csv | 3186 | 2487 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+ORAS_CA.csv | 1286 | 585 | 2021-08-10 | 2023-12-28 | 0/23 | 0/0 | no pre-regime window (history too short or entirely on the other side of 2021-09-05); post-regime windows exist but every one has a zero 60-session sigma (flat prices), so none is scored
+ORHD_CA.csv | 3178 | 2479 | 2014-01-02 | 2023-12-28 | 86/24 | 79/24 | -
+ORWE_CA.csv | 3181 | 2482 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+PHDC_CA.csv | 3184 | 2485 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+RACC_CA.csv | 2254 | 1555 | 2017-10-03 | 2023-12-28 | 42/24 | 42/24 | -
+RMDA_CA.csv | 1686 | 987 | 2019-12-11 | 2023-12-28 | 15/24 | 15/24 | -
+SAUD_CA.csv | 3182 | 2483 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+SKPC_CA.csv | 3184 | 2485 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+SWDY_CA.csv | 3180 | 2481 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+TMGH_CA.csv | 3180 | 2481 | 2014-01-02 | 2023-12-28 | 86/24 | 86/24 | -
+
+SCREEN of cheap band models on long history (windows end <= 2023-12-28), frozen v2 k, descriptive, no verdict, regime pre (break 2021-09-05)
+
+model s20
+  day: raw n=2644, effective n (cutoff clusters)=741, 35 tickers
+    coverage 0.765 (CI cutoff [0.739, 0.790])  RangeSkill 0.002 (CI cutoff [-0.021, 0.025])  | v2 coverage 0.792 RangeSkill 0.007
+  week: raw n=2641, effective n (cutoff clusters)=738, 35 tickers
+    coverage 0.740 (CI cutoff [0.713, 0.767])  RangeSkill -0.014 (CI cutoff [-0.033, 0.003])  | v2 coverage 0.770 RangeSkill -0.000
+  month: raw n=2609, effective n (cutoff clusters)=728, 35 tickers
+    coverage 0.702 (CI cutoff [0.675, 0.728])  RangeSkill -0.036 (CI cutoff [-0.053, -0.020])  | v2 coverage 0.745 RangeSkill -0.004
+
+model ewma94
+  day: raw n=2657, effective n (cutoff clusters)=743, 35 tickers
+    coverage 0.794 (CI cutoff [0.767, 0.817])  RangeSkill 0.020 (CI cutoff [0.002, 0.037])  | v2 coverage 0.793 RangeSkill 0.007
+  week: raw n=2654, effective n (cutoff clusters)=740, 35 tickers
+    coverage 0.771 (CI cutoff [0.745, 0.795])  RangeSkill 0.005 (CI cutoff [-0.007, 0.017])  | v2 coverage 0.771 RangeSkill -0.000
+  month: raw n=2622, effective n (cutoff clusters)=730, 35 tickers
+    coverage 0.741 (CI cutoff [0.716, 0.767])  RangeSkill -0.009 (CI cutoff [-0.021, 0.003])  | v2 coverage 0.745 RangeSkill -0.004
+
+model blend2060
+  day: raw n=2657, effective n (cutoff clusters)=743, 35 tickers
+    coverage 0.791 (CI cutoff [0.766, 0.816])  RangeSkill 0.013 (CI cutoff [0.001, 0.026])  | v2 coverage 0.793 RangeSkill 0.007
+  week: raw n=2654, effective n (cutoff clusters)=740, 35 tickers
+    coverage 0.770 (CI cutoff [0.744, 0.796])  RangeSkill 0.002 (CI cutoff [-0.006, 0.010])  | v2 coverage 0.771 RangeSkill -0.000
+  month: raw n=2622, effective n (cutoff clusters)=730, 35 tickers
+    coverage 0.738 (CI cutoff [0.712, 0.764])  RangeSkill -0.010 (CI cutoff [-0.019, -0.002])  | v2 coverage 0.745 RangeSkill -0.004
+
+model park60
+  day: raw n=2653, effective n (cutoff clusters)=743, 35 tickers
+    coverage 0.804 (CI cutoff [0.776, 0.830])  RangeSkill 0.006 (CI cutoff [-0.015, 0.026])  | v2 coverage 0.793 RangeSkill 0.007
+  week: raw n=2650, effective n (cutoff clusters)=740, 35 tickers
+    coverage 0.775 (CI cutoff [0.746, 0.801])  RangeSkill 0.013 (CI cutoff [0.000, 0.025])  | v2 coverage 0.770 RangeSkill -0.000
+  month: raw n=2618, effective n (cutoff clusters)=730, 35 tickers
+    coverage 0.753 (CI cutoff [0.728, 0.777])  RangeSkill 0.007 (CI cutoff [-0.004, 0.019])  | v2 coverage 0.745 RangeSkill -0.004
+
+SCREEN of cheap band models on long history (windows end <= 2023-12-28), frozen v2 k, descriptive, no verdict, regime post (break 2021-09-05)
+
+model s20
+  day: raw n=862, effective n (cutoff clusters)=324, 36 tickers
+    coverage 0.790 (CI cutoff [0.761, 0.818])  RangeSkill 0.018 (CI cutoff [-0.010, 0.044])  | v2 coverage 0.811 RangeSkill 0.015
+  week: raw n=859, effective n (cutoff clusters)=321, 36 tickers
+    coverage 0.749 (CI cutoff [0.714, 0.782])  RangeSkill -0.010 (CI cutoff [-0.034, 0.011])  | v2 coverage 0.783 RangeSkill 0.000
+  month: raw n=826, effective n (cutoff clusters)=310, 36 tickers
+    coverage 0.699 (CI cutoff [0.662, 0.733])  RangeSkill -0.029 (CI cutoff [-0.052, -0.008])  | v2 coverage 0.735 RangeSkill -0.005
+
+model ewma94
+  day: raw n=863, effective n (cutoff clusters)=325, 36 tickers
+    coverage 0.816 (CI cutoff [0.788, 0.844])  RangeSkill 0.034 (CI cutoff [0.016, 0.053])  | v2 coverage 0.811 RangeSkill 0.015
+  week: raw n=860, effective n (cutoff clusters)=322, 36 tickers
+    coverage 0.779 (CI cutoff [0.747, 0.810])  RangeSkill 0.005 (CI cutoff [-0.011, 0.020])  | v2 coverage 0.783 RangeSkill 0.000
+  month: raw n=827, effective n (cutoff clusters)=311, 36 tickers
+    coverage 0.730 (CI cutoff [0.695, 0.765])  RangeSkill -0.007 (CI cutoff [-0.022, 0.008])  | v2 coverage 0.735 RangeSkill -0.005
+
+model blend2060
+  day: raw n=863, effective n (cutoff clusters)=325, 36 tickers
+    coverage 0.804 (CI cutoff [0.774, 0.834])  RangeSkill 0.022 (CI cutoff [0.006, 0.038])  | v2 coverage 0.811 RangeSkill 0.015
+  week: raw n=860, effective n (cutoff clusters)=322, 36 tickers
+    coverage 0.780 (CI cutoff [0.747, 0.812])  RangeSkill 0.004 (CI cutoff [-0.007, 0.014])  | v2 coverage 0.783 RangeSkill 0.000
+  month: raw n=827, effective n (cutoff clusters)=311, 36 tickers
+    coverage 0.730 (CI cutoff [0.693, 0.766])  RangeSkill -0.007 (CI cutoff [-0.019, 0.004])  | v2 coverage 0.735 RangeSkill -0.005
+
+model park60
+  day: raw n=863, effective n (cutoff clusters)=325, 36 tickers
+    coverage 0.822 (CI cutoff [0.793, 0.850])  RangeSkill 0.008 (CI cutoff [-0.010, 0.025])  | v2 coverage 0.811 RangeSkill 0.015
+  week: raw n=860, effective n (cutoff clusters)=322, 36 tickers
+    coverage 0.798 (CI cutoff [0.765, 0.829])  RangeSkill -0.003 (CI cutoff [-0.018, 0.010])  | v2 coverage 0.783 RangeSkill 0.000
+  month: raw n=827, effective n (cutoff clusters)=311, 36 tickers
+    coverage 0.750 (CI cutoff [0.713, 0.785])  RangeSkill -0.001 (CI cutoff [-0.015, 0.012])  | v2 coverage 0.735 RangeSkill -0.005
+
+
+MULTIPLE TESTING: Holm-Bonferroni over the screen's 24 readings (one-sided p for RangeSkill <= 0, cutoff-clustered bootstrap); numbers only, no verdict
+Arm 1 (park60), the primary reading:
+  post day: p 0.184  Holm-adjusted p 1.000
+  pre day: p 0.267  Holm-adjusted p 1.000
+  post month: p 0.566  Holm-adjusted p 1.000
+  pre month: p 0.094  Holm-adjusted p 1.000
+  post week: p 0.695  Holm-adjusted p 1.000
+  pre week: p 0.021  Holm-adjusted p 0.430

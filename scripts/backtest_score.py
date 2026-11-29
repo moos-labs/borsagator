@@ -40,6 +40,7 @@ modules). No network.
 """
 import argparse
 import csv
+import datetime
 import json
 import math
 import os
@@ -81,6 +82,34 @@ def fnum(v):
     except Exception:
         return None
     return x if math.isfinite(x) else None
+
+
+def ensemble_base_date(ens):
+    """1005n n-2: the canonical ISO date (YYYY-MM-DD, parsed from the first 10 chars) of ens["base_date"], or None when the
+    ensemble is not an object, the field is missing, empty, not text or not an ISO date.
+    Callers reject such a capture: reading OHLC with no usable base_date would keep every
+    bar, including bars after the as-of date."""
+    if not isinstance(ens, dict):
+        return None
+    v = ens.get("base_date")
+    if not isinstance(v, str):
+        return None
+    try:
+        # 1005o o-1: return the PARSED date in canonical YYYY-MM-DD. A compact "20250815" parses
+        # (Python 3.11+) but as raw text sorts after every ISO date, which would keep post-cutoff bars.
+        return datetime.date.fromisoformat(v.strip()[:10]).isoformat()
+    except ValueError:
+        return None
+def _finite_only(o):
+    """958t F1: non-finite floats are written as null, never as the
+    nonstandard NaN/Infinity JSON literals. Finite values are unchanged."""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _finite_only(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite_only(v) for v in o]
+    return o
 
 
 def load_json(path):
@@ -413,6 +442,9 @@ def score_capture(capture_dir):
     if not isinstance(ens, dict) or not ens.get("base_price"):
         gaps.append("%s: no ensemble.json / no base — skipped" % rel)
         return [], gaps
+    if ensemble_base_date(ens) is None:
+        gaps.append("%s: ensemble.json has no valid base_date — skipped" % rel)
+        return [], gaps
     if not isinstance(realised, dict):
         gaps.append("%s: no realised.json — not scored" % rel)
         return [], gaps
@@ -605,8 +637,20 @@ def score_capture(capture_dir):
                           else series)
             use_prov = (index_prov if entrant == "index-baseline"
                         else provenance)
-            rows.append(ledger.score_forecast(
-                fc, use_series, use_prov, "__backtest__"))
+            scored = ledger.score_forecast(
+                fc, use_series, use_prov, "__backtest__")
+            # 958t F1: a matured row whose realised move is not a finite
+            # number (a "NaN"/inf close parsed by float()) is excluded as
+            # invalid BEFORE any scoring arm sees it, like the split rows.
+            if scored.get("status") == "matured" and fnum(
+                    scored.get("realized_move_pct")) is None:
+                scored = dict(fc)
+                scored.update(
+                    status="invalid",
+                    invalid_reason="non-finite realised move (a realised "
+                                   "close at maturity is not a finite "
+                                   "number)")
+            rows.append(scored)
     return rows, gaps
 
 
@@ -974,7 +1018,8 @@ def main(argv=None):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "backtest.json"), "w",
               encoding="utf-8") as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
+        json.dump(_finite_only(doc), f, indent=1, ensure_ascii=False,
+                  allow_nan=False)
     with open(os.path.join(out_dir, "backtest.md"), "w",
               encoding="utf-8") as f:
         f.write(md)

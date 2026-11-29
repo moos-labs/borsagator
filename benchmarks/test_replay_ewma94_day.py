@@ -447,6 +447,15 @@ def test_991h_gaps_and_nonfinite():
           len(info["gaps"]) == 1, str(info["gaps"]))
     out = E.render("cells", True, info, c, ex, other, res, cond)
     check("991h h-1: the report prints it as a capture gap", "capture gap:" in out and "manifest ticker/cutoff" in out, out)
+    # merge-forward 991: a rejection with no reason at all is still reported (one gap), never silent
+    saved_sc = E.R.bs.score_capture
+    E.R.bs.score_capture = lambda staged: ([], [])
+    try:
+        rows0, gaps0 = E.R.build_rows([cap], [cap])
+    finally:
+        E.R.bs.score_capture = saved_sc
+    check("991h h-1: a capture rejected with no reason is reported with an explicit no-reason gap",
+          rows0 == [] and len(gaps0) == 1 and "score_capture returned no rows and no reason" in gaps0[0], str((rows0, gaps0)))
     # h-2: realised move 1e308 passes the finite-input check but overflows the Winkler score
     rows = []
     for i in range(10):

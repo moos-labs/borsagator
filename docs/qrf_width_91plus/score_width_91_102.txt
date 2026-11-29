@@ -1,0 +1,45 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; exclusions=6
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+TRAINING (rows per scored cutoff and horizon, walk-forward)
+  2025-08-15 day: 22329
+  2025-08-15 month: 21609
+  2025-08-15 week: 22185
+  2025-11-14 day: 24597
+  2025-11-14 month: 23877
+  2025-11-14 week: 24453
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+ARM (a) QRF centre (q50) + QRF width, q10/q90, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.223
+  arm: coverage 0.600 CI cutoff [0.600, 0.600] RangeSkill 0.064 CI cutoff [-0.092, 0.090]
+  frozen v2: coverage 0.700 RangeSkill -0.008
+  arm minus v2 RangeSkill: 0.072 CI cutoff [-0.196, 0.117]
+week: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.150
+  arm: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill -0.016 CI cutoff [-0.316, 0.122]
+  frozen v2: coverage 0.600 RangeSkill -0.001
+  arm minus v2 RangeSkill: -0.015 CI cutoff [-0.315, 0.123]
+month: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.208
+  arm: coverage 0.900 CI cutoff [0.800, 1.000] RangeSkill -0.057 CI cutoff [-0.141, 0.060]
+  frozen v2: coverage 0.800 RangeSkill 0.013
+  arm minus v2 RangeSkill: -0.069 CI cutoff [-0.134, 0.020]
+ARM (b) frozen v2 centre (0) + QRF width, q10/q90, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.223
+  arm: coverage 0.600 CI cutoff [0.600, 0.600] RangeSkill 0.084 CI cutoff [0.046, 0.090]
+  frozen v2: coverage 0.700 RangeSkill -0.008
+  arm minus v2 RangeSkill: 0.092 CI cutoff [-0.058, 0.117]
+week: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.150
+  arm: coverage 0.800 CI cutoff [0.800, 0.800] RangeSkill -0.033 CI cutoff [-0.316, 0.097]
+  frozen v2: coverage 0.600 RangeSkill -0.001
+  arm minus v2 RangeSkill: -0.033 CI cutoff [-0.315, 0.098]
+month: n=10, 2 cutoffs, 5 tickers; mean QRF half / mean v2 half 1.208
+  arm: coverage 0.900 CI cutoff [0.800, 1.000] RangeSkill -0.072 CI cutoff [-0.168, 0.060]
+  frozen v2: coverage 0.800 RangeSkill 0.013
+  arm minus v2 RangeSkill: -0.085 CI cutoff [-0.161, 0.020]
