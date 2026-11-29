@@ -186,12 +186,20 @@ def main(argv=None):
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--reps", type=int, default=D.REPS)
     a = ap.parse_args(argv)
+    msg = D.refuse_bad_asof(a.asof)
+    if msg:
+        print(msg)
+        return 2
     if a.reps != D.REPS:
         print("refusing: --reps must be the registered %d" % D.REPS)
         return 2
-    res = run(a.data, a.asof, a.reps)
+    try:
+        res = run(a.data, a.asof, a.reps)
+    except D.DataError as e:
+        print("refusing: %s" % e)
+        return 2
     with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True)
+        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
     return 0
 
 

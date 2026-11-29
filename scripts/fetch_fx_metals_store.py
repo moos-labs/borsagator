@@ -230,8 +230,10 @@ def exchange_holidays(year):
     CME holiday calendar: only the 2025-11-27 Thanksgiving closure is tied to a
     CME notice (25-328). A wrong entry shifts a roll event by one business
     day; the +/-ROLL_WINDOW_DAYS window absorbs most of that, not all."""
-    h = {_observed(datetime.date(year, 1, 1)),
-         _nth_weekday(year, 1, 0, 3), _nth_weekday(year, 2, 0, 3),
+    # New Year's Day on a Saturday is NOT observed on the Friday (CME keeps 2021-12-31 a business
+    # day, per review 6103339802 citing CME notice MSN12-28-21; I did not read the notice text);
+    # a Sunday one is observed on the Monday (990b b-1)
+    h = {_nth_weekday(year, 1, 0, 3), _nth_weekday(year, 2, 0, 3),
          _easter(year) - datetime.timedelta(days=2),
          _last_weekday(year, 5, 0),
          _observed(datetime.date(year, 7, 4)),
@@ -239,6 +241,8 @@ def exchange_holidays(year):
          _observed(datetime.date(year, 12, 25))}
     if year >= 2022:
         h.add(_observed(datetime.date(year, 6, 19)))
+    if datetime.date(year, 1, 1).weekday() != 5:
+        h.add(_observed(datetime.date(year, 1, 1)))
     return h
 
 

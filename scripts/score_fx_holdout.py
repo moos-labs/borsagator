@@ -13,7 +13,6 @@ cell/horizon/variant the output is COUNTS ONLY (no skill, coverage or CI).
 """
 import argparse
 import csv
-import datetime
 import json
 import math
 import os
@@ -179,7 +178,7 @@ def cross_counts(data_dir, name, asof):
         with open(os.path.join(data_dir, fn + ".csv"), newline="") as f:
             for r in csv.DictReader(f):
                 d = r["date"]
-                if HOLDOUT_START <= d < asof and r["close"] and float(r["close"]) > 0:
+                if HOLDOUT_START <= d < asof and r["close"] and D.parse_close(fn + ".csv", d, r["close"]) > 0:
                     out.add(d)
         return out
     e, o = dates("USDEGP"), dates(other)
@@ -191,15 +190,21 @@ def cross_counts(data_dir, name, asof):
             "overlap_rate_common_over_usdegp": len(common) / len(e) if e else None}
 
 
-ROW_ID_KEYS = ("cutoff", "cluster", "matured")
-
-
 def counts_only_rows(rows, name, hname, vname, mature):
-    """Audit rows of a counts-only group: identifiers and maturity flags only.
-    realised move, sigma, band halves, interval scores and coverage flags would let
-    a reader rebuild the withheld metrics, so none of them is serialised."""
-    return [dict({k: r[k] for k in ROW_ID_KEYS}, cell=name, horizon=hname, variant=vname,
-                 in_mature_cluster=r["cluster"] in mature) for r in rows]
+    """Audit rows of a counts-only group: maturity flags only, NO cutoff or cluster identity.
+    Realised move, sigma, band halves, interval scores and coverage flags would let a reader
+    rebuild the withheld metrics, and a cutoff identity would let a reader join this group's
+    row to the full row of the same cell, horizon and cutoff published by another variant
+    (990b b-6). The aggregate exclusion and maturity counts stay in the group's summary.
+    vname None leaves the variant key out (groups without variants)."""
+    out = []
+    for r in rows:
+        d = {"cell": name, "horizon": hname, "matured": r["matured"],
+             "in_mature_cluster": r["cluster"] in mature}
+        if vname is not None:
+            d["variant"] = vname
+        out.append(d)
+    return out
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
@@ -312,12 +317,7 @@ def render(res):
     return "\n".join(L) + "\n"
 
 
-def valid_asof(text):
-    """Strict YYYY-MM-DD (zero padded, real calendar date)."""
-    try:
-        return datetime.datetime.strptime(text, "%Y-%m-%d").date().isoformat() == text
-    except ValueError:
-        return False
+valid_asof = D.valid_asof
 
 
 def main(argv=None):
@@ -334,9 +334,13 @@ def main(argv=None):
     if a.reps != D.REPS:
         print("refusing: --reps must be the registered %d" % D.REPS)
         return 2
-    res = run(a.data, a.asof, a.reps)
+    try:
+        res = run(a.data, a.asof, a.reps)
+    except D.DataError as e:
+        print("refusing: %s" % e)
+        return 2
     with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True)
+        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
     with open(a.out_md, "w") as f:
         f.write(render(res))
     if res["gate"]["stop_positive_skill"]:

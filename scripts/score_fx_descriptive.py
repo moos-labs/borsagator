@@ -31,6 +31,34 @@ MIN_CLUSTERS = 10     # pre-reg section 8: under this, counts only
 CELLS = [("EURUSD", False), ("USDJPY", False), ("USDEGP", True)]
 
 
+class DataError(ValueError):
+    """Unusable input data (e.g. a non-finite close); the CLIs refuse with the message."""
+
+
+def parse_close(path, date, text):
+    """float(text); a NaN or infinite close is rejected with the file and date (990b b-2).
+    A finite value is returned as is, so callers keep their own > 0 handling."""
+    c = float(text)
+    if not math.isfinite(c):
+        raise DataError("non-finite close %r in %s on %s" % (text, path, date))
+    return c
+
+
+def valid_asof(text):
+    """Strict YYYY-MM-DD (zero padded, real calendar date). Shared by every --asof CLI."""
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%d").date().isoformat() == text
+    except ValueError:
+        return False
+
+
+def refuse_bad_asof(text):
+    """Message for a bad --asof, or None when it is valid (the CLIs return exit code 2)."""
+    if valid_asof(text):
+        return None
+    return "refusing: --asof must be a calendar date written YYYY-MM-DD, got %r" % text
+
+
 def winkler(real, lo, hi, alpha=ALPHA):
     w = hi - lo
     if lo <= real <= hi:
@@ -58,7 +86,7 @@ def load_sessions(path, holdout=HOLDOUT_START, start=TRAIN_START):
                 continue
             if d < start or not r["close"]:
                 continue
-            c = float(r["close"])
+            c = parse_close(path, d, r["close"])
             if c > 0:
                 bars[d] = c
     sess, merged, orphan = {}, 0, 0
@@ -110,6 +138,20 @@ def build_rows(sessions, h, egp, drop_jumps):
     return rows, excluded_jump
 
 
+def pending_clusters(sessions, h, egp):
+    """Calendar months of intended cutoffs (same grid as build_rows) whose realised close is
+    not in the sessions: such a month is not a mature cluster (990b b-2). The intended grid is
+    walked before any unrealised cutoff is discarded."""
+    if egp:
+        sessions = [s for s in sessions if s[0] >= EGP_FLOAT_FIRST and s[0] not in EGP_EXCLUDED]
+    out, i = set(), SIGMA_WINDOW
+    while i < len(sessions):
+        if i + h >= len(sessions):
+            out.add(sessions[i][0][:7])
+        i += h
+    return out
+
+
 def score(rows, hname):
     h = HORIZONS[hname]
     clusters = {}
@@ -137,27 +179,40 @@ def stats(cl):
     isv = sum(c[1] for c in cl) / n
     isn = sum(c[2] for c in cl) / n
     return {"n": n, "clusters": len(cl), "mean_is_v2": isv, "mean_is_naive": isn,
-            "range_skill_v2_vs_naive": 1 - isv / isn,
+            # zero naive loss: skill undefined (None), never a ZeroDivisionError (990b b-3)
+            "range_skill_v2_vs_naive": (1 - isv / isn) if isn != 0 else None,
             "coverage_v2": sum(c[3] for c in cl) / n, "coverage_naive": sum(c[4] for c in cl) / n,
             "rw_mean_abs_move_pp": sum(c[5] for c in cl) / n,
             "share_up": sum(c[6] for c in cl) / n}
 
 
+def percentile_ci(v):
+    """[2.5th, 97.5th] percentile using the number of DEFINED replicates m (not the requested
+    reps); None when no replicate is defined (990b: index by the defined count)."""
+    v = sorted(v)
+    m = len(v)
+    if not m:
+        return None
+    return [v[int(0.025 * m)], v[min(m - 1, int(0.975 * m))]]
+
+
 def boot(cl, reps=REPS, seed=SEED):
     rng = random.Random(seed)
     k = len(cl)
-    rs, cv, cn = [], [], []
+    rs, cv, cn, undefined = [], [], [], 0
     for _ in range(reps):
         s = [cl[rng.randrange(k)] for _ in range(k)]
         n = sum(c[0] for c in s)
         isv, isn = sum(c[1] for c in s), sum(c[2] for c in s)
-        rs.append(1 - isv / isn)
+        if isn == 0:       # zero naive loss: skill undefined for this replicate; coverage still used
+            undefined += 1
+        else:
+            rs.append(1 - isv / isn)
         cv.append(sum(c[3] for c in s) / n)
         cn.append(sum(c[4] for c in s) / n)
-    out = {}
+    out = {"skill_undefined_replicates": undefined}
     for name, v in (("range_skill_ci95", rs), ("coverage_v2_ci95", cv), ("coverage_naive_ci95", cn)):
-        v.sort()
-        out[name] = [v[int(0.025 * reps)], v[min(reps - 1, int(0.975 * reps))]]
+        out[name] = percentile_ci(v)
     return out
 
 
@@ -172,23 +227,34 @@ def run(data_dir, reps=REPS):
             for vname, dj in variants:
                 rows, exj = build_rows(sessions, h, egp, dj)
                 if not rows:
-                    cell["horizons"]["%s/%s" % (hname, vname)] = {"n": 0}
+                    # keep the jump-exclusion count: an all-excluded cell is not a cell that had no cutoff
+                    cell["horizons"]["%s/%s" % (hname, vname)] = {
+                        "n": 0, "clusters": 0, "clusters_mature": 0, "rows_dropped_for_jump_days": exj}
                     continue
                 cl = score(rows, hname)
-                if counts_only(len(cl)):
-                    # pre-reg section 8: under 10 mature clusters, counts only
+                pend = pending_clusters(sessions, h, egp)
+                n_mature = len({r["cluster"] for r in rows} - pend)
+                if counts_only(n_mature):
+                    # pre-reg section 8: under 10 mature clusters, counts only. A month whose last
+                    # intended cutoff has no realised close yet is not mature (990b b-2).
                     cell["horizons"]["%s/%s" % (hname, vname)] = {
-                        "n": len(rows), "clusters": len(cl), "counts_only": True,
+                        "n": len(rows), "clusters": len(cl), "clusters_mature": n_mature, "counts_only": True,
                         "rows_dropped_for_jump_days": exj,
                         "first_cutoff": rows[0]["cutoff"], "last_cutoff": rows[-1]["cutoff"]}
                     continue
                 s = stats(cl)
+                s["clusters_mature"] = n_mature
                 s.update(boot(cl, reps))
                 s["rows_dropped_for_jump_days"] = exj
                 s["first_cutoff"], s["last_cutoff"] = rows[0]["cutoff"], rows[-1]["cutoff"]
                 cell["horizons"]["%s/%s" % (hname, vname)] = s
         out["cells"][name] = cell
     return out
+
+
+def ci_text(ci, fmt):
+    """'lo, hi' or 'undefined' when no replicate was defined."""
+    return "undefined" if ci is None else (fmt + ", " + fmt) % tuple(ci)
 
 
 def render(res):
@@ -204,16 +270,20 @@ def render(res):
     for cn, cell in res["cells"].items():
         for hk, s in cell["horizons"].items():
             if not s.get("n"):
-                L.append("| %s | %s | 0 | | | | | | | | |" % (cn, hk))
+                L.append("| %s | %s | 0 | 0 | no usable row (jump-excluded: %d) | | | | | | |"
+                         % (cn, hk, s.get("rows_dropped_for_jump_days", 0)))
                 continue
             if s.get("counts_only"):
-                L.append("| %s | %s | %d | %d | counts only: under %d mature clusters, no statistic | | | | | | |"
-                         % (cn, hk, s["n"], s["clusters"], MIN_CLUSTERS))
+                L.append("| %s | %s | %d | %d | counts only: %d mature clusters, under %d, no statistic | | | | | | |"
+                         % (cn, hk, s["n"], s["clusters"], s["clusters_mature"], MIN_CLUSTERS))
                 continue
-            L.append("| %s | %s | %d | %d | %.4f | %.4f | %.4f [%.4f, %.4f] | %.3f [%.3f, %.3f] | %.3f [%.3f, %.3f] | %.4f | %.3f |" % (
-                cn, hk, s["n"], s["clusters"], s["mean_is_v2"], s["mean_is_naive"],
-                s["range_skill_v2_vs_naive"], *s["range_skill_ci95"],
-                s["coverage_v2"], *s["coverage_v2_ci95"], s["coverage_naive"], *s["coverage_naive_ci95"],
+            rsk = ("undefined (zero naive loss) [%s]" % ci_text(s["range_skill_ci95"], "%.4f")
+                   if s["range_skill_v2_vs_naive"] is None else
+                   "%.4f [%s]" % (s["range_skill_v2_vs_naive"], ci_text(s["range_skill_ci95"], "%.4f")))
+            L.append("| %s | %s | %d | %d | %.4f | %.4f | %s | %.3f [%s] | %.3f [%s] | %.4f | %.3f |" % (
+                cn, hk, s["n"], s["clusters"], s["mean_is_v2"], s["mean_is_naive"], rsk,
+                s["coverage_v2"], ci_text(s["coverage_v2_ci95"], "%.3f"),
+                s["coverage_naive"], ci_text(s["coverage_naive_ci95"], "%.3f"),
                 s["rw_mean_abs_move_pp"], s["share_up"]))
     return "\n".join(L) + "\n"
 
@@ -224,9 +294,13 @@ def main(argv=None):
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--out-md", required=True)
     a = ap.parse_args(argv)
-    res = run(a.data)
+    try:
+        res = run(a.data)
+    except DataError as e:
+        print("refusing: %s" % e)
+        return 2
     with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=2, sort_keys=True)
+        json.dump(res, f, indent=2, sort_keys=True, allow_nan=False)
     with open(a.out_md, "w") as f:
         f.write(render(res))
     return 0

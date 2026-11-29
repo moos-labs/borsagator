@@ -158,7 +158,97 @@ def test_no_fit_gate_status():
         check("main writes the NO FIT json and exits 0 (a fitted run that fails the gate still exits 3)", rc == 0 and os.path.exists(out))
 
 
+def write_const(data_dir, name, last):
+    d, rows = datetime.date(2021, 1, 4), []
+    while d <= last:
+        if d.weekday() < 5:
+            rows.append("%s,1.0,1.0,1.0,0,1.0" % d.isoformat())
+        d += datetime.timedelta(days=1)
+    with open(os.path.join(data_dir, name + ".csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose\n" + "\n".join(rows) + "\n")
+
+
+def test_990b():
+    import contextlib
+    import io
+    names = [c[0] for c in Z.H.CELLS]
+    # b-4 zero naive loss end to end: constant closes, ten hold-out months
+    with tempfile.TemporaryDirectory() as d:
+        for n in names + ["USDSAR", "USDAED"]:
+            write_const(d, n, datetime.date(2026, 11, 27))
+        out = os.path.join(d, "o.json")
+        res = Z.run(d, "2026-11-28", reps=50)
+        eligible = [i for c in res["cells"].values() for i in c["horizons"].values() if i.get("counts_only") is False]
+        check("zero naive loss: run completes with undefined skill blocks (the fixture has eligible groups)", eligible
+              and all(i["range_skill_ch_vs_naive"] is None and i["delta_ch_minus_v2"] is None and i["skill_undefined_replicates"] == 50
+                      and i["keep_rule"] in ("NOT KEEP-ELIGIBLE (RangeSkill undefined)", "DESCRIPTIVE ONLY (derived cross-rate)")
+                      and i["coverage_ch_ci95"] is not None for i in eligible), str(eligible[:1]))
+        el = {(c, hk.split("/")[0], hk.split("/")[1]) for c, cell in res["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only") is False}
+        efull = [r for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) in el]
+        check("eligible groups list full rows with the usable flag and their cutoff", efull and all(r["usable"] is True and "cutoff" in r and "is_ch" in r for r in efull if r["matured"]))
+        rc = Z.main(["--data", d, "--asof", "2026-11-28", "--out-json", out])
+        check("main writes the JSON (no NaN token) on zero naive loss", rc == 0 and os.path.exists(out) and "NaN" not in open(out).read())
+    # b-9 row audit on the synthetic end-to-end data
+    with tempfile.TemporaryDirectory() as d:
+        for i, n in enumerate(names):
+            write_series(d, n, 7 + i, False)
+        for extra in ("USDSAR", "USDAED"):
+            write_series(d, extra, 99, False)
+        res = Z.run(d, "2026-07-01", reps=50)
+        groups = {(c, hk): i for c, cell in res["cells"].items() for hk, i in cell["horizons"].items()}
+        listed = {}
+        for r in res["rows"]:
+            listed[(r["cell"], r["horizon"], r["variant"])] = listed.get((r["cell"], r["horizon"], r["variant"]), 0) + 1
+        check("a row audit exists for every group, one record per intended row",
+              res["rows"] and all(listed.get((c, hk.split("/")[0], hk.split("/")[1])) == i["rows_intended"] for (c, hk), i in groups.items()), str(list(listed.items())[:3]))
+        sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_v2", "half_naive", "q_lo", "q_hi", "cutoff", "cluster"}
+        co_keys = {(c, hk.split("/")[0], hk.split("/")[1]) for (c, hk), i in groups.items() if i["counts_only"]}
+        check("counts-only groups carry flags only", co_keys and all(not (sc & set(r)) and {"matured", "in_mature_cluster"} <= set(r) for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) in co_keys))
+        full = [r for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) not in co_keys]
+        check("eligible groups: full rows with the usable flag", full is not None and (not full or all("usable" in r and "cutoff" in r for r in full)))
+    # NO FIT message and strict asof
+    with tempfile.TemporaryDirectory() as d:
+        for n in names + ["USDSAR", "USDAED"]:
+            write_series(d, n, 7, False)
+        saved = Z.fit_pair
+        Z.fit_pair = lambda rows: None
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", os.path.join(d, "o.json")])
+        finally:
+            Z.fit_pair = saved
+        check("NO FIT: the message names the unevaluated gate and counts only, rc 0", rc == 0 and buf.getvalue().strip() == "NO FIT: zero-move gate not evaluated; counts only", buf.getvalue())
+        with open(os.path.join(d, "EURUSD.csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose\n2025-01-02,1,1,1.0,0,1\n2025-01-03,1,1,1e309,0,1\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", os.path.join(d, "o3.json")])
+        check("non-finite close: refused (rc 2) with file and date, nothing written", rc == 2 and "EURUSD.csv" in buf.getvalue() and "2025-01-03" in buf.getvalue()
+              and not os.path.exists(os.path.join(d, "o3.json")), buf.getvalue())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = Z.main(["--data", d, "--asof", "2026-7-1", "--out-json", os.path.join(d, "o2.json")])
+        check("loose --asof refused (rc 2), nothing written", rc == 2 and "YYYY-MM-DD" in buf.getvalue() and not os.path.exists(os.path.join(d, "o2.json")))
+
+    # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved_run = Z.run
+    Z.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    raised = None
+    try:
+        Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", out])
+    except ValueError as e:
+        raised = e
+    finally:
+        Z.run = saved_run
+    txt = open(out).read() if os.path.exists(out) else ""
+    check("Z main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+
+
 def main():
+    test_990b()
     test_no_fit_gate_status()
     test_quantile_and_baseline()
     test_baseline_quantiles_and_flag_edges()

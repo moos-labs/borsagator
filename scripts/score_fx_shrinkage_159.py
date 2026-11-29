@@ -176,20 +176,11 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
             info["counts_only"] = True
             info["keep_rule"] = "COUNTS ONLY (fewer than %d mature clusters)" % H.MIN_CLUSTERS
         else:
-            s = S.stat(cl)
-            info.update({"counts_only": False, "range_skill_ch_vs_naive": s["rs_ch"], "range_skill_v2_vs_naive": s["rs_v2"],
-                         "delta_ch_minus_v2": s["rs_ch"] - s["rs_v2"], "coverage_ch": s["cov_ch"], "coverage_v2": s["cov_v2"]})
-            info.update(S.boot(cl, reps, seed))
-            lo, hi = info["coverage_ch_ci95"]
-            conds = {"range_skill_ge_0.10": s["rs_ch"] >= H.KEEP_SKILL,
-                     "coverage_ci_overlaps_0.75_0.85": lo <= H.COV_BAND[1] and hi >= H.COV_BAND[0],
-                     "n_ge_30": s["n"] >= H.MIN_N, "clusters_ge_10": len(cl) >= H.MIN_CLUSTERS,
-                     "delta_vs_v2_ci_lower_gt_0": info["delta_vs_v2_ci95"][0] > 0}
-            info["keep_rule_conditions"] = conds
-            info["keep_rule_all_met"] = all(conds.values())
-            info["keep_rule"] = ("DESCRIPTIVE ONLY (derived cross-rate)" if name in H.CROSS else
-                                 "KEEP-ELIGIBLE" if all(conds.values()) else "NOT KEEP-ELIGIBLE")
+            S.challenger_block(info, cl, reps, seed, name in H.CROSS)
         out["cells"][name]["horizons"]["%s/%s" % (hname, vname)] = info
+        # 990b b-9: a row audit for every intended row of the group; counts-only groups carry
+        # maturity flags only. Eligible groups carry full rows, including the usable flag.
+        out["rows"] += S.serialise_rows(rows, name, hname, vname, mature, info)
     return out
 
 
@@ -200,12 +191,20 @@ def main(argv=None):
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--reps", type=int, default=D.REPS)
     a = ap.parse_args(argv)
+    msg = D.refuse_bad_asof(a.asof)
+    if msg:
+        print(msg)
+        return 2
     if a.reps != D.REPS:
         print("refusing: --reps must be the registered %d" % D.REPS)
         return 2
-    res = run(a.data, a.asof, a.reps)
+    try:
+        res = run(a.data, a.asof, a.reps)
+    except D.DataError as e:
+        print("refusing: %s" % e)
+        return 2
     with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True)
+        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
     if res["gate"].get("evaluated") is False:
         print("NO FIT: zero-move gate not evaluated; counts only")
         return 0

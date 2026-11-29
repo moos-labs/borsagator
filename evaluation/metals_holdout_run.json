@@ -2788,15 +2788,9 @@
   },
   {
    "cell": "GC=F",
-   "cluster": "2026-11",
-   "cutoff": "2026-11-03",
-   "half_naive": 8.66464455630612,
-   "half_v2": 8.112963067702358,
    "horizon": "month",
    "in_mature_cluster": false,
-   "matured": false,
-   "real": null,
-   "sigma": 0.014753280701637778
+   "matured": false
   },
   {
    "cell": "SI=F",
@@ -5340,15 +5334,9 @@
   },
   {
    "cell": "SI=F",
-   "cluster": "2026-11",
-   "cutoff": "2026-11-03",
-   "half_naive": 16.41643221572558,
-   "half_v2": 15.371191213226199,
    "horizon": "month",
    "in_mature_cluster": false,
-   "matured": false,
-   "real": null,
-   "sigma": 0.027952240974702044
+   "matured": false
   }
  ],
  "seed": 20261125,

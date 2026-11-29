@@ -76,27 +76,63 @@ def tuples(rows, mature):
 
 
 def stat(s):
+    """rs_ch / rs_v2 are None (undefined) when the naive loss is zero, never a ZeroDivisionError (990b b-4)."""
     n = sum(c[0] for c in s)
     isn = sum(c[2] for c in s)
-    return {"rs_ch": 1 - sum(c[1] for c in s) / isn, "rs_v2": 1 - sum(c[6] for c in s) / isn,
+    return {"rs_ch": (1 - sum(c[1] for c in s) / isn) if isn != 0 else None,
+            "rs_v2": (1 - sum(c[6] for c in s) / isn) if isn != 0 else None,
             "cov_ch": sum(c[3] for c in s) / n, "cov_v2": sum(c[4] for c in s) / n, "n": n}
 
 
-def pct(v, reps):
-    v = sorted(v)
-    return [v[int(0.025 * reps)], v[min(reps - 1, int(0.975 * reps))]]
+def pct(v, reps=None):
+    """[2.5th, 97.5th] percentile by the number of DEFINED values (reps is ignored, kept for
+    callers); None when there is none."""
+    return D.percentile_ci(v)
 
 
 def boot(cl, reps, seed):
     rng = random.Random(seed)
     k = len(cl)
-    a, b, c = [], [], []
+    a, b, c, undefined = [], [], [], 0
     for _ in range(reps):
         s = stat([cl[rng.randrange(k)] for _ in range(k)])
-        a.append(s["rs_ch"])
-        b.append(s["rs_ch"] - s["rs_v2"])
+        if s["rs_ch"] is None:     # zero naive loss in this replicate: excluded and counted, coverage still used
+            undefined += 1
+        else:
+            a.append(s["rs_ch"])
+            b.append(s["rs_ch"] - s["rs_v2"])
         c.append(s["cov_ch"])
-    return {"range_skill_ch_ci95": pct(a, reps), "delta_vs_v2_ci95": pct(b, reps), "coverage_ch_ci95": pct(c, reps)}
+    return {"range_skill_ch_ci95": pct(a), "delta_vs_v2_ci95": pct(b), "coverage_ch_ci95": pct(c),
+            "skill_undefined_replicates": undefined}
+
+
+def keep_block(info, s, cl, derived):
+    """Keep-rule fields of a challenger block (shared by the 157 FX run and the 159 run).
+    Undefined skill (zero naive loss) is NOT KEEP-ELIGIBLE (same policy as score_fx_holdout, my choice)."""
+    lo, hi = info["coverage_ch_ci95"]
+    dci = info["delta_vs_v2_ci95"]
+    conds = {"range_skill_ge_0.10": s["rs_ch"] is not None and s["rs_ch"] >= H.KEEP_SKILL,
+             "coverage_ci_overlaps_0.75_0.85": lo <= H.COV_BAND[1] and hi >= H.COV_BAND[0],
+             "n_ge_30": s["n"] >= H.MIN_N, "clusters_ge_10": len(cl) >= H.MIN_CLUSTERS,
+             "delta_vs_v2_ci_lower_gt_0": dci is not None and dci[0] > 0}
+    info["keep_rule_conditions"] = conds
+    info["keep_rule_all_met"] = all(conds.values())
+    if s["rs_ch"] is None:
+        info["range_skill_note"] = "undefined: zero naive loss in the mature clusters; not a pass"
+    info["keep_rule"] = ("DESCRIPTIVE ONLY (derived cross-rate)" if derived else
+                         "KEEP-ELIGIBLE" if all(conds.values()) else
+                         "NOT KEEP-ELIGIBLE (RangeSkill undefined)" if s["rs_ch"] is None else "NOT KEEP-ELIGIBLE")
+    return info
+
+
+def challenger_block(info, cl, reps, seed, derived):
+    """Statistics, bootstrap and keep rule for a group with enough mature clusters."""
+    s = stat(cl)
+    d = None if s["rs_ch"] is None else s["rs_ch"] - s["rs_v2"]
+    info.update({"counts_only": False, "range_skill_ch_vs_naive": s["rs_ch"], "range_skill_v2_vs_naive": s["rs_v2"],
+                 "delta_ch_minus_v2": d, "coverage_ch": s["cov_ch"], "coverage_v2": s["cov_v2"]})
+    info.update(boot(cl, reps, seed))
+    return keep_block(info, s, cl, derived)
 
 
 def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
@@ -116,20 +152,7 @@ def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
         info["counts_only"] = True
         info["keep_rule"] = "COUNTS ONLY (fewer than %d mature clusters)" % H.MIN_CLUSTERS
         return info
-    s = stat(cl)
-    info.update({"counts_only": False, "range_skill_ch_vs_naive": s["rs_ch"], "range_skill_v2_vs_naive": s["rs_v2"],
-                 "delta_ch_minus_v2": s["rs_ch"] - s["rs_v2"], "coverage_ch": s["cov_ch"], "coverage_v2": s["cov_v2"]})
-    info.update(boot(cl, reps, seed))
-    lo, hi = info["coverage_ch_ci95"]
-    conds = {"range_skill_ge_0.10": s["rs_ch"] >= H.KEEP_SKILL,
-             "coverage_ci_overlaps_0.75_0.85": lo <= H.COV_BAND[1] and hi >= H.COV_BAND[0],
-             "n_ge_30": s["n"] >= H.MIN_N, "clusters_ge_10": len(cl) >= H.MIN_CLUSTERS,
-             "delta_vs_v2_ci_lower_gt_0": info["delta_vs_v2_ci95"][0] > 0}
-    info["keep_rule_conditions"] = conds
-    info["keep_rule_all_met"] = all(conds.values())
-    info["keep_rule"] = ("DESCRIPTIVE ONLY (derived cross-rate)" if derived else
-                         "KEEP-ELIGIBLE" if all(conds.values()) else "NOT KEEP-ELIGIBLE")
-    return info
+    return challenger_block(info, cl, reps, seed, derived)
 
 
 def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
@@ -160,9 +183,22 @@ def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
     if failed:
         return out
     for name, hname, rows, mature, k, ntr, cell in prepared:
-        cell["horizons"][hname] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
-        for r in rows:
-            out["rows"].append(dict(r, cell=name, horizon=hname, in_mature_cluster=r["cluster"] in mature))
+        info = cell["horizons"][hname] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
+        out["rows"] += serialise_rows(rows, name, hname, None, mature, info)
+    return out
+
+
+def serialise_rows(rows, name, hname, vname, mature, info):
+    """Row listing of one group. Counts-only groups (including NO FIT) carry maturity flags
+    only (H.counts_only_rows); eligible groups keep their full rows (990b b-8)."""
+    if info.get("counts_only"):
+        return H.counts_only_rows(rows, name, hname, vname, mature)
+    out = []
+    for r in rows:
+        d = dict(r, cell=name, horizon=hname, in_mature_cluster=r["cluster"] in mature)
+        if vname is not None:
+            d["variant"] = vname
+        out.append(d)
     return out
 
 
@@ -178,10 +214,14 @@ def load_metal(path, asof):
         for r in csv.DictReader(f):
             if r["date"] >= asof:
                 continue
-            if not r["close"] or float(r["close"]) <= 0:
+            if not r["close"]:
                 null += 1
                 continue
-            out.append((r["date"], float(r["close"]), r["roll_window"] == "1"))
+            c = D.parse_close(path, r["date"], r["close"])    # non-finite close: refused with file and date
+            if c <= 0:
+                null += 1
+                continue
+            out.append((r["date"], c, r["roll_window"] == "1"))
     out.sort()
     return out, {"null_close_dropped": null}
 
@@ -270,8 +310,7 @@ def run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unfl
             info["keep_rule_conditions"], info["keep_rule_all_met"] = kb["conditions"], kb["all_met"]
             info["keep_rule"] = "RESEARCH PROXY: " + ("KEEP-ELIGIBLE" if kb["all_met"] else "NOT KEEP-ELIGIBLE")
         cell["horizons"][hname] = info
-        for r in rows:
-            out["rows"].append(dict(r, cell=sym, horizon=hname, in_mature_cluster=r["cluster"] in mature))
+        out["rows"] += serialise_rows(rows, sym, hname, None, mature, info)
     return out
 
 
@@ -283,9 +322,17 @@ def main(argv=None):
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--sigma-mode", default="last60_unflagged", choices=("last60_unflagged", "window60_strict"))
     a = ap.parse_args(argv)
-    res = run_fx(a.data, a.asof) if a.mode == "fx" else run_metals(a.data, a.asof, sigma_mode=a.sigma_mode)
+    msg = D.refuse_bad_asof(a.asof)
+    if msg:
+        print(msg)
+        return 2
+    try:
+        res = run_fx(a.data, a.asof) if a.mode == "fx" else run_metals(a.data, a.asof, sigma_mode=a.sigma_mode)
+    except D.DataError as e:
+        print("refusing: %s" % e)
+        return 2
     with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True)
+        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill; treat as leakage/bug")
         return 3

@@ -194,8 +194,9 @@ def test_review_990a():
     check("counts-only rows carry no score or coverage field (items 10, 11)", all(not (scoring & set(x)) for x in rows))
     res5, _ = run_dir()
     co = [x for x in res5["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day"]
-    check("9-cluster style counts-only group: rows present with ids and flags, scores withheld (item 11)",
-          len(co) > 10 and all(not (scoring & set(x)) and "in_mature_cluster" in x and "cluster" in x and "cutoff" in x for x in co))
+    check("9-cluster style counts-only group: rows present with maturity flags, scores withheld, no cutoff or cluster identity (item 11, 990b b-6)",
+          len(co) > 10 and all(not (scoring & set(x)) and "in_mature_cluster" in x and "matured" in x
+                               and "cluster" not in x and "cutoff" not in x for x in co))
     full, _ = run_dir(end="2026-11-27", asof="2026-11-28")
     fr = [x for x in full["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day" and x["matured"]]
     check("group with 10 mature clusters keeps its row scores", fr and all("is_v2" in x and "in_naive" in x for x in fr))
@@ -217,8 +218,76 @@ def test_review_990a():
               len(dates) - 1 - i0 == (60 if want else 59) and len(c55) == 1 and c55[0]["matured"] is want, str((len(dates) - 1 - i0, c55)))
 
 
+def test_990b():
+    import random
+    # b-6: counts-only audit rows carry no cutoff or cluster identity, so no join can rebuild a score
+    rows = [{"cutoff": "2026-01-02", "cluster": "2026-01", "matured": True, "real": 1.0, "is_v2": 2.0},
+            {"cutoff": "2026-01-05", "cluster": "2026-01", "matured": False, "real": None}]
+    co = H.counts_only_rows(rows, "USDEGP", "day", "jump_days_excluded", {"2026-01"})
+    check("counts-only rows: exactly cell, horizon, variant and flags",
+          co == [{"cell": "USDEGP", "horizon": "day", "matured": True, "in_mature_cluster": True, "variant": "jump_days_excluded"},
+                 {"cell": "USDEGP", "horizon": "day", "matured": False, "in_mature_cluster": True, "variant": "jump_days_excluded"}], str(co))
+    check("no variant key when the group has no variants", "variant" not in H.counts_only_rows(rows, "X", "day", None, set())[0])
+    # b-2: non-finite closes refused in the loader, the cross-rate counts and the CLI
+    res, d = run_dir()
+    p = os.path.join(d, "EURUSD.csv")
+    good = series("2026-03-31")
+    for bad in ("1e309", "nan"):
+        write(p, good[:-1] + [(good[-1][0], bad)])
+        try:
+            H.run(d, "2026-04-01", reps=50)
+            msg = None
+        except H.D.DataError as e:
+            msg = str(e)
+        check("hold-out loader refuses a %s close with file and date" % bad, msg is not None and "EURUSD.csv" in msg and good[-1][0] in msg, str(msg))
+    check("CLI exits 2 and writes no report on a non-finite close",
+          H.main(["--data", d, "--asof", "2026-04-01", "--out-json", os.path.join(d, "o.json"), "--out-md", os.path.join(d, "o.md")]) == 2
+          and not os.path.exists(os.path.join(d, "o.json")))
+    write(p, good)
+    write(os.path.join(d, "USDSAR.csv"), good[:-1] + [(good[-1][0], "1e309")])
+    try:
+        H.cross_counts(d, "SAREGP_DERIVED", "2026-04-01")
+        msg = None
+    except H.D.DataError as e:
+        msg = str(e)
+    check("cross-rate counts refuse a non-finite close too", msg is not None and "USDSAR.csv" in msg, str(msg))
+    # b-4 (bootstrap percentile index by the defined count): independent recomputation
+    cl = [[1, 0.1 * (i + 1), 0.0, 1, 1, 0.0] for i in range(11)] + [[1, 0.37, 2.0, 1, 1, 0.0]]
+    reps, seed = 400, 5
+    rng = random.Random(seed)
+    defined = []
+    for _ in range(reps):
+        s = [cl[rng.randrange(12)] for _ in range(12)]
+        r = H.skill(s)
+        if r is not None:
+            defined.append(r)
+    defined.sort()
+    m = len(defined)
+    b = H.boot(cl, reps, seed)
+    check("fixture has many undefined and many distinct defined replicates (not vacuous)", 0 < b["skill_undefined_replicates"] and len(set(defined)) > 20
+          and int(0.025 * m) != int(0.025 * reps) and m == reps - b["skill_undefined_replicates"], str((m, len(set(defined)))))
+    check("percentile indexes follow the defined-replicate count",
+          b["range_skill_ci95"] == [defined[int(0.025 * m)], defined[min(m - 1, int(0.975 * m))]], str(b["range_skill_ci95"]))
+
+    # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved_run = H.run
+    H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    raised = None
+    try:
+        H.main(["--data", d, "--asof", "2026-04-01", "--out-json", out, "--out-md", out + ".md"])
+    except ValueError as e:
+        raised = e
+    finally:
+        H.run = saved_run
+    txt = open(out).read() if os.path.exists(out) else ""
+    check("H main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+
+
 if __name__ == "__main__":
     test_all()
     test_review_990a()
+    test_990b()
     print("test_score_fx_holdout: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

@@ -130,7 +130,107 @@ def test_all():
     check("metals run: counts for flagged sessions in the hold-out are reported", om["cells"]["GC=F"]["flagged_sessions_in_holdout"] > 0)
 
 
+def test_990b():
+    import random
+    import tempfile
+    # b-4: zero naive loss gives undefined skill, never an exception
+    zero = [[2, 0.0, 0.0, 1, 1, 0.0, 0.0] for _ in range(10)]
+    s = M.stat(zero)
+    check("stat: zero naive loss -> rs None, coverage kept", s["rs_ch"] is None and s["rs_v2"] is None and s["cov_ch"] == 0.5 and s["n"] == 20, str(s))
+    bz = M.boot(zero, 100, 3)
+    check("boot: all replicates undefined -> null skill and delta intervals, coverage interval, count",
+          bz["range_skill_ch_ci95"] is None and bz["delta_vs_v2_ci95"] is None and bz["skill_undefined_replicates"] == 100
+          and bz["coverage_ch_ci95"] == [0.5, 0.5], str(bz))
+    info = M.challenger_block({"n": 20}, zero, 100, 3, False)
+    check("challenger_block: no raise, skill None, not keep-eligible, note says not a pass",
+          info["range_skill_ch_vs_naive"] is None and info["delta_ch_minus_v2"] is None and info["keep_rule"] == "NOT KEEP-ELIGIBLE (RangeSkill undefined)"
+          and info["keep_rule_all_met"] is False and "undefined" in info["range_skill_note"] and info["keep_rule_conditions"]["range_skill_ge_0.10"] is False
+          and info["keep_rule_conditions"]["delta_vs_v2_ci_lower_gt_0"] is False, str(info))
+    info2 = M.challenger_block({"n": 20}, zero, 100, 3, True)
+    check("derived cross-rate keeps its descriptive label", info2["keep_rule"] == "DESCRIPTIVE ONLY (derived cross-rate)")
+    # independent recomputation of the percentile indexes by the defined count
+    cl = [[1, 0.1 * (i + 1), 0.0, 1, 1, 0.0, 0.05 * (i + 1)] for i in range(11)] + [[1, 0.37, 2.0, 1, 1, 0.0, 0.5]]
+    reps, seed = 400, 5
+    rng = random.Random(seed)
+    a_vals = []
+    for _ in range(reps):
+        st = M.stat([cl[rng.randrange(12)] for _ in range(12)])
+        if st["rs_ch"] is not None:
+            a_vals.append(st["rs_ch"])
+    a_vals.sort()
+    m = len(a_vals)
+    b = M.boot(cl, reps, seed)
+    check("fixture: many undefined and many distinct defined replicates", 0 < b["skill_undefined_replicates"] and len(set(a_vals)) > 20
+          and int(0.025 * m) != int(0.025 * reps), str((m, len(set(a_vals)))))
+    check("boot percentiles index by the defined count", b["range_skill_ch_ci95"] == [a_vals[int(0.025 * m)], a_vals[min(m - 1, int(0.975 * m))]], str(b))
+    # b-8: counts-only groups serialise flags only, in both modes
+    rows = [{"cutoff": "2026-01-02", "cluster": "2026-01", "real": 1.0, "sigma": 0.1, "matured": True, "is_ch": 1.0, "in_ch": True}]
+    co = M.serialise_rows(rows, "EURUSD", "day", None, {"2026-01"}, {"counts_only": True})
+    check("counts-only: flags only, no score, no cutoff", co == [{"cell": "EURUSD", "horizon": "day", "matured": True, "in_mature_cluster": True}], str(co))
+    full = M.serialise_rows(rows, "EURUSD", "day", None, {"2026-01"}, {"counts_only": False})
+    check("eligible group keeps its full rows", full[0]["is_ch"] == 1.0 and full[0]["cutoff"] == "2026-01-02" and full[0]["in_mature_cluster"] is True)
+    # fx run: every counts-only group in the output carries no scoring field; eligible ones keep theirs
+    res, dd = T.run_dir(end="2026-11-27", asof="2026-11-28")
+    out = M.run_fx(dd, "2026-11-28", reps=100)
+    flagged = {(c, hk) for c, cell in out["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
+    sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_ch", "cutoff"}
+    check("fx run: counts-only groups have no scoring field and no cutoff; the fixture has both kinds",
+          flagged and any(not i.get("counts_only") for cell in out["cells"].values() for i in cell["horizons"].values())
+          and all(not (sc & set(r)) for r in out["rows"] if (r["cell"], r["horizon"]) in flagged)
+          and any("is_ch" in r for r in out["rows"] if (r["cell"], r["horizon"]) not in flagged))
+    # metals: counts-only groups too
+    sess = sessions(260)
+    dm = tempfile.mkdtemp()
+    for sym, fn in M.METALS:
+        with open(os.path.join(dm, fn + ".csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n")
+            for a_, b_, fl in sess:
+                f.write("%s,,,%s,,,%d,x\n" % (a_, b_, 1 if fl else 0))
+    om = M.run_metals(dm, "2026-12-31", reps=100)
+    mflag = {(c, hk) for c, cell in om["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
+    check("metals run: counts-only groups carry no scoring field",
+          mflag and all(not (sc & set(r)) for r in om["rows"] if (r["cell"], r["horizon"]) in mflag), str(mflag))
+    # b-2 and asof: non-finite metal close and strict --asof
+    with open(os.path.join(dm, "GC.csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n2026-01-02,,,1e309,,,0,x\n")
+    try:
+        M.load_metal(os.path.join(dm, "GC.csv"), "2026-12-31")
+        msg = None
+    except D.DataError as e:
+        msg = str(e)
+    check("metal loader refuses a non-finite close with file and date", msg is not None and "GC.csv" in msg and "2026-01-02" in msg, str(msg))
+    import io
+    import contextlib
+    dd2 = tempfile.mkdtemp()
+    for n in [c[0] for c in H.CELLS]:
+        with open(os.path.join(dd2, n + ".csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose\n2025-01-02,1,1,1.0,0,1\n2025-01-03,1,1,1e309,0,1\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = M.main(["fx", "--data", dd2, "--asof", "2026-04-01", "--out-json", os.path.join(dd2, "o.json")])
+    check("fx mode: a non-finite close is refused (rc 2) with file and date, nothing written",
+          rc == 2 and "2025-01-03" in buf.getvalue() and not os.path.exists(os.path.join(dd2, "o.json")), buf.getvalue())
+    check("main refuses a loose --asof (rc 2) in both modes", M.main(["fx", "--data", dm, "--asof", "2026-4-1", "--out-json", os.path.join(dm, "o.json")]) == 2
+          and M.main(["metals", "--data", dm, "--asof", "20260401", "--out-json", os.path.join(dm, "o.json")]) == 2 and not os.path.exists(os.path.join(dm, "o.json")))
+
+    # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved_run = M.run_fx
+    M.run_fx = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    raised = None
+    try:
+        M.main(["fx", "--data", d, "--asof", "2026-04-01", "--out-json", out])
+    except ValueError as e:
+        raised = e
+    finally:
+        M.run_fx = saved_run
+    txt = open(out).read() if os.path.exists(out) else ""
+    check("M main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+
+
 if __name__ == "__main__":
+    test_990b()
     test_all()
     print("test_score_fx_metals_157: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

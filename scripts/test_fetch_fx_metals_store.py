@@ -95,6 +95,16 @@ def run():
           D(2025, 11, 27) in F.exchange_holidays(2025) and F.last_trade_date(2025, 11) == D(2025, 11, 25)
           and "2025-11-20" in F.roll_window_dates(2025, 2025) and "2025-11-19" not in F.roll_window_dates(2025, 2025, days=0)
           and D(2026, 11, 26) in F.exchange_holidays(2026))
+    # 990b b-1: Saturday New Year is not observed on the Friday (CME keeps 2021-12-31 a business day)
+    check("Sat 2022-01-01 is not observed on Fri 2021-12-31; Sun 2023-01-01 is observed Mon 2023-01-02; weekday New Year is itself",
+          D(2021, 12, 31) not in F.exchange_holidays(2021) and D(2021, 12, 31) not in F.exchange_holidays(2022)
+          and D(2022, 1, 1) not in F.exchange_holidays(2022) and D(2023, 1, 2) in F.exchange_holidays(2023)
+          and D(2024, 1, 1) in F.exchange_holidays(2024) and D(2020, 1, 1) in F.exchange_holidays(2020))
+    check("Dec 2021 last trade date is 2021-12-29 and Jan 2022 first notice is 2021-12-31",
+          F.last_trade_date(2021, 12) == D(2021, 12, 29) and F.first_notice_date(2022, 1) == D(2021, 12, 31))
+    check("the combined five-day window includes 2022-01-05 and 2021-12-26, not 2022-01-06",
+          "2022-01-05" in F.roll_window_dates(2021, 2021) and "2021-12-26" in F.roll_window_dates(2021, 2021)
+          and "2022-01-05" in F.roll_window_dates(2021, 2022) and "2021-12-25" not in F.roll_window_dates(2021, 2021, days=0))
     check("holiday observance: Sat 2026-07-04 observed Fri 07-03; Sun 2022-06-19 Juneteenth observed Mon 06-20, none in 2021",
           D(2026, 7, 3) in F.exchange_holidays(2026) and D(2022, 6, 20) in F.exchange_holidays(2022)
           and not any(x.month == 6 for x in F.exchange_holidays(2021)))

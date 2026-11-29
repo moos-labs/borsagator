@@ -106,14 +106,121 @@ def run():
               all(h["clusters"] < 10 and "range_skill_v2_vs_naive" not in h and "range_skill_ci95" not in h
                   and "coverage_v2" not in h and h["n"] > 0 and "first_cutoff" in h and "rows_dropped_for_jump_days" in h for h in co), str(co))
         check("10 or more clusters keep the statistics", all(h["clusters"] >= 10 and "range_skill_ci95" in h for h in full))
-        check("render marks counts-only rows and prints no statistic for them", "counts only: under 10 mature clusters" in S.render(a))
+        check("render marks counts-only rows and prints no statistic for them", "mature clusters, under 10, no statistic" in S.render(a))
         a = S.run(d, reps=50)
         md = S.render(a).lower()
         check("rendered output carries no verdict word", not any(w in md for w in ("pass", "fail", "keep", "adopt", "reject")))
     return 0 if FAIL == 0 else 1
 
 
+def wk(start, n):
+    import datetime as dt
+    d, out = dt.date.fromisoformat(start), []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.isoformat())
+        d += dt.timedelta(days=1)
+    return out
+
+
+def test_990b():
+    import datetime as dt
+    # b-2 loader: non-finite closes are refused with file and date; finite values keep working
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "x.csv")
+        for bad in ("1e309", "nan", "inf"):
+            write(p, [("2025-01-02", 1.0), ("2025-01-03", bad)])
+            try:
+                S.load_sessions(p)
+                msg = None
+            except S.DataError as e:
+                msg = str(e)
+            check("non-finite close %s refused with file and date" % bad, msg is not None and "x.csv" in msg and "2025-01-03" in msg, str(msg))
+        write(p, [("2025-01-02", 1.0), ("2025-01-03", 2.0)])
+        check("finite closes still load", S.load_sessions(p)[0] == [("2025-01-02", 1.0), ("2025-01-03", 2.0)])
+        write(p, [("2025-01-02", 1.0), ("2026-01-05", "inf")])
+        check("a hold-out row is dropped before parsing, so a bad hold-out close is never read", S.load_sessions(p)[0] == [("2025-01-02", 1.0)])
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(d, n + ".csv"), [("2025-01-02", 1.0), ("2025-01-03", "1e309")])
+        rc = S.main(["--data", d, "--out-json", os.path.join(d, "o.json"), "--out-md", os.path.join(d, "o.md")])
+        check("main refuses (rc 2) and writes nothing on a non-finite close", rc == 2 and not os.path.exists(os.path.join(d, "o.json")))
+    # b-3 stats and bootstrap with zero naive loss
+    zero = [[2, 0.0, 0.0, 1, 1, 0.0, 0] for _ in range(10)]
+    st = S.stats(zero)
+    check("zero naive loss: skill None, coverage and counts kept, no ZeroDivisionError",
+          st["range_skill_v2_vs_naive"] is None and st["coverage_v2"] == 0.5 and st["n"] == 20 and st["clusters"] == 10, str(st))
+    bz = S.boot(zero, reps=100)
+    check("all replicates undefined: null skill interval, coverage interval present, count stated",
+          bz["range_skill_ci95"] is None and bz["skill_undefined_replicates"] == 100 and bz["coverage_v2_ci95"] == [0.5, 0.5], str(bz))
+    mixed = [[1, 0.0, 0.0, 1, 1, 0.0, 0] for _ in range(9)] + [[1, 3.0, 4.0, 1, 0, 0.0, 0]]
+    bm = S.boot(mixed, reps=300)
+    check("some replicates undefined: skipped and counted, interval from the defined ones only",
+          0 < bm["skill_undefined_replicates"] < 300 and bm["range_skill_ci95"] == [0.25, 0.25], str(bm))
+    vals = list(range(100))
+    check("percentile index uses the number of defined values (100 values: 2.5% -> index 2, 97.5% -> 97)", S.percentile_ci(vals) == [2, 97]
+          and S.percentile_ci([5.0]) == [5.0, 5.0] and S.percentile_ci([]) is None)
+    check("render shows undefined skill explicitly",
+          "undefined (zero naive loss)" in S.render({"train_start": "a", "holdout_start": "b", "v2_k": {}, "naive_k": 1, "reps": 1, "seed": 1,
+                                                    "cells": {"X": {"horizons": {"day/all_rows": dict(st, **bz, rows_dropped_for_jump_days=0, first_cutoff="a", last_cutoff="b")}}}}))
+    # b-2 maturity: a partial last month is not a mature cluster
+    sess = [(d, 1.0 + 0.001 * ((i * 7) % 5) + 0.0004 * i) for i, d in enumerate(wk("2025-01-01", 262))]
+    sess = [s for s in sess if s[0] <= "2025-12-31"]
+    check("fixture ends on 2025-12-31 (the intended last cutoff has no realised close)", sess[-1][0] == "2025-12-31")
+    rows, _ = S.build_rows(sess, 1, False, False)
+    check("rows span Mar..Dec: 10 calendar months", len({r["cluster"] for r in rows}) == 10 and rows[-1]["cutoff"] == "2025-12-30")
+    check("the Dec 31 cutoff is pending, so December is not mature", S.pending_clusters(sess, 1, False) == {"2025-12"})
+    check("week and month grids: pending months follow the cutoff grid, not the last session",
+          S.pending_clusters(sess[:100], 5, False) == {sess[i][0][:7] for i in range(60, 100, 5) if i + 5 >= 100}
+          and S.pending_clusters(sess[:60], 1, False) == set())
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(d, n + ".csv"), sess)
+        r = S.run(d, reps=50)["cells"]["EURUSD"]["horizons"]["day/all_rows"]
+        check("10 clusters but only 9 mature: counts only, no statistic (b-2)",
+              r["counts_only"] is True and r["clusters"] == 10 and r["clusters_mature"] == 9 and "range_skill_ci95" not in r, str(r))
+        # b-5 all-excluded EGP cell keeps the jump count
+        post = wk("2024-03-07", 62)
+        egp = [(dd, 30.0 * (1 + 0.001 * (i % 3))) for i, dd in enumerate(post)]
+        egp[61] = (egp[61][0], 45.0)
+        write(os.path.join(d, "USDEGP.csv"), egp)
+        out = S.run(d, reps=50)["cells"]["USDEGP"]["horizons"]
+        check("all-excluded cell: zero clusters and the jump-exclusion count are recorded",
+              out["day/jump_days_excluded"] == {"n": 0, "clusters": 0, "clusters_mature": 0, "rows_dropped_for_jump_days": 1}
+              and out["day/all_rows"]["n"] == 1, str(out["day/jump_days_excluded"]))
+        check("render states the exclusion", "jump-excluded: 1" in S.render(S.run(d, reps=50)))
+    # b-12 EGP regime filter: a fixture that produces rows, so the filter is observable
+    pre = wk("2023-12-01", 70)
+    pre = [p for p in pre if p < "2024-03-06"] + ["2024-03-06"]
+    pre_s = [(p, 30.0 * (1 + 0.002 * (i % 4))) for i, p in enumerate(pre)]
+    post_s = [(p, 49.0 * (1 + 0.001 * ((i * 3) % 5))) for i, p in enumerate(wk("2024-03-07", 64))]
+    rws, _ = S.build_rows(pre_s + post_s, 1, True, False)
+    rets = [math.log(post_s[j][1] / post_s[j - 1][1]) for j in range(1, 61)]
+    m = sum(rets) / 60
+    sg = math.sqrt(sum((x - m) ** 2 for x in rets) / 59)
+    check("EGP: first cutoff is post-float session 60 with its own return and post-float sigma",
+          rws and rws[0]["cutoff"] == post_s[60][0] and abs(rws[0]["real"] - math.log(post_s[61][1] / post_s[60][1]) * 100) < 1e-12
+          and abs(rws[0]["sigma"] - sg) < 1e-12 and len(rws) == 3, str(rws[:1]))
+    rws_all, _ = S.build_rows(pre_s + post_s, 1, False, False)
+    check("without the EGP filter the same fixture gives a different first cutoff (the test is not vacuous)", rws_all[0]["cutoff"] != rws[0]["cutoff"])
+
+    # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved_run = S.run
+    S.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    raised = None
+    try:
+        S.main(["--data", d, "--out-json", out, "--out-md", out + ".md"])
+    except ValueError as e:
+        raised = e
+    finally:
+        S.run = saved_run
+    txt = open(out).read() if os.path.exists(out) else ""
+    check("S main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+
+
 if __name__ == "__main__":
+    test_990b()
     rc = run()
     print("test_score_fx_descriptive: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(rc)

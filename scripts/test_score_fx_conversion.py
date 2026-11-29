@@ -137,7 +137,41 @@ def test_review_990a():
     check("slot rows carry their end session", rows[0][4] == "2025-12-30" and rows[-1][4] is None)
 
 
+def test_990b():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    for bad in ("2026-4-1", "20260401", "2026-02-30", ""):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(["--data", d, "--asof", bad, "--out-json", os.path.join(d, "o.json")])
+        check("conversion refuses --asof %r (rc 2), nothing written" % bad, rc == 2 and "YYYY-MM-DD" in buf.getvalue() and not os.path.exists(os.path.join(d, "o.json")))
+    with open(os.path.join(d, "EURUSD.csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose\n2025-01-02,,,1.1,,\n2025-01-03,,,1e309,,\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = C.main(["--data", d, "--asof", "2026-04-01", "--out-json", os.path.join(d, "o.json")])
+    check("conversion refuses a non-finite close (rc 2) with file and date", rc == 2 and "EURUSD.csv" in buf.getvalue() and "2025-01-03" in buf.getvalue(), buf.getvalue())
+
+    # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved_run = C.run
+    C.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    raised = None
+    try:
+        C.main(["--data", d, "--asof", "2026-04-01", "--out-json", out])
+    except ValueError as e:
+        raised = e
+    finally:
+        C.run = saved_run
+    txt = open(out).read() if os.path.exists(out) else ""
+    check("C main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+
+
 def main():
+    test_990b()
     test_review_990a()
     test_slots()
     test_score_bucket()
