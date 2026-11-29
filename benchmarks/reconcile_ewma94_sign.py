@@ -53,11 +53,16 @@ def summary(pairs):
             "cov_ch": sum(p["in_ch"] for p in pairs) / len(pairs) if pairs else None}
 
 
+def ratio_mean(rows):
+    """Mean of v2 sigma / OHLC s60 over the rows that have both; None when there are none (995c)."""
+    rs = [r["v2_sigma"] / r["sig"]["s60"] for r in rows
+          if r.get("v2_sigma") and (r.get("sig") or {}).get("s60")]
+    return sum(rs) / len(rs) if rs else None
+
+
 def part_a(rows):
     out = {"mult_counts": dict(collections.Counter(round(r["mult"], 4) for r in rows)),
-           "v2sigma_over_s60_mean": (sum(r["v2_sigma"] / r["sig"]["s60"] for r in rows
-                                         if r.get("v2_sigma") and (r.get("sig") or {}).get("s60"))
-                                     / max(1, sum(1 for r in rows if r.get("v2_sigma") and (r.get("sig") or {}).get("s60")))),
+           "v2sigma_over_s60_mean": ratio_mean(rows),
            "variants": {}}
     for naive in ("row", "s60"):
         for m in (True, False):
@@ -114,7 +119,8 @@ def main(argv=None):
          "PART A variants (cells)"]
     L += ["  %s: %s" % (k, fmt(v)) for k, v in pa["variants"].items()]
     L.append("  RISK_MULT values in rows: %s" % pa["mult_counts"])
-    L.append("  mean v2 sigma / OHLC s60: %.6f" % pa["v2sigma_over_s60_mean"])
+    m = pa["v2sigma_over_s60_mean"]
+    L.append("  mean v2 sigma / OHLC s60: %s" % ("MISSING (no rows with both a v2 sigma and an s60)" if m is None else "%.6f" % m))
     L += ["  ticker %s: %s" % (t, fmt(v)) for t, v in pa["per_ticker"].items()]
     print("\n".join(L))
     if a.json:

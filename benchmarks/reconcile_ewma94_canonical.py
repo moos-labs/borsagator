@@ -14,6 +14,7 @@ Usage: reconcile_ewma94_canonical.py --history DIR [--draws 2000]
 """
 import argparse
 import json
+import math
 import os
 import random
 import sys
@@ -68,6 +69,21 @@ def draws(pairs, n_clusters, n_draws, seed):
     return out
 
 
+def non_finite_fields(res, prefix=""):
+    """Names of the numeric fields of a result dict that are NaN or infinite (995c)."""
+    bad = []
+    for k, v in sorted(res.items()):
+        if isinstance(v, dict):
+            bad += non_finite_fields(v, prefix + k + ".")
+        elif isinstance(v, float) and not math.isfinite(v):
+            bad.append(prefix + k)
+    return bad
+
+
+def non_finite_draws(ds):
+    return any(not math.isfinite(x) for x in ds)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--history", required=True)
@@ -98,6 +114,12 @@ def main(argv=None):
            "draws": len(ds), "draws_negative": neg,
            "draw_min": min(ds) if ds else None, "draw_max": max(ds) if ds else None,
            "seed": a.seed}
+    # 995c: a non-finite statistic (e.g. an overflowed ratio) is refused with the field names,
+    # never printed as measured and never written to the JSON report
+    bad = non_finite_fields(res) + (["draws"] if non_finite_draws(ds) else [])
+    if bad:
+        print("refusing: non-finite statistic(s) %s; no report written" % ", ".join(bad))
+        return 4
     print("  RS_ch %s  RS_v2 %s" % (fx(res["rs_ch"]), fx(res["rs_v2"])))
     print("SMALL-SAMPLE SPREAD (%d clusters per draw, %d draws, seed %d)"
           % (a.clusters, len(ds), a.seed))
@@ -108,7 +130,7 @@ def main(argv=None):
               % (neg, len(ds), res["draw_min"], res["draw_max"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, indent=1)
+            json.dump(res, fh, indent=1, allow_nan=False)
     return 0
 
 

@@ -91,8 +91,60 @@ def test_995a_sampling_preconditions():
     check("all draws undefined: reported, no crash", rc == 0 and "no draw had a defined RangeSkill" in out and "RS_ch n/a" in out, out)
 
 
+def test_995c_non_finite_refused():
+    import json
+    import tempfile
+    # an overflowed IS (inf) in the candidate column gives RS_ch = -inf: refused, not written
+    pairs = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
+    pairs[0]["is_ch"] = float("inf")
+    out_path = os.path.join(tempfile.mkdtemp(), "o.json")
+    rc, out = _run_main(pairs, ["--draws", "20", "--json", out_path])
+    check("non-finite RS_ch: refused rc 4 naming the field", rc == 4 and "refusing: non-finite statistic" in out and "rs_ch" in out, out)
+    check("no report file written", not os.path.exists(out_path))
+    check("the refused value is not printed as measured", "RS_ch -inf" not in out and "RS_ch nan" not in out, out)
+    # finite input still writes strict JSON
+    good = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
+    rc, out = _run_main(good, ["--draws", "20", "--json", out_path])
+    d = json.loads(open(out_path).read(), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    check("finite input writes strict JSON", rc == 0 and d["rs_ch"] == 0.5, out)
+    check("non_finite_fields finds nested and top-level", M.non_finite_fields({"a": float("nan"), "b": {"c": float("inf"), "d": 1.0}}) == ["a", "b.c"])
+
+
+def test_995c_allow_nan_second_guard():
+    import tempfile
+    pairs = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
+    pairs[0]["is_ch"] = float("inf")
+    out_path = os.path.join(tempfile.mkdtemp(), "o.json")
+    saved = (M.non_finite_fields, M.non_finite_draws)
+    M.non_finite_fields = lambda res, prefix="": []      # first guards removed
+    M.non_finite_draws = lambda ds: False
+    raised = None
+    try:
+        _run_main(pairs, ["--draws", "20", "--json", out_path])
+    except ValueError as e:
+        raised = e
+    finally:
+        M.non_finite_fields, M.non_finite_draws = saved
+    text = open(out_path).read() if os.path.exists(out_path) else ""
+    check("first guard removed: allow_nan=False still refuses the dump", raised is not None, repr(raised))
+    check("no -Infinity/NaN token in the file", "Infinity" not in text and "NaN" not in text, text[:80])
+
+
+def test_995c_nan_draw_refused():
+    import tempfile
+    good = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
+    out_path = os.path.join(tempfile.mkdtemp(), "o.json")
+    saved = M.draws
+    M.draws = lambda p, n, d, seed: [0.1, float("nan")]   # min/max skip the NaN, so only the draw check sees it
+    try:
+        rc, out = _run_main(good, ["--draws", "2", "--json", out_path])
+    finally:
+        M.draws = saved
+    check("a NaN draw alone is refused (min/max would hide it)", rc == 4 and "draws" in out and not os.path.exists(out_path), out)
+
+
 def main():
-    for t in (test_skill_and_draws, test_screen_rows_shape, test_995a_sampling_preconditions):
+    for t in (test_skill_and_draws, test_screen_rows_shape, test_995a_sampling_preconditions, test_995c_non_finite_refused, test_995c_allow_nan_second_guard, test_995c_nan_draw_refused):
         t()
     print("test_reconcile_ewma94_canonical: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

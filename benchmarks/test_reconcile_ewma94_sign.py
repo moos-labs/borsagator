@@ -91,12 +91,33 @@ def test_995a_part_b_empty_post_regime():
     check("main prints the empty range", rc == 0 and "none: no post-regime pairs" in buf.getvalue(), buf.getvalue()[:300])
 
 
+def test_995c_ratio_mean_missing():
+    check("no rows: None, not 0", M.ratio_mean([]) is None)
+    check("rows without v2 sigma or s60: None", M.ratio_mean([row("A", "d", 1.0, v2=0.0), row("B", "d", 1.0, s60=0.0)]) is None)
+    check("mean over the rows that have both", abs(M.ratio_mean([row("A", "d", 1.0, v2=0.03, s60=0.02), row("B", "d", 1.0, v2=0.01, s60=0.02)]) - 1.0) < 1e-12)
+    pa = M.part_a([])
+    check("part_a carries None", pa["v2sigma_over_s60_mean"] is None)
+    import contextlib
+    import io
+    saved = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: ([], [])
+    M.R.build_rows = lambda k, r: ([], [])
+    M.part_b = lambda h, t: {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None}
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.main(["--captures", "x", "--history", "y"])
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = saved
+    check("text says MISSING, not 0.000000", "MISSING" in buf.getvalue() and "0.000000" not in buf.getvalue(), buf.getvalue())
+
+
 def test_guard():
     check("refuses cells above 90", M.main(["--captures", "x", "--history", "y", "--max-cell", "91"]) == 2)
 
 
 def main():
-    for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_guard):
+    for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
         t()
     print("test_reconcile_ewma94_sign: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0
