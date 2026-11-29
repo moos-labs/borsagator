@@ -4465,6 +4465,21 @@ def _gdelt_drop_parts(dirpath, fn):
         q.unlink()
 
 
+def _gdelt_count_markers(path):
+    """959ah-8: completed-file markers in a done ledger: only newline-TERMINATED
+    non-blank lines count. An unterminated prefix left by a stop mid-append is
+    not a completed file (the filter's own loader truncates it), 0 when the
+    file is absent."""
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return 0
+    cut = raw.rfind(b"\n")
+    if cut < 0:
+        return 0
+    return sum(1 for l in raw[:cut + 1].decode("utf-8", "replace").splitlines() if l.strip())
+
+
 def _gdelt_done_names(state_dir, done_fn):
     """959ag-10: the set of completed archive names in state_dir/done_fn (empty
     when the marker file is absent), as the filter reads done.txt."""
@@ -4657,16 +4672,21 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
     _prog, run_path, names = _best
     recorded = None
     rec_window = None
-    try:
-        raw = _git_out(arch, "show", "%s:%s/gdelt/gdelt_fetch.json"
-                       % (GDELT_RESTORE_REF, run_path))
-        rec = json.loads(raw.decode("utf-8", "replace"))
-        if isinstance(rec, dict) and isinstance(rec.get("mode"), str):
+    # 959ah-4: only a VERIFIED-absent sidecar (the tree listing succeeds and
+    # does not name it) is a legacy run with no recorded mode. A failed read or
+    # an unparseable sidecar raises, so the pick fails (archive-check-failed
+    # direction) and the mode and window gates are never skipped on a read error.
+    _sc = "%s/gdelt/gdelt_fetch.json" % run_path
+    _listed = _git_out(arch, "ls-tree", "--name-only", GDELT_RESTORE_REF, _sc)
+    if _listed.decode("utf-8", "replace").strip():
+        raw = _git_out(arch, "show", "%s:%s" % (GDELT_RESTORE_REF, _sc))
+        rec = json.loads(raw.decode("utf-8"))
+        if not isinstance(rec, dict):
+            raise ValueError("gdelt_fetch.json of %s is not an object" % run_path)
+        if isinstance(rec.get("mode"), str):
             recorded = rec["mode"]
-        if isinstance(rec, dict) and "start" in rec and "end" in rec:
+        if "start" in rec and "end" in rec:
             rec_window = (str(rec["start"]), str(rec["end"]))
-    except Exception:
-        recorded = None
     # 959m F9: a predecessor that recorded a different window must not
     # be restored (its matches would be published under the current
     # plan's bounds if the filter never starts to refuse it).
@@ -5073,6 +5093,7 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "master-download-failed-unrestorable",
                     "summary-unreadable",   # 959ad-11
                     "local-state-mismatch",      # 959y F8
+                    "fixture-master-missing",    # 959ah-7
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
                     # stall deferral: a missing predecessor may appear (archive
@@ -5223,6 +5244,22 @@ def _validate_master_file(path, label="", stream=None, window=None):
             # fetch() requests), as in the filter. A '#' fragment or '?' tail
             # that makes the text after the last slash look like a GKG name
             # (or hides the path's own name) is refused.
+            # 959ah-5: the filter's misplaced-archive check. An in-window archive
+            # URL in the size or checksum field means the record is malformed
+            # (the filter counts it unresolved and returns unfinished forever),
+            # so it is refused at validation.
+            if window is not None:
+                for _tok in fld[:2]:
+                    try:
+                        _tb = urlsplit(_tok).path.rsplit("/", 1)[-1]
+                    except ValueError:
+                        _tb = _tok.split("#", 1)[0].split("?", 1)[0].rsplit("/", 1)[-1]
+                    _tt = _tb.split(".")[0]
+                    if (_tb.endswith(".gkg.csv.zip") and _tt.isdigit() and len(_tt) == 14
+                            and str(window[0]) <= _tt <= str(window[1])):
+                        raise ValueError(
+                            "master listing has an archive URL in the size or "
+                            "checksum field: %s" % label)
             _raw = fld[2].rsplit("/", 1)[-1]
             try:
                 _pu = urlsplit(fld[2])
@@ -5389,6 +5426,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 # matches file (zero bytes is valid) must exist with it.
                 local = ((state_dir / "done.txt").exists()
                          and (out_dir / "matches.jsonl").exists())
+                # 959ah-6: the macro channel's mirror of the rule above. A
+                # non-empty macro_done.txt needs macro_matches.jsonl too, or the
+                # filter skips those files and starts an EMPTY macro file.
+                if local:
+                    try:
+                        _md = state_dir / "macro_done.txt"
+                        _macro_listed = _md.exists() and bool(_md.read_text(errors="replace").split())
+                    except OSError:
+                        _macro_listed = True
+                    if _macro_listed and not (out_dir / "macro_matches.jsonl").exists():
+                        local = False
                 # 959x F8: the binding is only a run id. The local config
                 # pair must still match the job window and the current
                 # input digests, or the filter refuses it later and the
@@ -5617,8 +5665,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         return sum(1 for _ in f)
                 (run_dir / "gdelt_fetch.json").write_text(json.dumps({
                     "start": start, "end": end, "mode": mode,
-                    "files_done": _nonblank(state_dir / "done.txt"),
-                    "macro_files_done": _nonblank(state_dir / "macro_done.txt"),
+                    "files_done": _gdelt_count_markers(state_dir / "done.txt"),          # 959ah-8
+                    "macro_files_done": _gdelt_count_markers(state_dir / "macro_done.txt"),
                     "absent_files": _gdelt_absent_count(state_dir),
                     "transient_files": _distinct(state_dir / "transient.txt"),
                     # 959ag-7: the counts of what was staged for the archive
@@ -5648,10 +5696,16 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             fxp = Path(fx)
             m = fxp / "masterfilelist.txt"
             mt = fxp / "masterfilelist-translation.txt"
-            if m.exists():
-                cmd += ["--master", str(m)]
-            if mt.exists():
-                cmd += ["--master-translation", str(mt)]
+            # 959ah-7: with the directory configured, BOTH master files must be
+            # there. A missing one is a named, retryable no-publish outcome; it
+            # is never a silent single-channel run that could finish ok, and
+            # never the argparse exit 2.
+            _missing = [x.name for x in (m, mt) if not x.exists()]
+            if _missing:
+                print("gdelt-fetch: fixture master file(s) missing in %s: %s"
+                      % (fx, ", ".join(_missing)), flush=True)
+                return {"gdelt-fetch": "fixture-master-missing"}
+            cmd += ["--master", str(m), "--master-translation", str(mt)]
     cmd += ["--aliases", str(aliases),
             "--themes", str(themes),
             "--start", start, "--end", end,
@@ -5729,9 +5783,9 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             done_txt = state_dir / "done.txt"
             macro_done_txt = state_dir / "macro_done.txt"
             if done_txt.exists():
-                files_done = len([l for l in done_txt.read_text().splitlines() if l.strip()])
+                files_done = _gdelt_count_markers(done_txt)   # 959ah-8
             if macro_done_txt.exists():
-                macro_files_done = len([l for l in macro_done_txt.read_text().splitlines() if l.strip()])
+                macro_files_done = _gdelt_count_markers(macro_done_txt)   # 959ah-8
             absent_files = _gdelt_absent_count(state_dir)   # 959z N9
             transient_txt = state_dir / "transient.txt"
             if transient_txt.exists():

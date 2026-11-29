@@ -4661,6 +4661,143 @@ def test_959ag_publication_recovery_and_restore_point():
             worker._intent_path(j).unlink(missing_ok=True)
 
 
+def test_959ah_worker_findings():
+    _fixtures_env()
+    _ensure_remote()
+    arch = worker.ROOT / "archive-push"
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    # ---- ah-4: only a verified-absent sidecar is legacy ----
+    _make_archive_run("2026-11-27", "100000", "x", "ah4-own", "F\n", mode="fixtures")
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    real_git_out = worker._git_out
+    def read_fail(a, *args):
+        if args and args[0] == "show" and args[1].endswith("gdelt_fetch.json"):
+            raise RuntimeError("git show failed")
+        return real_git_out(a, *args)
+    def garbage(a, *args):
+        if args and args[0] == "show" and args[1].endswith("gdelt_fetch.json"):
+            return b"{not json"
+        return real_git_out(a, *args)
+    for label, fake in (("a failed sidecar read", read_fail), ("an unparseable sidecar", garbage)):
+        worker._git_out = fake
+        try:
+            got = worker._gdelt_pick_published(arch, "ah4-own", "live"); raised = None
+        except GdeltExc as e:
+            got, raised = None, e
+        except Exception as e:
+            got, raised = None, e
+        finally:
+            worker._git_out = real_git_out
+        check("959ah-4: %s fails the pick instead of skipping the mode gate (a fixtures run is not picked for a live job)" % label,
+              got is None and raised is not None, str((got, raised)))
+    try:
+        worker._gdelt_pick_published(arch, "ah4-own", "live"); mm = None
+    except worker.GdeltRestoreMismatch as e:
+        mm = e
+    check("959ah-4: a readable sidecar still gates the mode (mismatch)", mm is not None)
+    _make_archive_run("2026-11-27", "100000", "x", "ah4-legacy", "F\n", mode=None)
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    lg = worker._gdelt_pick_published(arch, "ah4-legacy", "live")
+    check("959ah-4: a verified-absent sidecar is still a legacy run for the job's own id", lg is not None)
+    # ---- ah-5: archive URL in the wrong field ----
+    import tempfile as _tf
+    H = "https://data.gdeltproject.org/gdeltv2/"
+    wn = ("20240501000000", "20240501000000")
+    with _tf.TemporaryDirectory() as _d:
+        lst = Path(_d) / "m.txt"
+        lst.write_text("1 aa %s20240501000000.gkg.csv.zip\n2 %s20240501000000.gkg.csv.zip /maintenance\n" % (H, H))
+        try:
+            worker._validate_master_file(lst, "english", stream="english", window=wn); e5 = None
+        except ValueError as e:
+            e5 = str(e)
+        check("959ah-5: an in-window archive URL in the checksum field is refused", e5 is not None and "checksum" in e5, str(e5))
+        lst.write_text("1 aa %s20240501000000.gkg.csv.zip\n2 %s20240601000000.gkg.csv.zip /maintenance\n" % (H, H))
+        try:
+            n5 = worker._validate_master_file(lst, "english", stream="english", window=wn); e5b = None
+        except ValueError as e:
+            n5, e5b = None, str(e)
+        check("959ah-5: an out-of-window archive URL there is not refused (the filter ignores it)", e5b is None and n5 == 2, str((n5, e5b)))
+    # ---- ah-6: the macro channel's matches file for the local fast path ----
+    a = _make_archive_run("2026-11-26", "100000", "x", "ah6-1", "SNAP-A\n")
+    b = _make_archive_run("2026-11-27", "100000", "x", "ah6-1", "SNAP-B\n")
+    wd = worker.OUT / "t959ah-6"
+    if wd.exists():
+        shutil.rmtree(wd)
+    _local_state(wd, "LOCAL\n", binding=_rel(b))
+    (wd / "gdelt-state" / "macro_done.txt").write_text("f1\n")
+    res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
+    check("959ah-6: macro_done.txt without macro_matches.jsonl is not a local checkpoint (restored from the archive)",
+          seen.get("state_text") == "SNAP-B\n", str((res, seen.get("state_text"))))
+    wd = worker.OUT / "t959ah-6b"
+    if wd.exists():
+        shutil.rmtree(wd)
+    _local_state(wd, "LOCAL\n", binding=_rel(b))
+    (wd / "gdelt-state" / "macro_done.txt").write_text("f1\n")
+    (wd / "gdelt-out" / "macro_matches.jsonl").touch()
+    res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
+    check("959ah-6: with the macro matches file present the fast path still holds", seen.get("state_text") == "LOCAL\n", str(seen.get("state_text")))
+    wd = worker.OUT / "t959ah-6c"
+    if wd.exists():
+        shutil.rmtree(wd)
+    _local_state(wd, "LOCAL\n", binding=_rel(b))
+    res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
+    check("959ah-6: an empty or absent macro_done.txt keeps the fast path", seen.get("state_text") == "LOCAL\n", str(seen.get("state_text")))
+    # ---- ah-7: configured fixture master dir with a missing master file ----
+    fxd = Path(_tf.mkdtemp())
+    prev = os.environ.get("GDELT_FIXTURE_MASTER_DIR")
+    try:
+        for label, files in (("translation master missing", ["masterfilelist.txt"]),
+                             ("english master missing", ["masterfilelist-translation.txt"]),
+                             ("both missing", [])):
+            for f in fxd.iterdir():
+                f.unlink()
+            for f in files:
+                (fxd / f).write_text("")
+            os.environ["GDELT_FIXTURE_MASTER_DIR"] = str(fxd)
+            ran = []
+            res, seen = _run_capture({"id": "ah7-" + label.split()[0], "job": fix}, worker.OUT / ("t959ah-7-" + label.split()[0]),
+                                     lambda c: ran.append(c) or _Res())
+            check("959ah-7: %s -> named outcome, the filter never runs" % label,
+                  res == {"gdelt-fetch": "fixture-master-missing"} and not ran, str((res, ran)))
+        for f in ("masterfilelist.txt", "masterfilelist-translation.txt"):
+            (fxd / f).write_text("")
+        ran = []
+        res, seen = _run_capture({"id": "ah7-both", "job": fix}, worker.OUT / "t959ah-7-both", lambda c: ran.append(c) or _Res())
+        check("959ah-7: both master files present passes both flags to the filter",
+              ran and "--master " in ran[0] and "--master-translation" in ran[0], str(ran))
+    finally:
+        if prev is None:
+            os.environ.pop("GDELT_FIXTURE_MASTER_DIR", None)
+        else:
+            os.environ["GDELT_FIXTURE_MASTER_DIR"] = prev
+    # ---- ah-8: only newline-terminated markers count ----
+    with _tf.TemporaryDirectory() as _d:
+        f = Path(_d) / "done.txt"
+        f.write_bytes(b"f1\nf2\n\nf3")
+        check("959ah-8: an unterminated prefix is not a completed file", worker._gdelt_count_markers(f) == 2, str(worker._gdelt_count_markers(f)))
+        f.write_bytes(b"f1")
+        check("959ah-8: a single unterminated marker counts zero", worker._gdelt_count_markers(f) == 0)
+        check("959ah-8: an absent ledger counts zero", worker._gdelt_count_markers(Path(_d) / "none") == 0)
+    _dg = worker._gdelt_input_digests()
+    def runner(cmd):
+        out = Path(_tok(cmd, "--out")); st = Path(_tok(cmd, "--state"))
+        (out / "matches.jsonl").write_text("")
+        (st / "done.txt").write_bytes(b"f1\nf2")
+        (st / "macro_done.txt").write_bytes(b"m1\nm2")
+        (st / "config.json").write_text(json.dumps({
+            _dg["config.json"][0]: _dg["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": str(out)}))
+        raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+    wd = worker.OUT / "t959ah-8"
+    _fixtures_env()
+    res, _ = _run_capture({"id": "ah8-to", "job": fix}, wd, runner)
+    summ = json.loads((wd / "gdelt" / "gdelt-state-summary.json").read_text())
+    check("959ah-8: the timeout summary counts 1 and 1, not 2 and 2", summ["files_done"] == 1 and summ["macro_files_done"] == 1, str((res, summ)))
+
+
+class GdeltExc(Exception):
+    pass
+
+
 def main():
     test_parse_ok()
     test_parse_rejects()
@@ -4731,6 +4868,7 @@ def main():
     test_959ae_worker_findings()
     test_959ag_publication_recovery_and_restore_point()
     test_959ag_staged_rows_need_completion_markers()
+    test_959ah_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 

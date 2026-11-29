@@ -527,8 +527,6 @@ def reconcile_orphan_rows(path, done_names):
     and would append them again. Drop every row whose `file` is not in
     done_names (atomic rewrite) so the replay writes them exactly once.
     Unparseable lines are kept. Returns the number of rows dropped."""
-    if not os.path.exists(path) or os.path.getsize(path) == 0:
-        return 0
     def _is_orphan(raw):
         # 959r F3: records are read as bytes and decoded per record, so an
         # undecodable line is an unparseable line (kept), not an abort.
@@ -541,11 +539,18 @@ def reconcile_orphan_rows(path, done_names):
         return isinstance(nm, str) and nm not in done_names
 
     # Pass 1: count orphans without retaining any line (bounded memory).
+    # 959ah-1: the file is OPENED, not stat-guarded: only FileNotFoundError is
+    # "no file" (zero orphans); any other I/O error propagates to the caller's
+    # ck_setup, so a stat failure can never skip the cleanup and let a replay
+    # duplicate the orphan rows.
     dropped = 0
-    with open(path, "rb") as f:
-        for line in f:
-            if _is_orphan(line):
-                dropped += 1
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if _is_orphan(line):
+                    dropped += 1
+    except FileNotFoundError:
+        return 0
     if dropped:
         # Pass 2: stream the surviving rows to the temp file.
         tmp = path + ".tmp"
@@ -824,9 +829,14 @@ def run_fetch(a):
     done, absent, transient = set(), set(), {}
     absent_urls = set()   # (name, effective url) pairs
     with ck_setup():
-        if os.path.exists(done_path):
+        # 959ah-2: the done ledger is OPENED; only FileNotFoundError is an empty
+        # ledger. A transient stat/open failure stops the run (ck_setup, exit 75)
+        # before reconciliation, never reconciles against an empty done set.
+        try:
             with open(done_path, encoding="utf-8") as _f:
                 done = set(_f.read().split())
+        except FileNotFoundError:
+            done = set()
         if os.path.exists(absent_path):
             with open(absent_path, encoding="utf-8") as _f:
                 absent = set(_f.read().split())
@@ -886,9 +896,11 @@ def run_fetch(a):
             if cut:
                 print(f"truncated {cut} bytes of incomplete tail in {pth}", flush=True)
         with ck_setup():
-            if os.path.exists(md_path):
+            try:   # 959ah-2: only FileNotFoundError is an empty ledger
                 with open(md_path, encoding="utf-8") as _f:
                     macro_done = set(_f.read().split())
+            except FileNotFoundError:
+                macro_done = set()
             n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
         if n_orphan:
             print(f"reconciled {n_orphan} rows of files not marked done in {macro_matches_path}", flush=True)
@@ -1219,6 +1231,11 @@ def main():
         run_finalize(a)
     else:
         if not a.master and not a.master_translation:
+            if a.offline:
+                # 959ah-3: the named offline refusal (a marked SystemExit the
+                # worker classifies), not the argparse exit 2.
+                sys.exit("--offline: no --master or --master-translation listing was given, "
+                         "so there is nothing to read and downloads are not allowed; refusing")
             p.error("fetch mode needs --master and/or --master-translation")
         run_fetch(a)
 

@@ -731,7 +731,7 @@ class _SteppingTime:
         return getattr(time, name)
 
 
-def _run_fetch_with(st, out, names, fake, budget=0, workers=1):
+def _run_fetch_with(st, out, names, fake, budget=0, workers=1, themes=None):
     """Run run_fetch with a fake list and fetch; returns (stdout, fetched urls)."""
     orig = (G.list_files, G.fetch, G.time)
     if budget:
@@ -751,6 +751,7 @@ def _run_fetch_with(st, out, names, fake, budget=0, workers=1):
     r.state, r.out, r.start, r.end = st, out, "20240515", "20240515"
     r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
     r.workers, r.budget_seconds = workers, budget
+    r.themes = themes
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -2236,13 +2237,84 @@ def test_959ab_filter_a_b():
               isinstance(code, str) and "explicit migration required" in code, str(code))
 
 
+def test_959ah_stat_failures_and_offline_refusal():
+    """959ah-1/2: a stat failure is not a missing file or an empty ledger;
+    959ah-3: --offline without a master is the named refusal, not argparse 2."""
+    import zipfile as _zf
+    # ah-1: reconcile_orphan_rows opens the file instead of trusting exists()/getsize()
+    with tempfile.TemporaryDirectory() as d:
+        mp = os.path.join(d, "matches.jsonl")
+        with open(mp, "w") as f:
+            f.write('{"file": "a"}\n{"file": "orphan"}\n')
+        real_exists = os.path.exists
+        os.path.exists = lambda p_, _r=real_exists: False if p_ == mp else _r(p_)   # a stat error reads as "missing"
+        try:
+            n = G.reconcile_orphan_rows(mp, {"a"})
+        finally:
+            os.path.exists = real_exists
+        check("959ah-1: a stat failure does not skip the orphan cleanup", n == 1 and open(mp).read() == '{"file": "a"}\n', str(n))
+        check("959ah-1: a really missing file is zero orphans", G.reconcile_orphan_rows(os.path.join(d, "nope.jsonl"), set()) == 0)
+        check("959ah-1: an empty file is zero orphans", G.reconcile_orphan_rows(os.path.join(d, "e.jsonl") if open(os.path.join(d, "e.jsonl"), "w").close() is None else "", set()) == 0)
+        os.mkdir(os.path.join(d, "dir.jsonl"))
+        try:
+            G.reconcile_orphan_rows(os.path.join(d, "dir.jsonl"), set()); raised = False
+        except OSError:
+            raised = True
+        check("959ah-1: another I/O error reaches the caller", raised)
+    # ah-2: the done ledger is read even when exists() lies; rows of done files survive
+    zbuf = io.BytesIO()
+    with _zf.ZipFile(zbuf, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zbuf.getvalue()
+    names = ["20240515000000"]
+    for chan in ("company", "macro"):
+        with tempfile.TemporaryDirectory() as d:
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+            nm = "%s.gkg.csv.zip" % names[0]
+            mfile = "matches.jsonl" if chan == "company" else "macro_matches.jsonl"
+            dfile = "done.txt" if chan == "company" else "macro_done.txt"
+            with open(os.path.join(out, mfile), "w") as f:
+                f.write(json.dumps({"file": nm, "k": 1}) + "\n")
+            donep = os.path.join(st, dfile)
+            check("959ah-2 setup (%s): the ledger lists the file" % chan, nm in open(donep).read().split())
+            real_exists = os.path.exists
+            os.path.exists = lambda p_, _r=real_exists, _d=donep: False if p_ == _d else _r(p_)
+            try:
+                _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+            finally:
+                os.path.exists = real_exists
+            check("959ah-2 (%s): rows of a file whose marker is on disk survive a stat failure" % chan,
+                  json.loads(open(os.path.join(out, mfile)).read().strip())["k"] == 1, open(os.path.join(out, mfile)).read())
+    # ah-3
+    argv0 = sys.argv
+    sys.argv = ["gdelt_gkg_filter.py", "--offline", "--aliases", ALIASES_CSV]
+    try:
+        G.main(); code = None
+    except SystemExit as e:
+        code = e.code
+    finally:
+        sys.argv = argv0
+    check("959ah-3: --offline without a master is the named offline refusal (a message, not exit 2)",
+          isinstance(code, str) and "--offline" in code and "refusing" in code, str(code))
+    sys.argv = ["gdelt_gkg_filter.py", "--aliases", ALIASES_CSV]
+    try:
+        G.main(); code2 = None
+    except SystemExit as e:
+        code2 = e.code
+    finally:
+        sys.argv = argv0
+    check("959ah-3: live mode without a master keeps the argparse error (exit 2)", code2 == 2, str(code2))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
-               test_unfinished_vs_absent, test_consumed_futures_are_released, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
+               test_unfinished_vs_absent, test_consumed_futures_are_released, test_959ah_stat_failures_and_offline_refusal, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
                test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones):
         fn()
