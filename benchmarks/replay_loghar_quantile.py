@@ -18,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -34,6 +35,33 @@ HORIZONS = A.HORIZONS
 TAU = 0.80
 MOVE_FLOOR = 0.01
 MIN_TRAIN_ROWS = 8
+def windowed_captures(roots, lo, hi=None):
+    """944d: capture dirs whose cell number is in [lo, hi], deduplicated WITHIN
+    that window with the find_captures rule (one observation per (cutoff,
+    ticker), lexically latest path wins). The window is applied BEFORE the
+    dedup, so a rerun in another cell cannot replace the capture inside the
+    window (same pattern as replay_bayes_shrinkage.windowed_captures).
+    Unnumbered captures never enter a window."""
+    found = {}
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp:
+                continue
+            if not ("manifest.json" in fn and "realised.json" in fn
+                    and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
+                continue
+            cutoff = os.path.basename(os.path.dirname(dp))
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", cutoff):
+                continue
+            n = A.cell_number(dp)
+            if n is None or n < lo or (hi is not None and n > hi):
+                continue
+            key = (cutoff, os.path.basename(dp).upper())
+            if key not in found or dp > found[key]:
+                found[key] = dp
+    return [found[k] for k in sorted(found)]
+
+
 TRAIN_MAX_CELL = 47
 CLEAN_MIN_CELL = 91
 KEY = H.KEY
@@ -209,10 +237,12 @@ def main(argv=None):
     if a.mode == "score" and a.min_cell < CLEAN_MIN_CELL:
         print("refusing: score is for cells >= %d only" % CLEAN_MIN_CELL)
         return 2
+    # allc is only the build_rows reference set (every capture, deduped across
+    # all cells). The fit / descriptive / score window is applied BEFORE the
+    # dedup (944d), so an out-of-window rerun cannot displace an in-window capture.
     allc = A.find_captures(a.captures, None)
-    num = A.cell_number
     if a.mode == "fit":
-        caps = [c for c in allc if num(c) is not None and 1 <= num(c) <= TRAIN_MAX_CELL]
+        caps = windowed_captures(a.captures, 1, TRAIN_MAX_CELL)
         rows, _g = H.build_rows(caps, allc)
         fz = fit(rows)
         print("\n".join(fit_report(rows, fz, a.reps)))
@@ -221,7 +251,7 @@ def main(argv=None):
         return 0
     fz = json.load(open(a.frozen))["frozen"]
     hi = a.max_cell if a.mode == "describe" else 10 ** 9
-    caps = [c for c in allc if num(c) is not None and a.min_cell <= num(c) <= hi]
+    caps = windowed_captures(a.captures, a.min_cell, hi if a.mode == "describe" else None)
     rows, _g = H.build_rows(caps, allc)
     res = R.evaluate(score_rows(rows, fz), a.reps)
     if a.mode == "describe":

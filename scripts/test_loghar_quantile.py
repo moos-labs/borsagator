@@ -189,9 +189,10 @@ def test_944_f2_describe_skips_unfitted_control_horizon():
     check("944 F2: fitted horizons are still scored", ctl is not None and ctl["day"]["n"] == 12 and ctl["week"]["n"] == 12 and ctl["month"]["n"] == 0)
     # end to end through main(): describe prints which horizon was skipped
     import tempfile, json as _json
-    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number)
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures)
     Q.A.find_captures = lambda roots, x: ["c47", "c60"]
     Q.A.cell_number = lambda c: int(c[1:])
+    Q.windowed_captures = lambda roots, lo, hi=None: [c for c in ["c47", "c60"] if lo <= int(c[1:]) and (hi is None or int(c[1:]) <= hi)]
     Q.H.build_rows = lambda caps, allc: (rows, None)
     try:
         with tempfile.TemporaryDirectory() as d:
@@ -203,7 +204,7 @@ def test_944_f2_describe_skips_unfitted_control_horizon():
                 rc = Q.main(["describe", "--frozen", fp, "--captures", "x", "--reps", "50"])
         out = buf.getvalue()
     finally:
-        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number = saved
+        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures = saved
     check("944 F2: describe returns 0 and names the skipped horizon", rc == 0 and "month plain log-HAR control: skipped, no fitted k" in out, out[-300:])
     check("944 F2: day and week control lines are printed", "day plain log-HAR control" in out and "week plain log-HAR control" in out)
 
@@ -217,9 +218,10 @@ def test_944c_counts_only_output():
         r["as_of"] = "d%d" % (i % 12)                     # 12 clusters on every horizon
     fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
                      "plain_k_control": k, "fit_cells": [1, 47]}}
-    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number)
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures)
     Q.A.find_captures = lambda roots, x: ["c91", "c92"]
     Q.A.cell_number = lambda c: int(c[1:])
+    Q.windowed_captures = lambda roots, lo, hi=None: [c for c in ["c91", "c92"] if lo <= int(c[1:]) and (hi is None or int(c[1:]) <= hi)]
     def run(rows):
         Q.H.build_rows = lambda caps, allc: (rows, None)
         with tempfile.TemporaryDirectory() as d:
@@ -233,7 +235,7 @@ def test_944c_counts_only_output():
         rc, out, js = run(few)
         rc2, out2, js2 = run(many)
     finally:
-        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number = saved
+        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures = saved
     check("944c: a COUNTS ONLY run returns 0 and prints the verdict with its reasons",
           rc == 0 and "LOOP BAR: COUNTS ONLY (day has 4 cutoff clusters, need 10" in out, out[-400:])
     check("944c: stdout has no coverage, RangeSkill or CI text",
@@ -254,9 +256,11 @@ def test_944c_counts_only_output():
 
 def test_944b_fit_excludes_cell0():
     import tempfile
-    saved = (Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report)
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report, Q.windowed_captures)
     seen = []
-    Q.A.find_captures = lambda roots, x: ["r/cell0", "r/cell1", "r/cell47", "r/cell48", "r/notacell"]
+    _all = ["r/cell0", "r/cell1", "r/cell47", "r/cell48", "r/notacell"]
+    Q.A.find_captures = lambda roots, x: _all
+    Q.windowed_captures = lambda roots, lo, hi=None: [c for c in _all if Q.A.cell_number(c) is not None and lo <= Q.A.cell_number(c) <= (hi if hi is not None else 10 ** 9)]
     def spy(caps, allc):
         seen.append(list(caps))
         return [], None
@@ -268,9 +272,71 @@ def test_944b_fit_excludes_cell0():
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = Q.main(["fit", "--captures", "x", "--out", os.path.join(d, "o.json")])
     finally:
-        Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report = saved
+        Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report, Q.windowed_captures = saved
     check("944b: the fit path takes cells 1-47 only (cell0, cell48 and unnumbered are excluded)",
           rc == 0 and seen == [["r/cell1", "r/cell47"]], str(seen))
+
+
+def _mk_cap(root, run, cutoff, ticker):
+    d = os.path.join(root, run, "backtest", cutoff, ticker)
+    os.makedirs(os.path.join(d, "digest"))
+    for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(d, f), "w").write("{}")
+    return d
+
+
+def test_944d_window_before_dedup_real_order():
+    """The real find_captures/windowed order: no stubbed capture lookup."""
+    import tempfile, json as _json
+    saved = (Q.H.build_rows, Q.fit, Q.fit_report)
+    seen = []
+
+    def spy(caps, allc):
+        seen.append((list(caps), list(allc)))
+        return [], None
+    Q.H.build_rows = spy
+    Q.fit = lambda rows: {"fit_cells": [1, 47]}
+    Q.fit_report = lambda rows, fz, reps: []
+    try:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as out:
+            # fit half: the same (cutoff, ticker) in cell 47 and a rerun in cell 48
+            c47 = _mk_cap(root, "r1__cell47", "2025-06-30", "AAA.CA")
+            c48 = _mk_cap(root, "r2__cell48", "2025-06-30", "AAA.CA")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = Q.main(["fit", "--captures", root, "--out", os.path.join(out, "o.json")])
+            check("944d fit: the in-window cell47 capture is kept, the cell48 rerun does not displace it",
+                  rc == 0 and seen and seen[-1][0] == [c47], str(seen))
+            check("944d fit: allc (reference set) is still the full-dedup list, cell48 wins there",
+                  seen[-1][1] == [c48], str(seen[-1][1]))
+        seen.clear()
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as out:
+            # descriptive/score half: in-window cell102 vs a cell47 rerun ('cell47' > 'cell102' lexically)
+            c102 = _mk_cap(root, "r1__cell102", "2025-08-15", "BBB.CA")
+            c47 = _mk_cap(root, "r2__cell47", "2025-08-15", "BBB.CA")
+            fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
+                             "plain_k_control": {h: 1.0 for h in Q.HORIZONS}, "fit_cells": [1, 47]}}
+            fp = os.path.join(out, "f.json"); _json.dump(fz, open(fp, "w"))
+            Q.R.evaluate = Q.R.evaluate
+            saved_eval, saved_score, saved_ctl = Q.R.evaluate, Q.score_rows, Q.control_eval
+            Q.R.evaluate = lambda rows, reps: {h: {"v2": {"coverage": 0.0, "range_skill": 0.0}} for h in Q.HORIZONS}
+            Q.score_rows = lambda rows, fz: []
+            Q.control_eval = lambda rows, k, reps: ({}, list(Q.HORIZONS))
+            Q.print_report = getattr(Q, "print_report", None)
+            try:
+                for mode_args in (["describe", "--frozen", fp, "--captures", root, "--reps", "5"],
+                                  ["score", "--frozen", fp, "--captures", root, "--reps", "5"]):
+                    seen.clear()
+                    try:
+                        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                            Q.main(mode_args)
+                    except Exception:
+                        pass     # only the capture selection passed to build_rows matters here
+                    check("944d %s: the in-window cell102 capture is kept, the cell47 rerun does not displace it" % mode_args[0],
+                          seen and seen[0][0] == [c102], str(seen))
+            finally:
+                Q.R.evaluate, Q.score_rows, Q.control_eval = saved_eval, saved_score, saved_ctl
+    finally:
+        Q.H.build_rows, Q.fit, Q.fit_report = saved
 
 
 def run_all():
@@ -279,7 +345,8 @@ def run_all():
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
-               test_944b_fit_excludes_cell0, test_944c_counts_only_output):
+               test_944b_fit_excludes_cell0, test_944c_counts_only_output,
+               test_944d_window_before_dedup_real_order):
         fn()
 
 
