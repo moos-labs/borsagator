@@ -52,8 +52,55 @@ def test_1004c_max_cell_applies_before_dedup():
           len(seen.get("caps", [])) == 1 and "a-cell100" in seen["caps"][0], str(seen))
 
 
+def test_1004d_exclusions_and_repairs():
+    """d-2: an in-range capture missing manifest.json is listed in EXCLUSIONS with its reason (cell 103 is out of
+    range and not listed). d-3: a RebuildNote (repaired, still scored) is NOT counted or listed as excluded."""
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    for cell, tk, files in ((100, "AAA", ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))),
+                            (101, "BBB", ("realised.json", os.path.join("digest", "ensemble.json"))),
+                            (103, "CCC", ("realised.json", os.path.join("digest", "ensemble.json")))):
+        pth = os.path.join(d, "a-cell%d" % cell, "2025-08-15", tk)
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in files:
+            open(os.path.join(pth, f), "w").write("{}")
+    note = M.R.RebuildNote("cap-repaired: realised window rebuilt to 21 sessions from price.csv")
+    plain = "cap-gone: no realised rows"
+
+    class Stop(Exception):
+        pass
+
+    def stop(*a, **k):
+        raise Stop()
+    saved = (M.S.evaluate, M.R.build_rows)
+    M.S.evaluate = stop
+    M.R.build_rows = lambda caps, refs: ([], [note, plain])
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", d, "--min-cell", "91", "--max-cell", "102"])
+            except Stop:
+                pass
+    finally:
+        M.S.evaluate, M.R.build_rows = saved
+    out = buf.getvalue()
+    check("1004d d-2: the in-range capture without manifest.json is listed with its reason",
+          "excluded: incomplete capture" in out and "a-cell101" in out and "missing manifest.json" in out, out)
+    check("1004d d-2: the out-of-range cell-103 capture is not listed", "cell103" not in out, out)
+    check("1004d d-3: the plain gap is an exclusion and the repair is not",
+          "excluded: " + plain in out and "excluded: " + str(note) not in out, out)
+    check("1004d d-3: exclusion count = 1 missing-manifest capture + 1 plain gap (the repair is not counted)",
+          "exclusions=2" in out, out)
+    check("1004d d-3: the repair is listed apart, with its own count",
+          "REPAIRS (rows still scored, listed separately from exclusions): 1" in out and "repaired: " + str(note) in out, out)
+
+
 def main():
     test_1004c_max_cell_applies_before_dedup()
+    test_1004d_exclusions_and_repairs()
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
     sess = {"day": 1, "week": 5, "month": 21}

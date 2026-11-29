@@ -156,9 +156,18 @@ def build_rows(capture_dirs, ref_dirs):
     for cap in capture_dirs:
         rows, g = R.build_rows([cap], ref_dirs)
         gaps.extend(g)
+        if not rows:
+            # 1004d d-1: a capture that yields no rows has nothing to attach a HAR sigma to; it is
+            # already in gaps (R.build_rows) and its ensemble.json is not reloaded
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        bars = R.read_ohlc(cap, str((ens or {}).get("base_date")
-                                    or "")[:10])
+        if isinstance(ens, dict):
+            bars = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
+        else:
+            # 1004d d-1: a non-object ensemble.json (list, null, number) has no base_date, so no
+            # pre-cutoff bars can be chosen (read_ohlc with no date would take every bar, a look-ahead).
+            # The rows stay, their HAR sigma is None and each gets the usual 'log-HAR under N obs' gap.
+            bars = []
         cache = {}
         for r in rows:
             h = r["horizon"]

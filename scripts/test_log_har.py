@@ -144,7 +144,77 @@ def test_unnumbered_and_json():
         H.build_rows = real_build
 
 
+def test_1004d_build_rows_guards():
+    import shutil
+    import tempfile
+    real = H.R.build_rows
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            def mk(name, ens_text):
+                cap = os.path.join(d, name)
+                os.makedirs(os.path.join(cap, "digest"))
+                open(os.path.join(cap, "digest", "ensemble.json"), "w").write(ens_text)
+                return cap
+            row = {"ticker": "TST", "as_of": "2025-11-14", "horizon": "day", "real": 1.0,
+                   "naive_half": 5.0, "mult": 1.0, "v2_sigma": 0.02, "sig": {"s60": 0.02}}
+            # d-1 (a): rows exist but ensemble.json is a non-object: no abort, row kept with no HAR sigma and a reason
+            cap_a = mk("a", "[{}]")
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            try:
+                rows, gaps = H.build_rows([cap_a], [cap_a])
+                err = None
+            except Exception as e:
+                rows, gaps, err = None, None, repr(e)
+            check("1004d d-1: non-object ensemble.json with rows does not abort", err is None, str(err))
+            check("1004d d-1: the row is kept with HAR sigma None and a 'log-HAR under' reason",
+                  err is None and len(rows) == 1 and rows[0][H.KEY] is None
+                  and any("log-HAR under" in g for g in gaps), str((rows, gaps)))
+            # the guard must not fall back to "every bar": with 400 usable bars a look-ahead HAR would get a sigma
+            import datetime
+            ind = os.path.join(cap_a, "collected", "pandas-ta")
+            os.makedirs(ind)
+            with open(os.path.join(ind, "indicators.csv"), "w") as f:
+                f.write("Date,Open,High,Low,Close\n")
+                for i, b in enumerate(bars(400, wobble=0.6)):
+                    f.write("%s,%s,%s,%s,%s\n" % ((datetime.date(2023, 1, 1) + datetime.timedelta(days=i)).isoformat(), *b))
+            rows2, _ = H.build_rows([cap_a], [cap_a])
+            check("1004d d-1: a non-object ensemble.json never falls back to all bars (HAR sigma stays None)", rows2[0][H.KEY] is None, str(rows2))
+            cap_c = mk("withbase", json.dumps({"base_date": "2024-02-01"}))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_c, "collected"))
+            rows3, _ = H.build_rows([cap_c], [cap_c])
+            check("1004d d-1 control: the same bars with a dict ensemble.json and a base_date do give a HAR sigma",
+                  rows3[0][H.KEY] is not None and rows3[0][H.KEY] > 0, str(rows3))
+            for txt in ("[{}]", "null", "7", "\"x\""):
+                cap = mk("b" + str(abs(hash(txt))), txt)
+                H.R.build_rows = lambda caps, refs: ([dict(row)], [])
+                try:
+                    H.build_rows([cap], [cap])
+                    ok = True
+                except Exception as e:
+                    ok = False
+                check("1004d d-1: ensemble.json %s does not abort" % txt, ok)
+            # d-1 (b): a no-rows capture is skipped before ensemble.json is read, so even a missing/garbled file cannot abort
+            cap_b = os.path.join(d, "c")
+            os.makedirs(cap_b)
+            reads = []
+            real_load = H.bs.load_json
+            H.bs.load_json = lambda p: reads.append(p) or real_load(p)
+            H.R.build_rows = lambda caps, refs: ([], ["%s: rejected" % caps[0]])
+            rows, gaps = H.build_rows([cap_b], [cap_b])
+            H.bs.load_json = real_load
+            check("1004d d-1: a no-rows capture is excluded with its reason and ensemble.json is not reloaded",
+                  rows == [] and gaps == ["%s: rejected" % cap_b] and reads == [], str((rows, gaps, reads)))
+            # a normal capture still gets its HAR sigma path (dict ensemble)
+            cap_ok = mk("ok", "{}")
+            H.R.build_rows = lambda caps, refs: ([dict(row)], [])
+            rows, gaps = H.build_rows([cap_ok], [cap_ok])
+            check("1004d d-1: a dict ensemble.json still reaches the HAR step", len(rows) == 1 and rows[0][H.KEY] is None and len(gaps) == 1)
+    finally:
+        H.R.build_rows = real
+
+
 def main():
+    test_1004d_build_rows_guards()
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
                test_unnumbered_and_json):
