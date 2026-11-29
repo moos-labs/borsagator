@@ -358,6 +358,7 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
 # harvest: isLast or an empty page. An old-rule marker ("reached before
 # --since", when paging ended at the cutoff) and max_pages are not.
 DONE_STOPS = ("isLast", "empty page")
+LEGACY_STOP = "reached before --since"     # 981ac ac-2: stop reason of old unordered archives
 _NO_BASE = object()
 
 
@@ -513,8 +514,10 @@ class Superseded(Exception):
     written before the archive is replaced, not a completed publication) is
     newer."""
     def __init__(self, msg, committed_since=None, committed_base=_NO_BASE,
-                 committed_cid=None):
+                 committed_cid=None, committed_stopped=None):
         super().__init__(msg)
+        # 981ac ac-3: the committed marker's stop reason; only DONE_STOPS is a completed publication
+        self.committed_stopped = committed_stopped
         self.committed_since = committed_since
         # 981v v-4: the committed result's source, so a success path can require
         # the same base and company id as this run (not only the same cutoff)
@@ -576,16 +579,37 @@ def next_generation(out_dir):
                 cur = _mfs
         gen = cur + 1
         data = str(gen).encode("ascii")
-        tmp = cpath + ".tmp"
-        tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        # 981ac ac-1 (CWE-59): the staging file is created EXCLUSIVELY (O_EXCL, which also never
+        # follows a symlink at the final component) under a unique name, so a pre-planted
+        # symlink or file in _state cannot make a truncating open modify a file outside _state.
+        # An existing entry of that name is a collision: another name is tried, and after a few
+        # collisions the run fails with OSError (the caller reports the ticker incomplete).
+        tfd = tmp = None
+        for _try in range(5):
+            tmp = "%s.%s.tmp" % (cpath, os.urandom(6).hex())
+            try:
+                tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                              0o644)
+                break
+            except FileExistsError:
+                continue
+        if tfd is None:
+            raise OSError("cannot create an exclusive staging file for the generation counter in %s" % sdir)
         try:
-            _n = 0
-            while _n < len(data):
-                _n += os.write(tfd, data[_n:])
-            os.fsync(tfd)
-        finally:
-            os.close(tfd)
-        os.replace(tmp, cpath)
+            try:
+                _n = 0
+                while _n < len(data):
+                    _n += os.write(tfd, data[_n:])
+                os.fsync(tfd)
+            finally:
+                os.close(tfd)
+            os.replace(tmp, cpath)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
         # the directory fsync is inline (not _fsync_dir) so the store path's fsync
         # sequence, which existing tests count, is unchanged
         dfd = os.open(sdir, os.O_RDONLY)
@@ -666,6 +690,13 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
             # 981ab ab-1: and only a COMPLETED marker (stopped in DONE_STOPS, the rule the skip check
             # uses). A max_pages marker is incomplete history: it must not lift the source record's
             # legacy narrowing guard.
+            if (_cut_ok and not (isinstance(_fs, int) and not isinstance(_fs, bool))
+                    and _old.get("stopped") == LEGACY_STOP):
+                # 981ac ac-2: an UNORDERED archive stopped at "reached before --since" is not a
+                # completed marker (state_ok stays False), but its cutoff is remembered, so a
+                # same-cutoff refresh copies it to the source record and a failed refresh cannot
+                # let a later, narrower --since delete the older rows.
+                legacy_info = (_old["since"], True)
             if _cut_ok and _old.get("stopped") in DONE_STOPS:
                 state_ok = True   # 981z z-2: only a marker that carries a cutoff counts
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
@@ -679,7 +710,8 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                                               and isinstance(_old.get("since"), str) else None),
                              committed_base=((BASE if _old.get("base") is None else _old.get("base"))
                                              if _is_state and "base" in _old else _NO_BASE),
-                             committed_cid=(_old.get("cid") if _is_state else None))
+                             committed_cid=(_old.get("cid") if _is_state else None),
+                             committed_stopped=(_old.get("stopped") if _is_state else None))
         # 981ap-2: a state record with NO integer fetch_started (a legacy record) cannot order
         # this publication, so the ordering check above is skipped. An archive it describes
         # must not be narrowed by a publication whose --since is LATER than the recorded one
@@ -944,14 +976,16 @@ def table_path_conflict(out_dir, syms, table):
     # immediate children (<out>/_state/ADIB.json/report.tsv would make ADIB.json a directory).
     if rt == rs or rt.startswith(rs.rstrip(os.sep) + os.sep):
         return "inside the harvest state directory %s" % rs
-    if os.path.dirname(rt) == ro and rt.endswith(".jsonl"):
+    # 981ac ac-4: the consumer (disclosure_counts.load_counts) lowercases the extension, so the
+    # archive namespace is matched case-insensitively here.
+    if os.path.dirname(rt) == ro and rt.lower().endswith(".jsonl"):
         return "a .jsonl file directly in --out (ticker archive namespace)"
     # 981z z-3: the FIRST component under --out ending in .jsonl is archive namespace, whether the
     # report is that component or sits anywhere below it (main() would create it as a directory,
     # blocking that ticker's later archive even when the ticker is not in this run).
     _rel = os.path.relpath(rt, ro)
     if _rel != os.curdir and not _rel.startswith(os.pardir + os.sep) and _rel != os.pardir:
-        if _rel.split(os.sep)[0].endswith(".jsonl"):
+        if _rel.split(os.sep)[0].lower().endswith(".jsonl"):
             return "under a .jsonl path directly in --out (ticker archive namespace)"
     # 981ab ab-3: tickers outside this run are protected too. An existing archive or state entry
     # of ANY ticker (ADIB.jsonl may be a symlink to a file outside --out) is a harvest file the
@@ -967,7 +1001,7 @@ def table_path_conflict(out_dir, syms, table):
         except OSError:
             _names = []
         for _n in _names:
-            if _n.endswith(_suffixes):
+            if _n.lower().endswith(_suffixes):
                 _paths.append(os.path.join(_dir, _n))
     if True:
         for p in _paths:
@@ -1259,6 +1293,16 @@ def main(argv=None):
                              and e.committed_base == (BASE if a.base is None else a.base)
                              and e.committed_cid is not None
                              and str(e.committed_cid) == str(meta["cid"]))
+                if (e.committed_since == a.since and _same_src
+                        and e.committed_stopped not in DONE_STOPS):
+                    # 981ac ac-3: the same stop-reason rule as the skip check: a committed marker
+                    # that stopped at max_pages (or anything not in DONE_STOPS) is not a completed
+                    # publication, so this ticker is incomplete and the run exits 3.
+                    _say("  %s: %s; the committed state is not a completed run (stopped=%s); "
+                          "INCOMPLETE" % (sym, e, ascii(e.committed_stopped)))
+                    incomplete.append(sym)
+                    failed[sym] = "superseded: committed state is not a completed run"
+                    continue
                 if e.committed_since == a.since and _same_src:
                     # 981x x-1: a matching committed state completes this ticker only with its
                     # archive present (the plain-run rule in _skip_decision); a state whose archive

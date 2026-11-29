@@ -51,16 +51,23 @@ not measured by me; everything marked "measured" was run in this task.
   to `isLast` or an empty page and drops rows older than `--since`, because no
   sourced ordering guarantee for the endpoint exists and a newer item can
   appear pages after the first old one. The 'reached before --since' stop
-  reason and the page counts and run times in sections 2 and 5 (POUL 2 pages,
-  87 pages, 60.4 s) were measured with the old stop rule and were NOT re-run;
-  a current run reads more pages.
+  reason was removed. The figures 87 pages and 60.4 s (Section 5) are the
+  ORIGINAL run's, measured with the old stop rule, as is POUL's 2 pages in
+  Section 2; none of them was re-run. Section 5 also records a re-harvest of
+  33 tickers with the current rule, which produced the new total of 281
+  pages; that re-harvest was not timed. A current run reads more pages.
 - **Not in scope here**: the 34-ticker EGX33 freeze list. I did not find
   it in the repo, so `--tickers` takes it as an input. Mubasher dates
   are stored as given.
 
 ## 2. One-ticker proof: POUL (measured)
 
-Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out /tmp/poul-proof --force`
+Command (a fresh output directory each time: with `--force` the pull is refetched but still merges into an existing output, so a reused directory would not repeat the proof):
+
+```sh
+OUT=$(mktemp -d /tmp/poul-proof.XXXXXX)
+python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out "$OUT" --force
+```
 
 Use a fresh `--out`. The committed `docs/disclosure_harvest/ann2` archive is
 legacy and unproven (its `_state/POUL.json` has no `base` key and there is no
@@ -87,7 +94,9 @@ not re-run.)
   Method (981h H1): `--since` defaults to 2022-01-01, so a pull with no
   `--since` stopped after 2 pages under the old rule (158 rows, as above); the 9-page pull needs
   a cutoff earlier than the oldest row, for example
-  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out /tmp/poul-full`.
+  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out "$(mktemp -d /tmp/poul-full.XXXXXX)"`
+  (a fresh directory each time: a second run into the same directory finds the matching marker
+  and skips POUL, so it would not repeat the full-history pull).
   The exact `--since` value and output directory used for the original
   9-page pull were not recorded; the 9 pages, 813 rows and oldest date
   2008-11-09 are the figures noted at the time, not re-run for this fix.

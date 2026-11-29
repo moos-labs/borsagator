@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -1391,7 +1392,7 @@ def test_981k_fixes():
     finally:
         H.http_get = o_get
     held, events = [], []
-    o_lock, o_exists = H.read_lock, H.os.path.exists
+    o_lock, o_exists, o_isfile = H.read_lock, H.os.path.exists, H.os.path.isfile
     @contextlib.contextmanager
     def spylock(out_dir, sym):
         held.append(sym)
@@ -1401,26 +1402,34 @@ def test_981k_fixes():
             held.pop()
     def spyexists(pth):
         if str(pth).endswith("POUL.json") or str(pth).endswith("POUL.jsonl"):
-            events.append((os.path.basename(pth), bool(held)))
+            events.append((os.path.basename(pth), "exists", bool(held)))
         return o_exists(pth)
+    def spyisfile(pth):
+        # 981ac ac-5: _skip_decision checks the archive with isfile, so both calls are observed
+        if str(pth).endswith("POUL.json") or str(pth).endswith("POUL.jsonl"):
+            events.append((os.path.basename(pth), "isfile", bool(held)))
+        return o_isfile(pth)
     calls = []
     def g(url, **kw):
         calls.append(bool(held))
         return fake([[item(1, "01-Mar-2023 09:00")]])(url)
     H.read_lock = spylock
     H.os.path.exists = spyexists
+    H.os.path.isfile = spyisfile
     H.http_get = g
     try:
         with contextlib.redirect_stdout(io.StringIO()) as _b:
             H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
             n_skip = len(calls)
+            first_run_events = list(events)
             H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
     finally:
-        H.read_lock, H.os.path.exists, H.http_get = o_lock, o_exists, o_get
-    skip_events = [e for e in events if e[0] in ("POUL.json", "POUL.jsonl")][:2]
+        H.read_lock, H.os.path.exists, H.os.path.isfile, H.http_get = o_lock, o_exists, o_isfile, o_get
+    skip_events = first_run_events
     check("981k K2: a matching state with an intact archive skips with no request", n_skip == 0, str(calls))
     check("981k K2: the state and archive existence checks of the skip decision run under the lock",
-          len(skip_events) == 2 and all(h for _, h in skip_events), str(events))
+          ("POUL.json", "exists", True) in skip_events and ("POUL.jsonl", "isfile", True) in skip_events
+          and all(h for _, _, h in skip_events), str(skip_events))
     check("981k K2: the lock is released before harvest_ticker (no request while it is held)",
           len(calls) > 0 and not any(calls), str(calls))
 
@@ -2089,7 +2098,8 @@ def test_981v_findings():
     real_replace = os.replace
     with um.patch.object(H.os, "replace", lambda a, b: (seen.append((os.path.basename(a), os.path.basename(b))), real_replace(a, b))[1]):
         H.next_generation(d)
-    check("981w w-1: a temp file is replaced over the counter", seen == [("_generation.tmp", "_generation")], str(seen))
+    check("981w w-1: a temp file is replaced over the counter (981ac ac-1: unique exclusive name)",
+          len(seen) == 1 and seen[0][1] == "_generation" and re.fullmatch(r"_generation\.[0-9a-f]{12}\.tmp", seen[0][0]) is not None, str(seen))
     # v-4: the Superseded success path needs the same base, company id and cutoff
     def run(d, base_kw, meta_cid=7, gen=5, extra=()):
         m = dict(meta, cid=meta_cid)
@@ -2369,58 +2379,82 @@ def test_981x_findings():
 
     # x-4: one ticker's reservation and fetch are one step under its lock (the later
     # fetch is the later generation); other tickers do not wait
-    d = tempfile.mkdtemp()
-    log = []
-    a_in_fetch, release_a = threading.Event(), threading.Event()
-    counter = [0]
-    def gen(out):
-        counter[0] += 1
-        log.append(("res", threading.current_thread().name, counter[0]))
-        return counter[0]
-    def ht(sym, *a, **k):
-        nm = threading.current_thread().name
-        log.append(("fetch", nm, sym))
-        if nm == "A" and sym == "POUL":
-            a_in_fetch.set()
-            release_a.wait(5)
-        return ({nm: row(1 if nm == "A" else 2)}, dict(meta, symbol=sym))
-    results = {}
-    def work(nm, tick):
-        results[nm] = H.main(["--tickers", tick, "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"])
-    # 981y y-7: the patches are installed ONCE in the parent thread and held through every join,
-    # so no worker's enter/exit can restore the real function while another worker still runs.
-    with contextlib.redirect_stdout(io.StringIO()), \
-            um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
-        started = []
-        try:
-            ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
-            ta.start(); started.append(ta)
-            a_in_fetch.wait(5)
-            # 981z z-5: while A is inside its fetch, the exclusive ticker lock cannot be taken on a separate descriptor
-            import fcntl as _fc
-            _fd = os.open(os.path.join(d, "_state", "POUL.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    # 981ac ac-6: the scenario runs in a forked child with a timeout, so a lock regression
+    # (a nested store() that deadlocks while worker A holds the ticker lock) is REPORTED
+    # instead of hanging the suite. The offline mocks stay installed inside the child until
+    # its workers finish (the untimed joins are inside the child); the parent stops the child.
+    def x4_scenario():
+        d = tempfile.mkdtemp()
+        log = []
+        a_in_fetch, release_a = threading.Event(), threading.Event()
+        counter = [0]
+        def gen(out):
+            counter[0] += 1
+            log.append(("res", threading.current_thread().name, counter[0]))
+            return counter[0]
+        def ht(sym, *a, **k):
+            nm = threading.current_thread().name
+            log.append(("fetch", nm, sym))
+            if nm == "A" and sym == "POUL":
+                a_in_fetch.set()
+                release_a.wait(5)
+            return ({nm: row(1 if nm == "A" else 2)}, dict(meta, symbol=sym))
+        results = {}
+        def work(nm, tick):
+            results[nm] = H.main(["--tickers", tick, "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"])
+        # 981y y-7: the patches are installed ONCE in the parent thread and held through every join,
+        # so no worker's enter/exit can restore the real function while another worker still runs.
+        with contextlib.redirect_stdout(io.StringIO()), \
+                um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
+            started = []
             try:
-                _fc.flock(_fd, _fc.LOCK_EX | _fc.LOCK_NB)
-                lock_free_during_fetch = True
-                _fc.flock(_fd, _fc.LOCK_UN)
-            except BlockingIOError:
-                lock_free_during_fetch = False
+                ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
+                ta.start(); started.append(ta)
+                a_in_fetch.wait(5)
+                # 981z z-5: while A is inside its fetch, the exclusive ticker lock cannot be taken on a separate descriptor
+                import fcntl as _fc
+                _fd = os.open(os.path.join(d, "_state", "POUL.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+                try:
+                    _fc.flock(_fd, _fc.LOCK_EX | _fc.LOCK_NB)
+                    lock_free_during_fetch = True
+                    _fc.flock(_fd, _fc.LOCK_UN)
+                except BlockingIOError:
+                    lock_free_during_fetch = False
+                finally:
+                    os.close(_fd)
+                tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
+                tb.start(); started.append(tb)
+                tb.join(0.4)
+                b_reserved_early = any(e[0] == "res" and e[1] == "B" for e in log)
+                tc = threading.Thread(target=work, args=("C", "OTHR"), name="C")
+                tc.start(); started.append(tc)
+                tc.join(2)
+                c_done = not tc.is_alive()
+                release_a.set()
             finally:
-                os.close(_fd)
-            tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
-            tb.start(); started.append(tb)
-            tb.join(0.4)
-            b_reserved_early = any(e[0] == "res" and e[1] == "B" for e in log)
-            tc = threading.Thread(target=work, args=("C", "OTHR"), name="C")
-            tc.start(); started.append(tc)
-            tc.join(2)
-            c_done = not tc.is_alive()
-            release_a.set()
-        finally:
-            # 981ab ab-9: every worker stops (untimed joins) before the offline patches are released
-            release_a.set()
-            for _t in started:
-                _t.join()
+                # 981ab ab-9: every worker stops (untimed joins) before the offline patches are released
+                release_a.set()
+                for _t in started:
+                    _t.join()
+        return d, log, results, lock_free_during_fetch, b_reserved_early, c_done
+    import multiprocessing as _mp
+    _ctx = _mp.get_context("fork")
+    _q = _ctx.Queue()
+    _proc = _ctx.Process(target=lambda: _q.put(x4_scenario()))
+    _proc.start()
+    _res = None
+    try:
+        _res = _q.get(timeout=60)
+    except Exception:
+        _res = None
+    _proc.join(5)
+    if _proc.is_alive():
+        _proc.terminate()
+        _proc.join(5)
+    check("981ac ac-6: the x-4 lock scenario finished inside its 60 s bound (a deadlock would report here)", _res is not None)
+    if _res is None:
+        _res = (tempfile.mkdtemp(), [], {}, True, True, False)
+    d, log, results, lock_free_during_fetch, b_reserved_early, c_done = _res
     check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
     check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
     check("981z z-5: the exclusive ticker lock is held during the fetch", not lock_free_during_fetch)
@@ -2830,7 +2864,7 @@ def test_981ab_findings():
             open(os.path.join(d, "POUL.jsonl"), "w").close()
         def sup_store(*a, **k):
             raise H.Superseded("a newer fetch of POUL is already published", committed_since="2022-01-01",
-                               committed_base=H.BASE, committed_cid=62)
+                               committed_base=H.BASE, committed_cid=62, committed_stopped="isLast")
         o_get, o_st = H.http_get, H.store
         H.http_get, H.store = fake([[item(1, "10-Jun-2023 09:00")]]), sup_store
         buf = io.StringIO()
@@ -2998,6 +3032,133 @@ def test_981aa_findings():
     check("981aa aa-1: the new marker's generation is above the restored one", st3.get("fetch_started", 0) > 20, str(st3))
 
 
+def test_981ac_findings():
+    import contextlib
+    import io
+    import unittest.mock as um
+    dt_ = dt.datetime.strptime
+    # ac-1 (CWE-59): the staging file is created exclusively and never follows a planted entry
+    d = tempfile.mkdtemp()
+    sd = os.path.join(d, "_state")
+    os.makedirs(sd)
+    victim = os.path.join(d, "victim.txt")
+    open(victim, "w").write("KEEP")
+    with um.patch.object(H.os, "urandom", lambda n: b"\x01" * n):
+        planted = os.path.join(sd, "_generation.%s.tmp" % ("01" * 6))
+        os.symlink(victim, planted)
+        try:
+            H.next_generation(d)
+            raised = False
+        except OSError:
+            raised = True
+    check("981ac ac-1: a planted staging entry is refused after the collision retries (OSError) and the target is untouched",
+          raised and open(victim).read() == "KEEP" and os.path.islink(planted), "raised=%s %r" % (raised, open(victim).read()))
+    check("981ac ac-1: no counter was written by the refused call", not os.path.exists(os.path.join(sd, "_generation")))
+    check("981ac ac-1: with the real random names a call succeeds beside a planted old-style .tmp symlink",
+          (os.symlink(victim, os.path.join(sd, "_generation.tmp")), H.next_generation(d))[1] == 1 and open(victim).read() == "KEEP")
+    check("981ac ac-1: no staging file is left behind on success", not [n for n in os.listdir(sd) if n.endswith(".tmp") and n != "_generation.tmp" and not os.path.islink(os.path.join(sd, n))])
+    # ac-1: one collision is retried under another name and then succeeds
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    seq = iter([b"\x01" * 6, b"\x02" * 6])
+    os.symlink(victim, os.path.join(d, "_state", "_generation.%s.tmp" % ("01" * 6)))
+    with um.patch.object(H.os, "urandom", lambda n: next(seq)):
+        got = H.next_generation(d)
+    check("981ac ac-1: a single name collision is retried with another name", got == 1 and open(victim).read() == "KEEP")
+    # ac-3: the Superseded error from a real store carries the committed marker's stop reason
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    open(os.path.join(d, "POUL.jsonl"), "w").close()
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "max_pages", "fetch_started": 50, "rows": 0},
+              open(os.path.join(d, "_state", "POUL.json"), "w"))
+    mt0 = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "POUL"}
+    try:
+        H.store(d, "POUL", {}, mt0, dt_("2022-01-01", "%Y-%m-%d"), None, 5)
+        sup = None
+    except H.Superseded as e:
+        sup = e
+    check("981ac ac-3: store raises Superseded carrying committed_stopped from the marker", sup is not None and sup.committed_stopped == "max_pages")
+    # ac-4: .jsonl namespace is case-insensitive; .tsv stays valid
+    out = tempfile.mkdtemp()
+    tc = lambda name: H.table_path_conflict(out, ["POUL"], os.path.join(out, name))
+    check("981ac ac-4: EXTRA.JSONL, Extra.JsonL and a path below EXTRA.JSONL are refused",
+          tc("EXTRA.JSONL") is not None and tc("Extra.JsonL") is not None and tc(os.path.join("EXTRA.JSONL", "r.tsv")) is not None
+          and tc("extra.jsonl") is not None)
+    check("981ac ac-4: .tsv destinations stay valid in any case", tc("EXTRA.TSV") is None and tc("report.tsv") is None)
+    # ac-2: an unordered archive stopped at "reached before --since" keeps its cutoff when a same-cutoff refresh fails
+    d = tempfile.mkdtemp()
+    sd = os.path.join(d, "_state")
+    os.makedirs(sd)
+    arch = os.path.join(d, "POUL.jsonl")
+    open(arch, "w").write(json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n")
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "reached before --since", "rows": 1},
+              open(os.path.join(sd, "POUL.json"), "w"))
+    mt = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "POUL"}
+    rowx = {"id": "2", "date": "2022-06-01 09:00:00", "headline": "new"}
+    real_wa = H.write_atomic
+    def failing(path, text):
+        if path == arch:
+            raise OSError("disk full")
+        return real_wa(path, text)
+    with um.patch.object(H, "write_atomic", failing):
+        try:
+            H.store(d, "POUL", {"2": rowx}, mt, dt_("2022-01-01", "%Y-%m-%d"), None, 5)
+            failed = False
+        except OSError:
+            failed = True
+    src = json.load(open(os.path.join(sd, "POUL.source.json")))
+    check("981ac ac-2: the failed same-cutoff refresh left the state marker removed and the cutoff on the source record",
+          failed and not os.path.exists(os.path.join(sd, "POUL.json")) and src.get("archive_since") == "2022-01-01" and src.get("archive_legacy") is True, str(src))
+    try:
+        H.store(d, "POUL", {"2": rowx}, mt, dt_("2023-01-01", "%Y-%m-%d"), None, 6)
+        narrowed = True
+    except H.Superseded:
+        narrowed = False
+    check("981ac ac-2: a later --since 2023-01-01 run is refused and the 2022 row stays", narrowed is False
+          and "2022-03-01" in open(arch).read())
+    # an ORDERED marker (integer fetch_started) with that stop reason is not recorded as a legacy cutoff
+    d2 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d2, "_state"))
+    open(os.path.join(d2, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n")
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "reached before --since", "fetch_started": 3, "rows": 1},
+              open(os.path.join(d2, "_state", "POUL.json"), "w"))
+    with um.patch.object(H, "write_atomic", lambda path, text: (_ for _ in ()).throw(OSError("x")) if path.endswith("POUL.jsonl") else real_wa(path, text)):
+        try:
+            H.store(d2, "POUL", {"2": rowx}, mt, dt_("2022-01-01", "%Y-%m-%d"), None, 5)
+        except OSError:
+            pass
+    src2 = json.load(open(os.path.join(d2, "_state", "POUL.source.json")))
+    check("981ac ac-2: an ordered marker is not recorded as a legacy cutoff", "archive_since" not in src2, str(src2))
+    # control: the marker itself is still NOT complete (skip check unchanged) and an ordered marker is untouched
+    ns = type("NS", (), {"since": "2022-01-01", "base": None, "out": d})()
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "reached before --since", "rows": 1},
+              open(os.path.join(sd, "POUL.json"), "w"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        skip = H._skip_decision(ns, "POUL", os.path.join(sd, "POUL.json"))
+    check("981ac ac-2 control: the legacy stop reason is still not a completed marker (no skip)", skip is False)
+    # ac-3: superseded result needs a completed stop reason
+    for stopped, want_rc in (("isLast", 0), ("empty page", 0), ("max_pages", 3), (None, 3)):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "_state"))
+        open(os.path.join(d, "POUL.jsonl"), "w").close()
+        def sup_store(*a, **k):
+            raise H.Superseded("a newer fetch of POUL is already published", committed_since="2022-01-01",
+                               committed_base=H.BASE, committed_cid=62, committed_stopped=stopped)
+        o_get, o_st = H.http_get, H.store
+        H.http_get, H.store = fake([[item(1, "10-Jun-2023 09:00")]]), sup_store
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+        finally:
+            H.http_get, H.store = o_get, o_st
+        out_txt = buf.getvalue()
+        check("981ac ac-3: superseded by a marker stopped=%r exits %d" % (stopped, want_rc), rc == want_rc, out_txt[-300:])
+        if want_rc == 3:
+            check("981ac ac-3: stopped=%r is listed INCOMPLETE and not reported as published-by-another" % (stopped,),
+                  "INCOMPLETE tickers (1): POUL" in out_txt and "not a completed run" in out_txt and "is not published" not in out_txt, out_txt[-300:])
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3033,6 +3194,7 @@ def main():
         _guard(test_981y_findings)
         _guard(test_981z_findings)
         _guard(test_981aa_findings)
+        _guard(test_981ac_findings)
         _guard(test_981ab_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
