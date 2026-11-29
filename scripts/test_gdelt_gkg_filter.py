@@ -563,8 +563,17 @@ def test_crash_recovery_tail():
             # 959af-11: KEEP belongs to a DIFFERENT, already-done archive
             with open(os.path.join(st, "done.txt"), "a") as _df:
                 _df.write("20240514000000.gkg.csv.zip\n")
+            # 959an-1: list BOTH archives, the done one and the unfinished one, and
+            # record what is fetched: only the unfinished archive may be requested.
             G.list_files = lambda specs, s0, e0, skipped=None: [
+                ("http://x/20240514000000.gkg.csv.zip", "english"),
                 ("http://x/20240515000000.gkg.csv.zip", "english")]
+            _fetched = []
+
+            def _rec_fetch(url, timeout=90):
+                _fetched.append(url)
+                return raw
+            G.fetch = _rec_fetch
             with contextlib.redirect_stdout(io.StringIO()):
                 G.run_fetch(r)
         finally:
@@ -578,6 +587,8 @@ def test_crash_recovery_tail():
         check("replayed record present, cut record gone",
               b'"KEEP"' in data and b'"CUT"' not in data
               and data.count(b"R1") >= 1)
+        check("959an-1: the done archive is listed but never fetched; only the unfinished one is",
+              _fetched == ["http://x/20240515000000.gkg.csv.zip"], str(_fetched))
         _rows = [json.loads(x.decode("utf-8")) for x in lines if x]
         check("959af-11: exactly one KEEP row (its done archive is not replayed) and exactly one R1 row",
               [r_["gkg_record_id"] for r_ in _rows].count("KEEP") == 1

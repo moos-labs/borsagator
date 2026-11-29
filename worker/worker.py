@@ -4540,6 +4540,16 @@ def _gdelt_copy_matches_trimmed(src, dst, done_names=None):
         _truncate_tail_bytes(_stg)
         if done_names is not None:
             _gdelt_reconcile_staged(_stg, done_names)
+        # 959an-3/5: ONE malformed-record policy for publication and restore.
+        # Restore rejects a checkpoint with a complete line that is not UTF-8
+        # (it decodes lines outside its JSON handler), so such a checkpoint is
+        # never published: a UnicodeDecodeError (a ValueError) fails the copy and
+        # the caller's no-publish path applies. Valid UTF-8 that is not JSON
+        # (for example "not json") is preserved by both paths. An unterminated
+        # tail was already trimmed above, before this check.
+        with open(_stg, "rb") as _vf:
+            for _raw in _vf:
+                _raw.decode("utf-8")
         _gdelt_copy_matches(_stg, dst)
         with open(_stg, "rb") as _sf:
             return sum(1 for _ in _sf)
@@ -5144,6 +5154,9 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     # file; the filter would skip them and publish an empty
                     # output. Nothing is published; a retry can restore.
                     "local-pair-incomplete",
+                    # 959an-6: only the report write failed; the local checkpoint
+                    # is safe and is kept (not quarantined) for the retry.
+                    "report-io-failed",
                     "fixture-master-missing",    # 959ah-7
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
@@ -5748,7 +5761,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     "error": "master-download-failed",
                 }, indent=1))
                 return {"gdelt-fetch": "master-download-failed"}
-            except OSError:
+            except (OSError, ValueError):   # 959an-3/5: a non-UTF-8 complete line is a ValueError
                 return {"gdelt-fetch": "checkpoint-io-failed"}
 
     # (b) Run filter script — build argv ONCE: script path appears exactly
@@ -5994,7 +6007,15 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # not be written, so the run is never published as progress. Return the
         # retryable no-publish outcome so dispatch records a status, releases
         # the intent and quarantines (keeps, readable) the local checkpoint.
-        return {"gdelt-fetch": "checkpoint-io-failed"}
+        # 959an-6: when ONLY the report write failed and the checkpoint itself
+        # is safe (the filter reported it safe or exited cleanly, and staging
+        # succeeded), return a separate no-publish status: dispatch keeps the
+        # local pair for the retry instead of quarantining work the filter
+        # already completed and synced. An unsafe checkpoint (safe=0, an
+        # unexpected exit, or a failed read or staging) keeps the quarantine.
+        if unsafe_exit or read_failed or status == "checkpoint-io-failed":
+            return {"gdelt-fetch": "checkpoint-io-failed"}
+        return {"gdelt-fetch": "report-io-failed"}
 
     return {"gdelt-fetch": status}
 
@@ -9059,8 +9080,14 @@ def prune_gdelt_quarantine():
     """Bound JOB_STATE/gdelt-quarantine: drop entries older than the age
     limit, then everything beyond the newest KEEP_MAX."""
     qroot = JOB_STATE / "gdelt-quarantine"
+    # 959an-7: ONE checked iterdir() listing feeds both the destinations and the
+    # pending records. A second glob() scan could swallow a scandir error (CPython
+    # 3.12) and show a destination as unprotected while its pending record still
+    # exists, so pruning would delete the half the replay waits for. A failed
+    # listing or a failed stat or record read skips pruning for this pass.
     try:
-        items = sorted((d for d in qroot.iterdir() if d.is_dir()),
+        entries = list(qroot.iterdir())
+        items = sorted((d for d in entries if d.is_dir()),
                        key=lambda d: d.stat().st_mtime, reverse=True)
     except OSError:
         return
@@ -9071,14 +9098,13 @@ def prune_gdelt_quarantine():
     # 959y F7: a pending record that cannot be read or parsed may name a
     # destination we cannot see, so pruning is skipped for this pass.
     unreadable = False
-    try:
-        for r in qroot.glob("*.pending.json"):
-            try:
-                pending.add(str(Path(json.loads(r.read_text())["qdir"])))
-            except (OSError, ValueError, KeyError, TypeError):
-                unreadable = True
-    except OSError:
-        unreadable = True
+    for r in entries:
+        if not r.name.endswith(".pending.json"):
+            continue
+        try:
+            pending.add(str(Path(json.loads(r.read_text())["qdir"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            unreadable = True
     if unreadable:
         return
     items = [d for d in items if str(d) not in pending]

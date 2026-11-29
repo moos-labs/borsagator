@@ -13,7 +13,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_tmp
 _TMP = _test_tmp.mkdtemp(prefix="gator-gdelt-test-")
-os.environ["GATOR_ROOT"] = str(_TMP)
 
 _HERE = Path(os.path.abspath(__file__)).parent
 _REPO = _HERE.parent
@@ -30,7 +29,18 @@ import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("worker_gdelt_fetch_isolated", str(_HERE / "worker.py"))
 worker = _ilu.module_from_spec(_spec)
 sys.modules["worker_gdelt_fetch_isolated"] = worker
-_spec.loader.exec_module(worker)
+# 959an-2: GATOR_ROOT is set only while the isolated module binds ROOT/BUS/OUT, and is
+# restored afterwards (also when the import fails), so a worker imported later by another
+# test in the same process does not bind this suite's temporary directory.
+_prev_root = os.environ.get("GATOR_ROOT")
+os.environ["GATOR_ROOT"] = str(_TMP)
+try:
+    _spec.loader.exec_module(worker)
+finally:
+    if _prev_root is None:
+        os.environ.pop("GATOR_ROOT", None)
+    else:
+        os.environ["GATOR_ROOT"] = _prev_root
 _tmp_real = os.path.realpath(str(_TMP))
 for _p in (worker.ROOT, worker.CODE, worker.OUT, worker.JOB_STATE):
     if os.path.commonpath([os.path.realpath(str(_p)), _tmp_real]) != _tmp_real:
@@ -2421,8 +2431,10 @@ def test_959o_worker_findings():
             res, _ = _run_capture({"id": "o-f5-" + target[:8], "job": base}, worker.OUT / ("t959o-f5-" + target[:8]), lambda c: _Res())
         finally:
             Path.write_text = real_wt
-        check("959o F5: ENOSPC writing %s is checkpoint-io-failed (no publish), not an escaped OSError" % target,
-              res == {"gdelt-fetch": "checkpoint-io-failed"}, str(res))
+        # 959an-6: this used to expect checkpoint-io-failed (the old test encoded the quarantine);
+        # a report-only failure with a safe checkpoint is the separate report-io-failed status.
+        check("959o F5: ENOSPC writing %s is report-io-failed (no publish), not an escaped OSError" % target,
+              res == {"gdelt-fetch": "report-io-failed"} and worker._gdelt_no_publish(res["gdelt-fetch"]), str(res))
     # F8: a publication TimeoutExpired for an incomplete run takes the unconfirmed-publication path.
     noted, failed, released = [], [], []
     o_pub, o_run, o_note, o_rf, o_ri = worker.publish, worker.run_gdelt_fetch, worker._gdelt_note_incomplete, worker._record_publish_failure, worker._gdelt_release_intent
@@ -4656,10 +4668,12 @@ def test_959ag_staged_rows_need_completion_markers():
     import tempfile as _tf
     with _tf.TemporaryDirectory() as _d:
         s = Path(_d) / "m.jsonl"
-        s.write_bytes(b'{"file": "a"}\n{"file": "z"}\nnot json\n{"file": ["x"]}\n\xff\xfe\n')
+        # 959an-3/5: valid-UTF-8 junk ("not json") is the kept control; staging no longer
+        # promises to keep a non-UTF-8 line (it is rejected before publication instead)
+        s.write_bytes(b'{"file": "a"}\n{"file": "z"}\nnot json\n{"file": ["x"]}\n')
         n = worker._gdelt_reconcile_staged(s, {"a"})
         check("959ag-10: only string identities outside the done set are dropped",
-              n == 1 and s.read_bytes() == b'{"file": "a"}\nnot json\n{"file": ["x"]}\n\xff\xfe\n', repr(s.read_bytes()))
+              n == 1 and s.read_bytes() == b'{"file": "a"}\nnot json\n{"file": ["x"]}\n', repr(s.read_bytes()))
     check("959ag-10: a missing done file means no completed names", worker._gdelt_done_names(worker.OUT / "nonexistent-dir", "done.txt") == set())
 
 
@@ -4987,13 +5001,28 @@ def test_959ai_worker_findings():
         worker._mark_done = o_md
     check("959ak-b ak-6: with no durable completion the direct-publish candidate is retained (_mark_done was tried)",
           kept_m and len(marks) == 1, str((r16m, kept_m, marks)))
-    worker._mark_done = lambda job, sha, extra=None: True
+    # 959an-4: the candidate must EXIST when the publisher and _mark_done run (it is the
+    # only reconcile record until completion is durable), and be gone only after
+    # _mark_done has returned True: this fails if dispatch never creates a candidate or
+    # never calls _mark_done.
+    seen_n = {"pub": None, "done": None, "marks": 0}
+    cpath_n = worker._gdelt_candidate_path("ai16n")
+    def pub_n(job, wd, m):
+        seen_n["pub"] = cpath_n.exists()
+        return "deadbeef"
+    def done_n(job, sha, extra=None):
+        seen_n["done"] = cpath_n.exists()
+        seen_n["marks"] += 1
+        return True
+    worker.publish, worker._mark_done = pub_n, done_n
     try:
         r16n = worker._execute({"id": "ai16n", "job": fix})
-        kept_n = worker._gdelt_candidate_path("ai16n").exists()
+        kept_n = cpath_n.exists()
     finally:
         worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths = o_pub, o_run, o_md, o_rp
     check("959ak-b ak-6: after a durable completion the direct-publish candidate is cleared", not kept_n, str((r16n, kept_n)))
+    check("959an-4: the publisher and _mark_done both saw the candidate before completion was durable",
+          seen_n["pub"] is True and seen_n["done"] is True and seen_n["marks"] == 1, str(seen_n))
     # ---- ai-14: unreadable manifest is unknown, not absent ----
     _make_archive_run("2026-11-27", "100000", "x", "ai14", "f1\n", manifest={"publication_id": "other", "tools": {"gdelt-fetch": "ok"}})
     cand("ai14")
@@ -5416,7 +5445,110 @@ class GdeltExc(Exception):
     pass
 
 
+def test_959an_policy_report_and_prune():
+    import shutil as _sh
+    import subprocess as _sp
+    _fixtures_env()
+    base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    _dg = worker._gdelt_input_digests()
+    # an-3/5: one policy: a complete non-UTF-8 line is never published; "not json" is
+    for label, body, publishes in (("non-UTF-8 line", b'{"file": "f1"}\n\xff\xfe\n', False),
+                                   ("valid UTF-8 junk line", b'{"file": "f1"}\nnot json\n', True)):
+        jid = "an35-" + label[:3]
+        def runner(cmd, body=body):
+            out, st = Path(_tok(cmd, "--out")), Path(_tok(cmd, "--state"))
+            (out / "matches.jsonl").write_bytes(body)
+            (st / "done.txt").write_text("f1\n")
+            (st / "config.json").write_text(json.dumps({
+                _dg["config.json"][0]: _dg["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": str(out)}))
+            raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+        wd = worker.OUT / ("t959an35-" + label[:3])
+        res, _ = _run_capture({"id": jid, "job": base}, wd, runner)
+        pub = (wd / "gdelt" / "matches.jsonl")
+        if publishes:
+            check("959an-3/5: %s: the timeout checkpoint is published (restore preserves it too)" % label,
+                  res == {"gdelt-fetch": "timeout"} and pub.exists() and pub.read_bytes() == body, str((res, pub.exists())))
+        else:
+            check("959an-3/5: %s: rejected before publication (checkpoint-io-failed, nothing copied)" % label,
+                  res == {"gdelt-fetch": "checkpoint-io-failed"} and not pub.exists(), str((res, pub.exists())))
+    # an-6: a report-only failure keeps the local pair; an unsafe checkpoint keeps the quarantine
+    pubs, quar = [], []
+    o_pub, o_md, o_run, o_q = worker.publish, worker._mark_done, worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint
+    worker.publish = lambda job, wd, m: pubs.append(job["id"]) or "sha"
+    worker._mark_done = lambda job, sha, extra=None: True
+    worker._gdelt_quarantine_checkpoint = lambda jid, wd, *_a: quar.append(jid) or True
+    rets = {}
+    try:
+        for st, jid in (("report-io-failed", "an6-rep"), ("checkpoint-io-failed", "an6-ck")):
+            worker.run_gdelt_fetch = lambda job, wd, st=st: {"gdelt-fetch": st}
+            rets[jid] = worker._execute({"id": jid, "job": base})
+    finally:
+        worker.publish, worker._mark_done, worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint = o_pub, o_md, o_run, o_q
+    check("959an-6: report-io-failed publishes nothing, releases the claim and does NOT quarantine the local pair",
+          "an6-rep" not in pubs and "an6-rep" not in quar and rets["an6-rep"] == "incomplete", str((pubs, quar, rets)))
+    check("959an-6: checkpoint-io-failed still quarantines", "an6-ck" in quar, str(quar))
+    real_wt = Path.write_text
+    def wt(self, *a, **k):
+        if self.name == "gdelt-fetch.log":
+            raise OSError(28, "No space left on device")
+        return real_wt(self, *a, **k)
+    Path.write_text = wt
+    try:
+        res, _ = _run_capture({"id": "an6-unsafe", "job": base}, worker.OUT / "t959an6-unsafe", lambda c: _Res(137, ""))
+    finally:
+        Path.write_text = real_wt
+    check("959an-6: a report failure beside an unsafe exit keeps checkpoint-io-failed (quarantine)",
+          res == {"gdelt-fetch": "checkpoint-io-failed"}, str(res))
+    # an-7: one listing for destinations and pending records; a failed listing skips pruning
+    q = worker.JOB_STATE / "gdelt-quarantine"
+    _sh.rmtree(q, ignore_errors=True); q.mkdir(parents=True)
+    exp = q / "job-expired"; (exp / "gdelt-state").mkdir(parents=True)
+    os.utime(exp, (1, 1))
+    (q / "job-expired.pending.json").write_text(json.dumps({"qdir": str(exp), "workdir": "/nonexistent"}))
+    real_iter = Path.iterdir
+    calls = []
+    def flaky(self):
+        if self == q:
+            calls.append(1)
+            if len(calls) >= 2:
+                raise OSError(5, "I/O error")   # a SECOND listing would fail
+        return real_iter(self)
+    Path.iterdir = flaky
+    try:
+        worker.prune_gdelt_quarantine()
+    finally:
+        Path.iterdir = real_iter
+    check("959an-7: the expired destination named by a pending record survives (one listing, no second scan)",
+          exp.exists() and len(calls) == 1, str((exp.exists(), len(calls))))
+    def failing(self):
+        if self == q:
+            raise OSError(5, "I/O error")
+        return real_iter(self)
+    Path.iterdir = failing
+    try:
+        worker.prune_gdelt_quarantine()
+    finally:
+        Path.iterdir = real_iter
+    check("959an-7: a failed listing skips pruning", exp.exists())
+    (q / "job-expired.pending.json").unlink()
+    worker.prune_gdelt_quarantine()
+    check("959an-7: retention still applies to a destination no pending record protects", not exp.exists())
+
+
 def main():
+    # 959an-2: GDELT_FIXTURE_MASTER_DIR is set by the tests that use it; restore the
+    # process environment afterwards so importing or running this suite leaves it as found.
+    _prev_fx = os.environ.get("GDELT_FIXTURE_MASTER_DIR")
+    try:
+        return _main_tests()
+    finally:
+        if _prev_fx is None:
+            os.environ.pop("GDELT_FIXTURE_MASTER_DIR", None)
+        else:
+            os.environ["GDELT_FIXTURE_MASTER_DIR"] = _prev_fx
+
+
+def _main_tests():
     test_parse_ok()
     test_parse_rejects()
     test_959i_restore_tail_and_records()
@@ -5468,6 +5600,7 @@ def main():
     test_959v_timeout_publishable_only_when_window_bound()
     test_timeout_with_truncated_utf8_record()
     test_959am_local_pair_and_progress_idempotence()
+    test_959an_policy_report_and_prune()
     test_stuck_incomplete_job_yields_the_lane()
     test_progressing_incomplete_job_resumes_and_is_not_demoted()
     test_progress_total_never_decreases()
