@@ -184,7 +184,7 @@ def main(argv=None):
         print("refusing: reads cells up to %d only" % E.SEEN_MAX_CELL)
         return 2
     kept, _ = E.select_captures(a.captures, a.min_cell, a.max_cell)
-    rows, _gaps = R.build_rows(kept, kept)
+    rows, gaps = R.build_rows(kept, kept)
     rows = [r for r in rows if r["horizon"] == "day"]
     pa = part_a(rows)
     pb = part_b(a.history, sorted({r["ticker"] for r in rows}))
@@ -203,10 +203,16 @@ def main(argv=None):
     for k_, sk in pa["dropped"].items():
         L.append("  dropped day rows, %s: %d" % (k_, len(sk)))
         L += ["    %s %s cell %s: %s" % (x["ticker"], x["as_of"], x["cell"], x["reason"]) for x in sk]
+    # 995h: the builder's gap messages (a capture it rejected carries its reason here and produces
+    # no rows; others are notes such as a rebuilt realised window) are part of the report, in
+    # builder order, so a smaller population is explained. Design choice mine: all messages are
+    # listed, not only rejections, because the builder does not tag them.
+    L.append("BUILDER GAPS (build_rows, in-range captures): %d" % len(gaps))
+    L += ["  %s" % g_ for g_ in gaps]
     print("\n".join(L))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"part_a": pa, "part_b": pb}, fh, indent=1)
+            json.dump({"part_a": pa, "part_b": pb, "build_gaps": [str(g_) for g_ in gaps]}, fh, indent=1)
     return 0
 
 

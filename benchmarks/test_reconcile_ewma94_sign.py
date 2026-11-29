@@ -227,9 +227,40 @@ def test_995g_dropped_rows_listed():
     check("995g: part_a carries the dropped rows per variant (JSON-serialisable)",
           len(pa["dropped"]["naive=row,mult=True"]) == 5 and len(pa["dropped"]) == 4, str(pa["dropped"].keys()))
 
+def test_995h_builder_gaps_reported():
+    import io
+    import contextlib
+    import tempfile
+    import json as _j
+    saved = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: (["capA", "capB"], [])
+    gaps = ["capA: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped", "capB: scoring failed: boom"]
+    M.R.build_rows = lambda k, r: ([], list(gaps))
+    M.part_b = lambda h, t: {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None}
+    jp = os.path.join(tempfile.mkdtemp(), "o.json")
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.main(["--captures", "x", "--history", "y", "--json", jp])
+        M.R.build_rows = lambda k, r: ([], [])
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            M.main(["--captures", "x", "--history", "y"])
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = saved
+    out = buf.getvalue()
+    check("995h: every builder gap is printed with its reason, in order, with a count",
+          "BUILDER GAPS (build_rows, in-range captures): 2" in out
+          and out.index(gaps[0]) < out.index(gaps[1]), out[-400:])
+    check("995h: the JSON carries the same messages", _j.load(open(jp))["build_gaps"] == gaps)
+    check("995h: no gaps prints a zero count and no entries", "BUILDER GAPS (build_rows, in-range captures): 0" in buf2.getvalue()
+          and buf2.getvalue().rstrip().endswith(": 0"), buf2.getvalue()[-200:])
+
+
 
 def main():
     test_995g_dropped_rows_listed()
+    test_995h_builder_gaps_reported()
     test_995d_d1_d2()
     test_995e_finite_skill()
     for t in (test_995f_nonfinite_real_skipped, test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
