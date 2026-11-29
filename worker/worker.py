@@ -8279,9 +8279,10 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
             rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
         path = _gdelt_progress_path(job_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rec))
-        os.replace(tmp, path)
+        # 959aw aw-9: durable before any caller releases the intent or clears the candidate:
+        # temp file + fsync + replace + parent-directory fsync (_write_receipt). A failure
+        # returns None and the callers neither release nor clear.
+        _write_receipt(path, json.dumps(rec))
         return rec
     except Exception:
         return None
@@ -8367,15 +8368,24 @@ def _gdelt_new_qdir(root, job_id):
     raise OSError("no free quarantine directory for %s" % job_id)
 
 
-def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
+_CLAIM_NOW = object()   # 959aw aw-3: "the claim this host holds now" (the admission-time default)
+
+
+def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None, claim_attempt=_CLAIM_NOW):
     """After checkpoint-io-failed the local state/out pair is NOT safe to
     reuse (complete match rows can sit beside a done.txt that lacks their
     file, so a retry would archive duplicates). Move the pair aside, outside
     workdir (publish() never carries it), and CONFIRM both fixed directories
     are gone: the next admitted attempt then restores the newest PUBLISHED
     snapshot from the archive, or starts from a clean empty pair when none is
-    published. Returns True only when the confirmation holds."""
+    published. Returns True only when the confirmation holds.
+    959aw aw-3: `claim_attempt` is the claim of the PRODUCING attempt. A recovery that runs
+    after that claim was replaced passes the pre-publication record's claim (None when it is
+    unknown: the checkpoint is then recovered without releasing any unidentified claim);
+    only the admission-time default binds the claim held now."""
     wd = Path(workdir)
+    _claim = _local_claim_attempt(job_id) if claim_attempt is _CLAIM_NOW else (
+        claim_attempt if isinstance(claim_attempt, str) and claim_attempt else None)
     try:
         # 959r F7: the destination is persisted BEFORE either directory
         # moves. A later attempt finds the record and replays the unfinished
@@ -8408,7 +8418,7 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
             # Park the unsafe pair in place (the 959w F7 pattern, a rename
             # that needs no new space) so the held intent never ends with
             # the pair still under the live gdelt-state/gdelt-out names.
-            _gdelt_park_unsafe_pair(wd, ident, _local_claim_attempt(job_id))
+            _gdelt_park_unsafe_pair(wd, ident, _claim)
             return False
         rec = root / ("%s.pending.json" % job_id)
         qdir = None
@@ -8440,14 +8450,14 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
                 _write_synced(rec, json.dumps({
                     "qdir": str(qdir), "workdir": str(wd),
                     "intent": ident,
-                    "claim_attempt": _local_claim_attempt(job_id)}))
+                    "claim_attempt": _claim}))
             except OSError:
                 # 959w F7: no record could be persisted (e.g. ENOSPC). The
                 # unsafe pair is parked IN PLACE by rename (needs no new
                 # space), under a name bound to this attempt's intent, so it
                 # cannot be reused; admission recovers it later. The intent
                 # is kept and the caller holds the job.
-                _gdelt_park_unsafe_pair(wd, ident, _local_claim_attempt(job_id))
+                _gdelt_park_unsafe_pair(wd, ident, _claim)
                 return False
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
@@ -8928,7 +8938,7 @@ def _gdelt_filter_alive(job_id):
     return True
 
 
-def _gdelt_prepub_mark(job_id, landed_pub=None):
+def _gdelt_prepub_mark(job_id, landed_pub=None, landed_total=None):
     """959ap-10: durably record, BEFORE the filter starts, that attempt `intent` is in
     its pre-publication phase. No push can have started while this record exists and
     no candidate does (the candidate is retained before every push), so admission can
@@ -8945,6 +8955,10 @@ def _gdelt_prepub_mark(job_id, landed_pub=None):
             # 959au au-6: the landed publication whose progress this recovery record already
             # counted, so a recovery of it counts no second stall
             _rec["landed_pub"] = landed_pub
+            # 959aw aw-8: and the verified progress total of that publication, so a recovery
+            # updates progress with the real total (not 0) and a later replay stays a no-op
+            if isinstance(landed_total, int) and not isinstance(landed_total, bool) and landed_total >= 0:
+                _rec["landed_total"] = landed_total
         _write_receipt(d, json.dumps(_rec))
         return True
     except (OSError, TypeError, ValueError):
@@ -9023,10 +9037,21 @@ def _gdelt_recover_prepub(job_id):
         return ("unknown",)
     # 959as-15: an unsafe outcome recorded for this attempt must finish quarantine before the
     # attempt is reopened.
-    if rec.get("unsafe") and not _gdelt_quarantine_checkpoint(job_id, OUT / job_id, ident):
+    if rec.get("unsafe") and not _gdelt_quarantine_checkpoint(job_id, OUT / job_id, ident, claim_attempt=rec_claim):
         return ("unknown",)
     _lp = rec.get("landed_pub")
-    _gdelt_note_incomplete(job_id, 0, pub_id=_lp if isinstance(_lp, str) and _lp else None)   # 959au au-6: keyed
+    _lt = rec.get("landed_total")
+    if isinstance(_lp, str) and _lp:
+        if isinstance(_lt, int) and not isinstance(_lt, bool) and _lt >= 0:
+            # 959aw aw-8: the verified total with its publication id (959au au-6 keying kept)
+            if _gdelt_note_incomplete(job_id, _lt, pub_id=_lp) is None:
+                return ("unknown",)
+        # total not recorded: progress is NOT written here (a 0 keyed by the publication id
+        # would make the later candidate replay a no-op and lose the real total); the retained
+        # candidate is rechecked by the admission replay, which updates progress with the
+        # verified total and the same id
+    else:
+        _gdelt_note_incomplete(job_id, 0)
     if not _gdelt_persist_claim_obligation(job_id, rec_claim):
         return ("unknown",)
     if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
@@ -9528,8 +9553,9 @@ def _execute_body(job):
                 # it) and the landed candidate both stay, so a retry replays this cleanup.
                 # The progress update is keyed by the landed publication id and runs first, so
                 # a replay counts no second stall (idempotent on last_pub).
-                _gdelt_prepub_mark(job["id"], landed_pub=_probe[4])
-                _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_probe[4])   # 959ae-11, 959ap-4
+                _gdelt_prepub_mark(job["id"], landed_pub=_probe[4], landed_total=_ltotal)
+                if _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_probe[4]) is None:   # 959ae-11, 959ap-4
+                    return None   # 959aw aw-9: progress not durable: intent and candidate stay, retried
                 released = _gdelt_release_intent_with_obligation(job["id"], _ltip)   # 959aq aq-17
                 if not released:
                     return None
@@ -9693,7 +9719,8 @@ def _execute_body(job):
             # publication key admission reconciliation uses; a replay returns early), so a stop after
             # the intent is released and the candidate cleared can no longer lose the stored total.
             total = _gdelt_total_done(manifest.get("gdelt_fetch"))
-            _gdelt_note_incomplete(job["id"], total, pub_id=manifest.get("publication_id") or archive_sha)
+            if _gdelt_note_incomplete(job["id"], total, pub_id=manifest.get("publication_id") or archive_sha) is None:
+                return None   # 959aw aw-9: progress not durable: no release, no candidate clear (retry path below)
             released = _gdelt_release_intent_with_obligation(job["id"], archive_sha)   # 959aq aq-17
             if released:
                 _gdelt_candidate_clear(job["id"])   # 959ai-16: after the release

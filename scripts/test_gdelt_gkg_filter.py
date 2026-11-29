@@ -2807,8 +2807,10 @@ def test_959au_2_legacy_stream_from_committed_rows():
     # av-3: invalid UTF-8 record must not abort; a valid committed row elsewhere still establishes the stream
     d, st, out = legacy([], raw_rows=b'\xff\xfe{"file": "n1.gkg.csv.zip"}\n{"file": "n1.gkg.csv.zip", "stream": "eng\xffl"}\n' + (json.dumps({"file": name, "stream": "english"}) + "\n").encode())
     code, _ = run(st, out, "translation")
-    check("959av av-3: an invalid-UTF-8 record is skipped; the valid row still establishes english (conflict named)",
-          isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # 959aw aw-1 (existing check changed): a complete invalid-UTF-8 record is now refused at resume
+    # (retryable checkpoint failure, exit 75) before any stream decision, instead of being skipped
+    check("959av av-3 / 959aw aw-1: a complete invalid-UTF-8 record is refused at resume with exit 75 (it was skipped before)",
+          code == 75, str(code))
     # av-2: a company row with no company done mark (archive complete only in the macro channel) is not committed
     d, st, out = legacy([(name, "english")], macro_rows=[(name, "translation")])
     os.remove(os.path.join(st, "done.txt"))
@@ -2928,6 +2930,82 @@ def test_959aw_5_company_line_anchor():
           not _company_line(dropped, 1, 3) and not _company_line(split, 1, 3))
     check("959aw aw-5: rows=1 from the macro line plus a count from the company line do not combine",
           not _company_line("rows=0 alias_rows=0 eg_domain_only=0 corrupt_lines_skipped=3 -> a\nmacro_rows=1 x rows=1 ", 1, 3))
+
+
+def test_959aw_1_invalid_utf8_resume_policy():
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    name = "n1.gkg.csv.zip"
+    def setup():
+        d = os.path.realpath(tempfile.mkdtemp())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        os.remove(os.path.join(st, "done.txt"))     # n1 is not done: the resume would re-fetch it
+        return st, out
+    def resume(st, out):
+        calls = []
+        def fetcher(u):
+            calls.append(u)
+            return good
+        try:
+            return None, calls, _run_fetch_with(st, out, ["n1"], fetcher, stream="english")[1]
+        except SystemExit as e:
+            return e.code, calls, None
+    # a complete record that is not UTF-8: refused BEFORE any fetch, exit 75, nothing marked done
+    st, out = setup()
+    with open(os.path.join(out, "matches.jsonl"), "wb") as f:
+        f.write(b'{"file": "x", "v": 1}\n\xff\xfe{"file": "y"}\n')
+    code, calls, _ = resume(st, out)
+    check("959aw aw-1: an invalid-UTF-8 complete record refuses the resume with exit 75", code == 75, str(code))
+    check("959aw aw-1: ... before any archive is fetched", calls == [], str(calls))
+    check("959aw aw-1: ... and no done mark was written", not os.path.exists(os.path.join(st, "done.txt")) or open(os.path.join(st, "done.txt")).read() == "")
+    # valid UTF-8 that is not JSON keeps its existing path (kept, no refusal)
+    st, out = setup()
+    with open(os.path.join(out, "matches.jsonl"), "wb") as f:
+        f.write(b'not json\n[]\n')
+    code, calls, _ = resume(st, out)
+    check("959aw aw-1: valid UTF-8 malformed JSON is not refused and the resume fetches", code is None and len(calls) == 1, str((code, calls)))
+    # an unterminated invalid tail is trimmed first and does not refuse (tail repair precedes the check)
+    st, out = setup()
+    with open(os.path.join(out, "matches.jsonl"), "wb") as f:
+        f.write(b'{"file": "x"}\n\xff\xfe partial')
+    code, calls, _ = resume(st, out)
+    check("959aw aw-1: an unterminated invalid-UTF-8 tail is repaired by truncation, not refused", code is None, str(code))
+    # the macro channel shares the policy: a themes run refuses an invalid macro record before fetching
+    st, out = setup()
+    _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english", themes=THEMES_CSV)
+    os.remove(os.path.join(st, "done.txt")); os.remove(os.path.join(st, "macro_done.txt")) if os.path.exists(os.path.join(st, "macro_done.txt")) else None
+    with open(os.path.join(out, "macro_matches.jsonl"), "wb") as f:
+        f.write(b'{"file": "x"}\n\xff\n')
+    calls = []
+    try:
+        _run_fetch_with(st, out, ["n1"], lambda u: calls.append(u) or good, stream="english", themes=THEMES_CSV)
+        code = None
+    except SystemExit as e:
+        code = e.code
+    check("959aw aw-1: an invalid-UTF-8 macro record refuses the themes resume with exit 75 before any fetch", code == 75 and calls == [], str((code, calls)))
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "macro_matches.jsonl")
+        with open(p, "wb") as f:
+            f.write(b'{"file": "a"}\n{"file": "b"}\xff\n')
+        try:
+            G.require_utf8_records(p)
+            code = None
+        except SystemExit as e:
+            code = e.code
+        check("959aw aw-1: require_utf8_records names the second line and exits 75", code == 75, str(code))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.require_utf8_records(p)
+        except SystemExit:
+            pass
+        check("959aw aw-1: the diagnostic names the file and the 1-based line",
+              "InvalidUtf8Record macro_matches.jsonl line 2" in buf.getvalue() and "safe=0" in buf.getvalue(), buf.getvalue())
+        check("959aw aw-1: a missing file is fine", G.require_utf8_records(os.path.join(d, "none.jsonl")) is None)
 
 
 def test_959as_2_stream_binding_precedes_absence_hint():
@@ -3362,7 +3440,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

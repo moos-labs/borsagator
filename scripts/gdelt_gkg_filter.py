@@ -721,6 +721,28 @@ def makedirs_durable(path):
 CHECKPOINT_IO_EXIT = 75
 
 
+def require_utf8_records(path):
+    """959aw aw-1: ONE invalid-UTF-8 policy for resume and publication. The worker's staged
+    copy is strict-decoded line by line (so is restore), which makes a complete record that
+    is not UTF-8 unpublishable. Resume therefore refuses such a checkpoint BEFORE it fetches
+    anything: it prints a diagnostic naming the file and the 1-based line and exits
+    CHECKPOINT_IO_EXIT with safe=0 (the worker then quarantines the pair and restores the
+    last published snapshot). Complete valid UTF-8 records that are not JSON keep their
+    existing path (kept, never refused). A missing file is fine; other OSErrors propagate
+    to the caller's ck_setup. Call it after the incomplete tail was truncated."""
+    try:
+        with open(path, "rb") as f:
+            for n, raw in enumerate(f, 1):
+                try:
+                    raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    print(f"gkg-filter-checkpoint-error safe=0 setup InvalidUtf8Record {os.path.basename(path)} line {n}",
+                          flush=True)
+                    sys.exit(CHECKPOINT_IO_EXIT)
+    except FileNotFoundError:
+        return
+
+
 @contextlib.contextmanager
 def ck_setup(opened=()):
     """Checkpoint creation, opening and the initial directory sync are
@@ -934,6 +956,7 @@ def run_fetch(a):
                 for nm in _f.read().split():
                     transient[nm] = transient.get(nm, 0) + 1
     with ck_setup():
+        require_utf8_records(matches_path)   # 959aw aw-1
         n_orphan = reconcile_orphan_rows(matches_path, done)
     if n_orphan:
         print(f"reconciled {n_orphan} rows of files not marked done in {matches_path}", flush=True)
@@ -993,6 +1016,7 @@ def run_fetch(a):
                     macro_done = set(_f.read().split())
             except FileNotFoundError:
                 macro_done = set()
+            require_utf8_records(macro_matches_path)   # 959aw aw-1
             n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
         if n_orphan:
             print(f"reconciled {n_orphan} rows of files not marked done in {macro_matches_path}", flush=True)

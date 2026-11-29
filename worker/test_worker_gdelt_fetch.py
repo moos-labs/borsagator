@@ -1725,6 +1725,8 @@ def test_959au_6_landed_cleanup_keeps_a_recovery_record():
         check("959au au-6: the landed candidate is KEPT (cleanup is replayable)", cp.exists())
         check("959au au-6: a recovery record bound to the current intent exists",
               pp.exists() and pre.get("intent") == worker._gdelt_intent_identity(jid) and worker._intent_path(jid).exists(), str(pre))
+        check("959aw aw-8: the recovery record stores the verified landed total with the publication id",
+              pre.get("landed_pub") == "pid-au6" and pre.get("landed_total") == 9, str(pre))
         check("959au au-6: progress counted once under the landed publication id (total 9, no stall)",
               rec1.get("total") == 9 and rec1.get("stalls") == 0 and rec1.get("last_pub") == "pid-au6", str(rec1))
         # storage recovers: the replay completes, counts no second stall and removes both records
@@ -1736,6 +1738,96 @@ def test_959au_6_landed_cleanup_keeps_a_recovery_record():
         check("959au au-6: the replay counted no second stall", rec2.get("total") == 9 and rec2.get("stalls") == 0, str(rec2))
     finally:
         worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_persist_claim_obligation = o_pub, o_run, o_md, o_po
+
+
+def test_959aw_recovery_claim_total_and_durable_progress():
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    jobs = ("aw3a", "aw3b", "aw8a", "aw8b", "aw9a")
+    def setup(jid, claim, landed_pub=None, landed_total=None, unsafe=False):
+        worker._intent_path(jid).parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(worker._intent_path(jid), json.dumps({"job": fix, "started": "x"}))
+        d = worker.OUT / jid / "gdelt-state"; d.mkdir(parents=True, exist_ok=True)
+        f_ = d / "done.txt"; f_.write_text("f1\n")
+        od = worker.OUT / jid / "gdelt-out"; od.mkdir(parents=True, exist_ok=True)
+        t = time.time() - 3600
+        os.utime(f_, (t, t)); os.utime(d, (t, t)); os.utime(od, (t, t))
+        worker._gdelt_candidate_clear(jid); worker._gdelt_progress_clear(jid)
+        worker._local_claim_attempt = lambda j: claim
+        worker._gdelt_prepub_mark(jid, landed_pub=landed_pub, landed_total=landed_total)
+        if unsafe:
+            worker._gdelt_prepub_mark_unsafe(jid)
+        worker._local_claim_attempt = o_lca
+    o_rc, o_lca = worker._release_claim, worker._local_claim_attempt
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    try:
+        # aw-3: the quarantine record carries the PRODUCING claim, not the one held at recovery time
+        for jid, claim, want in (("aw3a", "claimA", "claimA"), ("aw3b", None, None)):
+            setup(jid, claim, unsafe=True)
+            worker._local_claim_attempt = lambda j: "claimB"      # a later attempt holds the job now
+            try:
+                r = worker._gdelt_recover_prepub(jid)
+            finally:
+                worker._local_claim_attempt = o_lca
+            qrec = worker.JOB_STATE / "gdelt-quarantine" / ("%s.pending.json" % jid)
+            got = json.loads(qrec.read_text()) if qrec.exists() else None
+            check("959aw aw-3: %s the recovered quarantine record names the producing claim (%r), never the claim held now" % (jid, want),
+                  got is not None and got.get("claim_attempt") == want, str((r, got)))
+            qrec.unlink(missing_ok=True)
+        # aw-8: recovery stores the verified total with the publication id; the later replay is a no-op
+        setup("aw8a", "c", landed_pub="pidA", landed_total=124)
+        r = worker._gdelt_recover_prepub("aw8a")
+        rec = worker._gdelt_progress_read("aw8a") or {}
+        check("959aw aw-8: recovery stored total 124 under the publication id, no spurious stall",
+              r == ("recovered",) and rec.get("total") == 124 and rec.get("last_pub") == "pidA" and rec.get("stalls") == 0, str((r, rec)))
+        rep = worker._gdelt_note_incomplete("aw8a", 124, pub_id="pidA")
+        check("959aw aw-8: the replay after 124 was saved is a no-op", rep == rec, str((rep, rec)))
+        # total not recorded: progress is not written with a bogus 0 under the publication id
+        setup("aw8b", "c", landed_pub="pidB")
+        r = worker._gdelt_recover_prepub("aw8b")
+        rec = worker._gdelt_progress_read("aw8b")
+        check("959aw aw-8: with no recorded total recovery does not store a 0 under the publication id, so the replay can store the real total",
+              r == ("recovered",) and not rec, str((r, rec)))
+        rep = worker._gdelt_note_incomplete("aw8b", 124, pub_id="pidB")
+        check("959aw aw-8: the later replay stores 124", rep and rep.get("total") == 124 and rep.get("stalls") == 0, str(rep))
+        # aw-9: the progress record is fsynced (file and parent dir) and a failed write is reported as None
+        worker._gdelt_progress_clear("aw9a")
+        wrote = []
+        o_wr = worker._write_receipt
+        def spy(path, text):
+            wrote.append(Path(path).name)
+            return o_wr(path, text)
+        worker._write_receipt = spy
+        try:
+            rec = worker._gdelt_note_incomplete("aw9a", 5, pub_id="p9")
+        finally:
+            worker._write_receipt = o_wr
+        check("959aw aw-9: the progress record is written through the fsyncing receipt writer",
+              rec is not None and wrote == [worker._gdelt_progress_path("aw9a").name], str((rec, wrote)))
+        syncs = []
+        o_fd, o_fs = worker._fsync_dir, os.fsync
+        worker._fsync_dir = lambda d: syncs.append(str(d)) or o_fd(d)
+        try:
+            worker._gdelt_progress_clear("aw9a")
+            worker._gdelt_note_incomplete("aw9a", 6, pub_id="p9b")
+        finally:
+            worker._fsync_dir = o_fd
+        check("959aw aw-9: the progress directory is fsynced", str(worker._gdelt_progress_path("aw9a").parent) in syncs, str(syncs))
+        def failing(path, text):
+            raise OSError("disk full")
+        worker._write_receipt = failing
+        try:
+            rec = worker._gdelt_note_incomplete("aw9a", 7, pub_id="p9c")
+        finally:
+            worker._write_receipt = o_wr
+        check("959aw aw-9: a failed progress write returns None", rec is None, str(rec))
+    finally:
+        worker._release_claim, worker._local_claim_attempt = o_rc, o_lca
+        for j in jobs:
+            worker._intent_path(j).unlink(missing_ok=True)
+            worker._gdelt_prepub_clear(j)
+            worker._gdelt_candidate_clear(j)
+            worker._gdelt_progress_clear(j)
+            worker._gdelt_writer_path(j).unlink(missing_ok=True)
 
 
 def test_959au_7_failed_publication_counts_one_stall():
@@ -1914,6 +2006,22 @@ def test_959av_12_progress_recorded_before_release():
     check("959av av-12: the progress record exists BEFORE the intent is released", (seen.get("at_release") or {}).get("total") == 5, str(seen))
     check("959av av-12: the progress record exists BEFORE the candidate is cleared", (seen.get("at_clear") or {}).get("total") == 5, str(seen))
     check("959av av-12: it is keyed by the publication (last_pub set)", bool((worker._gdelt_progress_read(jid) or {}).get("last_pub")), str(worker._gdelt_progress_read(jid)))
+    worker._gdelt_progress_clear(jid)
+    # 959aw aw-9: a progress write that fails releases nothing and clears nothing
+    jid = "j-aw9"
+    worker._gdelt_progress_clear(jid)
+    worker._intent_path(jid).unlink(missing_ok=True)
+    seen9 = []
+    o_rel, o_clear, o_note = worker._gdelt_release_intent_with_obligation, worker._gdelt_candidate_clear, worker._gdelt_note_incomplete
+    worker._gdelt_release_intent_with_obligation = lambda j, *a, **k: seen9.append("release") or o_rel(j, *a, **k)
+    worker._gdelt_candidate_clear = lambda j, *a, **k: seen9.append("clear") or o_clear(j, *a, **k)
+    worker._gdelt_note_incomplete = lambda *a, **k: None       # the durable write failed
+    try:
+        _progress_run(jid, 5)
+    finally:
+        worker._gdelt_release_intent_with_obligation, worker._gdelt_candidate_clear, worker._gdelt_note_incomplete = o_rel, o_clear, o_note
+        worker._intent_path(jid).unlink(missing_ok=True)
+    check("959aw aw-9: a failed progress write releases no intent and clears no candidate on the published-incomplete path", seen9 == [], str(seen9))
     worker._gdelt_progress_clear(jid)
 
 
@@ -7144,7 +7252,7 @@ def test_959as_13_15_recovery_needs_a_dead_writer_and_finished_quarantine():
         calls = []
         intent("as15a"); quiet_state("as15a"); worker._gdelt_candidate_clear("as15a"); worker._gdelt_prepub_mark("as15a")
         inside = []      # 959au au-11: the phase record as seen INSIDE each quarantine call
-        def q_fail(jid, wd, ident=None):
+        def q_fail(jid, wd, ident=None, claim_attempt=None):
             try:
                 inside.append(json.loads(worker._gdelt_prepub_path(jid).read_text()).get("unsafe"))
             except Exception:
@@ -7159,7 +7267,7 @@ def test_959as_13_15_recovery_needs_a_dead_writer_and_finished_quarantine():
         r = worker._gdelt_reconcile_at_admission("as15a")
         check("959as-15: recovery with an unresolved unsafe outcome and a failing quarantine keeps the intent",
               r == ("unknown",) and worker._intent_path("as15a").exists() and calls.count("as15a") == 2, str((r, calls)))
-        worker._gdelt_quarantine_checkpoint = lambda jid, wd, ident=None: calls.append(jid) or True
+        worker._gdelt_quarantine_checkpoint = lambda jid, wd, ident=None, claim_attempt=None: calls.append(jid) or True
         r = worker._gdelt_reconcile_at_admission("as15a")
         check("959as-15: once the quarantine completes the attempt is reopened", r == ("recovered",) and not worker._intent_path("as15a").exists(), str(r))
         # an ordinary interrupted attempt (no unsafe flag) never calls quarantine
@@ -7398,6 +7506,7 @@ def _main_tests():
     test_959av_12_progress_recorded_before_release()
     test_959au_7_failed_publication_counts_one_stall()
     test_959au_6_landed_cleanup_keeps_a_recovery_record()
+    test_959aw_recovery_claim_total_and_durable_progress()
     test_959au_5_transient_counts_complete_records_only()
     test_959r_worker_findings()
     test_959s_worker_findings()
