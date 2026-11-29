@@ -41,6 +41,31 @@ def test_measure():
     check("rows without v2 or ewma sigma skipped", M.measure([row("C", -1, 1, None), row("D", -1, 1, 0.02, se=None)]) == [])
 
 
+def test_991i_i1_overflow_safe_stats():
+    import json
+    rows = [row("A", -1.15e-306, 1.15e-306, 1.0), row("B", -1.15e-306, 1.15e-306, 1.0)]
+    ms = M.measure(rows, [])
+    check("991i i-1: both huge-rel rows pass measure", len(ms) == 2 and all(m["rel"] > 9e307 for m in ms), str(ms))
+    st = M.stats(ms)
+    ok = all(__import__("math").isfinite(v) for v in st.values() if isinstance(v, float))
+    check("991i i-1: every aggregate is finite (mean and the even-population median did not overflow)", ok, str(st))
+    check("991i i-1: rel mean and median equal the common value", abs(st["rel_mean"] / ms[0]["rel"] - 1) < 1e-12 and abs(st["rel_median"] / ms[0]["rel"] - 1) < 1e-12, str(st))
+    try:
+        json.dumps({"all": st}, allow_nan=False)
+        strict = True
+    except ValueError:
+        strict = False
+    check("991i i-1: the stats serialise as strict JSON", strict)
+    big = M.measure([row("A", -1e305, 1e305, 1.5e308), row("B", -1e305, 1e305, 1.5e308)], [])
+    sb = M.stats(big)
+    check("991i i-1: the absolute-difference mean is overflow-safe too", len(big) == 2 and __import__("math").isfinite(sb["abs_mean"]), str(sb))
+    ms3 = M.measure([row("A", -1.0, 1.0, 1.0), row("B", -2.0, 2.0, 1.0), row("C", -4.0, 4.0, 1.0)], [])
+    odd = M.stats(ms3)
+    rel = sorted(m["rel"] for m in ms3)
+    check("991i i-1: an odd population keeps the middle value and the plain mean",
+          odd["rel_median"] == rel[1] and abs(odd["rel_mean"] - sum(rel) / 3) < 1e-9, str(odd))
+
+
 def test_stats():
     ms = M.measure([row("A", -1.15, 1.15, 0.01), row("B", -2.3, 2.3, 0.01)])
     s = M.stats(ms)
@@ -107,7 +132,7 @@ def test_991c_loader_exclusions():
 
 
 def main():
-    for t in (test_measure, test_stats, test_991a, test_991b, test_991c_loader_exclusions):
+    for t in (test_measure, test_stats, test_991i_i1_overflow_safe_stats, test_991a, test_991b, test_991c_loader_exclusions):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

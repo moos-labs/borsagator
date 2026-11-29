@@ -23,8 +23,13 @@ def _pycache_set(root):
     for dp, dn, fn in os.walk(root):
         if ".git" in dp.split(os.sep):
             continue
-        for x in dn + fn:
-            if "pycache" in x or x.endswith(".pyc"):
+        # 991i i-3: the artefact is a directory named exactly __pycache__ or a file ending .pyc, never a
+        # substring (notes_pycache.txt is not one)
+        for x in dn:
+            if x == "__pycache__":
+                found.add(os.path.join(dp, x))
+        for x in fn:
+            if x.endswith(".pyc"):
                 found.add(os.path.join(dp, x))
     return found
 
@@ -298,6 +303,7 @@ def test_no_pycache_written():
 
 def test_991f_pycache_check_is_hermetic():
     """991f: the check ignores stale artefacts that existed before and still catches a new one."""
+    fails0 = CHECKS["fail"]     # 991i i-4: check() only counts, so the test asserts its own checks passed
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "scripts", "__pycache__"))
         stale = os.path.join(d, "scripts", "__pycache__", "test_adoption_594.cpython-310.pyc")
@@ -318,6 +324,11 @@ def test_991f_pycache_check_is_hermetic():
         with open(os.path.join(d, "scripts", "notes.txt"), "w") as fh:
             fh.write("x")
         check("991f: an unrelated new file is not an artefact", sorted(_pycache_set(d) - before3) == [])
+        before4 = _pycache_set(d)     # 991i i-3: names that merely contain "pycache" are not artefacts
+        open(os.path.join(d, "scripts", "notes_pycache.txt"), "w").close()
+        os.makedirs(os.path.join(d, "scripts", "my_pycache_dir"))
+        check("991i i-3: notes_pycache.txt and a dir named my_pycache_dir are not artefacts", sorted(_pycache_set(d) - before4) == [])
+    assert CHECKS["fail"] == fails0, "991f hermetic checks failed (see FAIL lines above)"
 
 
 if __name__ == "__main__":

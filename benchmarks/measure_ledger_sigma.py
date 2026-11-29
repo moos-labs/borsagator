@@ -63,13 +63,27 @@ def measure(rows, excluded=None):
     return out
 
 
+def _mean(xs):
+    """991i i-1: overflow-safe mean (each term divided first, so a sum of huge finite values cannot reach inf)."""
+    n = len(xs)
+    return sum(x / n for x in xs)
+
+
+def _median(xs):
+    """991i i-1: median of a sorted list with the middle pair averaged as a/2 + b/2 (statistics.median adds first)."""
+    n = len(xs)
+    if n % 2:
+        return xs[n // 2]
+    return xs[n // 2 - 1] / 2.0 + xs[n // 2] / 2.0
+
+
 def stats(ms):
     if not ms:
         return {"rows": 0}
     ab = [abs(m["recomputed"] - m["implied"]) for m in ms]
     rel = sorted(m["rel"] for m in ms)
-    return {"rows": len(ms), "abs_mean": sum(ab) / len(ab), "abs_max": max(ab),
-            "rel_mean": sum(rel) / len(rel), "rel_median": statistics.median(rel),
+    return {"rows": len(ms), "abs_mean": _mean(ab), "abs_max": max(ab),
+            "rel_mean": _mean(rel), "rel_median": _median(rel),
             "rel_max": max(rel), "rel_gt_10pct": sum(1 for x in rel if x > 0.10),
             "ratio_min": min(m["ratio"] for m in ms),
             "ratio_max": max(m["ratio"] for m in ms)}

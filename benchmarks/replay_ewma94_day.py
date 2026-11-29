@@ -180,8 +180,10 @@ def load_ledger_rows(ledger_path, archive):
                                  "the sweep ensemble: naive baseline cannot "
                                  "be built"))
             continue
-        naive_half = (ens_mod.V2_NAIVE_K * sig60
-                      * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0)
+        # 991i i-2: the scorer's two-decimal endpoint rounding (backtest_score._horizon_block rounds the
+        # naive range endpoints to 2 decimals), so this baseline is the one the scorer publishes.
+        naive_half = round(ens_mod.V2_NAIVE_K * sig60
+                           * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0, 2)
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
             "horizon": HORIZON, "real": real,
@@ -222,7 +224,8 @@ def score_rows(rows):
             # 991c c-2 (port of 995e e-2 / 994c item 3): a missing or non-finite realised move (close
             # "NaN" gives a NaN move) would pair into NaN interval scores and non-standard JSON
             reason = "missing or non-finite realised move"
-        elif not r.get("v2_sigma"):
+        elif not (_finite(r.get("v2_sigma")) and r["v2_sigma"] > 0):
+            # 991i i-5: finite and strictly positive, as load_ledger_rows already requires
             reason = "no usable v2 sigma"
         elif not se:
             reason = "no usable ewma94 sigma (fewer than 25 returns)"

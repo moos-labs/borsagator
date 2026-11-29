@@ -66,6 +66,14 @@ def test_exclusions():
           [(e["ticker"], e["reason"].split(" (")[0]) for e in ex] ==
           [("B", "no usable ewma94 sigma"), ("C", "no usable v2 sigma"), ("E", "no usable ewma94 sigma")], str(ex))
     check("other-horizon rows are counted, not listed", other == 1)
+    # 991i i-5: v2_sigma must be finite and strictly positive; valid positive sigmas stay eligible
+    bad = [row("NEG", "d1", 1.0, 0.01, -0.02), row("NANV", "d2", 1.0, 0.01, float("nan")),
+           row("INFV", "d3", 1.0, 0.01, float("inf")), row("STR", "d4", 1.0, 0.01, "0.02"), row("ZERO", "d6", 1.0, 0.01, 0.0),
+           row("OKV", "d5", 1.0, 0.01, 0.02)]
+    pb, eb, _ = E.score_rows(bad)
+    check("991i i-5: negative, NaN, infinite and string v2 sigmas are excluded with the reason; the positive one scores",
+          [p_["ticker"] for p_ in pb] == ["OKV"] and sorted(e["ticker"] for e in eb) == ["INFV", "NANV", "NEG", "STR", "ZERO"]
+          and all(e["reason"] == "no usable v2 sigma" for e in eb), str((pb, eb)))
     # 991c c-2: a non-finite or missing realised move is excluded with a reason, valid rows are kept
     rr = [row("OK", "d1", 1.0, 0.01, 0.02), row("NAN", "d1", float("nan"), 0.01, 0.02), row("INF", "d2", float("inf"), 0.01, 0.02),
           row("NONE", "d3", None, 0.01, 0.02), row("OK2", "d4", -0.5, 0.01, 0.02)]
@@ -254,8 +262,10 @@ def test_ledger_loader():
     check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
     r = rows[0]
     check("991b: naive_half is the registered naive baseline 1.2816 x sigma60 x 1 x 100, not half the published band (4.0)",
-          abs(r["naive_half"] - 1.2816 * 0.02 * 100.0) < 1e-12 and r["naive_half"] != 4.0, str(r["naive_half"]))
+          r["naive_half"] == round(1.2816 * 0.02 * 100.0, 2) and r["naive_half"] != 4.0, str(r["naive_half"]))
     check("real comes from realized_move_pct", r["real"] == 1.0)
+    check("991i i-2: naive_half carries the scorer's two-decimal endpoint rounding (2.5632 -> 2.56) and the row stays eligible",
+          r["naive_half"] == 2.56 and abs(r["naive_half"] - 1.2816 * 2.0) > 1e-4, str(r["naive_half"]))
     check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
     check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
     check("ewma94 sigma computed from the sweep OHLC", r["sig"]["ewma94"] and r["sig"]["ewma94"] > 0)
@@ -381,8 +391,8 @@ def test_991b_naive_and_finite():
     rows, ex, gaps, other = E.load_ledger_rows(lp, d)
     got = {r["ticker"]: r["naive_half"] for r in rows}
     check("991b: naive_half is independent of the published width (A and B equal)",
-          abs(got["A"] - got["B"]) < 1e-12 and abs(got["A"] - 1.2816 * 2.0) < 1e-12, str(got))
-    check("991b: sigma_daily fallback when sigma60_daily is absent", abs(got["C"] - 1.2816 * 3.0) < 1e-12, str(got))
+          abs(got["A"] - got["B"]) < 1e-12 and got["A"] == round(1.2816 * 2.0, 2), str(got))
+    check("991b: sigma_daily fallback when sigma60_daily is absent", got["C"] == round(1.2816 * 3.0, 2), str(got))
     check("991b: no sigma at all is excluded with a reason", "D" not in got and any(e["ticker"] == "D" and "sigma60" in e["reason"] for e in ex), str(ex))
     why = {e["ticker"]: e["reason"] for e in ex}
     check("991b: zero and negative sigma60 are excluded (the naive band would be zero width or negative)",
