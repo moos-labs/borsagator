@@ -196,10 +196,33 @@ def test_986l_snapshot_pair():
           per.start == "2022-01-01" and before == after, str((before, after)))
 
 
+def test_986m_rows_before_start_unannotated():
+    per = DC.TickerCounts({"2025-03-02": 2})
+    per.start = "2025-03-01"
+    rows = [{"ticker": "POUL.CA", "as_of": "2025-02-27"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-01"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-02"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-03"}]
+    n = DC.annotate_rows(rows, {"POUL.CA": per})
+    check("986m m-1: a row before per.start stays unannotated",
+          "news_count" not in rows[0] and "has_disclosure" not in rows[0], str(rows[0]))
+    check("986m m-1: the row on the start date annotates as before (zero within coverage)",
+          rows[1]["news_count"] == 0 and rows[1]["has_disclosure"] is False, str(rows[1]))
+    check("986m m-1: rows within coverage annotate as before",
+          rows[2]["news_count"] == 2 and rows[2]["has_disclosure"] is True
+          and rows[3]["news_count"] == 0, str(rows[2:]))
+    check("986m m-1: the annotated count excludes the unmeasured row", n == 3, n)
+    per2 = DC.TickerCounts({"2025-03-02": 2})
+    rows2 = [{"ticker": "POUL.CA", "as_of": "2020-01-01"}]
+    DC.annotate_rows(rows2, {"POUL.CA": per2})
+    check("986m m-1: no start available keeps the zero default",
+          rows2[0]["news_count"] == 0, str(rows2[0]))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_986l_snapshot_pair):
+               test_986l_snapshot_pair, test_986m_rows_before_start_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
