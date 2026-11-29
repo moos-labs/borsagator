@@ -125,14 +125,14 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert",
    "repo": "finbert-runner",
-   "ref": "7cebaee9b66b47d521d947a760dc01285e6f6073",
+   "ref": "de46d17b374d0a9027e4cb20b0a3889c911a0e44",
    "status": "active",
    "markets": [
     "EGX"
    ],
    "family": "sentiment",
    "role": "family-vote",
-   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone.]",
+   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone. 2026-11-29: Arabic headlines are translated to English before scoring (free keyless gtx endpoint); a headline is skipped only when its translation fails.]",
    "inputs": true
   },
   {
@@ -141,14 +141,14 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert-tone",
    "repo": "finbert-tone-runner",
-   "ref": "9e921b834cbd06730005e01ee4f179721018fd02",
+   "ref": "2de51265b431d1fb0c310d897c4465a4da2a1eca",
    "status": "active",
    "markets": [
     "EGX"
    ],
    "family": "sentiment",
    "role": "family-vote",
-   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone.]",
+   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone. 2026-11-29: Arabic headlines are translated to English before scoring (free keyless gtx endpoint); a headline is skipped only when its translation fails.]",
    "inputs": true
   },
   {
@@ -157,14 +157,14 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "financial-roberta",
    "repo": "roberta-sentiment-runner",
-   "ref": "d33584ceb4cd5594b4f7f60a110df3ac896c6886",
+   "ref": "325e40c47cd07ab6745d2a10ce4824b98a3b36ad",
    "status": "active",
    "markets": [
     "EGX"
    ],
    "family": "sentiment",
    "role": "family-vote",
-   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone.]",
+   "note": " [2026-11-13: scores LIVE per-ticker headlines fetched at run time \u2014 the old fixed POUL sample input is gone. 2026-11-29: Arabic headlines are translated to English before scoring (free keyless gtx endpoint); a headline is skipped only when its translation fails.]",
    "inputs": true
   },
   {
