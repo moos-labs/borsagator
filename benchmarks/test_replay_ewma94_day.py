@@ -472,10 +472,44 @@ def test_994h_capture_gaps_recorded():
           and excluded[0]["reason"].startswith("capture not scored"), str(excluded))
 
 
+def test_994f_ledger_cutoff_scope():
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    det = [_lrow("OLD", "sw1", as_of="2023-12-27"), _lrow("EDGE", "sw1", as_of="2023-12-28"),
+           _lrow("NEXT", "sw1", as_of="2023-12-29"), _lrow("NEW", "sw1"),
+           _lrow("NODATE", "sw1", as_of=None), _lrow("BAD", "sw1", as_of="garbage"),
+           _lrow("OLDDIV", "sw1", as_of="2023-12-20", dividend_gap=True),
+           _lrow("OLDWEEK", "sw1", as_of="2023-12-20", horizon="week")]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d, E.SCREEN_END)
+    check("994f: the boundary day and earlier are excluded, 2023-12-29 and later kept",
+          sorted(r["ticker"] for r in rows) == ["NEW", "NEXT"], str([r["ticker"] for r in rows]))
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("994f: each excluded row is listed with its identity and the cutoff reason",
+          all("on or before 2023-12-28" in why[t] for t in ("OLD", "EDGE", "OLDDIV")) and set(why) == {"OLD", "EDGE", "NODATE", "BAD", "OLDDIV"}, str(why))
+    check("994f: a missing or malformed as_of is excluded with its own reason", "no valid as_of" in why["NODATE"] and "no valid as_of" in why["BAD"])
+    check("994f: other-horizon rows stay out of scope (counted, not listed)", other == 1 and "OLDWEEK" not in why)
+    rows0, ex0, _g, _o = E.load_ledger_rows(lp, d)
+    check("994f: without the bound (descriptive) old cutoffs are scored and no date reason is listed",
+          {"OLD", "EDGE", "NEXT", "NEW"} <= {r["ticker"] for r in rows0} and not any("cutoff" in e["reason"] or "as_of" in e["reason"] for e in ex0), str(ex0))
+    seen = []
+    orig = E.load_ledger_rows
+    E.load_ledger_rows = lambda lp_, ar, after=None: seen.append(after) or ([], [], [], 0)
+    try:
+        E.run([], "ledger", 91, None, False, 10, 1, ledger=lp, archive=d)
+        E.run([], "ledger", 91, None, True, 10, 1, ledger=lp, archive=d)
+    finally:
+        E.load_ledger_rows = orig
+    check("994f: run() passes the bound only for the non-descriptive run", seen == ["2023-12-28", None], str(seen))
+
+
 def main():
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
     test_994h_capture_gaps_recorded()
+    test_994f_ledger_cutoff_scope()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,

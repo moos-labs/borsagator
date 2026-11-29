@@ -120,7 +120,7 @@ def cov_overlaps(ci, band=COV_BAND):
     return ci[0] <= band[1] and ci[1] >= band[0]
 
 
-def load_ledger_rows(ledger_path, archive):
+def load_ledger_rows(ledger_path, archive, after=None):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
     horizon, not dividend_gap, with a realised move and a published band.
@@ -130,7 +130,11 @@ def load_ledger_rows(ledger_path, archive):
     of the published band (994b). The ledger row carries no sigma, so the v2 sigma, the
     RISK_MULT level and the ewma94 sigma come from the row's sweep under
     `archive` (<archive>/<row.sweep>/ensemble.json and the sweep's
-    indicator CSV), the same inputs build_rows reads from a capture."""
+    indicator CSV), the same inputs build_rows reads from a capture.
+    994f: with after="YYYY-MM-DD" (the scoring run passes SCREEN_END) a matured day row whose as_of is
+    on or before it, or has no valid as_of date, is a registered exclusion with its identity and
+    reason, as select_captures does for captures (the boundary day is excluded, the next day kept).
+    None (descriptive mode) applies no date check."""
     with open(ledger_path, encoding="utf-8") as fh:
         det = json.load(fh).get("forecasts_detail") or []
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
@@ -142,6 +146,17 @@ def load_ledger_rows(ledger_path, archive):
         if r.get("status") != "matured":
             skipped += 1
             continue
+        if after is not None:
+            d_ = str(r.get("as_of") or "")[:10]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", d_):
+                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                                 "reason": "no valid as_of date: the cutoff cannot be checked against %s" % after})
+                continue
+            if d_ <= after:
+                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                                 "reason": "cutoff %s on or before %s (screening window, outside the "
+                                           "registered scope)" % (d_, after)})
+                continue
         if r.get("dividend_gap"):
             # 994d d-2: a matured dividend-gap row is a registered exclusion; keep its identity
             excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
@@ -327,7 +342,8 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         ledger=None, archive=None, counts_only=False):
     pre_excl = []
     if source == "ledger" and ledger:
-        rows, pre_excl, gaps, other0 = load_ledger_rows(ledger, archive)
+        rows, pre_excl, gaps, other0 = load_ledger_rows(ledger, archive,
+                                                        None if descriptive else SCREEN_END)
         kept, excl = [], []
         allc = 0
     else:
