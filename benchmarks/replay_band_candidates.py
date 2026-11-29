@@ -259,9 +259,13 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
-def build_rows(capture_dirs, ref_dirs=None):
+def build_rows(capture_dirs, ref_dirs=None, excluded=None):
     """One row per matured, non-gap (capture, horizon) with realised
-    move, naive band, v2 sigma, and each candidate's daily sigma."""
+    move, naive band, v2 sigma, and each candidate's daily sigma.
+    994e: when `excluded` is a list, a matured dividend_gap row (kept out of the rows, as always)
+    is recorded in it as {"cell", "ticker", "as_of", "horizon", "reason": "dividend_gap"}. The
+    return value is unchanged, so the many existing callers are untouched (design choice mine:
+    an optional out-list instead of a changed return shape)."""
     rows, gaps = [], []
     prices = price_reference(ref_dirs if ref_dirs is not None
                              else capture_dirs)
@@ -291,6 +295,11 @@ def build_rows(capture_dirs, ref_dirs=None):
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
             continue
         for r in scored:
+            if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                    and r.get("dividend_gap") and excluded is not None):
+                excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                 "as_of": r["as_of"], "horizon": r["horizon"],
+                                 "reason": "dividend_gap"})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):

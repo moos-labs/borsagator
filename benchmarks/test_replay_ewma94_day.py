@@ -96,7 +96,7 @@ def _fake_rows(n_clusters, per=2):
 
 def _run_with(rows, descriptive, reps=200):
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
+    R.build_rows = lambda caps, refs=None, excluded=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
     d = tempfile.mkdtemp()
     for n in (91, 92):
         p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
@@ -268,7 +268,7 @@ def test_out_of_range_cells_not_read():
         open(os.path.join(p, f), "w").write("{}")
     seen = []
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: seen.append(list(caps)) or ([], [])
+    R.build_rows = lambda caps, refs=None, excluded=None: seen.append(list(caps)) or ([], [])
     try:
         E.run([d], "cells", 48, 90, True, 10, 1)
     finally:
@@ -376,8 +376,55 @@ def test_994c_non_finite_realised_move():
     check("994c: a double-bad row is listed once", pairs2 == [] and len(ex2) == 1)
 
 
+def test_994e_capture_dividend_gap_records():
+    import unittest.mock as um
+    def sc(t, ent="naive-range", status="matured", gap=False, hz="day", real=1.0):
+        return {"entrant": ent, "status": status, "dividend_gap": gap, "ticker": t, "as_of": "2026-02-02",
+                "horizon": hz, "realized_move_pct": real, "range_low_pct": -2.0, "range_high_pct": 2.0}
+    scored = [sc("OK"), sc("DIV", gap=True), sc("DIVW", gap=True, hz="week"), sc("PEND", status="pending", gap=True),
+              sc("V2DIV", ent="v2", gap=True)]
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+    os.makedirs(os.path.join(cap, "digest"))
+    with um.patch.object(R, "price_reference", lambda refs: {}), \
+            um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+            um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+            um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
+            um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+            um.patch.object(R, "sigmas", lambda o: {"s60": 0.02}), \
+            um.patch.object(R, "read_ohlc", lambda c, b: []), \
+            um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+        ex = []
+        rows, _g = R.build_rows([cap], [cap], ex)
+        rows2, _g2 = R.build_rows([cap], [cap])
+    check("994e: the scored rows are unchanged: the dividend-gap and pending rows stay out", [r["ticker"] for r in rows] == ["OK"] == [r["ticker"] for r in rows2], str(rows))
+    check("994e: a matured naive-range dividend_gap row is recorded with ticker, as_of, cell, horizon and reason (both horizons)",
+          sorted((e["ticker"], e["horizon"]) for e in ex) == [("DIV", "day"), ("DIVW", "week")]
+          and all(e["reason"] == "dividend_gap" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
+    check("994e: pending rows and other entrants are not recorded", not any(e["ticker"] in ("PEND", "V2DIV") for e in ex))
+    # E.run: the capture path surfaces the day records identically to the ledger path
+    def fake_build(caps, refs=None, excluded=None):
+        if excluded is not None:
+            excluded.extend(ex)
+        return rows, []
+    for r_ in rows:
+        r_.setdefault("cell", 91)
+    with um.patch.object(R, "build_rows", fake_build):
+        c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
+    dg = [e for e in excluded if e["reason"] == "dividend_gap"]
+    check("994e: run() lists the capture-path dividend-gap day row with ticker and date; the week row is out of scope",
+          [(e["ticker"], e["as_of"]) for e in dg] == [("DIV", "2026-02-02")] and set(dg[0]) == {"ticker", "as_of", "cell", "reason"}, str(excluded))
+    txt = E.render("cells", False, info, c, excluded, other, res, cond, True)
+    check("994e: the text report names it and counts it in the excluded rows",
+          "excluded row: DIV 2026-02-02 (cell 91): dividend_gap" in txt and ("day rows excluded %d" % len(excluded)) in txt and len(excluded) >= 1, txt[-400:])
+    # same record shape as the ledger path
+    lp = [e for e in E.load_ledger_rows.__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
+    check("994e: the ledger path uses the same reason string", bool(lp))
+
+
 def main():
     test_994c_non_finite_realised_move()
+    test_994e_capture_dividend_gap_records()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
