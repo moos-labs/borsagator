@@ -169,7 +169,18 @@ def lookup_cid(sym, base, get):
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if i.get("symbol") == want
             and i.get("market") == "CASE"]
-    return hits[0]["id"] if hits else None
+    if not hits:
+        return None
+    # 1005j j-1: the selected entry's id must be present and usable. My choice of "usable":
+    # an int (not a bool) of at least 1, or a non-empty string of ASCII digits (it becomes a URL
+    # path segment). Missing or invalid raises OSError so the per-ticker failure handler records
+    # it and the batch continues, instead of a KeyError that ends the run.
+    _id = hits[0].get("id")
+    if not ((isinstance(_id, int) and not isinstance(_id, bool) and _id >= 1)
+            or (isinstance(_id, str) and _id.isascii() and _id.isdigit())):
+        raise OSError("malformed search response: the %s entry has a missing or invalid id: %s"
+                      % (want, ascii(_id)))
+    return _id
 
 
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,

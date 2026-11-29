@@ -462,6 +462,42 @@ def test_1005g_types_and_search_structure():
     finally:
         H.http_get = o_get
     check("1005h g-2: main returns 3 with the ticker INCOMPLETE for a {} search response", rc == 3 and "INCOMPLETE tickers (1): POUL" in _b.getvalue(), "%s %s" % (rc, _b.getvalue()))
+    for label, bad_id in (("missing", "<absent>"), ("null", None), ("bool", True), ("zero", 0), ("negative", -3),
+                          ("a float", 6.5), ("a list", [62]), ("an empty string", ""), ("a non-digit string", "6x"),
+                          ("a non-ASCII digit", "\u00b2")):
+        ent = {"symbol": "POUL", "market": "CASE"}
+        if bad_id != "<absent>":
+            ent["id"] = bad_id
+        try:
+            H.lookup_cid("POUL", H.BASE, sr(items=[ent])); raised = False
+        except OSError:
+            raised = True
+        check("1005j j-1: a selected entry with %s id raises OSError" % label, raised)
+    check("1005j j-1: valid ids are returned unchanged (int and digit string)",
+          H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": "POUL", "market": "CASE"}])) == 62
+          and H.lookup_cid("POUL", H.BASE, sr(items=[{"id": "62", "symbol": "POUL", "market": "CASE"}])) == "62")
+    check("1005j j-1: an invalid id on a NON-matching entry is ignored",
+          H.lookup_cid("POUL", H.BASE, sr(items=[{"symbol": "ZZZ", "market": "CASE"}, {"id": 62, "symbol": "POUL", "market": "CASE"}])) == 62)
+    # main(): the bad ticker is incomplete, the batch continues, and the table is written
+    import contextlib, io
+    def _get(url, **k):
+        if "/search/global" in url:
+            if "AAA" in url:
+                return {"data": {"companies": {"items": [{"symbol": "AAA", "market": "CASE"}]}}}
+            return {"data": {"companies": {"items": [{"id": 12, "symbol": "BBB", "market": "CASE"}]}}}
+        return {"data": {"content": [item(1, "01-Mar-2023 09:00")], "totalElements": 1, "isLast": True}}
+    o_get = H.http_get
+    H.http_get = _get
+    d = tempfile.mkdtemp()
+    tbl = os.path.join(d, "t.tsv")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _b:
+            rc = H.main(["--tickers", "AAA,BBB", "--out", d, "--pause", "0", "--force", "--table", tbl])
+    finally:
+        H.http_get = o_get
+    check("1005j j-1: main continues after the bad id: exit 3, AAA incomplete, BBB stored, table written",
+          rc == 3 and "INCOMPLETE tickers (1): AAA" in _b.getvalue() and os.path.exists(os.path.join(d, "BBB.jsonl"))
+          and os.path.exists(tbl), "%s %s" % (rc, _b.getvalue()))
     check("1005g g-2: a valid CASE match is still selected",
           H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
 
