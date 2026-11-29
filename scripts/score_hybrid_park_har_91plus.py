@@ -57,8 +57,10 @@ def valid_cutoff_caps(caps):
         ok = False
         if isinstance(bd, str) and len(bd) >= 10:
             try:
-                _dt.date.fromisoformat(bd[:10])
-                ok = True
+                # 1006k k-1: a canonical calendar date only. On Python 3.11+ fromisoformat also accepts
+                # week dates ("2025-W33-5") and basic form ("20250815"); the prefix is forwarded
+                # unchanged to a lexical comparison, so only YYYY-MM-DD round-trips.
+                ok = _dt.date.fromisoformat(bd[:10]).isoformat() == bd[:10]
             except ValueError:
                 pass
         if ok:

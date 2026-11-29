@@ -100,6 +100,10 @@ def counts_by_bar(counts, dates):
     if full is not None:
         for j, b in enumerate(dates):
             partial = first_key.get(b, b) < full      # a key is <= its bar, so this also covers b < full
+            if j == 0:
+                # 1006k k-2: the first bar's bucket has no known lower boundary (the previous bar is not in
+                # the series), so a partially covered session before it cannot be ruled out. Never full.
+                partial = True
             if not partial and j > 0:
                 d = dt.date.fromisoformat(dates[j - 1]) + dt.timedelta(days=1)
                 last = dt.date.fromisoformat(b)

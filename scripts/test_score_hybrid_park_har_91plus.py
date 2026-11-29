@@ -104,11 +104,31 @@ def test_1006j_j3_cutoff_required():
         nonobj = cap("NONOBJ", "[1]")
         none = cap("NONE", None)
         compact = cap("COMPACT", '{"base_date": "20250815"}')   # not YYYY-MM-DD: the bar-date string comparison would break
-        kept, ex = H.valid_cutoff_caps([good, stamp, empty, missing, bad, nonobj, none, compact])
+        week = cap("WEEK", '{"base_date": "2025-W33-5"}')      # 1006k k-1: ISO week date, accepted by fromisoformat on 3.11+
+        weekts = cap("WEEKTS", '{"base_date": "2025-W33-5T00:00:00"}')
+        kept, ex = H.valid_cutoff_caps([good, stamp, empty, missing, bad, nonobj, none, compact, week, weekts])
         check("1006j j-3: only captures with a valid ISO cutoff are kept (a time suffix is allowed)", kept == [good, stamp], str(kept))
         check("1006j j-3: every other capture is listed with the reason, none silently dropped",
-              len(ex) == 6 and all("no valid ensemble.base_date cutoff" in e for e in ex)
-              and all(any(c in e for e in ex) for c in (empty, missing, bad, nonobj, none, compact)), str(ex))
+              len(ex) == 8 and all("no valid ensemble.base_date cutoff" in e for e in ex)
+              and all(any(c in e for e in ex) for c in (empty, missing, bad, nonobj, none, compact, week, weekts)), str(ex))
+        # 1006k k-1: this interpreter may predate 3.11, where fromisoformat rejects week dates on its own.
+        # Simulate 3.11+ (ISO week dates parse) so the canonical round-trip is what rejects them.
+        import datetime as _real_dt, types
+        class _D311(_real_dt.date):
+            @classmethod
+            def fromisoformat(cls, v):
+                if v == "2025-W33-5":
+                    return cls(2025, 8, 15)
+                return _real_dt.date.fromisoformat(v)
+        o_dt = sys.modules["datetime"]
+        shim = types.ModuleType("datetime"); shim.date = _D311       # valid_cutoff_caps imports datetime locally
+        sys.modules["datetime"] = shim
+        try:
+            kept311, ex311 = H.valid_cutoff_caps([good, stamp, week, weekts])
+        finally:
+            sys.modules["datetime"] = o_dt
+        check("1006k k-1: with 3.11+ week-date parsing a week-date cutoff is still rejected, a supported timestamp suffix kept",
+              kept311 == [good, stamp] and len(ex311) == 2, str((kept311, ex311)))
         seen = []
         o = H.L.build_rows
         H.L.build_rows = lambda caps, c2: (seen.append(list(caps)) or ([], []))
@@ -123,7 +143,7 @@ def test_1006j_j3_cutoff_required():
             H.L.build_rows = o
         out = buf.getvalue()
         check("1006j j-3: build_rows (and so HAR enrichment) never sees a capture without a cutoff", seen and all(c in (good, stamp) for c in seen[0]), str(seen))
-        check("1006j j-3: the exclusions appear in the printed report and are counted", "no valid ensemble.base_date" in out and "exclusions=5" in out and "captures=7 " in out, out[-600:])
+        check("1006j j-3: the exclusions appear in the printed report and are counted", "no valid ensemble.base_date" in out and "exclusions=7" in out and "captures=9 " in out, out[-600:])
 
 
 def test_1006d_d3_repairs_apart():

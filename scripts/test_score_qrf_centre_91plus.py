@@ -87,8 +87,10 @@ def test_1006j_j4_partial_bucket_after_remap():
     src3 = S.DC.TickerCounts({"2022-01-04": 1, "2022-01-05": 1})
     src3.start = "2022-01-01"
     cb3 = S.counts_by_bar(src3, ["2022-01-04", "2022-01-05", "2022-01-06"])
-    check("1006j j-4: consecutive fully measured bars stay eligible (first bar on or after the first full session)",
-          cb3.first_full_bar == "2022-01-04" and S.Q.effective_start(cb3) == "2022-01-04", str(cb3.first_full_bar))
+    # 1006k k-2 changed this expectation: the first bar's bucket has no known lower boundary, so it is never
+    # the first full bar; the next consecutive fully measured bar is.
+    check("1006j j-4 (1006k k-2): consecutive fully measured bars stay eligible after the unbounded first bar",
+          cb3.first_full_bar == "2022-01-05" and S.Q.effective_start(cb3) == "2022-01-05", str(cb3.first_full_bar))
     check("1006j j-4: a plain dict has no start and no first_full_bar",
           S.counts_by_bar({"2022-01-02": 1}, ["2022-01-03"]).first_full_bar is None)
     src5 = S.DC.TickerCounts({"2022-01-09": 1, "2022-01-10": 1})
@@ -99,7 +101,9 @@ def test_1006j_j4_partial_bucket_after_remap():
     src4 = S.DC.TickerCounts({"2022-01-04": 1})
     src4.start = "2022-01-01"
     cb4 = S.counts_by_bar(src4, ["2022-01-03", "2022-01-04"])
-    check("1006j j-4: no partial session in the bucket: Jan 3 is the first full bar", cb4.first_full_bar == "2022-01-03", str(cb4.first_full_bar))
+    check("1006k k-2: the first bar's bucket has no known lower boundary, so Jan 3 is NOT measured; Jan 4 is the first full bar", cb4.first_full_bar == "2022-01-04", str(cb4.first_full_bar))
+    cb4b = S.counts_by_bar(src4, ["2022-01-04"])
+    check("1006k k-2: a single bar series has no full bar", cb4b.first_full_bar is None, str(cb4b.first_full_bar))
 
 
 def test_pool_walk_forward_and_scored_rows():
