@@ -19,6 +19,7 @@ def mk(real, q=(-1.0, 1.0), half=2.0, base="2025-10-01", tk="A"):
 
 
 def run_all():
+    import contextlib, io, json, tempfile
     rows = [mk(0.5), mk(-0.3, base="2025-11-01"), mk(1.5, tk="B")]
     for k in ("full", "centre", "width"):
         d = M.diff(rows, 1.0, 1.0, k)
@@ -61,6 +62,35 @@ def run_all():
     check("969b G7: the exact v2 fallback is (-half, half), not any ordered interval",
           M.edges(mk(0.0, q=(-1.0, -0.5), half=0.2), 1.0, 0.0) == (-0.2, 0.2)
           and M.edges(mk(0.0, q=(-1.0, 1.0), half=0.2), 1.0, 0.0) != (-0.2, 0.2))
+    # 969d M1: every crossing is collected and printed (before the statistics); the row stays in scoring
+    cx = []
+    r_x = mk(0.0, q=(-1.0, -0.5), half=0.2, base="2025-10-08", tk="X")
+    r_x["as_of"] = "1999-01-01"   # the cutoff reported is the row's base, never as_of
+    r_ok = mk(0.0, q=(-1.0, 1.0), half=0.2, base="2025-10-01", tk="OK")
+    got = M.edges(r_x, 1.0, 0.0, cx)
+    M.edges(r_ok, 1.0, 0.0, cx)
+    check("969d M1: edges() records each crossing as (ticker, cutoff, horizon, reason) and still returns the v2 interval",
+          got == (-0.2, 0.2) and cx == [("X", "2025-10-08", "week", M.CROSS_REASON)], str(cx))
+    check("969d M1: crossed_rows lists only the crossed rows", M.crossed_rows([r_x, r_ok, r_x], 1.0, 0.0) == [cx[0], cx[0]])
+    saved = (M.T.cell_caps, M.R.build_rows, M.T.prepare, M.T.load_closes)
+    M.T.cell_caps = lambda roots, lo, hi: ([], [])
+    M.R.build_rows = lambda caps: ([], [])
+    M.T.prepare = lambda rows, closes: ([r_x, r_ok, mk(0.1, q=(-1.0, 1.0), half=0.2, base="2025-10-15", tk="OK")], [])
+    with tempfile.TemporaryDirectory() as d:
+        wf = os.path.join(d, "w.json"); json.dump({"weights": [1.0, 0.0]}, open(wf, "w"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--captures", "x", "--ohlcv-dir", d, "--weights", wf])
+        finally:
+            M.T.cell_caps, M.R.build_rows, M.T.prepare, M.T.load_closes = saved
+    out = buf.getvalue()
+    line = "  X 2025-10-08 week (reason: crossed edges under the frozen pair, v2 interval used)"
+    check("969d M1: the CLI prints the crossed row with its reason and the 1-of-3 count",
+          rc == 0 and line in out and "CROSSED-EDGE ROWS (kept in scoring with the v2 interval): 1 of 3" in out, out)
+    stat = min([out.find(k) for k in ("DECOMPOSITION", "COUNTS ONLY: RangeSkill") if k in out] or [len(out)])
+    check("969d M1: the crossed listing comes before the statistics", 0 <= out.find(line) < stat, out)
+    check("969d M1: no crossing, no listed row", "  OK " not in out.split("DECOMPOSITION")[0])
 
 
 class Suite(unittest.TestCase):

@@ -66,7 +66,13 @@ def load(roots, lo, hi, ohlcv_dir):
     # 969c M1: a successful window rebuild keeps the capture scored, so it is
     # reported apart from exclusions (as the shrinkage scorer's split_gaps does).
     gex, rebuilt = T.split_gaps(gaps)
-    return caps + T.incomplete_caps(roots, lo, hi), usable, ["excluded: %s" % g for g in gex] + ex, rebuilt
+    # 969d M2: the rejection reason of each incomplete capture is kept as an
+    # exclusion line (the capture stays intended and out of scoring).
+    inc = T.incomplete_reasons(roots, lo, hi)
+    inc_ex = ["excluded: incomplete capture %s: missing %s (reason: kept intended, not scored)" % (p, m)
+              for p, m in inc]
+    return (caps + [p for p, _ in inc], usable,
+            ["excluded: %s" % g for g in gex] + inc_ex + ex, rebuilt)
 
 
 def main(argv=None):

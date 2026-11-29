@@ -303,7 +303,7 @@ def cell_caps(roots, lo, hi):
     return allc, caps
 
 
-_INCOMPLETE = re.compile(r"^incomplete capture (.*): missing ")
+_INCOMPLETE = re.compile(r"^incomplete capture (.*): missing (.*)$")
 
 
 def incomplete_caps(roots, lo, hi):
@@ -312,13 +312,19 @@ def incomplete_caps(roots, lo, hi):
     missing). They stay INTENDED: a cutoff with such a ticker is not mature.
     Callers pass caps + incomplete_caps(...) to mature_clusters; the loadable
     caps alone still feed scoring."""
+    return [p for p, _ in incomplete_reasons(roots, lo, hi)]
+
+
+def incomplete_reasons(roots, lo, hi):
+    """969d M2: (path, missing-files text) for each incomplete capture that
+    incomplete_caps lists, so a caller can print why it was not scored."""
     rej = []
     A.find_captures(roots, lo, hi, rej)
     out = []
     for m in rej:
         g = _INCOMPLETE.match(m)
         if g:
-            out.append(g.group(1))
+            out.append((g.group(1), g.group(2)))
     return out
 
 

@@ -25,11 +25,26 @@ import score_shrinkage_challenger as T  # noqa: E402
 A, R, bs = T.A, T.R, T.bs
 
 
-def edges(r, a, b):
+CROSS_REASON = "crossed edges under the frozen pair, v2 interval used"
+
+
+def edges(r, a, b, crossed=None):
+    """969d M1: a crossing (lo >= hi) keeps the row in scoring with the v2
+    interval; when `crossed` is a list the crossing is appended to it as
+    (ticker, cutoff, horizon, reason)."""
     lo, hi = T.mix_edges(r["half"], r["q_lo"], r["q_hi"], a, b)
     if lo >= hi:
+        if crossed is not None:
+            crossed.append((r["ticker"], r["base"], r["horizon"], CROSS_REASON))
         lo, hi = -r["half"], r["half"]
     return lo, hi
+
+
+def crossed_rows(rows, a, b):
+    out = []
+    for r in rows:
+        edges(r, a, b, out)
+    return out
 
 
 def pair_for(r, lo, hi):
@@ -98,6 +113,11 @@ def main(argv=None):
     print("COUNTS cells %d-%d, %s: %d rows, %d cutoffs, %d tickers, frozen pair a=%s b=%s, no refit"
           % (lo_c, hi_c, a.horizon, len(hp), len({r["base"] for r in hp}),
              len({r["ticker"] for r in hp}), pa, pb))
+    if hp:
+        cr = crossed_rows(hp, pa, pb)
+        print("CROSSED-EDGE ROWS (kept in scoring with the v2 interval): %d of %d" % (len(cr), len(hp)))
+        for t, c, h, why in cr:
+            print("  %s %s %s (reason: %s)" % (t, c, h, why))
     if not hp:
         print("COUNTS ONLY: no %s rows in cells %d-%d, no statistic printed" % (a.horizon, lo_c, hi_c))
         return 0

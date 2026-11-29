@@ -136,11 +136,11 @@ def test_969c_m1_m2():
     note = W.T.REBUILD_NOTE
     # M1: a rebuild notice is reported as a rebuilt window, a rejection stays an exclusion
     rows = [mk(tk="A") for _ in range(100)]
-    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps
+    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons
     W.R.build_rows = lambda caps, *a, **k: (rows, ["A 2024-12-01 week: %s" % note, "B 2024-12-01 week: bad capture"])
     W.T.cell_caps = lambda roots, lo, hi: (None, ["/x/c/2024-12-01/A.CA"])
     W.T.prepare = lambda rws, closes: (rws, [])
-    W.T.incomplete_caps = lambda roots, lo, hi: []
+    W.T.incomplete_reasons = lambda roots, lo, hi: []
     try:
         with tempfile.TemporaryDirectory() as d:
             _, _, ex, rebuilt = W.load(["x"], 1, 47, d)
@@ -158,7 +158,7 @@ def test_969c_m1_m2():
             check("969c M1: JSON excluded holds only genuine rejections; rebuilt_windows is separate",
                   len(js["excluded"]) == 1 and "bad capture" in js["excluded"][0] and len(js["rebuilt_windows"]) == 1, str(js))
     finally:
-        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps = saved
+        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons = saved
     # M2: crossed rows under the frozen a are disclosed in the fit output and JSON; a is unchanged
     good = [mk(tk="G%d" % i, real=0.0, q=(-0.5, 0.5), half=2.0) for i in range(100)]   # fits a = 0
     # lower edge goes above the upper edge only for a > 0 here: q_lo above half
@@ -166,11 +166,11 @@ def test_969c_m1_m2():
     W.T.row_scores  # exists
     onfreeze = mk(tk="F", real=0.0, q=(5.0, 6.0), half=2.0, base="2024-12-03", rdate=W.T.FREEZE)   # not a training row
     rows2 = good + [cross, onfreeze]
-    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps
+    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons
     W.R.build_rows = lambda caps, *a, **k: (rows2, [])
     W.T.cell_caps = lambda roots, lo, hi: (None, ["/x/c/2024-12-01/A.CA"])
     W.T.prepare = lambda rws, closes: (rws, [])
-    W.T.incomplete_caps = lambda roots, lo, hi: []
+    W.T.incomplete_reasons = lambda roots, lo, hi: []
     try:
         with tempfile.TemporaryDirectory() as d:
             jf = os.path.join(d, "fit.json"); buf = io.StringIO()
@@ -185,13 +185,30 @@ def test_969c_m1_m2():
             check("969c M2: the crossed key is in the fit JSON and a is the same as fit_a gives",
                   js["crossed_rows"] == ["X 2024-12-02 week (reason: crossed edges under the frozen a, v2 interval used)"] and js["a"] == a_ref, str(js))
     finally:
-        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps = saved
+        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons = saved
+
+
+def test_969d_m2_incomplete_reason_kept():
+    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons
+    W.R.build_rows = lambda caps, *a, **k: ([mk(tk="A")], [])
+    W.T.cell_caps = lambda roots, lo, hi: (None, ["/x/c/2024-12-01/A.CA"])
+    W.T.prepare = lambda rws, closes: (rws, [])
+    W.T.incomplete_reasons = lambda roots, lo, hi: [("/x/c/2024-12-01/B.CA", "realised.json, digest/ensemble.json")]
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            caps, usable, ex, _ = W.load(["x"], 1, 47, d)
+            check("969d M2: the incomplete capture stays intended (listed in caps)", "/x/c/2024-12-01/B.CA" in caps, str(caps))
+            check("969d M2: the incomplete capture is not scored", all(r["ticker"] == "A" for r in usable) and len(usable) == 1)
+            check("969d M2: its path and missing files are in the exclusions",
+                  any("/x/c/2024-12-01/B.CA" in e and "missing realised.json, digest/ensemble.json" in e for e in ex), str(ex))
+    finally:
+        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons = saved
 
 
 def run_all():
     for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_refusals,
                test_969b_g1_cell_bounds_before_dedup, test_969b_g3_incomplete_capture_stays_intended,
-               test_969b_g4_empty_week_describe, test_969c_m1_m2):
+               test_969b_g4_empty_week_describe, test_969c_m1_m2, test_969d_m2_incomplete_reason_kept):
         fn()
 
 

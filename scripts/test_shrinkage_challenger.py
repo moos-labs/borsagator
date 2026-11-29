@@ -600,6 +600,8 @@ def test_969b_g1_g3_discovery():
         inc = T.incomplete_caps([root], 48, 90)
         check("969b G3: the incomplete in-range capture directory is reported", inc == [bad], str(inc))
         rows = [{"base": "2026-01-01", "ticker": "A.CA"}]
+        check("969d M2: the reasons carry the path and the missing files",
+              T.incomplete_reasons([root], 48, 90) == [(bad, "digest/ensemble.json")], str(T.incomplete_reasons([root], 48, 90)))
         check("969b G3: with the incomplete ticker intended the cutoff is not mature",
               T.mature_clusters(caps + inc, rows)[0] == set() and T.mature_clusters(caps, rows)[0] == {"2026-01-01"})
         check("969b G3: out-of-range incomplete directories are not intended", T.incomplete_caps([root], 91, 10 ** 6) == [])
