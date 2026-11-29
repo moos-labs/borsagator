@@ -806,19 +806,20 @@ class _SteppingTime:
         return getattr(time, name)
 
 
-def _run_fetch_with(st, out, names, fake, budget=0, workers=1, themes=None, stream="english"):
+def _run_fetch_with(st, out, names, fake, budget=0, workers=1, themes=None, stream="english", url_fmt="http://x/%s.gkg.csv.zip", real_fetch=False):
     """Run run_fetch with a fake list and fetch; returns (stdout, fetched urls)."""
     orig = (G.list_files, G.fetch, G.time)
     if budget:
         G.time = _SteppingTime()
     G.list_files = lambda specs, s0, e0, skipped=None: [
-        ("http://x/%s.gkg.csv.zip" % n, stream) for n in names]
+        (url_fmt % n, stream) for n in names]
     fetched = []
 
     def rec(url, timeout=90):
         fetched.append(url.rsplit("/", 1)[-1])
         return fake(url)
-    G.fetch = rec
+    if not real_fetch:   # 959as-5: real_fetch keeps G.fetch so a stubbed transport is exercised
+        G.fetch = rec
 
     class R:
         pass
@@ -1163,6 +1164,32 @@ def test_state_dir_fsynced_after_checkpoint_files_open():
           len(out_ev2) == 1 and m_ev and out_ev2[0] < m_ev[0], str(events))
     check("959ao-3: the absent and transient record syncs are still observed",
           len(a_ev) == 1 and len(t_ev) == 1, str(events))
+    # 959as: a SUCCESS-ONLY run (one archive, one matching row, no 404 and no transient
+    # failure), so exactly one output-dir sync is expected and it must precede the row fsync
+    # whatever else the mixed run above does.
+    names3 = [names2[0]]
+    events = []
+    box = {}
+    with tempfile.TemporaryDirectory() as d3:
+        st3, out3 = os.path.join(d3, "st"), os.path.join(d3, "out")
+        os.makedirs(out3)
+        os.makedirs(st3)
+        box["dirs"] = [st3, out3]
+        box["files"] = [os.path.join(st3, n) for n in ("absent.txt", "absent_urls.txt", "done.txt", "transient.txt")] + [os.path.join(out3, "matches.jsonl")]
+        os.fsync = spy
+        try:
+            _run_fetch_with(st3, out3, names3, lambda url: raw_ok)
+        finally:
+            os.fsync = real
+        out_real3 = os.path.realpath(out3)
+        out_ev3 = [i for i, e in enumerate(events) if e[0] == "dir" and os.path.realpath(e[1]) == out_real3]
+        m_ev3 = [i for i, e in enumerate(events) if e == ("file", "matches.jsonl", None)]
+        rows3 = open(os.path.join(out3, "matches.jsonl"), "rb").read().count(b"R1")
+    check("959as: the success-only run wrote its matching row", rows3 == 1, str(rows3))
+    check("959as: success-only run: the output dir is synced exactly once and before the matches.jsonl record sync",
+          len(out_ev3) == 1 and len(m_ev3) >= 1 and out_ev3[0] < m_ev3[0], str(events))
+    check("959as: success-only run has no absent or transient record sync",
+          not any(e[0] == "file" and e[1] in ("absent.txt", "transient.txt") for e in events), str(events))
 
 
 def test_budget_marker_only_when_files_remain():
@@ -2267,6 +2294,16 @@ def test_959ae_filter():
         check("959ae-2: blank terminated lines do not count", marks("\n  \n") is False)
         check("959ae-2: an empty file is not a mark", marks("") is False)
         check("959ae-2: a missing file is not a mark", G._has_marks(os.path.join(d, "none")) is False)
+        # 959as-1: a lone CR without LF is a partial record (bytes, not text-mode translation);
+        # a complete CRLF record counts
+        def marks_b(b):
+            p = os.path.join(d, "mb.txt")
+            open(p, "wb").write(b)
+            return G._has_marks(p)
+        check("959as-1: a basename followed by CR without LF is not a mark", marks_b(b"20240515091700.gkg.csv.zip\r") is False)
+        check("959as-1: a complete CRLF record counts", marks_b(b"20240515091700.gkg.csv.zip\r\n") is True)
+        check("959as-1: a CRLF record plus a final CR-only fragment counts", marks_b(b"a.zip\r\nb.zip\r") is True)
+        check("959as-1: a CRLF record that is only blank is not a mark", marks_b(b"\r\n \r\n") is False)
 
 
 def test_959ab_filter_a_b():
@@ -2453,12 +2490,17 @@ def test_959ah_stat_failures_and_offline_refusal():
 def test_959ai_filter():
     # ---- ai-1: one deadline over every read, EOF included ----
     _reads = []
+    _buffered = []
     class _Resp:
         def __init__(self, script): self.script = list(script)
         def read1(self, k=-1):
             _reads.append(1)   # 959al-2: every read the code performs is counted
             return self.script.pop(0)()
-        read = read1
+        def read(self, k=-1):
+            # 959as-4: a SEPARATE method. A fetch() that went back to buffered read() would
+            # hit this one (recorded) instead of read1(), so the read1 counts below fail.
+            _buffered.append(1)
+            return self.script.pop(0)()
         def __enter__(self): return self
         def __exit__(self, *a): return False
     clock = [0.0]
@@ -2496,6 +2538,8 @@ def test_959ai_filter():
         del _reads[:]
         data, err = run([adv(1, b"abc"), adv(20, b"")])
         check("959al-2: the late-EOF case still reads, then checks the deadline after the reads", len(_reads) == 2 and data is None and err and "deadline" in err, str((_reads, data, err)))
+        check("959as-4: every body read used read1(); the buffered read() was never called",
+              _buffered == [] and len(_reads) == 2, str((_buffered, _reads)))
         seen_to = []
         G._urlopen_approved = lambda req, host, timeout: seen_to.append(timeout) or _Resp([adv(0, b"")])
         clock[0] = 0.0
@@ -2588,6 +2632,35 @@ def test_959aj_filter():
         _, fetched = _run_fetch_with(st, out, ["a"], lambda u: good)
         check("959am-4: the resume retries the listed URL and completes the archive",
               fetched == ["a.gkg.csv.zip"] and open(os.path.join(st, "done.txt")).read().split() == ["a.gkg.csv.zip"], str(fetched))
+    # 959as-5: the same relocation through the REAL fetch() and the approved-redirect handler:
+    # same-name HTTPS URLs on G.ALLOWED_HOST; the transport stub passes the relocation through
+    # _ApprovedRedirects (which must approve it) and then returns the target's 404.
+    approved = []
+    def moved_transport(req, host, timeout):
+        newurl = "https://%s/moved/%s" % (G.ALLOWED_HOST, req.full_url.rsplit("/", 1)[-1])
+        try:
+            G._ApprovedRedirects(host).redirect_request(req, None, 301, "Moved", {}, newurl)
+            approved.append(newurl)
+        except urllib.error.HTTPError as e:
+            raise urllib.error.HTTPError(newurl, 599, "relocation was refused: %s" % e.msg, None, None)
+        raise urllib.error.HTTPError(newurl, 404, "Not Found", None, None)
+    o_ua = G._urlopen_approved
+    G._urlopen_approved = moved_transport
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            ufmt = "https://" + G.ALLOWED_HOST + "/gdeltv2/%s.gkg.csv.zip"
+            stdout, _ = _run_fetch_with(st, out, ["a"], None, url_fmt=ufmt, real_fetch=True)
+            check("959as-5: the approved same-name HTTPS relocation was accepted by _ApprovedRedirects",
+                  len(approved) == 1, str(approved))
+            check("959as-5: a 404 after an approved relocation leaves one unfinished archive and no absence",
+                  "gkg-filter-status unfinished=1 absent=0" in stdout
+                  and open(os.path.join(st, "absent.txt")).read() == "", stdout)
+            check("959as-5: and it is a recorded transient attempt",
+                  open(os.path.join(st, "transient.txt")).read().split() == ["a.gkg.csv.zip"])
+    finally:
+        G._urlopen_approved = o_ua
     # a DIRECT 404 (answered at the listed URL) stays a permanent absence binding
     def direct(url):
         raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
@@ -2693,6 +2766,51 @@ def test_959aq_2_macro_ledger_guards_the_stream_without_themes():
         _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
         check("959aq-2: the company channel rebuilds from the saved stream (not refused, not skipped)",
               fetched == ["n1.gkg.csv.zip"], str(fetched))
+
+
+def test_959as_2_stream_binding_precedes_absence_hint():
+    """as-2: a completed english archive that also has an absence record for the same URL
+    is still a stream conflict for a translation-only listing (not silently skipped)."""
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959as-2 setup: the english run marked n1 done",
+              open(os.path.join(st, "done.txt")).read().split() == ["n1.gkg.csv.zip"])
+        url = "http://x/n1.gkg.csv.zip"
+        with open(os.path.join(st, "absent.txt"), "a") as f_:
+            f_.write("n1.gkg.csv.zip\n")
+        with open(os.path.join(st, "absent_urls.txt"), "a") as f_:
+            f_.write("n1.gkg.csv.zip %s\n" % G.eff_url(url))
+        code = None
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        except SystemExit as e:
+            code = e.code
+        check("959as-2: the translation-only listing is refused as a stream conflict, not skipped",
+              isinstance(code, str) and "different stream" in code, str(code))
+        code = None
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959as-2: the same-stream listing of the absent+done archive is still skipped without a fetch",
+              fetched == [], str(fetched))
+    # as-3: the refusal tells the operator to use a fresh --state AND a fresh --out
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+            msg = ""
+        except SystemExit as e:
+            msg = str(e.code)
+        check("959as-3: the stream-conflict refusal names a fresh --state and a fresh --out directory",
+              "fresh --state" in msg and "fresh --out" in msg, msg)
 
 
 def test_959aq_finalize_parts_and_records():
@@ -2854,7 +2972,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959ar_1_duplicate_winner_is_order_independent, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

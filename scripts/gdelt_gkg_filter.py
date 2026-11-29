@@ -757,12 +757,13 @@ def _write_config(path, cfg):
 def _has_marks(path):
     """True when the checkpoint file exists and lists at least one name."""
     try:
-        with open(path, encoding="utf-8") as f:
+        # 959as-1: read as BYTES (text mode would turn a lone CR into a newline and count a
+        # partial record the tail repair removes). Same rule as _ledger_has_marks(): only
+        # LF-terminated, nonblank records count; a complete CRLF record counts, a final CR
+        # without LF does not.
+        with open(path, "rb") as f:
             data = f.read()
-        # 959ae-2: only newline-terminated, nonblank records count; an
-        # unterminated tail is a partial write that the repair removes.
-        done = data[:data.rfind("\n") + 1]
-        return any(l.strip() for l in done.split("\n"))
+        return bool(data[:data.rfind(b"\n") + 1].split())
     except FileNotFoundError:
         return False   # 959ab B: ONLY a missing file means "no marks"; any other OSError propagates
 
@@ -1009,16 +1010,20 @@ def run_fetch(a):
         name = url_name(u)
         # 959y F3: both the basename AND the effective URL must still match;
         # a legacy name-only record (no url binding) is retried once.
-        if name in absent and (name, eff_url(u)) in absent_urls:
-            continue
+        # 959as-2: the saved-stream check comes BEFORE the absence suppression, so a
+        # translation-only listing of an archive completed in the english channel (with a
+        # later absence record for the same URL) still refuses instead of being skipped.
+        _absent_hit = name in absent and (name, eff_url(u)) in absent_urls
         if name in done or name in macro_done or name in macro_done_saved:
             _b = stream_bind.get(name)
             if _b is not None and _b != s:
                 stream_conflicts.append(f"{name} (saved stream {_b}, listed {s})")
-            elif _b is None:
+            elif _b is None and not _absent_hit:
                 # legacy basename-only mark (no saved stream): accepted, and bound
                 # to the stream that lists it now (959am design choice)
                 legacy_bind[name] = s
+        if _absent_hit:
+            continue
         need_c = name not in done
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
@@ -1026,7 +1031,7 @@ def run_fetch(a):
     if stream_conflicts:
         sys.exit("a completed archive is listed under a different stream than the one "
                  "saved in " + streams_path + ": " + ", ".join(stream_conflicts[:20])
-                 + "; refusing to skip it. Use a fresh --state directory per stream set.")
+                 + "; refusing to skip it. Use a fresh --state AND a fresh --out directory per stream set (a new state cannot bind to rows already in the old --out).")
     if getattr(a, "offline", False) and (files or skipped_listing):
         # 959q F10: offline (fixture) mode has no local data source for an
         # archive entry; refuse instead of downloading from the GDELT host.

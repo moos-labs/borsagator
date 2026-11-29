@@ -183,6 +183,20 @@ def sh_bash(cmd, cwd=None, env=None, timeout=3600):
               timeout=timeout)
 
 
+import threading as _threading
+_GROUP_RECORD = _threading.local()   # 959as-13: .path = where sh_group records the new group
+
+
+def _proc_starttime(pid):
+    """Field 22 of /proc/<pid>/stat (clock ticks since boot), or None when unavailable.
+    Lets a recorded pgid be told apart from a reused pid."""
+    try:
+        raw = Path("/proc/%d/stat" % pid).read_text()
+        return int(raw.rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def sh_group(cmd, cwd=None, env=None, timeout=3600):
     """Like sh(), but the child runs in its own session (process
     group) and a timeout kills the WHOLE group before raising
@@ -202,6 +216,17 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True,
                             start_new_session=True)
+    _rec = getattr(_GROUP_RECORD, "path", None)
+    if _rec is not None:
+        # 959as-13: the group leader (pid == pgid) is recorded durably right after the spawn,
+        # so recovery can ask whether this process group is still alive after THIS worker
+        # process has exited (the group is not signalled when only the worker dies). Best effort.
+        try:
+            _ensure_durable_dir(Path(_rec).parent)
+            _write_receipt(Path(_rec), json.dumps({"pgid": proc.pid,
+                                                   "starttime": _proc_starttime(proc.pid)}))
+        except (OSError, TypeError, ValueError):
+            pass
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -4893,6 +4918,11 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
                     return False
             except FileNotFoundError:
                 pass
+            except OSError:
+                # 959as-11: an unreadable ledger is unknown compatibility (False, like an
+                # unreadable config), so the callers' no-publish statuses are produced
+                # instead of an OSError escaping; only a missing ledger is the empty channel.
+                return False
             continue
         try:
             c = json.loads(cp.read_text())
@@ -5990,8 +6020,12 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # same denylist-filtered env as the neighbouring tool launches.
         filter_env = {k: v for k, v in os.environ.items()
                       if k not in ENV_DENY_FOR_TOOLS}
-        r = sh_group(" ".join(shlex.quote(c) for c in cmd), cwd=str(CODE),
-                     env=filter_env, timeout=7200)
+        _GROUP_RECORD.path = str(_gdelt_writer_path(job["id"]))
+        try:
+            r = sh_group(" ".join(shlex.quote(c) for c in cmd), cwd=str(CODE),
+                         env=filter_env, timeout=7200)
+        finally:
+            _GROUP_RECORD.path = None
         rc = r.returncode
         stdout_text = r.stdout or ""
         out_text = stdout_text + (r.stderr or "")
@@ -8469,9 +8503,13 @@ def _gdelt_candidate_probe(job_id):
         want = rec["done_sha256"]
         want_pub = rec["publication_id"]
         if not isinstance(want_pub, str) or not want_pub:
-            return ("none",)   # a record with no publication id cannot be confirmed
+            return ("unknown",)   # 959as-12: kept as evidence of a push that may have landed
+    except FileNotFoundError:
+        return ("none",)          # 959as-12: ONLY an absent record means "no candidate"
     except (OSError, ValueError, KeyError, TypeError):
-        return ("none",)
+        # 959as-12: an unreadable or invalid record is not absent: it may be the only evidence
+        # of a publication that landed, so it stays on the unknown (retained) path.
+        return ("unknown",)
     arch = ROOT / "archive-push"
     try:
         # 959ao-11: a missing checkout is created from the archive origin here too
@@ -8588,6 +8626,38 @@ def _gdelt_prepub_path(job_id):
     return JOB_STATE / "gdelt-prepub" / f"{job_id}.json"
 
 
+def _gdelt_writer_path(job_id):
+    return JOB_STATE / "gdelt-prepub" / f"{job_id}.writer.json"
+
+
+def _gdelt_filter_alive(job_id):
+    """959as-13: True when the filter process group recorded for this job may still be running.
+    True is also returned when that cannot be ruled out (unreadable record, a live group whose
+    leader start time cannot be compared). False only when no group was ever recorded (the
+    filter was never launched by this record) or the recorded group is verified gone (no such
+    group, or its pid now belongs to a process with another start time)."""
+    p = _gdelt_writer_path(job_id)
+    try:
+        rec = json.loads(p.read_text())
+        pgid, st = rec["pgid"], rec.get("starttime")
+        if not isinstance(pgid, int) or isinstance(pgid, bool) or pgid <= 1:
+            return True
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True      # PermissionError etc.: a group exists that we cannot signal
+    now_st = _proc_starttime(pgid)
+    if st is not None and now_st is not None and now_st != st:
+        return False     # the pid was reused by an unrelated process
+    return True
+
+
 def _gdelt_prepub_mark(job_id):
     """959ap-10: durably record, BEFORE the filter starts, that attempt `intent` is in
     its pre-publication phase. No push can have started while this record exists and
@@ -8604,6 +8674,30 @@ def _gdelt_prepub_mark(job_id):
                                       "claim_attempt": _local_claim_attempt(job_id)}))
         return True
     except (OSError, TypeError, ValueError):
+        return False
+
+
+def _gdelt_quarantine_checkpoint_marked(job_id, workdir, intent_ident=None):
+    """959as-15: record the unsafe outcome (best effort, BEFORE any move), then quarantine.
+    The quarantine runs whether or not the record could be written (as before)."""
+    _gdelt_prepub_mark_unsafe(job_id)
+    return _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident)
+
+
+def _gdelt_prepub_mark_unsafe(job_id):
+    """959as-15: record on the pre-publication record that this attempt's checkpoint was
+    reported UNSAFE, before quarantine is attempted. A later recovery then finishes the
+    quarantine before it reopens the attempt. Returns False when it could not be recorded
+    (the record stays as it was and the intent holds the job)."""
+    try:
+        p = _gdelt_prepub_path(job_id)
+        rec = json.loads(p.read_text())
+        if not isinstance(rec, dict):
+            return False
+        rec["unsafe"] = True
+        _write_receipt(p, json.dumps(rec))
+        return True
+    except (OSError, ValueError, TypeError):
         return False
 
 
@@ -8649,6 +8743,14 @@ def _gdelt_recover_prepub(job_id):
         return None      # a record of an earlier attempt: never releases this intent
     if not _gdelt_prepub_quiet(job_id):
         return ("unknown",)
+    # 959as-13: quiet mtimes do not prove the filter exited (it can wait up to 600 s on one
+    # download before its next record, and it is not signalled when only the worker dies).
+    if _gdelt_filter_alive(job_id):
+        return ("unknown",)
+    # 959as-15: an unsafe outcome recorded for this attempt must finish quarantine before the
+    # attempt is reopened.
+    if rec.get("unsafe") and not _gdelt_quarantine_checkpoint(job_id, OUT / job_id, ident):
+        return ("unknown",)
     _gdelt_note_incomplete(job_id, 0)
     if not _gdelt_persist_claim_obligation(job_id, rec_claim):
         return ("unknown",)
@@ -8657,7 +8759,27 @@ def _gdelt_recover_prepub(job_id):
     if not _gdelt_hand_off_claim(job_id, rec_claim):
         return ("unknown",)
     _gdelt_prepub_clear(job_id)
+    try:
+        _gdelt_writer_path(job_id).unlink(missing_ok=True)
+    except OSError:
+        pass
     return ("recovered",)
+
+
+def _gdelt_candidate_is_earlier_attempt(job_id):
+    """959as-14: True only when the retained candidate is READABLE, names an intent identity,
+    and that identity differs from the CURRENT intent's: it belongs to an earlier attempt
+    (for example A, whose push was confirmed absent, before attempt B started). It then never
+    blocks pre-publication recovery of B. An unreadable or invalid candidate, a candidate with
+    no recorded identity, or no current identity is NOT such a case (it stays on the existing
+    path and keeps the intent), so unknown evidence never permits a retry."""
+    try:
+        rec = json.loads(_gdelt_candidate_path(job_id).read_text())
+        cand = rec.get("intent")
+    except (OSError, ValueError, AttributeError):
+        return False
+    ident = _gdelt_intent_identity(job_id)
+    return isinstance(cand, str) and bool(cand) and ident is not None and cand != ident
 
 
 def _gdelt_reconcile_at_admission(job_id):
@@ -8676,9 +8798,10 @@ def _gdelt_reconcile_at_admission(job_id):
     Returns None when there was nothing to reconcile."""
     if job_id in _GDELT_INFLIGHT:
         return None
-    if (not _gdelt_candidate_path(job_id).exists() and _intent_path(job_id).exists()
-            and _gdelt_prepub_path(job_id).exists()):
-        return _gdelt_recover_prepub(job_id)   # 959ap-10
+    if (_intent_path(job_id).exists() and _gdelt_prepub_path(job_id).exists()
+            and (not _gdelt_candidate_path(job_id).exists()
+                 or _gdelt_candidate_is_earlier_attempt(job_id))):
+        return _gdelt_recover_prepub(job_id)   # 959ap-10; 959as-14 (earlier attempt's candidate)
     if not _gdelt_candidate_path(job_id).exists() or not _intent_path(job_id).exists():
         return None
     try:
@@ -9169,7 +9292,7 @@ def _execute_body(job):
             if (manifest["tools"].get("gdelt-fetch") in ("checkpoint-io-failed", "local-pair-incomplete")
                     or str(manifest["tools"].get("gdelt-fetch")).startswith(
                         GDELT_UNEXPECTED_PREFIX)) \
-                    and not _gdelt_quarantine_checkpoint(job["id"], workdir, _attempt_intent_ident):
+                    and not _gdelt_quarantine_checkpoint_marked(job["id"], workdir, _attempt_intent_ident):
                 # The unsafe local pair could not be set aside and confirmed
                 # gone: do NOT admit a retry that would reuse it. The intent
                 # stays, so the job is held on this host for resolution.
