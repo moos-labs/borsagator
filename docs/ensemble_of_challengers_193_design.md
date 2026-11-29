@@ -124,9 +124,11 @@ ensemble stays day-negative:
   the three components read have day -0.003, -0.033 and -0.039. The ensemble can beat that mean
   only by the convexity gap, and the gap is small when the components nearly coincide, as nested
   bands do.
-- The ensemble does not move any centre or any day-k scale, so my expectation (not verified here) is
-  that it does not address the day under-coverage the components show (coverage 0.400 for each arm
-  read); weights cannot fix a bias every part shares. E1 coverage is read directly from the scored
+- Averaging the edges makes the ensemble centre the mean of the component centres, so the centre
+  does move, but only to a weighted mean of the component centres. My expectation (not verified
+  here) rests on the shared-bias argument alone: it does not address the day under-coverage the
+  components show (coverage 0.400 for each arm read), because weights cannot fix a bias every part
+  shares. E1 coverage is read directly from the scored
   averaged edges on 91-102, so no separate same-side-miss count is needed; it is not run here.
 - What the ensemble adds that the parts lack: only (a) the non-negative convexity gap, reported per
   horizon, and (b) averaging out component-specific estimation noise in the edges (the 60-bar
