@@ -462,6 +462,10 @@ def _id_sort_key(r):
 
 
 def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
+    if base is None:
+        # 981o: None means the default source. It is resolved here so the
+        # provenance records never carry a null that later reads as "unknown".
+        base = BASE
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
     # 981j I7: rows of another company id or source are never merged into this
@@ -485,8 +489,11 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
         if not isinstance(_old, dict):
             continue
         known = True
+        # 981o: a stored null base (written by an earlier store(base=None)) means
+        # the default source; a record with no `base` key at all stays legacy.
+        _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
         if (_old.get("cid") is not None and str(_old.get("cid")) != str(meta.get("cid"))) \
-                or (base is not None and _old.get("base") is not None and _old.get("base") != base):
+                or (_ob is not None and _ob != base):
             raise SourceMismatch(
                 "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
                 "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),

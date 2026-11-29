@@ -1726,6 +1726,60 @@ def test_981n_findings():
     check("981n N3: legacy markers WITH an archive still refuse", refused)
 
 
+def test_981o_null_base():
+    import json
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="981o-")
+    try:
+        meta = {"cid": "62", "symbol": "POUL"}
+        since = dt.datetime(2022, 1, 1)
+        H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2023 09:00"))}, meta, since)
+        src = json.load(open(os.path.join(d, "_state", "POUL.source.json")))
+        st = json.load(open(os.path.join(d, "_state", "POUL.json")))
+        check("981o: a base-less store() records the default source, not null",
+              src.get("base") == H.BASE and st.get("base") == H.BASE, str((src, st)))
+        err = None
+        try:
+            H.store(d, "POUL", {"2": H.to_row(item(2, "16-Jun-2023 09:00"))}, meta, since,
+                    base="https://other.example/api")
+        except H.SourceMismatch as e:
+            err = e
+        check("981o: a later write for another base, same cid, is refused", err is not None, str(err))
+        ids = sorted(json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8"))
+        check("981o: the refused write merged nothing", ids == ["1"], str(ids))
+        # a stored null from an earlier version is compared as the default source
+        for f in ("POUL.source.json", "POUL.json"):
+            p = os.path.join(d, "_state", f)
+            j = json.load(open(p))
+            j["base"] = None
+            open(p, "w").write(json.dumps(j))
+        err = None
+        try:
+            H.store(d, "POUL", {"3": H.to_row(item(3, "17-Jun-2023 09:00"))}, meta, since,
+                    base="https://other.example/api")
+        except H.SourceMismatch as e:
+            err = e
+        check("981o: a stored null base is compared as the default source", err is not None, str(err))
+        H.store(d, "POUL", {"4": H.to_row(item(4, "18-Jun-2023 09:00"))}, meta, since)
+        ids = sorted(json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8"))
+        check("981o: the default source still merges onto a stored null", ids == ["1", "4"], str(ids))
+        # legacy: no base key at all keeps the 981m refusal
+        for f in ("POUL.source.json", "POUL.json"):
+            p = os.path.join(d, "_state", f)
+            j = json.load(open(p))
+            j.pop("base", None)
+            open(p, "w").write(json.dumps(j))
+        err = None
+        try:
+            H.store(d, "POUL", {"5": H.to_row(item(5, "19-Jun-2023 09:00"))}, meta, since)
+        except H.SourceMismatch as e:
+            err = e
+        check("981o: records with no base key at all are still refused", err is not None, str(err))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -1746,6 +1800,7 @@ def main():
     test_981l_fixes()
     test_981m_findings()
     test_981n_findings()
+    test_981o_null_base()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
