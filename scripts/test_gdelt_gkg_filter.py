@@ -1734,6 +1734,102 @@ def test_959z_filter_n1_n2():
           seen == [A_, A_], str(seen))
 
 
+def test_959aa_filter_n1_n2_n3():
+    H = "http://data.gdeltproject.org/gdeltv2/"
+    A_, B_ = "20240515091500.gkg.csv.zip", "20240515091600.gkg.csv.zip"
+    W0, W1 = "20240515000000", "20240515235959"
+    # N1: [archiveURL, size, unrelatedPath] has three fields, so the old field-2-only check missed it
+    with tempfile.TemporaryDirectory() as d:
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write(H + A_ + " 123 /unrelated/path.txt\n")                       # in-window archive misplaced in field 1
+            f.write("124 " + H + B_ + " /unrelated/path.txt\n")                  # in-window archive misplaced in field 2
+            f.write(H + "20230101000000.gkg.csv.zip 125 /x/y.txt\n")             # out of window: stays valid and silent
+            f.write("126 d41d8cd98f00b204e9800998ecf8427e " + H + "20240515091700.gkg.csv.zip\n")  # valid
+            f.write("\n127 abc " + H + "notes.txt\n")                           # blank and unrelated
+        sk = []
+        files = G.list_files([(m, "english")], W0, W1, sk)
+        check("959aa N1: an in-window archive in field 1 of a 3-field record is unresolved", A_ in sk, str(sk))
+        check("959aa N1: an in-window archive in field 2 is still unresolved", B_ in sk and len(sk) == 2, str(sk))
+        check("959aa N1: the valid, out-of-window, blank and unrelated records stay valid and silent",
+              [G.url_name(u) for u, _ in files] == ["20240515091700.gkg.csv.zip"], str(files))
+        a = type("R", (), {})()
+        a.master, a.master_translation, a.start, a.end, a.offline = m, None, W0, W1, True
+        a.state, a.out = os.path.join(d, "st"), os.path.join(d, "out")
+        a.aliases, a.workers, a.budget_seconds = ALIASES_CSV, 1, 0
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_fetch(a)
+            code = None
+        except SystemExit as e:
+            code = str(e.code)
+        check("959aa N1: the offline gate fires for the misplaced record", code is not None and "could not be resolved" in code, str(code))
+    # N2: identity comes from the parsed path; a fragment cannot rename an archive
+    with tempfile.TemporaryDirectory() as d:
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write("123 d41d8cd98f00b204e9800998ecf8427e " + H + A_ + "#/" + B_ + "\n")   # fragment names B, path is A
+            f.write("124 d41d8cd98f00b204e9800998ecf8427e " + H + B_ + "\n")               # plain URL for B
+        sk = []
+        files = G.list_files([(m, "english")], W0, W1, sk)
+        check("959aa N2: the fragment URL is unresolved under the path identity (A), not scheduled",
+              sk == [A_] and all("#" not in u for u, _ in files), str((sk, files)))
+        check("959aa N2: a plain URL for B stays valid and is filed under B",
+              [(u, G.url_name(u)) for u, _ in files] == [(H + B_, B_)], str(files))
+    check("959aa N2: url_name uses the path, not the text after the last slash",
+          G.url_name(H + A_ + "#/" + B_) == A_ and G.url_name(H + A_ + "?x=/" + B_) == A_ and G.url_name(H + A_) == A_)
+    # N3: a legacy symlink binding with completed files needs explicit migration
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        real_out = os.path.join(d, "outB")
+        os.makedirs(real_out)
+        link = os.path.join(d, "link")
+        os.symlink(real_out, link)
+        marks = os.path.join(d, "done.txt")
+        legacy = {"out": link, "start": "20240515000000"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok_empty = G._rebind_out(legacy, marks, "state config")
+        check("959aa N3: with no completed files a legacy symlink binding resolves as before",
+              ok_empty == {"out": real_out, "start": "20240515000000"}, str(ok_empty))
+        open(marks, "w").write("20240515090000.gkg.csv.zip\n")
+        try:
+            G._rebind_out(legacy, marks, "state config")
+            msg = None
+        except SystemExit as e:
+            msg = str(e.code)
+        check("959aa N3: completed files plus a legacy symlink binding require explicit migration",
+              msg is not None and "explicit migration required" in msg and real_out in msg, str(msg))
+        check("959aa N3: a canonical saved out resumes unchanged even with completed files",
+              G._rebind_out({"out": real_out, "start": "x"}, marks, "state config") == {"out": real_out, "start": "x"})
+        try:
+            G._rebind_out(legacy, marks, "macro state config")
+            msg2 = None
+        except SystemExit as e:
+            msg2 = str(e.code)
+        check("959aa N3: the macro config is refused the same way and says so", msg2 is not None and msg2.startswith("macro state config"), str(msg2))
+        # end to end through run_fetch: saved config binds out via the link, --out is the real dir
+        st = os.path.join(d, "st")
+        os.makedirs(st)
+        sha = __import__("hashlib").sha256(open(ALIASES_CSV, "rb").read()).hexdigest()
+        json.dump({"aliases_sha256": sha, "start": "20240515000000", "end": "20240515999999", "out": link},
+                  open(os.path.join(st, "config.json"), "w"))
+        open(os.path.join(st, "done.txt"), "w").write("20240515090000.gkg.csv.zip\n")
+        try:
+            _run_fetch_with(st, real_out, ["20240515090000"], lambda u: b"")
+            code = None
+        except SystemExit as e:
+            code = str(e.code)
+        check("959aa N3: run_fetch refuses the symlink binding with done files and names the migration",
+              code is not None and "explicit migration required" in code, str(code))
+        os.remove(os.path.join(st, "done.txt"))
+        try:
+            _run_fetch_with(st, real_out, ["20240515090000"], lambda u: b"")
+            code = None
+        except SystemExit as e:
+            code = str(e.code)
+        check("959aa N3: with no done files the same legacy binding resumes", code is None, str(code))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1742,7 +1838,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

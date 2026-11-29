@@ -334,6 +334,16 @@ def process_blob(name, stream, blob, alias_items, block_map, require_map, prefil
                 })
     return out, macro_out, n_malformed
 
+def url_name(url):
+    """959aa N2: the archive name a URL identifies, from its parsed PATH (what
+    fetch() requests), never from the text after the last slash of the whole
+    string, which can be a fragment or query tail."""
+    try:
+        return urlsplit(url).path.rsplit("/", 1)[-1]
+    except ValueError:
+        return url.rsplit("/", 1)[-1]
+
+
 def list_files(master_specs, start, end, skipped=None):
     """master_specs: [(path, stream)]. (url, stream) pairs sorted, filtered
     to 14-digit timestamp prefixes in [start, end]. An entry whose URL
@@ -364,19 +374,34 @@ def list_files(master_specs, start, end, skipped=None):
                 # 959y F1: field 2 of a well-formed record is the checksum. An
                 # in-window archive token there means the record is malformed
                 # (junk in field 3), so it is unresolved work, not silence.
-                b2 = parts[1].rsplit("/", 1)[-1]
-                t2 = b2.split(".")[0]
-                if (b2.endswith(".gkg.csv.zip") and t2.isdigit()
-                        and len(t2) == 14 and start <= t2 <= end):
+                # 959aa N1: fields 1 AND 2 (size and checksum) are checked, so
+                # [archiveURL, size, unrelatedPath] is caught as well.
+                misplaced = None
+                for tok in parts[:2]:
+                    b2 = tok.rsplit("/", 1)[-1]
+                    t2 = b2.split(".")[0]
+                    if (b2.endswith(".gkg.csv.zip") and t2.isdigit()
+                            and len(t2) == 14 and start <= t2 <= end):
+                        misplaced = b2
+                        break
+                if misplaced is not None:
                     if skipped is not None:
-                        skipped.append(b2)
+                        skipped.append(misplaced)
                     continue
                 url = parts[2]
-                base = url.rsplit("/", 1)[-1]
+                base = url_name(url)
                 if not base.endswith(".gkg.csv.zip"):
                     continue
                 ts = base.split(".")[0]
                 if ts.isdigit() and len(ts) == 14 and start <= ts <= end:
+                    # 959aa N2: a fragment never reaches the server (Request
+                    # drops it), so a URL carrying one can name one archive
+                    # and be filed as another. It is unresolved work, not an
+                    # entry; a plain URL for the same name stays valid.
+                    if "#" in url:
+                        if skipped is not None:
+                            skipped.append(base)
+                        continue
                     key = (stream, base)
                     # 959r F2: done.txt/absent.txt are keyed by basename
                     # only, so one basename in two streams would share a
@@ -632,12 +657,37 @@ def eff_url(url):
     return url
 
 
-def _rebind_out(old):
+def _has_marks(path):
+    """True when the checkpoint file exists and lists at least one name."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(f.read().split())
+    except OSError:
+        return False
+
+
+def _rebind_out(old, marks_path=None, label="state config"):
     """959y F2: a saved config written before --out was resolved names the
     lexical (abspath) form. Compare its out by realpath, so a config whose
-    out resolves to the same directory is still compatible."""
+    out resolves to the same directory is still compatible.
+    959aa N3: that realpath comparison cannot tell a legacy binding THROUGH A
+    SYMLINK (saved out is a link that now resolves to --out) from the same
+    directory, and nothing checks that the done markers match the rows in
+    the directory the link points at. When the saved out goes through a
+    symlink and the checkpoint (`marks_path`) already lists completed files,
+    the rebind is refused and needs an explicit migration. A canonical saved
+    out (no symlink) and a checkpoint with no completed files resume as
+    before."""
     if isinstance(old, dict) and isinstance(old.get("out"), str):
-        old = dict(old, out=os.path.realpath(old["out"]))
+        o = old["out"]
+        real = os.path.realpath(o)
+        if real != os.path.normpath(o) and marks_path and _has_marks(marks_path):
+            sys.exit(f"{label} binds out through a symlink ({o} resolves to {real}) "
+                     f"and the checkpoint has completed files whose rows cannot be "
+                     f"verified in the rebound out dir; explicit migration required: "
+                     f"verify that {real} holds the rows for every name in {marks_path} and "
+                     f"rewrite the config's out to {real}, or use a fresh --out and a fresh --state")
+        old = dict(old, out=real)
     return old
 
 
@@ -669,7 +719,7 @@ def run_fetch(a):
             sys.exit(f"state config unreadable ({e}); rebind with a fresh --out "
                      f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, absent_urls.txt, transient.txt and matches.jsonl")
-        if _rebind_out(old) != config:
+        if _rebind_out(old, os.path.join(a.state, "done.txt"), "state config") != config:
             sys.exit(f"state config mismatch: {old} vs {config}; rebind with a "
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt, absent_urls.txt and transient.txt, "
@@ -752,7 +802,7 @@ def run_fetch(a):
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt, transient.txt and macro_matches.jsonl")
-            if _rebind_out(oldm) != mcfg:
+            if _rebind_out(oldm, md_path, "macro state config") != mcfg:
                 sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt and transient.txt, "
@@ -790,7 +840,7 @@ def run_fetch(a):
     files = []
     skipped_listing = []
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
-        name = u.rsplit("/", 1)[-1]
+        name = url_name(u)
         # 959y F3: both the basename AND the effective URL must still match;
         # a legacy name-only record (no url binding) is retried once.
         if name in absent and (name, eff_url(u)) in absent_urls:
@@ -813,7 +863,7 @@ def run_fetch(a):
     # Stable sort: fewest recorded transient failures first, listing order
     # inside a tier. Files never attempted (or never failed) run before
     # repeat failures, so a failing prefix cannot starve the rest.
-    files.sort(key=lambda it: transient.get(it[0].rsplit("/", 1)[-1], 0))
+    files.sort(key=lambda it: transient.get(url_name(it[0]), 0))
     t0, n_done, n_bytes, n_rows, n_mrows, n_malformed = time.monotonic(), 0, 0, 0, 0, 0
     n_unfinished, n_absent = len(skipped_listing), 0
     if skipped_listing:
@@ -825,7 +875,7 @@ def run_fetch(a):
 
     def work(item):
         url, stream, need_c, need_m = item
-        name = url.rsplit("/", 1)[-1]
+        name = url_name(url)
         try:
             raw = fetch(url)
             z = zipfile.ZipFile(io.BytesIO(raw))

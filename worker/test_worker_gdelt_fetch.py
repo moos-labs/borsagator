@@ -984,10 +984,11 @@ def test_959v_timeout_publishable_only_when_window_bound():
     _fixtures_env()
     _ensure_remote()   # 959w F2: the archive lookup must not reach a developer's archive
     base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
-    def make(cfg, macro=None, with_out=True):
+    def make(cfg, macro=None, with_out=True, rows=("matches.jsonl",)):
         def runner(cmd):
             out = Path(_tok(cmd, "--out"))
-            (out / "matches.jsonl").write_text('{"a": 1}\n')
+            for _fn in rows:
+                (out / _fn).write_text('{"a": 1}\n')
             st = Path(_tok(cmd, "--state"))
             (st / "done.txt").write_text("f1\n")
             # 959z N5: a positive timeout checkpoint carries a complete channel
@@ -1010,13 +1011,17 @@ def test_959v_timeout_publishable_only_when_window_bound():
     okc = dict(_a, start="20240501000000", end="20240501000000")
     badc = dict(_t, start="20240601000000", end="20240601000000")
     okm = dict(_t, start="20240501000000", end="20240501000000")
-    macro_cases = [("macro config only, bound", None, okm, "timeout"),
-                   ("bound config + other-window macro config", okc, badc, "timeout-unbound")]
+    # 959aa N4: the old case "macro config only, bound -> timeout" wrote matches.jsonl rows with no config.json,
+    # which restore refuses (959u F3); it is now timeout-unbound. The macro-only timeout that IS restorable carries
+    # macro_matches.jsonl rows only.
+    macro_cases = [("macro config only, bound, macro rows only", None, okm, "timeout", ("macro_matches.jsonl",)),
+                   ("macro config only, bound, but matches.jsonl rows", None, okm, "timeout-unbound", ("matches.jsonl",)),
+                   ("bound config + other-window macro config", okc, badc, "timeout-unbound", ("matches.jsonl",))]
     for i, (label, cfg, want) in enumerate(cases):
         res, _ = _run_capture({"id": "v-f7-%d" % i, "job": base}, worker.OUT / ("t959v-f7-%d" % i), make(cfg))
         check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
-    for j, (label, cfg, macro, want) in enumerate(macro_cases):
-        res, _ = _run_capture({"id": "v-f7m-%d" % j, "job": base}, worker.OUT / ("t959v-f7m-%d" % j), make(cfg, macro))
+    for j, (label, cfg, macro, want, rws) in enumerate(macro_cases):
+        res, _ = _run_capture({"id": "v-f7m-%d" % j, "job": base}, worker.OUT / ("t959v-f7m-%d" % j), make(cfg, macro, rows=rws))
         check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
     # 959w F2: with a bus URL set and no archive checkout, the run must not clone
     prev_url = os.environ.get("GATOR_BUS_URL")
@@ -1047,6 +1052,9 @@ def test_timeout_with_truncated_utf8_record():
         (out / "matches.jsonl").write_bytes(b'{"a": 1}\n{"a": "\xd8')   # cut inside a 2-byte character
         (out / "macro_matches.jsonl").write_bytes(b'{"m": "\xe2\x82')   # cut inside a 3-byte character
         (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": _tok(cmd, "--out")}))
+        # 959aa N4: macro rows need their own macro_config.json to be publishable (restorable)
+        _dgm = worker._gdelt_input_digests()["macro_config.json"]
+        (Path(_tok(cmd, "--state")) / "macro_config.json").write_text(json.dumps({_dgm[0]: _dgm[1], "start": "20240501000000", "end": "20240501000000", "out": _tok(cmd, "--out")}))
         raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
     wd = worker.OUT / "t959-utf8"
     res, _ = _run_capture(job, wd, runner)
@@ -2480,11 +2488,16 @@ def test_959q_findings():
         _sh.rmtree(wd)
     lines = ['{"file": "f%d", "pad": "%s"}\n' % (i, "x" * (i % 7)) for i in range(40)]
     body = "".join(lines).encode()
+    _dg5 = worker._gdelt_input_digests()
     def runner(cmd):
         od = Path(_tok(cmd, "--out")); od.mkdir(parents=True, exist_ok=True)
         (od / "matches.jsonl").write_bytes(body)
         sd = Path(_tok(cmd, "--state")); sd.mkdir(parents=True, exist_ok=True)
         (sd / "done.txt").write_text("f0\n")
+        # 959aa N5: a matching config, so the published checkpoint is restorable
+        (sd / "config.json").write_text(json.dumps({
+            "start": "20240501000000", "end": "20240501000000",
+            _dg5["config.json"][0]: _dg5["config.json"][1], "out": str(od)}))
         return _Res()
     o_lim = worker.GDELT_MATCH_PART_BYTES
     worker.GDELT_MATCH_PART_BYTES = 200
@@ -2505,6 +2518,16 @@ def test_959q_findings():
           b"".join(_sp.run(["git", "show", "HEAD:" + t], cwd=arch, capture_output=True).stdout for t in parts) == body)
     check("959q F9: local gdelt-out/matches.jsonl is untouched for retries",
           (wd / "gdelt-out" / "matches.jsonl").read_bytes() == body)
+    # 959aa N5: the checkpoint publish() wrote restores into a fresh workdir, bytes and done state intact
+    wd5 = worker.OUT / "t959aa-n5-fresh"
+    if wd5.exists():
+        _sh.rmtree(wd5)
+    wd5.mkdir(parents=True)
+    got5 = worker._gdelt_restore_remote(arch, jid, wd5 / "gdelt-state", wd5 / "gdelt-out", mode="fixtures")
+    check("959aa N5: the published split checkpoint restores, match bytes identical, done state present",
+          got5 is not None and (wd5 / "gdelt-out" / "matches.jsonl").read_bytes() == body
+          and (wd5 / "gdelt-state" / "done.txt").read_text() == "f0\n"
+          and not list((wd5 / "gdelt-out").glob("*.part*")), str(got5))
     # 959v F3: with the post-copy strip disabled, gdelt-out/ still never reaches the stage
     jid3 = "v-f3"
     wd3 = worker.OUT / "t959v-f3"
@@ -3250,15 +3273,23 @@ def test_959w_f4_to_f8():
     (res5 / "gdelt-out").mkdir(); (res5 / "gdelt-out" / "x").write_text("x")
     ran = []
     staged = []
+    wrapped_rc = []
     def fsh5(cmd, *a, **k):
         if "find" in cmd and "! -name gdelt-out" in cmd:
-            # 959x F4: a privileged process reads a chmod-0 file, so permissions
-            # cannot make the copy fail. Run the PRODUCTION staging command, then
-            # report it failed (deterministic, permission independent).
+            # 959aa N6: run the PRODUCTION staging command and RETURN ITS OWN
+            # result. A test-local cp wrapper (first on PATH for this command)
+            # copies like the real cp, then exits non-zero when the selected
+            # input (bad.txt) is among its arguments: permission independent
+            # (a privileged process reads a chmod-0 file) and the failure
+            # comes from the staging command itself, not from a second command.
             ran.append(cmd)
-            real = real_sh(cmd, *a, **k)
+            wrap = root5 / "cpwrap"; wrap.mkdir(exist_ok=True)
+            (wrap / "cp").write_text('#!/bin/sh\n/bin/cp "$@" || exit $?\nfor a in "$@"; do case "$a" in *bad.txt) echo "cp wrapper: failing for bad.txt" >&2; exit 1;; esac; done\n')
+            (wrap / "cp").chmod(0o755)
+            real = real_sh("PATH=%s:$PATH; export PATH; %s" % (wrap, cmd), *a, **k)
             staged.append(sorted(q.name for st in root5.glob("publish-stage-*") for q in st.rglob("*") if q.is_file()))
-            return real_sh("echo injected copy failure >&2; false", timeout=10)
+            wrapped_rc.append(real.returncode)
+            return real
         if "rev-parse refs/remotes/origin/archive" in cmd:
             return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
         if "pull --ff-only" in cmd or "fetch origin" in cmd or "merge-base --is-ancestor" in cmd \
@@ -3274,6 +3305,8 @@ def test_959w_f4_to_f8():
         worker.sh, worker.ROOT = o_sh, o_root
     check("959x F4: the production staging copy really ran before the injected failure",
           len(staged) == 1 and "bad.txt" in staged[0] and "a.txt" in staged[0], str(staged))
+    check("959aa N6: the staging command's own result was the failure (non-zero from the cp wrapper)",
+          len(wrapped_rc) == 1 and wrapped_rc[0] != 0, str(wrapped_rc))
     check("959w F5: one failing copy fails the publish", r5 is False, str(r5))
     check("959w F5: nothing is moved into the archive checkout after the failed copy",
           not any(" mv " in c for c in ran) and not (arch5 / "worker-runs").exists(), str([c for c in ran if " mv " in c]))
@@ -3571,7 +3604,7 @@ def test_959x_worker_findings():
     check("959x F5: an old workdir with parked halves bound to the retained intent survives prune with no pending record",
           wd.exists() and all(h.exists() for h in halves))
     for h in halves:
-        os.rename(h, wd / (worker._GDELT_PARK_PREFIX + "0" * 12 + "-" + h.name.rsplit("-", 1)[1]))
+        os.rename(h, wd / (worker._GDELT_PARK_PREFIX + "0" * 12 + h.name[len(worker._GDELT_PARK_PREFIX) + 12:]))   # 959aa N7: replace only the digest
     os.utime(wd, (1, 1))
     worker.prune_out()
     check("959x F5: parked halves bound to some OTHER identity do not keep the workdir", not wd.exists())
@@ -3830,6 +3863,7 @@ def main():
     test_959w_f4_to_f8()
     test_959x_worker_findings()
     test_959z_worker_findings()
+    test_959aa_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -4040,6 +4074,149 @@ class _RespStatus(_RespCL):
         self.status = status
 
 
+def test_959aa_worker_findings():
+    _fixtures_env()
+    _ensure_remote()
+    dg = worker._gdelt_input_digests()
+    win = ("20240501000000", "20240501000000")
+    job = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    arch = worker.ROOT / "archive-push"
+    def cfgs(out, which):
+        d = {}
+        if "main" in which:
+            d["config.json"] = {"start": win[0], "end": win[1], dg["config.json"][0]: dg["config.json"][1], "out": str(out)}
+        if "macro" in which:
+            d["macro_config.json"] = {"start": win[0], "end": win[1], dg["macro_config.json"][0]: dg["macro_config.json"][1], "out": str(out)}
+        return d
+    def mk_runner(which, rows):
+        def runner(cmd):
+            out = Path(_tok(cmd, "--out")); st = Path(_tok(cmd, "--state"))
+            for fn in rows:
+                (out / fn).write_text('{"file": "f1"}\n')
+            (st / "done.txt").write_text("f1\n")
+            for name, c in cfgs(out, which).items():
+                (st / name).write_text(json.dumps(c))
+            raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+        return runner
+    # N4: macro-only config with a non-empty matches.jsonl is unrestorable, so it must not publish as timeout
+    res, _ = _run_capture({"id": "aa-n4a", "job": job}, worker.OUT / "t959aa-n4a",
+                          mk_runner(("macro",), ("matches.jsonl", "macro_matches.jsonl")))
+    check("959aa N4: matches.jsonl rows with only a macro config are timeout-unbound, not timeout",
+          res == {"gdelt-fetch": "timeout-unbound"}, str(res))
+    res, _ = _run_capture({"id": "aa-n4b", "job": job}, worker.OUT / "t959aa-n4b",
+                          mk_runner(("main",), ("matches.jsonl", "macro_matches.jsonl")))
+    check("959aa N4: macro_matches.jsonl rows with only the main config are timeout-unbound",
+          res == {"gdelt-fetch": "timeout-unbound"}, str(res))
+    # positive: the same runner with both configs publishes as timeout AND the published result restores in a fresh workdir
+    wdp = worker.OUT / "t959aa-n4c"
+    if wdp.exists():
+        _sh.rmtree(wdp)
+    res, _ = _run_capture({"id": "aa-n4c", "job": job}, wdp, mk_runner(("main", "macro"), ("matches.jsonl", "macro_matches.jsonl")))
+    sha = worker.publish({"id": "aa-n4c", "job": job}, wdp, {"job": job})
+    wdr = worker.OUT / "t959aa-n4c-fresh"
+    if wdr.exists():
+        _sh.rmtree(wdr)
+    wdr.mkdir(parents=True)
+    got = worker._gdelt_restore_remote(arch, "aa-n4c", wdr / "gdelt-state", wdr / "gdelt-out", mode="fixtures")
+    check("959aa N4: with both configs the timeout publishes and restores in a fresh workdir",
+          res == {"gdelt-fetch": "timeout"} and bool(sha) and got is not None
+          and (wdr / "gdelt-out" / "matches.jsonl").read_text() == '{"file": "f1"}\n'
+          and (wdr / "gdelt-out" / "macro_matches.jsonl").exists()
+          and (wdr / "gdelt-state" / "done.txt").read_text() == "f1\n", str((res, sha, got)))
+    # the bound check itself (publish and restore agree), without the harness
+    sd, od = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    (od / "matches.jsonl").write_text("{}\n")
+    (sd / "macro_config.json").write_text(json.dumps(cfgs(od, ("macro",))["macro_config.json"]))
+    check("959aa N4: _gdelt_state_window_bound is False for rows without their own config",
+          worker._gdelt_state_window_bound(sd, *win, digests=dg, out_dir=od) is False)
+    (sd / "config.json").write_text(json.dumps(cfgs(od, ("main",))["config.json"]))
+    check("959aa N4: and True once the channel's config exists",
+          worker._gdelt_state_window_bound(sd, *win, digests=dg, out_dir=od) is True)
+    # boundary: an EMPTY (zero-byte) matches.jsonl has no rows, so it does not need config.json
+    sd2, od2 = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    (od2 / "matches.jsonl").write_text("")
+    (sd2 / "macro_config.json").write_text(json.dumps(cfgs(od2, ("macro",))["macro_config.json"]))
+    check("959aa N4: an empty matches.jsonl does not require the main config (boundary)",
+          worker._gdelt_state_window_bound(sd2, *win, digests=dg, out_dir=od2) is True)
+
+    # N2 (validator): identity comes from the parsed URL path; a fragment that changes it is refused
+    def val(lines):
+        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_text(lines)
+        try:
+            return worker._validate_master_file(tf, "m", None, (win[0], win[1]))
+        except ValueError as e:
+            return str(e)
+    U = "http://data.gdeltproject.org/gdeltv2/"
+    A, B = "20240501000000.gkg.csv.zip", "20240501001500.gkg.csv.zip"
+    r = val("1 a %s%s#/%s\n" % (U, A, B))
+    check("959aa N2: a fragment that makes the apparent name another archive is refused (validator)",
+          isinstance(r, str) and "fragment" in r, str(r))
+    r = val("1 a %s%s\n2 b %s%s\n" % (U, A, U, B))
+    check("959aa N2: plain URLs for A and B stay valid", r == 2, str(r))
+    r = val("1 a %sother.txt#/%s\n2 b %s%s\n" % (U, A, U, B))
+    check("959aa N2: a fragment hiding an in-window name behind an unrelated path is refused", isinstance(r, str), str(r))
+    # N10: an unreadable record directory is "protection unknown" (None); an absent one is empty
+    qroot = worker.JOB_STATE / "gdelt-quarantine"
+    if qroot.exists():
+        _sh.rmtree(qroot)
+    check("959aa N10: an absent record directory is an empty set (no records)", worker._gdelt_pending_source_workdirs() == set())
+    qroot.mkdir(parents=True)
+    wdn = worker.OUT / "t959aa-n10"
+    if wdn.exists():
+        _sh.rmtree(wdn)
+    wdn.mkdir(parents=True); os.utime(wdn, (1, 1))
+    (qroot / "aa-n10.pending.json").write_text(json.dumps({"workdir": str(wdn)}))
+    check("959aa N10: a readable record protects its workdir", worker._gdelt_pending_source_workdirs() == {str(wdn)})
+    os.chmod(qroot, 0)
+    try:
+        unreadable = worker._gdelt_pending_source_workdirs()
+        worker.prune_out()
+        kept = wdn.exists()
+    finally:
+        os.chmod(qroot, 0o700)
+    check("959aa N10: an unreadable record directory reports None and prune_out keeps the protected workdir",
+          unreadable is None and kept, str((unreadable, kept)))
+    _sh.rmtree(qroot, ignore_errors=True); _sh.rmtree(wdn, ignore_errors=True)
+    # N9: the pending record outlives the intent release until the claim hand-off is safe
+    worker._ensure_durable_dir(worker.JOB_STATE)
+    qroot.mkdir(parents=True, exist_ok=True)
+    def n9(jid, release_ok, marker_ok):
+        rec = qroot / (jid + ".pending.json")
+        rec.write_text(json.dumps({"workdir": str(worker.OUT / ("t959aa-" + jid))}))
+        o_run, o_q, o_rel, o_ws = worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint, worker._release_claim, worker._write_synced
+        o_bus, o_sec, o_push = worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
+        o_note = worker._gdelt_note_incomplete
+        bus = Path(tempfile.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+        during = []
+        worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 3600, lambda m: None
+        worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "checkpoint-io-failed"}
+        worker._gdelt_quarantine_checkpoint = lambda j, wd: True; worker._gdelt_note_incomplete = lambda *a, **k: None
+        def rel(j, *a, **k):
+            during.append(rec.exists())      # the record must still exist when the claim release runs
+            return release_ok
+        worker._release_claim = rel
+        if not marker_ok:
+            def ws(path, text):
+                if "cleanup" in str(path) or str(path).endswith(".claim-cleanup.json") or True:
+                    raise OSError("marker write failed")
+            worker._write_synced = ws
+        try:
+            out = worker.execute({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"})
+        finally:
+            (worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint, worker._release_claim, worker._write_synced) = (o_run, o_q, o_rel, o_ws)
+            worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_sec, o_push
+            worker._gdelt_note_incomplete = o_note
+        left = rec.exists(); rec.unlink(missing_ok=True); worker._intent_path(jid).unlink(missing_ok=True)
+        worker._gdelt_cleanup_marker(jid).unlink(missing_ok=True)
+        return left, during
+    left, during = n9("aa-n9a", False, False)
+    check("959aa N9: claim release failed AND no durable marker: the pending record is retained", left is True and during == [True], str((left, during)))
+    left, during = n9("aa-n9b", True, True)
+    check("959aa N9: claim release confirmed: the record was still present during the release, then dropped", left is False and during == [True], str((left, during)))
+    left, during = n9("aa-n9c", False, True)
+    check("959aa N9: release unconfirmed but the cleanup marker is durable: the record is dropped", left is False and during == [True], str((left, during)))
+
+
 def test_959z_worker_findings():
     import threading
     _fixtures_env()
@@ -4111,15 +4288,52 @@ def test_959z_worker_findings():
     o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
     pushes = []
     worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 0.05, lambda m: pushes.append(m)
+    # 959aa N8: no bare sleeps. The refresh loop is observed through its own
+    # claim read: a wrapper around json.loads (the refresh's parse of the claim
+    # text) counts parses per claim text and sets events. Two parses of the SAME
+    # state prove one whole refresh iteration finished (no write) before the next began.
+    import threading as _th
+    parses = {}
+    ev_state = {}
+    plock = _th.Lock()
+    real_loads = json.loads
+    def counting_loads(txt, *la, **kw):
+        try:
+            return real_loads(txt, *la, **kw)
+        finally:
+            if isinstance(txt, str):
+                with plock:
+                    parses[txt] = parses.get(txt, 0) + 1
+                    for (want, n), ev in ev_state.items():
+                        if parses.get(want, 0) >= n:
+                            ev.set()
+    def wait_parses(text, n):
+        ev = _th.Event()
+        with plock:
+            base = parses.get(text, 0)
+            ev_state[(text, base + n)] = ev
+            if parses.get(text, 0) >= base + n:
+                ev.set()
+        if not ev.wait(10):
+            raise AssertionError("refresh loop did not parse the claim state %r %d times" % (text, n))
     def fake_exec(job):
         cp = bus / "queue" / "claims" / (job["id"] + ".json")
         if job["id"].startswith("z-n8-unreadable"):
-            time.sleep(0.3)   # let a refresh cycle see a readable claim first
-            saved = cp.read_text(); cp.write_text("{"); time.sleep(0.4); seen[job["id"]] = cp.read_text(); cp.write_text(saved)
+            saved = cp.read_text()
+            wait_parses(saved, 1)            # a refresh iteration saw the readable claim first
+            cp.write_text("{")
+            wait_parses("{", 2)              # two completed refresh attempts against the unreadable claim
+            seen[job["id"]] = cp.read_text(); cp.write_text(saved)
         else:
-            time.sleep(0.4)
+            n0 = len(pushes)                 # two completed refresh attempts (each rewrites the claim and pushes)
+            deadline = time.time() + 10
+            while len(pushes) < n0 + 2 and time.time() < deadline:
+                _th.Event().wait(0.005)
+            if len(pushes) < n0 + 2:
+                raise AssertionError("refresh loop did not complete two attempts on a readable claim")
         return None
     worker._execute = fake_exec
+    worker.json.loads = counting_loads
     seen = {}
     try:
         (bus / "queue" / "claims" / "z-n8-unreadable.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-1"}))
@@ -4131,6 +4345,7 @@ def test_959z_worker_findings():
         (bus / "queue" / "claims" / "z-n8-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
         worker.execute({"id": "z-n8-legacy", "job": "gdelt-fetch"})
     finally:
+        worker.json.loads = real_loads
         worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_exec, o_sec, o_push
     check("959z N8: an unreadable claim is left alone by the refresh (not rewritten without its attempt ID)", seen.get("z-n8-unreadable") == "{" and seen.get("z-n8-unreadable-legacy") == "{", str(seen))
     ok = json.loads((bus / "queue" / "claims" / "z-n8-ok.json").read_text()) if (bus / "queue" / "claims" / "z-n8-ok.json").exists() else {}

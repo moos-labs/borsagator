@@ -4997,6 +4997,21 @@ def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None)
             bounds.append((str(c["start"]), str(c["end"])))
         except (OSError, ValueError, KeyError, TypeError):
             return False
+    # 959aa N4: restore (959u F3) requires every channel that carries rows
+    # to have its OWN config, so the publish side requires the same: a
+    # non-empty matches.jsonl needs config.json, a non-empty
+    # macro_matches.jsonl needs macro_config.json. Otherwise a macro-only
+    # state would publish as timeout and be unrestorable.
+    if out_dir is not None:
+        for fn, cfg_name in (("matches.jsonl", "config.json"),
+                             ("macro_matches.jsonl", "macro_config.json")):
+            try:
+                mp = Path(out_dir) / fn
+                has_rows = mp.exists() and mp.stat().st_size > 0
+            except OSError:
+                return False
+            if has_rows and not (Path(state_dir) / cfg_name).exists():
+                return False
     return bool(bounds) and all(b == (str(start), str(end)) for b in bounds)
 
 
@@ -5038,7 +5053,22 @@ def _validate_master_file(path, label="", stream=None, window=None):
             # A recognisable GKG archive entry (any date, so a valid master
             # whose entries all fall outside the window still passes):
             # <14-digit timestamp>.<...>.gkg.csv.zip, as list_files selects.
-            base = fld[2].rsplit("/", 1)[-1]
+            # 959aa N2: the identity comes from the parsed URL PATH (what
+            # fetch() requests), as in the filter. A '#' fragment or '?' tail
+            # that makes the text after the last slash look like a GKG name
+            # (or hides the path's own name) is refused.
+            try:
+                _pu = urlsplit(fld[2])
+                base = _pu.path.rsplit("/", 1)[-1]
+            except ValueError:
+                base = fld[2].rsplit("/", 1)[-1]
+            _raw = fld[2].rsplit("/", 1)[-1]
+            if "#" in fld[2] and (_raw != base) and _raw.split("#")[0] != "" and \
+                    (_raw.split(".")[0].isdigit() or base.endswith(".gkg.csv.zip")
+                     or "gkg.csv.zip" in _raw):
+                raise ValueError(
+                    "master listing entry has a fragment that changes its "
+                    "apparent identity: %s" % label)
             ts = base.split(".")[0]
             if base.endswith(".gkg.csv.zip") and ts.isdigit() and len(ts) == 14:
                 # 959m F7: only an entry fetch() will accept counts (scheme
@@ -6545,8 +6575,8 @@ def execute(job):
             t.join(timeout=300)
             if t.is_alive():
                 print("execute: claim refresh thread still running; claim "
-                      "of %s NOT released" % job["id"], file=sys.stderr,
-                      flush=True)
+                      "of %s NOT released; quarantine record kept" % job["id"],
+                      file=sys.stderr, flush=True)
             else:
                 # 959n F13: persist an attempt-bound pending release BEFORE
                 # deleting the claim, so an unconfirmed push is retried by
@@ -6563,11 +6593,18 @@ def execute(job):
                     marked = True
                 except OSError:
                     pass
-                if _release_claim(job["id"]) and marked:
+                released = _release_claim(job["id"])
+                if released and marked:
                     try:
                         mp.unlink(missing_ok=True)
                     except OSError:
                         pass
+                # 959aa N9: the quarantine record goes only once the claim
+                # hand-off is safe: the release is confirmed or the cleanup
+                # marker is durable. Otherwise it is retained.
+                if (released or marked) and job["id"] in _GDELT_DROP_AFTER_HANDOFF:
+                    _gdelt_drop_quarantine_record(job["id"])
+        _GDELT_DROP_AFTER_HANDOFF.discard(job["id"])
 
 
 def _local_claim_attempt(job_id):
@@ -7556,6 +7593,9 @@ def _gdelt_recover_parked(job_id):
     return _gdelt_replay_quarantine(job_id)
 
 
+_GDELT_DROP_AFTER_HANDOFF = set()   # 959aa N9: job ids whose pending record execute() drops after the claim hand-off
+
+
 def _gdelt_drop_quarantine_record(job_id):
     """959u F4: remove the pending record once the intent is released.
     Best effort: a record left behind is replayed harmlessly (both source
@@ -8016,7 +8056,13 @@ def _execute_body(job):
                 # stays, so the job is held on this host for resolution.
                 return None
             if _gdelt_release_intent(job["id"]):
-                _gdelt_drop_quarantine_record(job["id"])   # 959u F4
+                # 959aa N9: the pending record is NOT dropped here. The intent
+                # is released but the claim is not yet: execute() drops the
+                # record only after its refresh thread has stopped and the
+                # claim release is confirmed or a cleanup marker is durable
+                # (_gdelt_drop_after_handoff). A crash before that keeps the
+                # record, which replays harmlessly (959u F4).
+                _GDELT_DROP_AFTER_HANDOFF.add(job["id"])
                 return "incomplete"
             return None
         # Load gdelt_fetch summary from sidecar written by runner
@@ -8289,7 +8335,17 @@ def _gdelt_pending_source_workdirs():
     caller then defers workdir pruning for that pass (fail closed)."""
     out = set()
     try:
-        for r in (JOB_STATE / "gdelt-quarantine").glob("*.pending.json"):
+        root = JOB_STATE / "gdelt-quarantine"
+        # 959aa N10: list with iterdir() and an explicit name filter. glob()
+        # swallows a scandir error (CPython 3.12 _WildcardSelector), so an
+        # unreadable directory looked like "no pending records" (an empty
+        # set) and prune_out() could delete a protected workdir. An absent
+        # root is empty; any other listing error is "protection unknown".
+        try:
+            entries = [r for r in root.iterdir() if r.name.endswith(".pending.json")]
+        except FileNotFoundError:
+            return out
+        for r in entries:
             try:
                 out.add(str(Path(json.loads(r.read_text())["workdir"])))
             except FileNotFoundError:
