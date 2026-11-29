@@ -731,13 +731,13 @@ class _SteppingTime:
         return getattr(time, name)
 
 
-def _run_fetch_with(st, out, names, fake, budget=0, workers=1, themes=None):
+def _run_fetch_with(st, out, names, fake, budget=0, workers=1, themes=None, stream="english"):
     """Run run_fetch with a fake list and fetch; returns (stdout, fetched urls)."""
     orig = (G.list_files, G.fetch, G.time)
     if budget:
         G.time = _SteppingTime()
     G.list_files = lambda specs, s0, e0, skipped=None: [
-        ("http://x/%s.gkg.csv.zip" % n, "english") for n in names]
+        ("http://x/%s.gkg.csv.zip" % n, stream) for n in names]
     fetched = []
 
     def rec(url, timeout=90):
@@ -863,9 +863,21 @@ def test_consumed_futures_are_released():
     seen = []
     real_ac = G.as_completed
 
+    resumed_with_prev_present = []   # 959am-2: checked each time iteration RESUMES
+
     def spy(futs):
         seen.append(futs)
-        return real_ac(futs)
+
+        def gen():
+            prev = None
+            for fu in real_ac(list(futs)):
+                if prev is not None and prev in futs:
+                    resumed_with_prev_present.append(prev)
+                prev = fu
+                yield fu
+            if prev is not None and prev in futs:
+                resumed_with_prev_present.append(prev)
+        return gen()
     G.as_completed = spy
 
     def fake(url):
@@ -882,6 +894,8 @@ def test_consumed_futures_are_released():
           sorted(bind) == sorted("%s.gkg.csv.zip https://x/%s.gkg.csv.zip" % (n, n) for n in names), str(bind))
     check("one batch dict was iterated", len(seen) == 1, str(len(seen)))
     check("every consumed future was popped", seen and len(seen[0]) == 0, str(seen and len(seen[0])))
+    check("959am-2: the previous future is gone from the map when iteration resumes for the next result",
+          resumed_with_prev_present == [], str(len(resumed_with_prev_present)))
 
 
 def _ident(path):
@@ -2420,7 +2434,10 @@ def test_959ai_filter():
                   isinstance(code_al1, str) and "completed archives" in code_al1 and not os.path.exists(cp)
                   and open(dl).read() == ledger, str(code_al1))
             # with the ledger gone (and the matches the marker produced) it is a truly fresh channel
-            open(dl, "w").write("\n  \n")   # whitespace only: no completed archive
+            # 959am-3: a fresh-bind control needs a clean checkpoint: BOTH done
+            # ledgers empty (whitespace only), not just the selected channel's.
+            for _lg in ("done.txt", "macro_done.txt"):
+                open(os.path.join(st, _lg), "w").write("\n  \n")
             _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
             check("959ai-2 (%s): a really missing config (FileNotFoundError) with no completed archives still binds fresh" % chan,
                   os.path.exists(cp), cfgname)
@@ -2428,27 +2445,126 @@ def test_959ai_filter():
 
 def test_959aj_filter():
     import urllib.error
-    # aj-1: the absence binds to the URL that returned 404 (the redirect target)
-    def fake(url):
-        raise urllib.error.HTTPError("https://elsewhere.example/a.gkg.csv.zip", 404, "Not Found", None, None)
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    # am-4 / am-9: a 404 after a SAME-HOST, SAME-NAME relocation is a retryable
+    # attempt: the first run reports one unfinished archive and no absence record.
+    def moved(url):
+        raise urllib.error.HTTPError("http://x/moved/a.gkg.csv.zip", 404, "Not Found", None, None)
     with tempfile.TemporaryDirectory() as d:
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
-        _run_fetch_with(st, out, ["a"], fake)
-        bind = open(os.path.join(st, "absent_urls.txt")).read().splitlines()
-        check("959aj-1: the 404 binding records the final URL, not the listed one",
-              bind == ["a.gkg.csv.zip https://elsewhere.example/a.gkg.csv.zip"], str(bind))
-        # next run: the listed URL is not in the bindings, so it is retried
-        ok = []
-        def fake2(url):
-            ok.append(url); raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
-        _, fetched = _run_fetch_with(st, out, ["a"], fake2)
-        check("959aj-1: the listed URL is retried next run (not skipped on the final URL's binding)",
-              fetched == ["a.gkg.csv.zip"], str(fetched))
+        stdout, _ = _run_fetch_with(st, out, ["a"], moved)
+        check("959am-9: a redirected 404 leaves exactly one unfinished archive and no absence",
+              "gkg-filter-status unfinished=1 absent=0" in stdout, stdout)
+        check("959am-9: no permanent absence binding is written for a redirected 404",
+              open(os.path.join(st, "absent.txt")).read() == ""
+              and open(os.path.join(st, "absent_urls.txt")).read() == "")
+        check("959am-9: the redirected 404 is a recorded transient attempt (scheduling penalty)",
+              open(os.path.join(st, "transient.txt")).read().split() == ["a.gkg.csv.zip"])
+        # the archive becomes available: a resume processes it
+        _, fetched = _run_fetch_with(st, out, ["a"], lambda u: good)
+        check("959am-4: the resume retries the listed URL and completes the archive",
+              fetched == ["a.gkg.csv.zip"] and open(os.path.join(st, "done.txt")).read().split() == ["a.gkg.csv.zip"], str(fetched))
+    # a DIRECT 404 (answered at the listed URL) stays a permanent absence binding
+    def direct(url):
+        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        stdout, _ = _run_fetch_with(st, out, ["a"], direct)
+        check("959am-9: a direct 404 is still an absence", "unfinished=0 absent=1" in stdout, stdout)
+        check("959am-9: a direct 404 binds the name to the listed URL",
+              open(os.path.join(st, "absent_urls.txt")).read().split() == ["a.gkg.csv.zip", "https://x/a.gkg.csv.zip"],
+              open(os.path.join(st, "absent_urls.txt")).read())
+        _, fetched = _run_fetch_with(st, out, ["a"], direct)
+        check("959am-9: the direct 404 is skipped on resume", fetched == [], str(fetched))
+
+
+def test_959am_stream_binding():
+    # am-1: a completed basename is bound to its stream; another stream's archive
+    # with the same basename must not be skipped on the first stream's done mark.
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959am-1: the completion is bound to its stream",
+              open(os.path.join(st, "done_streams.txt")).read().split() == ["n1.gkg.csv.zip", "english"])
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959am-1: a resume with the same archive and stream still skips it", fetched == [], str(fetched))
+        code = None
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        except SystemExit as e:
+            code = e.code
+        check("959am-1: the same basename under another stream is refused, not skipped",
+              isinstance(code, str) and "different stream" in code and "n1.gkg.csv.zip" in code, str(code))
+        # legacy mark (no binding file): accepted and bound to the listing's stream
+        os.remove(os.path.join(st, "done_streams.txt"))
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959am-1: a legacy basename-only mark is accepted and bound to the listed stream",
+              fetched == [] and open(os.path.join(st, "done_streams.txt")).read().split() == ["n1.gkg.csv.zip", "english"])
+
+
+def test_959am_finalize_rejoins_parts():
+    """am-7: --finalize reads a run dir whose matches.jsonl / macro_matches.jsonl
+    exist only as line-aligned .partNNNN files, in part-index order."""
+    items, blocks, reqs, pre0 = loaded()
+    t2f, countries, names, feats, _sha = G.load_themes(THEMES_CSV)
+    pre = G.load_aliases(ALIASES_CSV, extra_needles=[G.norm(x) for x in t2f] + [G.norm(n) for n in names])[3]
+    macro = (t2f, countries, names, feats)
+    loc_eg = "2#Cairo#EG#EG#31.25#30.05#EG"
+    lines = [gkg_line(rec="P%d" % i, orgs="Telecom Egypt,10", source="example.com",
+                      url="https://example.com/%d" % i, themes="ECON_INFLATION", locs=loc_eg)
+             for i in range(5)]
+    rows, mrows, _ = G.process_blob("f", "english", "\n".join(lines).encode(), items, blocks,
+                                    reqs, pre, macro=macro, do_company=True, do_macro=True)
+    check("959am-7 setup: five company rows and five macro rows", len(rows) == 5 and len(mrows) == 5, str((len(rows), len(mrows))))
+
+    class A:
+        pass
+
+    def finalize(d):
+        a = A(); a.out = d
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_finalize(a)
+        return {fn: open(os.path.join(d, fn), "rb").read() for fn in sorted(os.listdir(d))
+                if fn.endswith((".csv", ".parquet"))}
+
+    with tempfile.TemporaryDirectory() as d:
+        whole, split = os.path.join(d, "whole"), os.path.join(d, "split")
+        os.makedirs(whole); os.makedirs(split)
+        for fn, rs in (("matches.jsonl", rows), ("macro_matches.jsonl", mrows)):
+            enc = [(json.dumps(r) + "\n").encode() for r in rs]
+            open(os.path.join(whole, fn), "wb").write(b"".join(enc))
+            # three parts, line-aligned: 2 + 2 + 1 rows, part index order = row order
+            for idx, chunk in enumerate((enc[0:2], enc[2:4], enc[4:5])):
+                open(os.path.join(split, "%s.part%04d" % (fn, idx)), "wb").write(b"".join(chunk))
+        out_w, out_s = finalize(whole), finalize(split)
+        check("959am-7: a parts-only run dir finalizes to the same exports as the whole files (macro included)",
+              out_w == out_s and any(k.startswith("macro_matches.") for k in out_s), str(sorted(out_s)))
+        check("959am-7: the parts are not modified or removed",
+              sorted(f for f in os.listdir(split) if ".part" in f)
+              == sorted("%s.part%04d" % (fn, i) for fn in ("matches.jsonl", "macro_matches.jsonl") for i in range(3)))
+        # a whole file next to its parts is ambiguous: refuse
+        open(os.path.join(split, "macro_matches.jsonl"), "wb").write(b"")
+        code = None
+        try:
+            finalize(split)
+        except SystemExit as e:
+            code = e.code
+        check("959am-7: a whole file next to its parts is refused", isinstance(code, str) and "parts are present" in code, str(code))
 
 
 def main():
-    for fn in (test_959ai_filter, test_959aj_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

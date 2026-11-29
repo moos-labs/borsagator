@@ -101,7 +101,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, contextlib, csv, hashlib, io, json, os, re, sys, time, zipfile
+import argparse, contextlib, csv, glob, hashlib, io, json, os, re, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
@@ -866,7 +866,11 @@ def run_fetch(a):
     # never done). Persisted across runs so a later run scans files that
     # have not failed (or failed less often) before repeating the failures.
     transient_path = os.path.join(a.state, "transient.txt")
-    for pth in (matches_path, done_path, absent_path, absent_urls_path, transient_path):
+    # 959am-1: done_streams.txt binds each completed basename to its stream
+    # ("name stream" per line), so a resume cannot skip an archive of another
+    # stream that reuses the basename.
+    streams_path = os.path.join(a.state, "done_streams.txt")
+    for pth in (matches_path, done_path, absent_path, absent_urls_path, transient_path, streams_path):
         with ck_setup():
             cut = truncate_incomplete_tail(pth)
         if cut:
@@ -960,6 +964,16 @@ def run_fetch(a):
             n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
         if n_orphan:
             print(f"reconciled {n_orphan} rows of files not marked done in {macro_matches_path}", flush=True)
+    stream_bind = {}
+    with ck_setup():
+        try:
+            with open(streams_path, encoding="utf-8") as _f:
+                for _ln in _f:
+                    _p = _ln.split()
+                    if len(_p) == 2:
+                        stream_bind[_p[0]] = _p[1]
+        except FileNotFoundError:
+            pass
     extra_needles = ([norm(t) for t in macro[0]] + [norm(n) for n in macro[2]]) if macro else ()
     alias_items, block_map, require_map, prefilter = load_aliases(a.aliases, extra_needles=extra_needles)
     specs = []
@@ -969,16 +983,29 @@ def run_fetch(a):
         specs.append((a.master_translation, "translation"))
     files = []
     skipped_listing = []
+    stream_conflicts, legacy_bind = [], {}
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
         name = url_name(u)
         # 959y F3: both the basename AND the effective URL must still match;
         # a legacy name-only record (no url binding) is retried once.
         if name in absent and (name, eff_url(u)) in absent_urls:
             continue
+        if name in done or name in macro_done:
+            _b = stream_bind.get(name)
+            if _b is not None and _b != s:
+                stream_conflicts.append(f"{name} (saved stream {_b}, listed {s})")
+            elif _b is None:
+                # legacy basename-only mark (no saved stream): accepted, and bound
+                # to the stream that lists it now (959am design choice)
+                legacy_bind[name] = s
         need_c = name not in done
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
+    if stream_conflicts:
+        sys.exit("a completed archive is listed under a different stream than the one "
+                 "saved in " + streams_path + ": " + ", ".join(stream_conflicts[:20])
+                 + "; refusing to skip it. Use a fresh --state directory per stream set.")
     if getattr(a, "offline", False) and (files or skipped_listing):
         # 959q F10: offline (fixture) mode has no local data source for an
         # archive entry; refuse instead of downloading from the GDELT host.
@@ -1044,6 +1071,12 @@ def run_fetch(a):
         macro_f = _open(macro_matches_path) if macro else None
         mdone_f = _open(md_path) if macro else None
         transient_f = _open(transient_path)
+        streams_f = _open(streams_path)
+        for _n, _s in legacy_bind.items():
+            streams_f.write(f"{_n} {_s}\n")
+            stream_bind[_n] = _s
+        streams_f.flush()
+        os.fsync(streams_f.fileno())
         # New checkpoint files exist only once their directory entry is durable;
         # per-record fsync below persists contents only.
         fsync_dir(state_dir)
@@ -1072,14 +1105,23 @@ def run_fetch(a):
                     if err:
                         # NOT marked done either way: retried on the next run.
                         phase = "record"   # absent/transient records only
+                        _eff = None
                         if err.startswith("absent: "):
+                            _eff = final_404.pop(_it[0], None) or eff_url(_it[0])
+                            if _eff != eff_url(_it[0]):
+                                # 959am-9: a 404 reached through a redirect is a
+                                # retryable ATTEMPT (unfinished, transient record
+                                # for scheduling), never a permanent absence: the
+                                # listed URL is checked again on every later run.
+                                err = "redirected 404, retry: " + err[len("absent: "):]
+                                _eff = None
+                        if _eff is not None:
                             n_absent += 1
                             # 959aj-1: bind the absence to the URL that returned
                             # 404 (the redirect target), not the listed URL: a
                             # later run whose listed URL still redirects there
                             # finds no match here and retries once, never skipping
                             # a listed URL that now serves a working archive.
-                            _eff = final_404.pop(_it[0], None) or eff_url(_it[0])
                             if (name, _eff) not in absent_urls:
                                 # binding first: a crash between the two leaves
                                 # a binding without the name, which suppresses nothing
@@ -1101,6 +1143,13 @@ def run_fetch(a):
                             print(f"skip {name}: {err}", flush=True)
                         phase = "data"
                         continue
+                    if name not in stream_bind:
+                        # binding first: a crash before the done mark leaves a
+                        # binding without a mark, which skips nothing
+                        stream_bind[name] = stream
+                        streams_f.write(f"{name} {stream}\n")
+                        streams_f.flush()
+                        os.fsync(streams_f.fileno())
                     if need_c:
                         for r in rows:
                             out_f.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -1146,7 +1195,7 @@ def run_fetch(a):
         data_close_err = hint_close_err = None
         for f, is_data in ((done_f, True), (out_f, True), (macro_f, True),
                            (mdone_f, True), (absent_f, False), (absent_u_f, False),
-                           (transient_f, False)):
+                           (transient_f, False), (streams_f, False)):
             if f is None:
                 continue
             try:
@@ -1168,9 +1217,40 @@ def run_fetch(a):
     # permanent HTTP 404 (unfinished) and files GDELT does not serve (absent).
     print(f"gkg-filter-status unfinished={n_unfinished} absent={n_absent}", flush=True)
 
+class _JoinedJsonl:
+    """959am-7: read <path> as one byte stream, or, when only line-aligned parts
+    (<path>.partNNNN, written by the worker when a file exceeds the repository size
+    limit) exist, the parts in part-index order. Both a whole file and parts is
+    ambiguous and refused. No file is modified."""
+
+    def __init__(self, path):
+        self.path = path
+        self.parts = sorted(glob.glob(glob.escape(path) + ".part[0-9][0-9][0-9][0-9]"))
+
+    def exists(self):
+        return os.path.exists(self.path) or bool(self.parts)
+
+    def __enter__(self):
+        if self.parts and os.path.exists(self.path):
+            sys.exit(f"both {self.path} and its parts are present; refusing")
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        if not self.parts:
+            with open(self.path, "rb") as f:   # FileNotFoundError as before
+                yield from f
+            return
+        for q in self.parts:
+            with open(q, "rb") as f:
+                yield from f
+
+
 def run_finalize(a):
     rows, seen, n_corrupt = [], set(), 0
-    with open(os.path.join(a.out, "matches.jsonl"), "rb") as f:
+    with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
         for raw_line in f:
             try:
                 # decode per line: a split multi-byte char in an
@@ -1225,9 +1305,9 @@ def run_finalize(a):
     print(f"rows={len(rows)} alias_rows={len(rows)-eg_only} eg_domain_only={eg_only} "
           f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
     mpath = os.path.join(a.out, "macro_matches.jsonl")
-    if os.path.exists(mpath):
+    if _JoinedJsonl(mpath).exists():
         mrows, mseen, m_corrupt = [], set(), 0
-        with open(mpath, "rb") as f:
+        with _JoinedJsonl(mpath) as f:
             for raw_line in f:
                 try:
                     r = json.loads(raw_line.decode("utf-8"))

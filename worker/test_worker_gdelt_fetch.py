@@ -1243,17 +1243,62 @@ def test_959v_timeout_publishable_only_when_window_bound():
         return o_sh2(cmd, *a, **k)
     worker.sh = spy2
     try:
-        res, _ = _run_capture({"id": "w-f2", "job": base}, worker.OUT / "t959w-f2", make(okc))
+        res, _seen_f2 = _run_capture({"id": "w-f2", "job": base}, worker.OUT / "t959w-f2", make(okc))
     finally:
         worker.sh = o_sh2
         if prev_url is None:
             os.environ.pop("GATOR_BUS_URL", None)
         else:
             os.environ["GATOR_BUS_URL"] = prev_url
+    # 959am-5: an existing-checkout control: the checkout exists before the call, so a
+    # clone attempt (even one _run_capture blocks before spy2 records it) is a failure.
     check("959w F2: the timeout case runs against the local archive stub: no clone, status timeout",
-          res == {"gdelt-fetch": "timeout"} and not any("git clone" in c for c in cl), str((res, [c for c in cl if "clone" in c])))
+          res == {"gdelt-fetch": "timeout"} and not any("git clone" in c for c in cl)
+          and _seen_f2["blocked"] == [], str((res, [c for c in cl if "clone" in c], _seen_f2["blocked"])))
     check("959v F7: timeout-unbound is a no-publish status and not incomplete-archived",
           worker._gdelt_no_publish("timeout-unbound") and "timeout-unbound" not in worker.GDELT_INCOMPLETE)
+
+def test_959am_local_pair_and_progress_idempotence():
+    import shutil
+    _fixtures_env()
+    base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    # am-8: a local-only checkpoint (no published snapshot for this job id) whose
+    # done ledger lists an archive but whose matches file is missing must not run the filter
+    ran = []
+    def runner(cmd):
+        ran.append(cmd)
+        return _Res()
+    wd = worker.OUT / "t959am-8"
+    shutil.rmtree(wd, ignore_errors=True)
+    (wd / "gdelt-state").mkdir(parents=True); (wd / "gdelt-out").mkdir(parents=True)
+    (wd / "gdelt-state" / "done.txt").write_text("a.gkg.csv.zip\n")
+    res, _s = _run_capture({"id": "am-8", "job": base}, wd, runner)
+    check("959am-8: done marks without a matches file stop before the filter, nothing published",
+          res == {"gdelt-fetch": "local-pair-incomplete"} and ran == [] and worker._gdelt_no_publish(res["gdelt-fetch"]), str((res, ran)))
+    (wd / "gdelt-out" / "matches.jsonl").write_text("")   # a present zero-byte file is a complete pair
+    res, _s = _run_capture({"id": "am-8", "job": base}, wd, runner)
+    check("959am-8: a complete pair with a zero-byte matches file is reused and the filter runs",
+          res != {"gdelt-fetch": "local-pair-incomplete"} and len(ran) == 1, str((res, ran)))
+    wd2 = worker.OUT / "t959am-8m"
+    shutil.rmtree(wd2, ignore_errors=True)
+    (wd2 / "gdelt-state").mkdir(parents=True); (wd2 / "gdelt-out").mkdir(parents=True)
+    (wd2 / "gdelt-state" / "macro_done.txt").write_text("a.gkg.csv.zip\n")
+    ran[:] = []
+    res, _s = _run_capture({"id": "am-8m", "job": base}, wd2, runner)
+    check("959am-8: macro_done.txt without macro_matches.jsonl is an incomplete pair too",
+          res == {"gdelt-fetch": "local-pair-incomplete"} and ran == [], str((res, ran)))
+    # am-10: progress is idempotent by publication id
+    jid = "am-10"
+    worker._gdelt_progress_clear(jid)
+    r1 = worker._gdelt_note_incomplete(jid, 124, pub_id="P1")
+    r2 = worker._gdelt_note_incomplete(jid, 124, pub_id="P1")
+    check("959am-10: the same publication replayed counts no stall", r1["stalls"] == 0 and r2["stalls"] == 0, str((r1, r2)))
+    r3 = worker._gdelt_note_incomplete(jid, 124, pub_id="P2")
+    check("959am-10: a distinct later publication with no progress is a stall", r3["stalls"] == 1, str(r3))
+    r4 = worker._gdelt_note_incomplete(jid, 124, pub_id="P2")
+    check("959am-10: replaying that one adds nothing", r4["stalls"] == 1, str(r4))
+    worker._gdelt_progress_clear(jid)
+
 
 def test_timeout_with_truncated_utf8_record():
     _fixtures_env()
@@ -1280,6 +1325,9 @@ def test_timeout_with_truncated_utf8_record():
     check("959ae-9: the local checkpoint keeps its tail for the filter's own recovery",
           (wd / "gdelt-out" / "matches.jsonl").read_bytes() == b'{"a": 1}\n{"a": "\xd8')
 
+_PUB_SEQ = [0]
+
+
 def _progress_run(jid, files_done, status="budget-exhausted", absent=None, transient=None, pubs=None, mark_done=None):
     """One incomplete run through _execute with the fetch and publish stubbed."""
     _fixtures_env()
@@ -1294,7 +1342,9 @@ def _progress_run(jid, files_done, status="budget-exhausted", absent=None, trans
             side["transient_files"] = transient
         (g / "gdelt_fetch.json").write_text(json.dumps(side))
         return {"gdelt-fetch": status}
-    worker.publish = lambda job, wd, m: (pubs.append(jid) if pubs is not None else None) or "sha"
+    _PUB_SEQ[0] += 1
+    _sha = "sha-%d" % _PUB_SEQ[0]   # 959am-10: each stubbed publication is a DISTINCT publication
+    worker.publish = lambda job, wd, m: (pubs.append(jid) if pubs is not None else None) or _sha
     # A caller-owned spy stays ACTIVE during the run (a wrong _mark_done call
     # must be visible to it); the default stays a no-op.
     worker._mark_done = mark_done if mark_done is not None else (lambda job, sha, extra=None: True)
@@ -4360,7 +4410,18 @@ def test_959ae_worker_findings():
                                   "mode": "fixtures", "publication_id": "pid-ae11"}))
         worker._execute({"id": jid, "job": fix})
         rec = worker._gdelt_progress_read(jid) or {}
-        check("959ae-11: a confirmed run with no increase still counts as a stall", rec.get("total") == 9 and rec.get("stalls") == 1, str(rec))
+        # 959am-10: this used to expect a stall here (the old test encoded the bug):
+        # replaying the SAME landed publication must not count a second stall.
+        check("959am-10: replaying the same landed publication is idempotent (no stall)", rec.get("total") == 9 and rec.get("stalls") == 0, str(rec))
+        # a DISTINCT later publication with no progress still counts
+        _make_archive_run("2026-11-27", "140200", "x", jid, "f1\n", matches="", window=win,
+                          manifest={"publication_id": "pid-ae11b", "tools": {"gdelt-fetch": "unfinished"},
+                                    "gdelt_fetch": {"files_done": 5, "macro_files_done": 2, "absent_files": 1, "transient_files": 1}})
+        cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "unfinished",
+                                  "mode": "fixtures", "publication_id": "pid-ae11b"}))
+        worker._execute({"id": jid, "job": fix})
+        rec = worker._gdelt_progress_read(jid) or {}
+        check("959am-10: a distinct later publication with no progress still counts as a stall", rec.get("total") == 9 and rec.get("stalls") == 1, str(rec))
     finally:
         worker.publish, worker.run_gdelt_fetch, worker._mark_done = o_pub, o_run, o_md
         worker._gdelt_progress_clear(jid); worker._gdelt_candidate_clear(jid)
@@ -5406,6 +5467,7 @@ def main():
     test_959af_6_7_8_10()
     test_959v_timeout_publishable_only_when_window_bound()
     test_timeout_with_truncated_utf8_record()
+    test_959am_local_pair_and_progress_idempotence()
     test_stuck_incomplete_job_yields_the_lane()
     test_progressing_incomplete_job_resumes_and_is_not_demoted()
     test_progress_total_never_decreases()
@@ -5929,15 +5991,27 @@ def test_959z_worker_findings():
     worker._execute = fake_exec
     worker.json.loads = counting_loads
     seen = {}
+
+    def exec_and_join(job):
+        # 959am-6: execute() signals the refresh thread to stop but does not join it when
+        # the job returns None, so a further refresh could still open and truncate the claim
+        # file. Capture this call's refresh threads and join them before anything is read.
+        before = {id(x) for x in _th.enumerate()}
+        worker.execute(job)
+        for x in [x for x in _th.enumerate() if id(x) not in before
+                  and getattr(x, "_target", None) is not None and x._target.__name__ == "refresh"]:
+            x.join(10)
+            if x.is_alive():
+                raise AssertionError("refresh thread did not stop for %s" % job["id"])
     try:
         (bus / "queue" / "claims" / "z-n8-unreadable.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-1"}))
-        worker.execute({"id": "z-n8-unreadable", "job": "gdelt-fetch"})
+        exec_and_join({"id": "z-n8-unreadable", "job": "gdelt-fetch"})
         (bus / "queue" / "claims" / "z-n8-unreadable-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
-        worker.execute({"id": "z-n8-unreadable-legacy", "job": "gdelt-fetch"})
+        exec_and_join({"id": "z-n8-unreadable-legacy", "job": "gdelt-fetch"})
         (bus / "queue" / "claims" / "z-n8-ok.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-2"}))
-        worker.execute({"id": "z-n8-ok", "job": "gdelt-fetch"})
+        exec_and_join({"id": "z-n8-ok", "job": "gdelt-fetch"})
         (bus / "queue" / "claims" / "z-n8-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
-        worker.execute({"id": "z-n8-legacy", "job": "gdelt-fetch"})
+        exec_and_join({"id": "z-n8-legacy", "job": "gdelt-fetch"})
     finally:
         worker.json.loads = real_loads
         worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_exec, o_sec, o_push

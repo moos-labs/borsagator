@@ -4815,6 +4815,23 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
     return found
 
 
+def _gdelt_local_pair_incomplete(state_dir, out_dir):
+    """959am-8: True when a done ledger lists completed archives but its output
+    file does not exist (company: done.txt needs matches.jsonl; macro:
+    macro_done.txt needs macro_matches.jsonl). A present zero-byte file is a
+    complete pair. An unreadable ledger raises OSError (the caller refuses)."""
+    for ledger, outf in (("done.txt", "matches.jsonl"),
+                         ("macro_done.txt", "macro_matches.jsonl")):
+        try:
+            listed = bool((Path(state_dir) / ledger).read_text(
+                encoding="utf-8", errors="replace").split())
+        except FileNotFoundError:
+            listed = False
+        if listed and not (Path(out_dir) / outf).exists():
+            return True
+    return False
+
+
 def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                           strict=False, picked=None, window=None,
                           digests=None):
@@ -5122,6 +5139,11 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "master-download-failed-unrestorable",
                     "summary-unreadable",   # 959ad-11
                     "local-state-mismatch",      # 959y F8
+                    # 959am-8: a local-only checkpoint (no published snapshot to
+                    # restore) lists completed archives without their matches
+                    # file; the filter would skip them and publish an empty
+                    # output. Nothing is published; a retry can restore.
+                    "local-pair-incomplete",
                     "fixture-master-missing",    # 959ah-7
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
@@ -5732,6 +5754,22 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # (b) Run filter script — build argv ONCE: script path appears exactly
     # once; master flags are added only in the matching mode, then shared
     # flags follow (--budget-seconds only when > 0).
+    # 959am-8: the marker/output pairing is checked on EVERY path that reuses
+    # local state, including the local-only one (no archive snapshot was found
+    # to restore). A present zero-byte matches file is a complete pair.
+    try:
+        _pair_bad = _gdelt_local_pair_incomplete(state_dir, out_dir)
+    except OSError:
+        _pair_bad = True
+    if _pair_bad:
+        try:
+            (run_dir / "gdelt-fetch.log").write_text(
+                "local-pair-incomplete: completed archives are listed without "
+                "their matches file, nothing published\n")
+        except OSError:
+            pass
+        return {"gdelt-fetch": "local-pair-incomplete"}
+
     script = CODE / "scripts" / "gdelt_gkg_filter.py"
     aliases = CODE / "evaluation" / "gdelt_alias_table.csv"
     themes = CODE / "evaluation" / "gdelt_macro_themes.csv"
@@ -7804,11 +7842,17 @@ def _gdelt_progress_read(job_id):
         return None
 
 
-def _gdelt_note_incomplete(job_id, total, now_ts=None):
-    """Record one incomplete run; returns the stored record or None."""
+def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
+    """Record one incomplete run; returns the stored record or None.
+    959am-10: with pub_id (the landed publication's archive tip) the update is
+    idempotent: replaying the SAME publication (cleanup replay after the intent
+    could not be unlinked) returns the stored record and counts no second
+    stall. A distinct later publication with no progress still counts."""
     now_ts = time.time() if now_ts is None else now_ts
     try:
         prev = _gdelt_progress_read(job_id) or {}
+        if pub_id and prev.get("last_pub") == pub_id:
+            return prev
         prev_total = prev.get("total")
         progressed = (total > 0) if prev_total is None else (total > prev_total)
         stalls = 0 if progressed else int(prev.get("stalls", 0)) + 1
@@ -7817,6 +7861,9 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None):
         # make the next unchanged run look like progress.
         rec = {"total": max(int(prev_total or 0), int(total)),
                "stalls": stalls, "deferred_until": 0}
+        _lp = pub_id or prev.get("last_pub")
+        if _lp:
+            rec["last_pub"] = _lp
         if stalls >= GDELT_STALL_LIMIT:
             rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
         path = _gdelt_progress_path(job_id)
@@ -8326,7 +8373,7 @@ def _gdelt_reconcile_at_admission(job_id):
     if r[0] == "landed":
         _st, tip, total = r[1], r[2], r[3]
         if _st in GDELT_INCOMPLETE:
-            _gdelt_note_incomplete(job_id, total)
+            _gdelt_note_incomplete(job_id, total, pub_id=tip)
             if not _gdelt_persist_claim_obligation(job_id, rec_claim):
                 return ("unknown",)
             if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
@@ -8701,7 +8748,7 @@ def _execute_body(job):
             if _lstatus in GDELT_INCOMPLETE:
                 _gdelt_candidate_clear(job["id"])
                 released = _gdelt_release_intent(job["id"], _ltip)
-                _gdelt_note_incomplete(job["id"], _ltotal)   # 959ae-11
+                _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_ltip)   # 959ae-11
                 if not released:
                     return None
                 return "incomplete"
@@ -8840,7 +8887,7 @@ def _execute_body(job):
             if released:
                 _gdelt_candidate_clear(job["id"])   # 959ai-16: after the release
             total = _gdelt_total_done(manifest.get("gdelt_fetch"))
-            _gdelt_note_incomplete(job["id"], total)
+            _gdelt_note_incomplete(job["id"], total, pub_id=archive_sha)
             if not released:
                 # The intent could not be removed: the claim is NOT released
                 # (the job would stay blocked on this host). A cleanup marker
