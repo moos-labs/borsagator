@@ -607,6 +607,40 @@ def test_969b_g1_g3_discovery():
         check("969b G3: out-of-range incomplete directories are not intended", T.incomplete_caps([root], 91, 10 ** 6) == [])
 
 
+def test_969e_leave_out_names_incomplete_capture():
+    import score_shrinkage_leave_out as L
+    import json, tempfile
+    def cap(root, cutoff, tk, complete):
+        d = os.path.join(root, "run-cell48", cutoff, tk)
+        os.makedirs(os.path.join(d, "digest"))
+        open(os.path.join(d, "manifest.json"), "w").write("{}")
+        open(os.path.join(d, "realised.json"), "w").write("{}")
+        if complete:
+            open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+        return d
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as d:
+        cap(root, "2026-01-01", "A.CA", True)
+        bad = cap(root, "2026-01-01", "B.CA", False)
+        wp = os.path.join(d, "w.json")
+        with open(wp, "w") as fh:
+            json.dump({"weights": [0.1, 1.0]}, fh)
+        # discovery stays real (incomplete_reasons reads the directory); only build_rows/prepare are stubbed
+        calls, restore = _stub_pipeline([], mod=L.T)
+        L.T.cell_caps = lambda roots, lo, hi: (["IN1"], ["IN1"])
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                L.main(["--captures", root, "--ohlcv-dir", d, "--weights", wp])
+        finally:
+            restore()
+        out = buf.getvalue()
+    line = "excluded: incomplete capture %s: missing digest/ensemble.json" % bad
+    check("969e: the incomplete capture and its missing file are printed among the exclusions", line in out, out)
+    check("969e: the exclusion is printed before any fold line",
+          out.index(line) < out.index("leave one cutoff out") if "leave one cutoff out" in out else out.index(line) < len(out))
+    check("969e: the incomplete capture stays out of build_rows", calls["args"][0] == ["IN1"] and bad not in calls["args"][0], str(calls))
+
+
 def run_all():
     for fn in (test_constants, test_quantile, test_baseline_window_and_history, test_no_lookahead,
                test_realised_date, test_mix_edges, test_prepare_exclusions, test_fit_threshold_and_freeze,
@@ -614,7 +648,8 @@ def run_all():
                test_reference_set_is_in_range_only, test_seed_refused_before_loading,
                test_crossed_rows_listed_before_statistics, test_fit_lists_crossed_training_rows, test_leave_out_prints_exclusions_first,
                test_freeze_gate_uses_capture_endpoint, test_rebuild_notices_are_not_exclusions, test_leave_out_lists_crossed_rows, test_mature_cluster_counting,
-               test_966c_captured_outcome_and_pending_records_and_gate, test_966d_nonfinite_window_and_fold_gate, test_969b_g1_g3_discovery):
+               test_966c_captured_outcome_and_pending_records_and_gate, test_966d_nonfinite_window_and_fold_gate, test_969b_g1_g3_discovery,
+               test_969e_leave_out_names_incomplete_capture):
         fn()
 
 

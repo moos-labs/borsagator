@@ -64,7 +64,13 @@ def main(argv=None):
     closes = {fn[:-4].replace("_", "."): T.load_closes(os.path.join(a.ohlcv_dir, fn))
               for fn in sorted(os.listdir(a.ohlcv_dir)) if fn.endswith(".csv")}
     allc, caps = T.cell_caps(a.captures, lo, hi)
-    intended = caps + T.incomplete_caps(a.captures, lo, hi)
+    # 969e: the incomplete captures stay INTENDED (they keep a cutoff immature)
+    # and stay out of build_rows; their reasons are kept and printed with the
+    # exclusions, before any fold.
+    inc = T.incomplete_reasons(a.captures, lo, hi)
+    intended = caps + [p for p, _ in inc]
+    inc_ex = ["excluded: incomplete capture %s: missing %s (reason: kept intended, not scored)" % (p, m)
+              for p, m in inc]
     # In-range captures only as the reference set (see the challenger).
     pend = []
     rows, gaps = R.build_rows(caps, pending=pend)
@@ -78,7 +84,7 @@ def main(argv=None):
     print("ENDPOINT DATE DIFFERENCES (scored, not exclusions): %d" % len(notes))
     print("\n".join(notes))
     print("EXCLUSIONS (every one listed, before any fold; excluded rows stay out of the folds)")
-    print("\n".join(["excluded: %s" % g for g in gex] + ex))
+    print("\n".join(["excluded: %s" % g for g in gex] + inc_ex + ex))
     crossed = ["crossed edges: %s (reason: crossed edges, v2 interval used)" % r["key"]
                for r in usable if T.row_scores(r, w[0], w[1])[2]]
     print("CROSSED-EDGE FALLBACKS (every one listed, before any fold; rows stay in scoring): %d" % len(crossed))
