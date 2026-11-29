@@ -133,7 +133,41 @@ def test_guards():
               "%r %r" % (rc, buf.getvalue()))
 
 
+def test_1006g_g2_width_upper_bound_before_dedup():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        def cap(run):
+            dd = os.path.join(root, "2026-01-01", run, "2025-01-01", "A")
+            os.makedirs(os.path.join(dd, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(dd, f), "w").write("{}")
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write("{}")
+            return dd
+        c102, c103 = cap("x-cell102"), cap("x-cell103")
+        seen = []
+        class Stop(Exception):
+            pass
+        def stop(a, b):
+            seen.append(list(a))
+            raise Stop()
+        saved = (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.R.build_rows)
+        W.S.RM.load_decisions = lambda p: ({}, 0)
+        W.Q.load_cpi = lambda p, s=None: {}
+        W.S.DC.load_counts = lambda p: {}
+        W.R.build_rows = stop
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    W.main(["--captures", root, "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+                except Stop:
+                    pass
+        finally:
+            (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.R.build_rows) = saved
+    check("1006g g-2: width passes the cell-102 capture, not the lexically later cell-103 one", seen == [[c102]], str(seen))
+
+
 if __name__ == "__main__":
+    test_1006g_g2_width_upper_bound_before_dedup()
     test_quantiles()
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()

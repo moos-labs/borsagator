@@ -87,11 +87,19 @@ def build(caps):
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
     accepted = {row_key(r) for r in rows}   # only captures R.build_rows accepted are enriched
+    gaps = list(gaps)
     for cap in caps:
         if cap_key(cap) not in accepted:
             continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
+        base = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
+        if not S.RM.valid_date(base):
+            # 1006g g-3: R.read_ohlc applies its <= base_date bound only for a non-empty date, so a
+            # capture without a valid base date is never read without a cutoff (side sigmas could use
+            # post-cutoff bars). Not enriched; recorded as a gap (an exclusion). Design choice, mine.
+            gaps.append("%s: ensemble.json has no valid base_date, side sigmas not read (no cutoff to bound the bars)" % cap)
+            continue
+        ohlc = R.read_ohlc(cap, base)
         sig[cap_key(cap)] = side_sigmas(ohlc)
     return rows, gaps, sig
 

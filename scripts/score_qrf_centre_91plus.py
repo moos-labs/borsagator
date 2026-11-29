@@ -121,7 +121,7 @@ def dense_features(cb, dates, decisions, cpi):
         since = None
         if prior:
             last = max(d["published_date"] for d in prior)
-            since = i - bisect.bisect_left(dates, last)
+            since = i + 1 - bisect.bisect_right(dates, last)   # 1006g g-5, as qrf_centre.build_features
         cv, cc = Q.cpi_at(cpi, as_of)
         out.append({"d5": d5, "d21": d21, "r21": r21,
                     "regime": None if reg is None else Q.REGIMES[reg],
@@ -176,6 +176,30 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
         return None, "feature undefined: " + ",".join(
             k for k in ("d5", "d21", "r21", "regime", "since_dec") if f[k] is None)
     return v, None
+
+
+def caps_in(roots, lo, hi):
+    """1006g g-1/g-2: captures of cells lo..hi, with BOTH cell bounds applied before
+    A.find_captures keeps one path per (cutoff, ticker). find_captures has no upper bound, so a
+    lexically later cell (say cell 103) could win the dedup and then be filtered out, hiding the
+    eligible cell 102 capture. Only run directories whose own cell number is in range are searched.
+    Same rule as score_asymmetric_band_91plus.caps_in (ported here: that module imports this one)."""
+    runs = []
+    for root in roots:
+        if A.cell_number(root) is not None:
+            runs.append(root)
+            continue
+        for d1 in sorted(os.listdir(root)):
+            p1 = os.path.join(root, d1)
+            if not os.path.isdir(p1):
+                continue
+            for d2 in sorted(os.listdir(p1)):
+                p2 = os.path.join(p1, d2)
+                if os.path.isdir(p2):
+                    runs.append(p2)
+    sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
+    return [c for c in A.find_captures(sel, None)
+            if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
 def fingerprint(tr, n_trees, need):
@@ -318,9 +342,7 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
-            if A.cell_number(c) is not None
-            and a.min_cell <= A.cell_number(c) <= a.max_cell]
+    caps = caps_in(a.captures, a.min_cell, a.max_cell)   # 1006g g-1: bounds before the dedup
     rows, gaps = R.build_rows(caps, caps)
     pool, tinfo = training_pool(a.store, counts, decisions, cpi)
     cache = {}

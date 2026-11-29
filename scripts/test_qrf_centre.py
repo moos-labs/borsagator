@@ -228,7 +228,21 @@ def test_1006f_f1_measured_start():
     check("f-1 effective_start is the later of DATA_START and the harvest start", Q.effective_start(per) == "2023-02-01")
 
 
+def test_1006g_g5_since_dec_non_session_decision():
+    sessions = Q.make_sessions("2023-05-01", "2023-07-31")
+    def dec(d):
+        return [{"published_date": d, "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    def since(d, asof):
+        return Q.build_features({}, sessions, sessions.index(asof), dec(d), [])["since_dec"]
+    check("g-5: a Friday 06-16 decision gives the Sunday 06-18 session since_dec 1", since("2023-06-16", "2023-06-18") == 1)
+    check("g-5: and Monday 06-19 gives 2", since("2023-06-16", "2023-06-19") == 2)
+    check("g-5: a Thursday 06-15 decision with a Sunday 06-18 cutoff still gives 1", since("2023-06-15", "2023-06-18") == 1)
+    check("g-5: a Sunday 06-18 decision (a session) with a Monday cutoff gives 1", since("2023-06-18", "2023-06-19") == 1)
+    check("g-5: a decision on the cutoff session itself is not yet published (None)", since("2023-06-18", "2023-06-18") is None)
+
+
 def main():
+    test_1006g_g5_since_dec_non_session_decision()
     test_1006f_f1_measured_start()
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()

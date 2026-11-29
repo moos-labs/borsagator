@@ -65,6 +65,26 @@ def session_date(stamp):
     return d.isoformat()
 
 
+def first_full_session(start):
+    """1006g g-4: ISO date of the first session whose items were ALL inside a harvest that keeps
+    stamps from calendar date `start` on, or None for an unparseable start. A session holds the
+    stamps from the previous trading day's close (14:30) to its own, so it is fully covered only
+    when that previous trading day is on or after `start`. With start 2025-03-03 (a trading day),
+    03-03 is partial (it holds 02-Mar 15:00, which the harvester dropped) and 03-04 is the first
+    full session. With a non-trading start the first trading day on or after it is partial too.
+    Design choice, mine (the review allows this bound or a harvest of the earlier stamps)."""
+    try:
+        d = dt.date.fromisoformat(str(start)[:10])
+    except ValueError:
+        return None
+    while d.weekday() not in TRADING_DAYS:
+        d += dt.timedelta(days=1)
+    d += dt.timedelta(days=1)
+    while d.weekday() not in TRADING_DAYS:
+        d += dt.timedelta(days=1)
+    return d.isoformat()
+
+
 class TickerCounts(dict):
     """{session_iso: n} for one ticker. `start` is the first date the harvest
     measured for it (the `since` stored in _state/<T>.json), or None when no
@@ -174,9 +194,11 @@ def annotate_rows(rows, counts):
             continue
         key = str(r.get("as_of"))[:10]
         start = getattr(per, "start", None)   # a plain dict has no start
-        if start is not None and key < start:
-            # 986m m-1: before the first measured date (986i): unmeasured, not
-            # zero, so the row stays unannotated (a missing key is not measured).
+        full = first_full_session(start) if start is not None else None
+        if full is not None and key < full:
+            # 986m m-1 and 1006g g-4: before the first FULLY covered session (the session of the
+            # first measured date holds stamps the harvest dropped): unmeasured, not zero, so the
+            # row stays unannotated (a missing key is not measured).
             continue
         c = per.get(key, 0)
         r["news_count"] = c

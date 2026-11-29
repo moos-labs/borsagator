@@ -145,6 +145,29 @@ def test_1006c_c5_build_keyed_by_capture_and_accepted_only():
     assert ok
 
 
+def test_1006g_g3_no_base_date_is_not_read_without_a_cutoff():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB", "/r/cell91/2025-08-15/CCC",
+            "/r/cell91/2025-08-15/DDD", "/r/cell91/2025-08-15/EEE"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": t} for t in ("AAA", "BBB", "CCC", "DDD", "EEE")], ["pre-existing gap"])
+    ens = {"AAA": {"base_date": "2025-08-15"}, "BBB": {}, "CCC": [1], "DDD": {"base_date": "garbage"}, "EEE": None}
+    M.bs.load_json = lambda path: ens[path.split("/")[-3]]
+    reads = []
+    M.R.read_ohlc = lambda cap, base: reads.append((cap, base)) or cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        _, gaps, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    check("1006g g-3: only the capture with a valid base_date is enriched", sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",)}, str(sig))
+    check("1006g g-3: R.read_ohlc is never called with an empty or invalid date", reads == [(caps[0], "2025-08-15")], str(reads))
+    check("1006g g-3: each of the four others is recorded as a gap naming the capture; the earlier gap is kept",
+          gaps[0] == "pre-existing gap" and len(gaps) == 5
+          and all(("%s: ensemble.json has no valid base_date" % c) in g for c, g in zip(caps[1:], gaps[1:])), str(gaps))
+    check("1006g g-3: those gaps are exclusions (not repairs)", M.split_gaps(gaps)[0] == [] if hasattr(M, "split_gaps") else True)
+
+
 if __name__ == "__main__":
+    test_1006g_g3_no_base_date_is_not_read_without_a_cutoff()
     test_1006c_c5_build_keyed_by_capture_and_accepted_only()
     sys.exit(main())

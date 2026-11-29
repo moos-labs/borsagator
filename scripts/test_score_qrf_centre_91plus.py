@@ -244,7 +244,60 @@ def test_1006f_f1_dense_respects_start():
           and S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] is not None)
 
 
+def test_1006g_g5_dense_since_dec_non_session_decision():
+    sessions = Q.make_sessions("2023-05-01", "2023-07-31")
+    dec = [{"published_date": "2023-06-16", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    dense = S.dense_features({}, sessions, dec, [])
+    got = {d: dense[sessions.index(d)]["since_dec"] for d in ("2023-06-18", "2023-06-19", "2023-06-20", "2023-06-15")}
+    check("g-5: the dense path counts the Sunday 06-18 session after a Friday decision (1, then 2, 3)",
+          got == {"2023-06-18": 1, "2023-06-19": 2, "2023-06-20": 3, "2023-06-15": None}, str(got))
+    ref = [Q.build_features({}, sessions, i, dec, [])["since_dec"] for i in range(len(sessions))]
+    check("g-5: the dense and per-index features agree at every session", [f["since_dec"] for f in dense] == ref)
+
+
+def _make_caps(root):
+    def cap(run, cutoff, tk):
+        dd = os.path.join(root, "2026-01-01", run, cutoff, tk)
+        os.makedirs(os.path.join(dd, "digest"))
+        for f in ("manifest.json", "realised.json"):
+            open(os.path.join(dd, f), "w").write("{}")
+        open(os.path.join(dd, "digest", "ensemble.json"), "w").write("{}")
+        return dd
+    return cap("x-cell102", "2025-01-01", "A"), cap("x-cell103", "2025-01-01", "A")
+
+
+def test_1006g_g1_upper_bound_before_dedup():
+    with tempfile.TemporaryDirectory() as root:
+        c102, c103 = _make_caps(root)
+        got = S.caps_in([root], 91, 102)
+        check("1006g g-1: the cell-102 capture survives a lexically later cell-103 rerun", got == [c102], str(got))
+        check("1006g g-1: the old selection (lower bound only, then filter) loses it",
+              [c for c in S.A.find_captures([root], 91) if S.A.cell_number(c) <= 102] == [])
+        seen = []
+        class Stop(Exception):
+            pass
+        def stop(a, b):
+            seen.append(list(a))
+            raise Stop()
+        saved = (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.R.build_rows)
+        S.RM.load_decisions = lambda p: ([], 0)
+        S.Q.load_cpi = lambda p: []
+        S.DC.load_counts = lambda p: {}
+        S.R.build_rows = stop
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    S.main(["--captures", root, "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+                except Stop:
+                    pass
+        finally:
+            (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.R.build_rows) = saved
+        check("1006g g-1: main passes the in-range capture to scoring", seen == [[c102]], str(seen))
+
+
 def main():
+    test_1006g_g1_upper_bound_before_dedup()
+    test_1006g_g5_dense_since_dec_non_session_decision()
     test_1006f_f1_dense_respects_start()
     test_dense_equals_build_features()
     test_1006c_c4_cpi_at_cutoff()

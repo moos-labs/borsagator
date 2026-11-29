@@ -206,12 +206,14 @@ def test_986m_rows_before_start_unannotated():
     n = DC.annotate_rows(rows, {"POUL.CA": per})
     check("986m m-1: a row before per.start stays unannotated",
           "news_count" not in rows[0] and "has_disclosure" not in rows[0], str(rows[0]))
-    check("986m m-1: the row on the start date annotates as before (zero within coverage)",
-          rows[1]["news_count"] == 0 and rows[1]["has_disclosure"] is False, str(rows[1]))
-    check("986m m-1: rows within coverage annotate as before",
-          rows[2]["news_count"] == 2 and rows[2]["has_disclosure"] is True
-          and rows[3]["news_count"] == 0, str(rows[2:]))
-    check("986m m-1: the annotated count excludes the unmeasured row", n == 3, n)
+    # 1006g g-4 changed this test: start 2025-03-01 is a Saturday; the first trading day on or after it
+    # (Sun 03-02) holds stamps from Thu 02-27 14:30 on, which the harvest dropped, so 03-02 is partial
+    # and 03-03 is the first fully covered session (before: 03-01 and 03-02 annotated).
+    check("986m m-1/g-4: the start date and the partial first session stay unannotated",
+          all("news_count" not in r for r in rows[1:3]), str(rows[1:3]))
+    check("986m m-1/g-4: the first fully covered session annotates (zero within coverage)",
+          rows[3]["news_count"] == 0 and rows[3]["has_disclosure"] is False, str(rows[3]))
+    check("986m m-1: the annotated count excludes the unmeasured rows", n == 1, n)
     per2 = DC.TickerCounts({"2025-03-02": 2})
     rows2 = [{"ticker": "POUL.CA", "as_of": "2020-01-01"}]
     DC.annotate_rows(rows2, {"POUL.CA": per2})
@@ -219,10 +221,35 @@ def test_986m_rows_before_start_unannotated():
           rows2[0]["news_count"] == 0, str(rows2[0]))
 
 
+def test_1006g_g4_first_partial_session():
+    check("g-4: start on a trading day: the next trading day is the first full session",
+          DC.first_full_session("2025-03-03") == "2025-03-04")
+    check("g-4: start on a Thursday: the next session is Sunday", DC.first_full_session("2025-03-06") == "2025-03-09")
+    check("g-4: start on a Friday: Sunday is partial, Monday is the first full session",
+          DC.first_full_session("2025-03-07") == "2025-03-10")
+    check("g-4: an unparseable start has no bound", DC.first_full_session("x") is None and DC.first_full_session("") is None)
+    # the dropped stamp 02-Mar-2025 15:00 belongs to the 03-03 session
+    check("g-4 premise: 02-Mar-2025 15:00 is assigned to the 03-03 session", DC.session_date("02-Mar-2025 15:00") == "2025-03-03")
+    per = DC.TickerCounts({"2025-03-03": 1, "2025-03-04": 1})
+    per.start = "2025-03-03"
+    rows = [{"ticker": "T.CA", "as_of": d} for d in ("2025-03-03", "2025-03-04", "2025-03-05")]
+    n = DC.annotate_rows(rows, {"T.CA": per})
+    check("g-4: with --since 2025-03-03 the 03-03 row is not annotated (a part of that session was never harvested)",
+          "news_count" not in rows[0], str(rows[0]))
+    check("g-4: 03-04 is annotated with its count, 03-05 gets the zero default",
+          rows[1]["news_count"] == 1 and rows[2]["news_count"] == 0 and n == 2, str(rows[1:]))
+    per2 = DC.TickerCounts({"2025-03-03": 1})
+    per2.start = "not a date"
+    r2 = [{"ticker": "T.CA", "as_of": "2025-03-03"}]
+    DC.annotate_rows(r2, {"T.CA": per2})
+    check("g-4: an unparseable stored start leaves the zero default (no crash)", r2[0].get("news_count") == 1, str(r2))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_986l_snapshot_pair, test_986m_rows_before_start_unannotated):
+               test_986l_snapshot_pair, test_986m_rows_before_start_unannotated,
+               test_1006g_g4_first_partial_session):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
