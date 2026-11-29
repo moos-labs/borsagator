@@ -239,7 +239,13 @@ def test_1006f_f1_dense_respects_start():
           dense[i]["r21"] is None and Q.build_features(cb2, dates, i, DEC, CPI)["r21"] is None)
     src.start = first
     cb3 = S.counts_by_bar(src, dates)
-    check("f-1 dense: start on the earliest window session -> r21 defined and equal to build_features",
+    check("1006h dense: start ON the earliest window session -> it is partial, r21 None in both paths",
+          S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] is None and Q.build_features(cb3, dates, i, DEC, CPI)["r21"] is None)
+    src.start = dates[i - Q.HIST - 21]
+    cb3 = S.counts_by_bar(src, dates)
+    check("1006h dense: the bar before the earliest window session is a trading day -> that session is the first full one",
+          DC.first_full_session(src.start) == first, (src.start, first))
+    check("f-1 dense: start on the bar before the earliest window session -> r21 defined and equal to build_features",
           S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] == Q.build_features(cb3, dates, i, DEC, CPI)["r21"]
           and S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] is not None)
 

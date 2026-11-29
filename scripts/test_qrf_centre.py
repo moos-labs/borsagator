@@ -218,14 +218,27 @@ def test_1006f_f1_measured_start():
     per.start = late
     check("f-1 harvest start one day after the earliest window session -> r21 None",
           Q.build_features(per, sessions, i, [], [])["r21"] is None)
+    prev = sessions[sessions.index(first) - 1]
+    per.start = prev
+    check("1006h harvest start on the trading day BEFORE the earliest window session -> that session is fully covered, r21 defined",
+          DC.first_full_session(prev) == first and Q.build_features(per, sessions, i, [], [])["r21"] is not None)
     per.start = first
-    check("f-1 harvest start equal to the earliest window session -> r21 defined",
-          Q.build_features(per, sessions, i, [], [])["r21"] is not None)
+    check("1006h harvest start equal to the earliest window session -> it is partial, r21 None (was defined under 1006f)",
+          Q.build_features(per, sessions, i, [], [])["r21"] is None)
     per.start = "2020-01-01"
     check("f-1 an earlier stored start never goes below DATA_START",
           Q.effective_start(per) == Q.DATA_START and Q.effective_start({}) == Q.DATA_START)
     per.start = "2023-02-01"
-    check("f-1 effective_start is the later of DATA_START and the harvest start", Q.effective_start(per) == "2023-02-01")
+    check("1006h effective_start is the later of DATA_START and the first fully covered session (2023-02-01 Wed -> 2023-02-02)",
+          Q.effective_start(per) == "2023-02-02" == DC.first_full_session("2023-02-01"), Q.effective_start(per))
+    per.start = "2023-02-02"   # Thursday
+    check("1006h a Thursday start gives the next trading day (Sun), skipping the weekend",
+          Q.effective_start(per) == DC.first_full_session("2023-02-02") and Q.effective_start(per) > "2023-02-02", Q.effective_start(per))
+    per.start = "2022-01-01"   # Saturday: first trading day on or after it is partial, next is full
+    check("1006h a start at DATA_START is raised to its first full session, not left at the raw date",
+          Q.effective_start(per) == DC.first_full_session("2022-01-01") and Q.effective_start(per) > Q.DATA_START, Q.effective_start(per))
+    per.start = "garbage"
+    check("1006h an unparseable start falls back to DATA_START", Q.effective_start(per) == Q.DATA_START)
 
 
 def test_1006g_g5_since_dec_non_session_decision():

@@ -205,13 +205,16 @@ def cpi_at(cpi, as_of):
 
 
 def effective_start(per):
-    """1006f f-1: first date with measured counts for this ticker: the later of
-    DATA_START and the harvest's stored --since (carried as per.start, read by
+    """1006f f-1, 1006h: first session with FULLY measured counts for this ticker: the later of
+    DATA_START and the first fully covered session of the harvest's stored --since (per.start, read by
     disclosure_counts.load_counts). A harvest narrowed with --since holds no older
     items, so earlier sessions are unmeasured, not zero. With no stored start (a
     plain dict, or no readable state) DATA_START applies."""
     s = getattr(per, "start", None)
-    return max(DATA_START, s) if s else DATA_START
+    # 1006h: the first FULLY covered session (disclosure_counts.first_full_session, the 1006g g-4
+    # rule), not the raw start: the session of the start date holds stamps the harvest dropped.
+    full = DC.first_full_session(s) if s else None
+    return max(DATA_START, full) if full else DATA_START
 
 
 def build_features(counts_by_session, sessions, i, decisions, cpi):
