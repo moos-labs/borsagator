@@ -1,6 +1,8 @@
 # Pooled horizon-bucket scale: design and pre-registration (INS-IMPROVE-196)
 
-Status: design and pre-registration only. This PR contains this document and nothing else: no code, no data read, no fit run, no scoring, no number from a run. Every number below is copied from a committed file named next to it, or marked "relayed, not read".
+Current status (1032b): implemented. The status line and section 7 below are the ORIGINAL pre-registration text, kept unchanged as history of what the design-only PR said when it was written; they no longer describe this PR. Implemented scope of this PR: the fit on cells 1-47 (benchmarks/score_pooled_scale_196.py, result in docs/pooled_scale_196_frozen_s.json) and a descriptive score of cells 48-90 (docs/pooled_scale_196_descriptive_48_90.json), with tests in scripts/test_pooled_scale_196.py. The 91+ hold-out cells are not scored here. Numbers are in the two JSON files, not in this document.
+
+Historical status (original text): design and pre-registration only. This PR contains this document and nothing else: no code, no data read, no fit run, no scoring, no number from a run. Every number below is copied from a committed file named next to it, or marked "relayed, not read".
 
 ## Source of the item
 
@@ -65,7 +67,7 @@ benchmarks/loop_bar.py, unchanged, on untouched cells (91 and above) only. Per h
 - A descriptive P-minus-v2 gain on 48-90 is a selection-affected number (the cells were seen by earlier rounds) and is not evidence for KEEP.
 - Because the pooled `s` has one parameter against v2's three, a worse in-sample interval score than v2 on cells 1-47 is possible, pooled or on any single horizon, and is reported as such (per-horizon scores, section 2).
 
-## 7. Not done and not measured here
+## 7. Not done and not measured here (historical: original text at design time, superseded by the current status at the top)
 
 - No code, no scorer, no test, no fit, no score, no performance number in this PR.
 - The fit row count, the fitted `s`, the 48-102 row and cluster counts are not stated because none was measured. The 123-row figure is relayed.
