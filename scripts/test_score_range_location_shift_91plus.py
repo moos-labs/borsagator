@@ -220,7 +220,26 @@ def test_1005e_5_capture_keyed_mom_and_sig():
     check("1005e e-5: a row whose capture has no sigma entry is not scored with another capture's", ("BBB", "2025-08-22", "day") not in info2)
 
 
+def test_1005p_3_no_base_capture_listed_once():
+    cap = "/r/cell91/2025-08-15/AAA"
+    k = (91, "2025-08-15", "AAA")
+    rej = "%s: ensemble.json is not an object or has no valid base_date, capture rejected" % cap
+    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
+    kept, gaps = M.drop_no_base(rows, ["old gap", rej], [(k, cap)])
+    check("1005p p-3: a capture already rejected for its base_date keeps its single original record",
+          [r["ticker"] for r in kept] == ["BBB"] and gaps == ["old gap", rej], str(gaps))
+    other = "%s: no usable pre-cutoff OHLC history" % cap
+    kept, gaps = M.drop_no_base(rows, [other], [(k, cap)])
+    check("1005p p-3: a capture with no base_date line yet gets exactly one", len(gaps) == 2 and gaps[0] == other
+          and "no base_date" in gaps[1], str(gaps))
+    kept, gaps = M.drop_no_base(rows, ["/r/cell91/2025-08-15/AAAB: no valid base_date"], [(k, cap)])
+    check("1005p p-3: a different capture's base_date line does not suppress this one's record", len(gaps) == 2, str(gaps))
+    ex = M.S.gap_report(gaps, [])[1]
+    check("1005p p-3: the exclusion count through the shared reporter is not overstated", len(ex) == 2, str(ex))
+
+
 if __name__ == "__main__":
+    test_1005p_3_no_base_capture_listed_once()
     test_1005e_5_capture_keyed_mom_and_sig()
     test_1005k_4_no_base_date_never_reads_uncut_bars()
     test_1005b_10_none_rangeskill_difference()

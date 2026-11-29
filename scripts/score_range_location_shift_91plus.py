@@ -91,8 +91,16 @@ def drop_no_base(rows, gaps, no_base):
     listed once in the gap lines (counted as an exclusion by S.gap_report)."""
     gone = {k for k, _c in no_base}
     kept = [r for r in rows if AS.row_key(r) not in gone]
-    return kept, list(gaps) + ["%s: ensemble has no base_date, capture excluded (an uncut location "
-                               "mean would use bars after the as-of date)" % c for _k, c in no_base]
+    # 1005p p-3: a capture an earlier stage already rejected for its base_date (AS.build or
+    # R.build_rows left a line naming it) keeps that single record; no second message is added.
+    gaps = list(gaps)
+    out = list(gaps)
+    for _k, c in no_base:
+        if any(str(g).startswith(str(c) + ":") and "base_date" in str(g) for g in gaps):
+            continue
+        out.append("%s: ensemble has no base_date, capture excluded (an uncut location "
+                   "mean would use bars after the as-of date)" % c)
+    return kept, out
 
 
 def same_rows(p, q):

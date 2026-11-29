@@ -82,6 +82,12 @@ class _Text(html.parser.HTMLParser):
                 if k == "href" and v and v not in self.links:
                     self.links.append(v)
 
+    def handle_endtag(self, tag):
+        # 1005p p-1: a closing block tag is a text boundary ("<div>Net profit</div>EGP 100");
+        # inline tags (b, i, span, a ...) stay joined.
+        if tag in ("p", "div", "tr", "li"):
+            self.parts.append("\n")
+
     def handle_data(self, data):
         self.parts.append(data)
 
@@ -348,6 +354,10 @@ def count_row(out_dir, sym):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "not stored (no CASE id or run failed)"}
     st = json.load(open(sp, encoding="utf-8"))
+    if not os.path.isfile(os.path.join(out_dir, sym + ".jsonl")):
+        # 1005p p-2: a state without its archive is missing data, never a zero count
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym), "cid": st.get("cid"),
+                "stop_reason": "archive missing (state present; not counted)"}
     rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
@@ -415,7 +425,8 @@ def main(argv=None):
                 _st = json.load(open(sp))
                 # 981 F2: a state that stopped at max_pages is incomplete
                 # history and never counts as done.
-                if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
+                if (_st.get("since") == a.since and _st.get("stopped") != "max_pages"
+                        and os.path.isfile(os.path.join(a.out, sym + ".jsonl"))):   # 1005p p-2
                     print("  %s: skipped (state exists for this --since)" % sym)
                     continue
             except ValueError:

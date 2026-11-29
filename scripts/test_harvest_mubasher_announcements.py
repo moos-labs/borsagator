@@ -522,7 +522,46 @@ def test_1005g_types_and_search_structure():
           H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
 
 
+def test_1005p_findings():
+    import contextlib, io
+    # p-1: closing block tags are text boundaries; inline tags stay joined
+    t, _ = H.html_to_text("<div>Net profit</div>EGP 100")
+    check("1005p p-1: a closing div separates 'Net profit' and 'EGP 100'", t == "Net profit\nEGP 100", repr(t))
+    t, _ = H.html_to_text("<p>one</p>two<ul><li>x</li>y</ul><table><tr><td>a</td></tr>b</table>")
+    check("1005p p-1: closing p, li and tr separate the text", t.split("\n") == ["one", "two", "x", "y", "a", "b"], repr(t))
+    t, _ = H.html_to_text("pro<b>fit</b> and <span>a</span><i>b</i>")
+    check("1005p p-1: inline tags stay joined", t == "profit and ab", repr(t))
+    # p-2: a completed state without its archive is refetched, never read as zero counts
+    d = tempfile.mkdtemp()
+    args = ["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"]
+    o_get = H.http_get
+    try:
+        calls = []
+        H.http_get = fake([[item(1, "10-Jun-2023 09:00")]], calls=calls)
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(args)
+        first = len(calls)
+        calls[:] = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(args)
+        both = len(calls)
+        os.remove(os.path.join(d, "POUL.jsonl"))
+        r = H.count_row(d, "POUL")
+        calls[:] = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(args)
+        refetched = len(calls)
+        exists_again = os.path.isfile(os.path.join(d, "POUL.jsonl"))
+    finally:
+        H.http_get = o_get
+    check("1005p p-2: state and archive both present -> skipped (no HTTP calls)", first > 0 and both == 0, str((first, both)))
+    check("1005p p-2: the table row for a state without its archive carries a reason and no counts",
+          r.get("rows_since_2022") is None and "archive missing" in r["stop_reason"], str(r))
+    check("1005p p-2: archive missing -> the ticker is refetched and the archive is back", refetched > 0 and exists_again, str((refetched, exists_again)))
+
+
 def main():
+    test_1005p_findings()
     test_1005g_types_and_search_structure()
     test_1005e()
     test_1005f_f1()
