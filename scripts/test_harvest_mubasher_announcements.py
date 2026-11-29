@@ -2967,7 +2967,7 @@ def test_981aa_findings():
     # aa-4: the console copy of the report survives a strict-ASCII stdout; the file keeps UTF-8
     d = tempfile.mkdtemp(); _MADE.append(d)
     tbl = os.path.join(d, "t.tsv")
-    with um_patch(H, "count_row", lambda out, sym, failed=None, since=None: {"ticker": sym, "stop_reason": "caf\u00e9"}):
+    with um_patch(H, "count_row", lambda out, sym, failed=None, since=None, base=None: {"ticker": sym, "stop_reason": "caf\u00e9"}):
         raw = io.BytesIO()
         ascii_out = io.TextIOWrapper(raw, encoding="ascii", errors="strict", write_through=True)
         with contextlib.redirect_stdout(ascii_out):
@@ -3539,6 +3539,37 @@ def test_981ae_ae4_earliest_legacy_cutoff():
           srcd.get("archive_since") == "2022-01-01", str(srcd))
 
 
+def test_981ae_ae5_report_base():
+    import contextlib, io
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"3": H.to_row(item(3, "03-Jan-2023 09:00"))}, meta, since, H.BASE)
+    r_ok = H.count_row(d, "POUL", None, "2022-01-01", H.BASE)
+    check("981ae ae-5: a matching base still produces counts", "cid" in r_ok, str(r_ok))
+    r_bad = H.count_row(d, "POUL", None, "2022-01-01", "https://other.example/api")
+    check("981ae ae-5: another requested base gives a reason-only row", "cid" not in r_bad and "source differs" in r_bad.get("stop_reason", ""), str(r_bad))
+    check("981ae ae-5: no requested base keeps the old behaviour", "cid" in H.count_row(d, "POUL", None, "2022-01-01"))
+    unpub = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["POUL"], os.path.join(d, "rep.tsv"), None, "2022-01-01", unpub, "https://other.example/api")
+    check("981ae ae-5: write_table marks the ticker unpublished (incomplete)", "POUL" in unpub, str(unpub))
+    unpub2 = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["POUL"], os.path.join(d, "rep2.tsv"), None, "2022-01-01", unpub2, H.BASE)
+    check("981ae ae-5: a matching base is not unpublished", unpub2 == {}, str(unpub2))
+    o_sd = H._skip_decision
+    H._skip_decision = lambda a_, sym, sp: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01",
+                         "--base", "https://other.example/api", "--table", os.path.join(d, "rep3.tsv")])
+    finally:
+        H._skip_decision = o_sd
+    check("981ae ae-5: main passes the requested base to the report read (ticker incomplete, rc 3)", rc == 3, str(rc))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3550,6 +3581,7 @@ def main():
         _guard(test_981ae_ae3_recursion_markers)
         _guard(test_981ae_ae3_skip_paths)
         _guard(test_981ae_ae4_earliest_legacy_cutoff)
+        _guard(test_981ae_ae5_report_base)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)

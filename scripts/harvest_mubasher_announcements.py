@@ -926,7 +926,7 @@ TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
               "stop_reason"]
 
 
-def count_row(out_dir, sym, failed=None, since=None):
+def count_row(out_dir, sym, failed=None, since=None, base=None):
     """One count-table row from the stored state and JSONL, or a row with
     only the reason when the ticker was not stored (never a zero).
     981h H11: a ticker in `failed` (sym -> reason, this run) gets a
@@ -944,10 +944,10 @@ def count_row(out_dir, sym, failed=None, since=None):
                 "stop_reason": "not stored (no CASE id or run failed)"}
     # 981j I5: the shared read lock tolerates a read-only _state.
     with read_lock(out_dir, sym):
-        return _count_row_read(out_dir, sym, since)
+        return _count_row_read(out_dir, sym, since, base)
 
 
-def _count_row_read(out_dir, sym, since=None):
+def _count_row_read(out_dir, sym, since=None, base=None):
     sp = os.path.join(out_dir, "_state", sym + ".json")
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
@@ -972,6 +972,12 @@ def _count_row_read(out_dir, sym, since=None):
                                % (st.get("since") if (isinstance(st.get("since"), str)
                                                       and _utf8_ok(st.get("since")))
                                   else ascii(st.get("since")), since)}
+    if base is not None and _stored_base(st) != base:
+        # 981ae ae-5: the requested source differs from the one the stored publication was built
+        # from (or the record names none): its counts are not this run's. A reason-only row, no
+        # "cid", so write_table's unpublished check marks the ticker incomplete.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "stored source differs from this run's source (not counted)"}
     if st.get("stopped") not in DONE_STOPS:
         # 981ab ab-4: a marker that did not finish (max_pages, or no stop reason) is not a completed
         # run: no counts, a reason-only row so write_table marks the ticker incomplete.
@@ -1078,14 +1084,14 @@ def table_path_conflict(out_dir, syms, table):
     return None
 
 
-def write_table(out_dir, syms, path, failed=None, since=None, unpublished=None):
+def write_table(out_dir, syms, path, failed=None, since=None, unpublished=None, base=None):
     """Writes the report and returns the tickers whose row was reason-only because the stored
     archive is for another cutoff (981x x-5: that status comes from the same read that built
     the row, so a ticker this run stored and another run replaced is caught as well)."""
     lines = ["\t".join(TABLE_COLS)]
     mismatched = []
     for sym in syms:
-        r = count_row(out_dir, sym, failed, since)
+        r = count_row(out_dir, sym, failed, since, base)
         if r.get("_since_mismatch"):
             mismatched.append(sym)
         elif ("cid" not in r and unpublished is not None
@@ -1432,7 +1438,7 @@ def main(argv=None):
     _say("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         _unpub = {}
-        for sym in write_table(a.out, syms, a.table, failed, a.since, _unpub):
+        for sym in write_table(a.out, syms, a.table, failed, a.since, _unpub, a.base):
             if sym not in incomplete:
                 _say("  %s: the stored archive is for another cutoff than --since %s when "
                       "the report was built (republished by another run)" % (sym, a.since))
