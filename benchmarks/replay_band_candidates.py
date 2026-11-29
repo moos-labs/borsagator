@@ -281,7 +281,18 @@ def build_rows(capture_dirs, ref_dirs=None, excluded=None):
                     os.path.basename(cap).upper())):
                 gaps.append("%s: realised window rebuilt to 21 sessions "
                             "from price.csv" % cap)
-            scored, _g = bs.score_capture(staged)
+            scored, cap_gaps = bs.score_capture(staged)
+            if not scored and excluded is not None:
+                # 994h: score_capture returns ([], gaps) when it refuses a capture (for example a
+                # realised/ensemble ticker mismatch); the gaps were dropped. Record each as an
+                # exclusion with its reason (horizon "all": the whole capture). Design choice mine:
+                # only when nothing was scored, and only into the optional out-list.
+                for g_ in (cap_gaps or ["score_capture returned no rows and no reason"]):
+                    excluded.append({"cell": A.cell_number(cap),
+                                     "ticker": os.path.basename(cap).upper(),
+                                     "as_of": os.path.basename(os.path.dirname(cap)),
+                                     "horizon": "all",
+                                     "reason": "capture not scored: %s" % g_})
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue

@@ -339,7 +339,7 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         # 994e: matured dividend-gap day rows are registered exclusions: identity kept, same shape
         # and reason as the ledger path (other horizons are not this challenger's scope)
         pre_excl = [{"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
-                    for e in cap_excl if e["horizon"] == HORIZON]
+                    for e in cap_excl if e["horizon"] in (HORIZON, "all")]
         other0 = 0
     pairs, excluded, other = score_rows(rows)
     excluded = pre_excl + excluded

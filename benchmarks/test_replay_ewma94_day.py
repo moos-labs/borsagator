@@ -430,9 +430,52 @@ def test_994e_capture_dividend_gap_records():
     check("994e: the ledger path uses the same reason string", bool(lp))
 
 
+def test_994h_capture_gaps_recorded():
+    import unittest.mock as um
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+    os.makedirs(os.path.join(cap, "digest"))
+    gap = "x/T91: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped"
+    row_ = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+            "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+    def build(score):
+        with um.patch.object(R, "price_reference", lambda refs: {}), \
+                um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                um.patch.object(R.bs, "score_capture", score), \
+                um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                um.patch.object(R, "sigmas", lambda o: {"s60": 0.02}), \
+                um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+            ex = []
+            rows, g = R.build_rows([cap], [cap], ex)
+            rows2, g2 = R.build_rows([cap], [cap])
+            return rows, ex, g, rows2, g2
+    rows, ex, g, rows2, g2 = build(lambda staged: ([], [gap]))
+    check("994h: a refused capture (no rows, one gap) is recorded as an exclusion with the gap reason, identity and cell",
+          rows == [] and len(ex) == 1 and ex[0]["reason"] == "capture not scored: " + gap and ex[0]["ticker"] == "T91"
+          and ex[0]["as_of"] == "2026-02-02" and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all", str(ex))
+    check("994h: without the out-list nothing changes (rows and gaps as before)", rows2 == [] and g2 == g, str((rows2, g2)))
+    rows3, ex3, _g3, _r, _g = build(lambda staged: ([], ["a", "b"]))
+    check("994h: every gap is listed", [e["reason"] for e in ex3] == ["capture not scored: a", "capture not scored: b"], str(ex3))
+    rows4, ex4, _g4, _r, _g = build(lambda staged: ([row_], ["partial gap"]))
+    check("994h: a capture that scored rows records no exclusion for its other gaps (unchanged)", len(rows4) == 1 and ex4 == [], str(ex4))
+    rows5, ex5, _g5, _r, _g = build(lambda staged: ([], []))
+    check("994h: no rows and no gap is still recorded, with a stated reason", len(ex5) == 1 and "no rows and no reason" in ex5[0]["reason"], str(ex5))
+    # E.run carries it into the excluded list
+    def fake_build(caps, refs=None, excluded=None):
+        excluded.extend(ex)
+        return [], []
+    with um.patch.object(R, "build_rows", fake_build):
+        c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
+    check("994h: run() lists the whole-capture exclusion", [(e["ticker"], e["as_of"]) for e in excluded] == [("T91", "2026-02-02")]
+          and excluded[0]["reason"].startswith("capture not scored"), str(excluded))
+
+
 def main():
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
+    test_994h_capture_gaps_recorded()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
