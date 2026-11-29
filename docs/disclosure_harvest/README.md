@@ -128,8 +128,10 @@ not re-run.)
 Count table, one row per ticker: `ticker, lookup_symbol, cid, api_total,
 rows_since_2022, n_2022, n_2023, pages_read, order_ok, undated, stop_reason`; a ticker
 with no CASE id is listed with its reason, never as zero. A per-session
-count table (the 169 disclosure-counts input) is derived afterwards by
-`disclosure_counts.py` from these files.
+count table (the 169 disclosure-counts input) is derived afterwards from these files by
+`scripts/session_count_table.py`, which writes `full/session_summary.tsv` and `full/session_counts.tsv`
+(see section 6 to regenerate them; `disclosure_counts.py` only reads the archives, and
+`load_counts()` is a compatibility check there, not the report writer).
 
 Timing (history, old stop rule; not re-run): measured on POUL, the full 9-page pull plus the search call took
 7.1 s (about 0.8 s per call including the 0.5 s pause). The stopped pull

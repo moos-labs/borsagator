@@ -42,6 +42,7 @@ import contextlib
 import http.client
 import json
 import math
+import ntpath
 import os
 import sys
 import tempfile
@@ -458,14 +459,18 @@ def _valid_id(v):
                                         or (isinstance(v, str) and v.strip() != ""))
 
 
-def load_existing(path, rejected=None):
+def load_existing(path, rejected=None, require=False):
     """Archive rows by id. 981h H6: a row is kept only with a valid id (int
     or non-empty string, stored as a string) and a date that is absent or a
     string; an absent date is an undated row, kept. Every other line is
     skipped and its reason appended to `rejected` when a list is given.
+    981ak ak-3: with require=True the archive MUST be opened: a missing file raises
+    FileNotFoundError (the count path then reports it as missing), so an empty result always means
+    "opened, no usable rows". The default keeps the optional-file behaviour of the merge path
+    (a missing file is an empty archive).
 """
     out = {}
-    if os.path.exists(path):
+    if require or os.path.exists(path):
         with open(path, "rb") as f:
             for n, raw in enumerate(f, 1):
                 try:
@@ -1201,15 +1206,15 @@ def _count_row_read(out_dir, sym, since=None, base=None):
                 "stop_reason": "archive missing (state present)"}
     try:
         _rej = []
-        _loaded = load_existing(ap_, _rej)
+        _loaded = load_existing(ap_, _rej, require=True)   # 981ak ak-3: the archive must be opened
         rows = _loaded.values()
     except FileNotFoundError:
         rows = None
-    if rows is None or (not rows and not os.path.exists(ap_)):
-        # 981ag ag-3: the archive was moved aside after the isfile() check (load_existing returns an
-        # empty dict for a missing file): missing data is reported as missing (a reason-only row, so
-        # the ticker is incomplete), never as zero counts. An archive that exists and is zero bytes
-        # still reports zero.
+    if rows is None:
+        # 981ag ag-3 / 981ak ak-3: the archive was moved aside after the isfile() check: missing data is
+        # reported as missing (a reason-only row, so the ticker is incomplete), never as zero counts. The
+        # open itself is the evidence (a file moved away and restored before a later exists() recheck no
+        # longer reads as opened-empty); an archive that opens and is zero bytes still reports zero.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (disappeared before the read)"}
     # 981aj aj-2: a completed marker records the published row count. When the rows decoded from the
@@ -1217,7 +1222,16 @@ def _count_row_read(out_dir, sym, since=None, base=None):
     # a reason-only row, never zero or short counts under the original CID and stop reason. An
     # archive read as empty that the marker also records as empty keeps its zero counts.
     _mrows = st.get("rows")
-    if isinstance(_mrows, int) and not isinstance(_mrows, bool) and _mrows != len(_loaded):
+    _mrows_int = isinstance(_mrows, int) and not isinstance(_mrows, bool)
+    if not _mrows_int and _rej:
+        # 981ak ak-4: a legacy or hand-restored marker with no integer row count cannot substantiate an
+        # archive that had a rejected line (the only line may be the malformed one, leaving no decoded
+        # rows): a reason-only row, never numeric zeros under the marker's cid. A clean archive with no
+        # rejected lines keeps its numeric counts.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "archive has rejected lines and the marker records no row count "
+                               "(rejected lines=%d; not counted)" % len(_rej)}
+    if _mrows_int and _mrows != len(_loaded):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive does not match the marker (marker rows=%d, decoded rows=%d,"
                                " rejected lines=%d; not counted)" % (_mrows, len(_loaded), len(_rej))}
@@ -1456,9 +1470,12 @@ def main(argv=None):
     syms = list(dict.fromkeys(syms))
     # 981h H9: a ticker becomes a file name under --out, so path separators
     # and NUL are refused through the parser error path.
-    bad = [x for x in syms if "/" in x or "\\" in x or "\x00" in x or not x]
+    # 981ak ak-5 (CWE-22): a drive-qualified name ("C:X") makes Windows os.path.join discard the --out
+    # prefix, so the per-ticker lock would be created outside --out. ntpath.splitdrive is used on every
+    # platform so the refusal is the same everywhere; a single-component name such as FAITA is unaffected.
+    bad = [x for x in syms if "/" in x or "\\" in x or "\x00" in x or not x or ntpath.splitdrive(x)[0]]
     if bad:
-        ap.error("invalid ticker(s) (empty, path separator or NUL): %s"
+        ap.error("invalid ticker(s) (empty, path separator, drive-qualified or NUL): %s"
                  % ", ".join(repr(x) for x in bad))
     # 981x x-3: after normalisation a ticker must be encodable as UTF-8 (an escaped lone
     # surrogate passes the checks above and raises UnicodeEncodeError in urlencode, ending the run).

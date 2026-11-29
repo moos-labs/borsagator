@@ -94,6 +94,39 @@ def test_981s_same_destination():
         check("981s s-7: distinct destinations still work", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
 
 
+def test_981ak_case_only_alias():
+    """981ak ak-6: nonexistent outputs that differ only by case are one destination on Windows.
+    normcase is a no-op on POSIX, so the Windows fold is injected (ntpath.normcase)."""
+    import ntpath
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        a, b = os.path.join(d, "report.tsv"), os.path.join(d, "REPORT.TSV")
+        o_nc = os.path.normcase
+        os.path.normcase = ntpath.normcase
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    S.main([d, "--summary", a, "--sessions", b])
+                    code = None
+                except SystemExit as e:
+                    code = e.code
+        finally:
+            os.path.normcase = o_nc
+        check("981ak ak-6: nonexistent case-only alias outputs are rejected (exit 2) and nothing is written",
+              code == 2 and not os.path.exists(a) and not os.path.exists(b), str((code, os.listdir(d))))
+        c, e_ = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        os.path.normcase = ntpath.normcase
+        try:
+            code2 = S.main([d, "--summary", c, "--sessions", e_])
+        finally:
+            os.path.normcase = o_nc
+        check("981ak ak-6: distinct names still work under the Windows fold", code2 in (0, None) and os.path.exists(c) and os.path.exists(e_), str(code2))
+
+
 def test_981v_report_destination_is_not_an_archive():
     import subprocess
     sc = os.path.join(HERE, "session_count_table.py")
@@ -309,6 +342,7 @@ def main():
     test_summarise()
     test_981r_out_of_range_session()
     test_981s_same_destination()
+    test_981ak_case_only_alias()
     test_981v_report_destination_is_not_an_archive()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

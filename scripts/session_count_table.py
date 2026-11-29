@@ -146,7 +146,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     # 981s s-7: the same destination for both outputs would let the second
     # write silently replace the first and still report success.
-    if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
+    # 981ak ak-6: normcase folds the case on Windows (a no-op on POSIX), so nonexistent outputs that
+    # differ only by case ("report.tsv" and "REPORT.TSV") are the same destination there; realpath
+    # keeps the spelling of missing components, so it alone would let both through.
+    if os.path.normcase(os.path.realpath(a.summary)) == os.path.normcase(os.path.realpath(a.sessions)):
         ap.error("--summary and --sessions name the same file: %s" % a.summary)
     # 981y y-6: two existing outputs that are hard links (or other aliases) of one file have
     # different canonical paths; samefile compares (device, inode). The realpath check above

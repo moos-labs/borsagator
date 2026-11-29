@@ -1602,8 +1602,8 @@ def test_981l_fixes():
     good = H.count_row(d, "POUL")
     check("981l F8: control: an undisturbed read returns real counts", good.get("rows_since_2022") == 1, str(good))
     o_load = H.load_existing
-    def disturbing(path, rejected=None):
-        r = o_load(path, rejected)
+    def disturbing(path, rejected=None, require=False):
+        r = o_load(path, rejected, require)
         sp = os.path.join(d, "_state", "POUL.json")
         st = json.load(open(sp))
         st["finished_at"] = "2099-01-01T00:00:00+00:00"       # a second publication lands mid-read
@@ -4273,6 +4273,114 @@ def _marker_published_empty(d, sym):
     json.dump(st, open(sp, "w"))
 
 
+def test_981ak_findings():
+    """981ak ak-3 (the archive must be opened), ak-4 (rejected line, marker without a row count),
+    ak-5 (drive-qualified tickers). Fixed synthetic archives."""
+    import contextlib
+    import io
+    import unittest.mock as um
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True,
+            "undated": 0, "stopped": "isLast"}
+
+    def build(n):
+        d = tempfile.mkdtemp()
+        _MADE.append(d)
+        H.store(d, "POUL", {str(i): H.to_row(item(i, "15-Jun-2022 09:00")) for i in range(1, n + 1)},
+                meta, dt.datetime(2022, 1, 1))
+        return d
+
+    def drop_rows_key(d):
+        sp = os.path.join(d, "_state", "POUL.json")
+        st = json.load(open(sp))
+        st.pop("rows", None)
+        json.dump(st, open(sp, "w"))
+    # ak-3: an empty archive on disk whose exists() read False at load time (moved away, restored
+    # before the later recheck) is still OPENED by the count path; the open is the evidence
+    d = build(1)
+    arch = os.path.join(d, "POUL.jsonl")
+    open(arch, "w").close()
+    _marker_published_empty(d, "POUL")
+    opened = []
+    real_exists = os.path.exists
+    def spy_open(path, *a, **k):
+        if str(path) == arch:
+            opened.append(1)
+        return open(path, *a, **k)
+    H.open = spy_open
+    try:
+        with um.patch.object(os.path, "exists", lambda p_: False if p_ == arch else real_exists(p_)):
+            r = H.count_row(d, "POUL")
+    finally:
+        del H.open
+    check("981ak ak-3: the count path opens the archive even when an exists() check reads False",
+          opened == [1], str(opened))
+    check("981ak ak-3: a successfully opened zero-byte archive still reports zero", r.get("rows_since_2022") == 0 and r.get("cid") == 62, str(r))
+    check("981ak ak-3: the merge path keeps the optional-file behaviour (a missing archive loads empty)",
+          H.load_existing(os.path.join(d, "none.jsonl")) == {})
+    try:
+        H.load_existing(os.path.join(d, "none.jsonl"), None, require=True)
+        raised = False
+    except FileNotFoundError:
+        raised = True
+    check("981ak ak-3: require=True raises on a missing archive", raised)
+    # ak-4: marker with no integer row count + a rejected line (the only line) -> reason-only
+    d = build(1)
+    drop_rows_key(d)
+    open(os.path.join(d, "POUL.jsonl"), "w", encoding="utf-8").write("{not json\n")
+    r = H.count_row(d, "POUL")
+    check("981ak ak-4: no marker row count and a rejected line -> a reason-only row, no zeros, no cid",
+          "cid" not in r and "rows_since_2022" not in r and "marker records no row count" in r.get("stop_reason", "")
+          and "rejected lines=1" in r["stop_reason"], str(r))
+    d = build(1)
+    drop_rows_key(d)
+    r = H.count_row(d, "POUL")
+    check("981ak ak-4: no marker row count and a clean one-row archive keeps its counts", r.get("rows_since_2022") == 1 and r.get("cid") == 62, str(r))
+    d = build(1)
+    drop_rows_key(d)
+    open(os.path.join(d, "POUL.jsonl"), "w").close()
+    r = H.count_row(d, "POUL")
+    check("981ak ak-4: no marker row count and a clean empty archive keeps numeric zeros", r.get("rows_since_2022") == 0 and r.get("cid") == 62, str(r))
+    d = build(1)
+    sp = os.path.join(d, "_state", "POUL.json")
+    st = json.load(open(sp))
+    st["rows"] = True  # a bool is not a row count even though True == 1
+    json.dump(st, open(sp, "w"))
+    open(os.path.join(d, "POUL.jsonl"), "a", encoding="utf-8").write("{not json\n")
+    r = H.count_row(d, "POUL")
+    check("981ak ak-4: a boolean marker rows value is not a row count (reason-only row)",
+          "cid" not in r and "marker records no row count" in r.get("stop_reason", ""), str(r))
+    d = build(1)
+    r = H.count_row(d, "POUL")
+    check("981ak ak-4: an integer marker row count that matches is unaffected", r.get("rows_since_2022") == 1, str(r))
+    # ak-5: drive-qualified tickers are refused before anything is created; FAITA stays valid
+    for bad in ("C:FAITA", "D:X", "c:abc"):
+        out = tempfile.mkdtemp()
+        _MADE.append(out)
+        o_ht = H.harvest_ticker
+        called = []
+        H.harvest_ticker = lambda sym, *a_, **k_: called.append(sym) or ([], {"cid": None})
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                try:
+                    H.main(["--tickers", bad, "--out", out, "--pause", "0"])
+                    code = None
+                except SystemExit as e:
+                    code = e.code
+        finally:
+            H.harvest_ticker = o_ht
+        check("981ak ak-5: %r is refused (exit 2), nothing fetched, no lock or state created" % bad,
+              code == 2 and called == [] and os.listdir(out) == [] and "drive-qualified" in err.getvalue(), str((code, called, os.listdir(out))))
+    out = tempfile.mkdtemp()
+    _MADE.append(out)
+    H.harvest_ticker = lambda sym, *a_, **k_: called.append(sym) or ([], {"cid": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "FAITA,FAIT", "--out", out, "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("981ak ak-5: FAITA and FAIT stay valid", called[-2:] == ["FAITA", "FAIT"], str(called))
+
+
 def test_981aj_findings():
     """981aj aj-2: a completed marker's recorded row count must be substantiated by the decoded archive."""
     meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True,
@@ -4367,6 +4475,7 @@ def main():
         _guard(test_981ab_findings)
         _guard(test_981af_findings)
         _guard(test_981aj_findings)
+        _guard(test_981ak_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
