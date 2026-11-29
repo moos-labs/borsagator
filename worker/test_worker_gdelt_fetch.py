@@ -584,11 +584,26 @@ def _tok(cmd, flag):
 _REMOTE = {}
 # 959aq-7/8: isolate every Git process of this suite (the test's own and worker.publish's):
 # no signing, no inherited repository-selection or index variables, no user/system config.
-for _k in [k for k in os.environ if k.startswith("GIT_") and k not in ("GIT_TERMINAL_PROMPT",)]:
-    del os.environ[_k]
-os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
-                   "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgSign",
-                   "GIT_CONFIG_VALUE_0": "false"})
+import contextlib as _ctxlib
+
+
+@_ctxlib.contextmanager
+def _isolated_git_env():
+    """959at at-6: the Git isolation is applied for the duration of THIS suite's execution
+    only and the inherited environment is restored afterwards, so importing the module (or a
+    later test in the same process that sets its own GIT_CONFIG_GLOBAL) is unaffected."""
+    saved = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    for _k in [k for k in os.environ if k.startswith("GIT_") and k not in ("GIT_TERMINAL_PROMPT",)]:
+        del os.environ[_k]
+    os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                       "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgSign",
+                       "GIT_CONFIG_VALUE_0": "false"})
+    try:
+        yield
+    finally:
+        for _k in [k for k in os.environ if k.startswith("GIT_")]:
+            del os.environ[_k]
+        os.environ.update(saved)
 
 
 # 959aq-13: most tests here stub worker.sh with canned answers for unrelated git commands, so the
@@ -607,8 +622,9 @@ def _disposable_checkout(d):
     assert r.returncode == 0, r.stderr
 
 
-_disposable_checkout(worker.BUS)
-_disposable_checkout(worker.BUS_PUB)
+with _isolated_git_env():
+    _disposable_checkout(worker.BUS)
+    _disposable_checkout(worker.BUS_PUB)
 
 
 def _git(*a, cwd=None):
@@ -945,15 +961,24 @@ def test_restore_ignores_unpublished_local_residue():
     check("restore ignores unpublished local residue (newer, local only)", seen["state_text"] == "PUBLISHED\n")
     # a locally committed but never pushed run is residue too
     arch = worker.ROOT / "archive-push"
-    d = _make_archive_run("2026-11-28", "100000", "x", jid, "COMMITTED-NOT-PUSHED\n", published=False)
-    _git("add", "-A", str(d), cwd=arch); _git("commit", "-m", "local only", cwd=arch)
-    res, seen = _run_capture(job, worker.OUT / "t959-resid2", lambda c: _Res())
-    check("restore ignores a local commit that was never pushed", seen["state_text"] == "PUBLISHED\n")
-    # 959al-3: drop the unpublished commit so it cannot ride along with the next
+    # 959at at-7: the shared checkout's tip is saved BEFORE the local commit and restored in a
+    # finally, after the restore attempt has had the chance to observe the unpublished commit,
+    # so a failing assertion cannot leave "local only" to be pushed by a later test's
+    # _make_archive_run() (HEAD:archive).
+    saved_tip = _git("rev-parse", "HEAD", cwd=arch).strip()
+    try:
+        d = _make_archive_run("2026-11-28", "100000", "x", jid, "COMMITTED-NOT-PUSHED\n", published=False)
+        _git("add", "-A", str(d), cwd=arch); _git("commit", "-m", "local only", cwd=arch)
+        res, seen = _run_capture(job, worker.OUT / "t959-resid2", lambda c: _Res())
+        restore_ok = seen["state_text"] == "PUBLISHED\n"
+    finally:
+        _git("reset", "--hard", saved_tip, cwd=arch)
+    check("restore ignores a local commit that was never pushed", restore_ok)
+    # 959al-3: the unpublished commit is dropped so it cannot ride along with the next
     # _make_archive_run() push of HEAD:archive (the checkout is shared across tests).
-    _git("reset", "--hard", "HEAD~1", cwd=arch)
     check("959al-3: the unpublished local commit is gone from the shared archive checkout",
-          _git("log", "-1", "--format=%s", cwd=arch).strip() != "local only")
+          _git("log", "-1", "--format=%s", cwd=arch).strip() != "local only"
+          and _git("rev-parse", "HEAD", cwd=arch).strip() == saved_tip)
     # a job whose only run is residue starts fresh
     _make_archive_run("2026-11-28", "110000", "x", "resid-only", "R\n", published=False)
     res, seen = _run_capture({"id": "resid-only", "job": job["job"]}, worker.OUT / "t959-resid3", lambda c: _Res())
@@ -1146,19 +1171,27 @@ def test_959ar_ap13_replacement_injected_at_first_push_boundary():
     o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
     worker.BUS, worker.CLAIM_REFRESH_SECONDS = bus, 3600
     worker._execute = lambda job: "incomplete"
-    state = {"inject": None, "done": False}
+    state = {"inject": None, "done": False, "attempted": False}
     def boundary_push(msg):
-        if state["inject"] and not state["done"]:
-            state["done"] = True
+        if state["inject"] and not state["attempted"]:
+            state["attempted"] = True
             _git("pull", "--no-rebase", "--no-edit", str(bare), "queue", cwd=seed)
             (seed / "queue" / "claims" / (state["inject"] + ".json")).write_text(json.dumps({"worker": me, "attempt": "A2"}))
             _git("add", "-A", cwd=seed); _git("commit", "-m", "replacement", cwd=seed)
             _git("push", str(bare), "queue:queue", cwd=seed)
+            state["done"] = True   # 959at at-8: recorded only after the replacement push completed
         return o_push(msg)
     worker.push_bus = boundary_push
     try:
         state["inject"] = "repl-1"
         worker.execute({"id": "repl-1", "job": "gdelt-fetch"})
+        # 959at at-8: immediately after the repl-1 execution read the claim on the remote: the
+        # surviving record must be attempt A2 (a path-exists check alone would also pass if the
+        # replacement setup raised and the old A1 claim were still there).
+        try:
+            repl_claim = json.loads(_git("show", "queue:queue/claims/repl-1.json", cwd=bare))
+        except Exception as _e:
+            repl_claim = {"error": repr(_e)}
         state["inject"] = None
         worker.execute({"id": "own-1", "job": "gdelt-fetch"})
     finally:
@@ -1166,6 +1199,8 @@ def test_959ar_ap13_replacement_injected_at_first_push_boundary():
     ls = _git("ls-tree", "-r", "--name-only", "queue", cwd=bare)
     check("959ar ap-13: the injection fired at the first push boundary", state["done"])
     check("959ar ap-13: queue/claims/repl-1.json (replacement) survives", "queue/claims/repl-1.json" in ls, ls)
+    check("959at at-8: the surviving repl-1 claim on the remote belongs to attempt A2, not A1",
+          repl_claim.get("attempt") == "A2", str(repl_claim))
     check("959ar ap-13: the admitted claim without a replacement is removed", "queue/claims/own-1.json" not in ls, ls)
 
 
@@ -6848,7 +6883,9 @@ def test_959ap_11_local_pair_incomplete_has_a_recovery_route():
             worker._intent_path(j).unlink(missing_ok=True)
 
 
-def main():
+def _main_body():
+    test_959at_worker()
+    test_959at_9_byte_limit_crossed_over_several_reads()
     test_959as_14_earlier_attempts_candidate_does_not_block_prepub_recovery()
     test_959as_13_15_recovery_needs_a_dead_writer_and_finished_quarantine()
     test_959as_12_unreadable_candidate_is_unknown_not_absent()
@@ -7219,6 +7256,368 @@ def test_959ar_7_master_listing_byte_bound():
     check("959ar-7: control, a listing under the limit passes", out["ok"] == {"gdelt-fetch": "ok"}, str(out))
 
 
+class _ChunkedResp:
+    """959at at-9: a streaming response that returns the given chunks one per read() call,
+    whatever size is asked for, and counts the reads. No Content-Length header."""
+    def __init__(self, chunks):
+        self.chunks, self.reads = list(chunks), 0
+        self.headers, self.status = {}, 200
+    def read(self, n=-1):
+        self.reads += 1
+        return self.chunks.pop(0) if self.chunks else b""
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+def test_959at_9_byte_limit_crossed_over_several_reads():
+    _fixtures_env()
+    livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
+    body = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
+    o_open, o_max = worker.urlopen, worker.GDELT_MASTER_MAX_BYTES
+    resp = {}
+    try:
+        worker.GDELT_MASTER_MAX_BYTES = 100
+        # three chunks of 40 bytes: each is under the cap, the running total (120) passes it
+        # on the third read. The sentinel chunk after them must never be read.
+        def over(req, timeout=0):
+            resp["r"] = _ChunkedResp([b"a" * 40, b"b" * 40, b"c" * 40, b"SENTINEL\n"])
+            return resp["r"]
+        worker.urlopen = over
+        res = _run_capture({"id": "at9-over", "job": livejob}, worker.OUT / "t959at9-over", lambda c: _Res())[0]
+        reads_over, left_over = resp["r"].reads, list(resp["r"].chunks)
+        # control: the same three-read shape, total under the cap, a valid listing: passes
+        worker.GDELT_MASTER_MAX_BYTES = len(body) * 2 + 40
+        third = len(body) // 3
+        def under(req, timeout=0):
+            data = _stream_body(req, body)
+            resp["u"] = _ChunkedResp([data[:third], data[third:2 * third], data[2 * third:]])
+            return resp["u"]
+        worker.urlopen = under
+        ok = _run_capture({"id": "at9-ok", "job": livejob}, worker.OUT / "t959at9-ok", lambda c: _Res())[0]
+    finally:
+        worker.urlopen, worker.GDELT_MASTER_MAX_BYTES = o_open, o_max
+    check("959at at-9: a body whose chunks are each under the cap but together over it is rejected",
+          res == {"gdelt-fetch": "master-download-failed"}, str(res))
+    check("959at at-9: rejected on the third read, before the sentinel chunk was read",
+          reads_over == 3 and left_over == [b"SENTINEL\n"], str((reads_over, left_over)))
+    check("959at at-9: control, a multi-read body under the cap passes", ok == {"gdelt-fetch": "ok"}, str(ok))
+
+
+class _FrozenTime:
+    """A stand-in for the time module inside worker.py: time.time() is fixed, the rest delegates."""
+    def __init__(self, t):
+        self._t = t
+    def time(self):
+        return self._t
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def test_959at_worker():
+    import errno as _errno
+    import types as _types
+    _fixtures_env()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+
+    # at-6: the Git isolation restores the caller's environment on exit
+    os.environ["GIT_CONFIG_GLOBAL"] = "/caller/own/config"
+    with _isolated_git_env():
+        inside = os.environ.get("GIT_CONFIG_GLOBAL")
+    check("959at at-6: inside the suite scope Git config comes from /dev/null", inside == os.devnull, str(inside))
+    check("959at at-6: after the scope the caller's GIT_CONFIG_GLOBAL is back",
+          os.environ.get("GIT_CONFIG_GLOBAL") == "/caller/own/config")
+    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull   # the suite's own value, for the rest of the run
+
+    # at-10: a queue file holding JSON null admits nothing and raises nothing
+    bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    o_bus, o_push = worker.BUS, worker.push_bus
+    worker.BUS, worker.push_bus = bus, lambda m: True
+    try:
+        (bus / "queue" / "queue.json").write_text("null")
+        try:
+            r_null = worker.claim({"id": "at10-null", "job": "gdelt-fetch"})
+        except TypeError as e:
+            r_null = "TypeError %s" % e
+        (bus / "queue" / "queue.json").write_text('{"id": "at10-ctl"}')
+        try:
+            r_obj = worker.claim({"id": "at10-ctl", "job": "gdelt-fetch"})
+        except TypeError as e:
+            r_obj = "TypeError %s" % e
+        (bus / "queue" / "queue.json").write_text(json.dumps([{"id": "at10-ctl", "job": "gdelt-fetch"}]))
+        o_wca, wrote = worker._write_claim_atomic, []
+        worker._write_claim_atomic = lambda pth, txt: wrote.append(Path(pth).name) or o_wca(pth, txt)
+        try:
+            r_list = worker.claim({"id": "at10-ctl", "job": "gdelt-fetch"})
+        finally:
+            worker._write_claim_atomic = o_wca
+    finally:
+        worker.BUS, worker.push_bus = o_bus, o_push
+    check("959at at-10: a null queue file on the claim re-read rejects the claim (no TypeError)", r_null is False, str(r_null))
+    check("959at at-10: a non-list queue object also rejects it", r_obj is False, str(r_obj))
+    check("959at at-10: control, a list that holds the job admits it and writes the claim",
+          r_list is True and (bus / "queue" / "claims" / "at10-ctl.json").exists())
+    check("959at at-14: claim() writes its record through the atomic writer", wrote == ["at10-ctl.json"], str(wrote))
+    # the refresh thread uses it too
+    bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    (bus / "queue" / "claims" / "at14r.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "A1"}))
+    o_bus, o_exec, o_sec, o_push, o_wca = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus, worker._write_claim_atomic
+    wrote, pushes14 = [], []
+    worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 0.05, lambda m: pushes14.append(m) or True
+    worker._write_claim_atomic = lambda pth, txt: wrote.append(Path(pth).name) or o_wca(pth, txt)
+    def wait_exec(job):
+        dl = time.time() + 10
+        while len(pushes14) < 2 and time.time() < dl:
+            time.sleep(0.01)
+        return None
+    worker._execute = wait_exec
+    try:
+        worker.execute({"id": "at14r", "job": "gdelt-fetch"})
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus, worker._write_claim_atomic = o_bus, o_exec, o_sec, o_push, o_wca
+    check("959at at-14: the claim refresh rewrites the claim through the atomic writer", "at14r.json" in wrote, str(wrote))
+
+    # at-14: the claim is replaced atomically; the temp file is not inside the tree `add -A` stages
+    bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    _disposable_checkout(bus)
+    cp = bus / "queue" / "claims" / "at14.json"
+    old_txt = json.dumps({"worker": "w", "at": "old", "attempt": "A1"})
+    cp.write_text(old_txt)
+    snap = {}
+    o_bus, o_rep = worker.BUS, os.replace
+    def spy_replace(a, b, *x, **k):
+        snap["during"] = cp.read_text()                        # what a concurrent `git add -A` would see
+        snap["listing"] = sorted(os.listdir(bus / "queue" / "claims"))
+        snap["tmp_inside_tree"] = str(a).startswith(str(bus)) and "/.git/" not in str(a)
+        return o_rep(a, b, *x, **k)
+    worker.BUS = bus
+    os.replace = spy_replace
+    try:
+        worker._write_claim_atomic(cp, json.dumps({"worker": "w", "at": "new", "attempt": "A1"}))
+    finally:
+        os.replace, worker.BUS = o_rep, o_bus
+    check("959at at-14: until the atomic replace the claim still holds the COMPLETE old record",
+          snap.get("during") == old_txt, str(snap))
+    check("959at at-14: no temp file sits in the claims directory or elsewhere in the work tree",
+          snap.get("listing") == ["at14.json"] and snap.get("tmp_inside_tree") is False, str(snap))
+    check("959at at-14: afterwards the claim is the new record", json.loads(cp.read_text())["at"] == "new")
+
+    # at-11: restore and candidate reconciliation never fetch through a parent repository
+    jid = "at11"
+    _make_archive_run("2026-11-27", "100400", "x", jid, "f1\n", matches='{"file": "f1"}\n')
+    o_own, o_sh = worker._archive_is_own_worktree, worker.sh
+    cmds = []
+    def spy_sh(cmd, *a, **k):
+        cmds.append(cmd)
+        return o_sh(cmd, *a, **k)
+    worker._archive_is_own_worktree = lambda arch: False
+    worker.sh = spy_sh
+    try:
+        res, _ = _run_capture({"id": jid, "job": fix}, worker.OUT / "t959at-11", lambda c: _Res())
+        restore_fetches = [c for c in cmds if "archive-push" in c and " fetch " in c]
+        cmds.clear()
+        cand = worker._gdelt_candidate_path("at11-p")
+        cand.parent.mkdir(parents=True, exist_ok=True)
+        cand.write_text(json.dumps({"done_sha256": "0" * 64, "publication_id": "pub-1"}))
+        probe = worker._gdelt_candidate_probe("at11-p")
+        probe_fetches = [c for c in cmds if "archive-push" in c and " fetch " in c]
+        cand.unlink()
+    finally:
+        worker._archive_is_own_worktree, worker.sh = o_own, o_sh
+    check("959at at-11: restore does not fetch when archive-push is not its own worktree", not restore_fetches, str(restore_fetches))
+    check("959at at-11: and the unknown archive result is not a fresh start / success",
+          res != {"gdelt-fetch": "ok"}, str(res))
+    check("959at at-11: the candidate probe returns unknown without fetching",
+          probe == ("unknown",) and not probe_fetches, str((probe, probe_fetches)))
+
+    # at-12: a gap in the matches parts is refused before the joined file is created
+    for label, idxs, ok in (("gap 0000+0002", (0, 2), False), ("missing 0000", (1,), False), ("contiguous", (0, 1, 2), True)):
+        d = Path(_test_tmp.mkdtemp())
+        for i in idxs:
+            (d / ("matches.jsonl.part%04d" % i)).write_bytes(("row%d\n" % i).encode())
+        try:
+            worker._gdelt_join_parts(d, "matches.jsonl")
+            err = None
+        except RuntimeError as e:
+            err = str(e)
+        if ok:
+            check("959at at-12: %s parts join in order" % label,
+                  err is None and (d / "matches.jsonl").read_bytes() == b"row0\nrow1\nrow2\n"
+                  and not list(d.glob("*.part*")))
+        else:
+            check("959at at-12: %s is refused, no joined file, parts untouched" % label,
+                  err is not None and not (d / "matches.jsonl").exists()
+                  and len(list(d.glob("*.part*"))) == len(idxs), str(err))
+
+    # at-13 (and Moos's aq-15 survivor): which write failures keep the checkpoint
+    def runner(cmd):
+        (Path(_tok(cmd, "--out")) / "matches.jsonl").write_text('{"a": 1}\n')
+        (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\n")
+        return _Res()
+    real_wt, o_cp = Path.write_text, worker.shutil.copy2
+    def fail_names(*names):
+        def wt(self, *a, **k):
+            if self.name in names:
+                raise OSError(_errno.ENOSPC, "No space left on device")
+            return real_wt(self, *a, **k)
+        return wt
+    Path.write_text = fail_names("gdelt-state-summary.json")
+    try:
+        res13, _ = _run_capture({"id": "at13-sum", "job": fix}, worker.OUT / "t959at13-sum", runner)
+    finally:
+        Path.write_text = real_wt
+    check("959at at-13: ENOSPC writing gdelt-state-summary.json after staging is report-io-failed, not checkpoint-io-failed",
+          res13 == {"gdelt-fetch": "report-io-failed"}, str(res13))
+    check("959at at-13: the intact local checkpoint is kept",
+          (worker.OUT / "t959at13-sum" / "gdelt-out" / "matches.jsonl").read_text() == '{"a": 1}\n')
+    _make_archive_run("2026-11-27", "100500", "x", "at13-md", "f1\n", matches='{"file": "f1"}\n', mode="live",
+                      window=("20240501000000", "20240501000000"))
+    o_url = worker.urlopen
+    def down(req, timeout=300):
+        raise OSError("down")
+    for target in ("gdelt-fetch.log", "gdelt_fetch.json"):
+        worker.urlopen = down
+        Path.write_text = fail_names(target)
+        try:
+            wd = worker.OUT / ("t959at13-md-" + target[:10]); wd.mkdir(parents=True, exist_ok=True)
+            res = worker.run_gdelt_fetch({"id": "at13-md", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000"}, wd)
+        finally:
+            worker.urlopen = o_url
+            Path.write_text = real_wt
+        check("959at at-13: the master-download failure handler with a failing %s write is report-io-failed" % target,
+              res == {"gdelt-fetch": "report-io-failed"}, str(res))
+    # Moos: staging ENOSPC combined with a failing log write keeps setup-io-failed (aq-15 reused, no new status)
+    def enospc(*a, **k):
+        raise OSError(_errno.ENOSPC, "injected")
+    worker.shutil.copy2 = enospc
+    Path.write_text = fail_names("gdelt-fetch.log")
+    try:
+        res_c, _ = _run_capture({"id": "at13-combo", "job": fix}, worker.OUT / "t959at13-combo", runner)
+    finally:
+        worker.shutil.copy2 = o_cp
+        Path.write_text = real_wt
+    check("959at aq-15 combination: staging ENOSPC plus a failing log write is setup-io-failed",
+          res_c == {"gdelt-fetch": "setup-io-failed"}, str(res_c))
+    check("959at aq-15 combination: the local checkpoint is untouched",
+          (worker.OUT / "t959at13-combo" / "gdelt-out" / "matches.jsonl").read_text() == '{"a": 1}\n')
+
+    # at-15 / at-16: sync order in the quarantine move
+    events = []
+    o_fd, o_rm, o_ren = worker._fsync_dir, worker.shutil.rmtree, os.rename
+    def rec_fd(p):
+        events.append(("sync", str(p)))
+        return o_fd(p)
+    def rec_rm(p, *a, **k):
+        events.append(("rm", str(p)))
+        return o_rm(p, *a, **k)
+    base = Path(_test_tmp.mkdtemp())
+    (base / "src").mkdir(); (base / "src" / "f").write_text("leftover")
+    (base / "dst").mkdir(); (base / "dst" / "f").write_text("complete")
+    worker._fsync_dir, worker.shutil.rmtree = rec_fd, rec_rm
+    try:
+        worker._gdelt_move_dir(base / "src", base / "dst")
+    finally:
+        worker._fsync_dir, worker.shutil.rmtree = o_fd, o_rm
+    i_sync = events.index(("sync", str(base))) if ("sync", str(base)) in events else -1
+    i_rm = events.index(("rm", str(base / "src"))) if ("rm", str(base / "src")) in events else -1
+    check("959at at-15: the destination's parent directory is synced BEFORE the replay removes the source",
+          0 <= i_sync < i_rm, str(events))
+    events.clear()
+    base = Path(_test_tmp.mkdtemp())
+    (base / "src" / "a" / "b").mkdir(parents=True)
+    (base / "src" / "a" / "b" / "f").write_text("deep"); (base / "src" / "top").write_text("t")
+    def exdev(a, b, *x, **k):
+        if Path(a).name == "src":
+            raise OSError(_errno.EXDEV, "cross-device")
+        if str(a).endswith(".copying"):
+            events.append(("rename", str(a)))
+        return o_ren(a, b, *x, **k)
+    worker._fsync_dir, worker.shutil.rmtree, os.rename = rec_fd, rec_rm, exdev
+    try:
+        worker._gdelt_move_dir(base / "src", base / "dst")
+    finally:
+        worker._fsync_dir, worker.shutil.rmtree, os.rename = o_fd, o_rm, o_ren
+    tmp_root = str(base / "dst.copying")
+    i_ren = [i for i, e in enumerate(events) if e[0] == "rename"]
+    need = [("sync", tmp_root + "/a/b"), ("sync", tmp_root + "/a"), ("sync", tmp_root)]
+    pos = [events.index(n) if n in events else 10 ** 6 for n in need]
+    check("959at at-16: every copied directory is synced, bottom-up, before the rename that publishes the copy",
+          i_ren and pos == sorted(pos) and pos[-1] < i_ren[0], str(events))
+    check("959at at-16: the copy arrived intact", (base / "dst" / "a" / "b" / "f").read_text() == "deep" and not (base / "src").exists())
+
+    # at-17: a repeated millisecond never reuses an earlier quarantine directory
+    root = Path(_test_tmp.mkdtemp())
+    o_t = worker.time
+    worker.time = _FrozenTime(1700000000.123)
+    try:
+        d1 = worker._gdelt_new_qdir(root, "at17")
+        (d1 / "keep").write_text("earlier")
+        d2 = worker._gdelt_new_qdir(root, "at17")
+    finally:
+        worker.time = o_t
+    check("959at at-17: the same job and millisecond give a NEW empty directory, the earlier one is untouched",
+          d1 != d2 and d2.is_dir() and not list(d2.iterdir()) and (d1 / "keep").read_text() == "earlier", str((d1, d2)))
+    worker._gdelt_progress_clear("at17")
+    qroot = worker.JOB_STATE / "gdelt-quarantine"; qroot.mkdir(parents=True, exist_ok=True)
+    old_q = qroot / "at17-1700000000123"
+    (old_q / "gdelt-state").mkdir(parents=True); (old_q / "gdelt-state" / "done.txt").write_text("OLD\n")
+    (old_q / "gdelt-out").mkdir(); (old_q / "gdelt-out" / "matches.jsonl").write_text("OLD\n")
+    def fake_run(job, wd):
+        for dn, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
+            (Path(wd) / dn).mkdir(parents=True, exist_ok=True); (Path(wd) / dn / f).write_text("NEW\n")
+        return {"gdelt-fetch": "checkpoint-io-failed"}
+    o_pub, o_run = worker.publish, worker.run_gdelt_fetch
+    worker.publish, worker.run_gdelt_fetch = (lambda job, wd, m: "sha"), fake_run
+    worker.time = _FrozenTime(1700000000.123)
+    try:
+        r17 = worker._execute({"id": "at17", "job": fix})
+    finally:
+        worker.time = o_t
+        worker.publish, worker.run_gdelt_fetch = o_pub, o_run
+    new_q = [q for q in qroot.glob("at17-*") if q != old_q and q.is_dir()]
+    check("959at at-17: a second quarantine in the same millisecond lands in its own directory with the NEW pair intact",
+          len(new_q) == 1 and (new_q[0] / "gdelt-state" / "done.txt").read_text() == "NEW\n"
+          and (old_q / "gdelt-state" / "done.txt").read_text() == "OLD\n", str((r17, new_q)))
+
+    # at-18: parked recovery replays against the claim recorded at parking, never the current one
+    jid = "at18"
+    worker._gdelt_progress_clear(jid)
+    assert worker._begin_execution({"id": jid, "job": fix})
+    ident = worker._gdelt_intent_identity(jid)
+    bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    (bus / "queue" / "claims" / (jid + ".json")).write_text(json.dumps({"worker": os.uname().nodename, "attempt": "B-LIVE"}))
+    wd = worker.OUT / jid
+    if wd.exists():
+        o_rm(wd)
+    wd.mkdir(parents=True)
+    for suffix in ("@A-PARKED", ""):
+        for dn, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
+            h = wd / (worker._GDELT_PARK_PREFIX + ident[:12] + "-" + dn + suffix)
+            h.mkdir(); (h / f).write_text("parked%s\n" % suffix)
+        calls = []
+        o_bus, o_relc = worker.BUS, worker._release_claim
+        worker.BUS = bus
+        worker._release_claim = lambda j, only_own=False, expect_attempt=False: calls.append(expect_attempt) or True
+        try:
+            done = worker._gdelt_recover_parked(jid)
+        finally:
+            worker.BUS, worker._release_claim = o_bus, o_relc
+        qd = [q for q in (worker.JOB_STATE / "gdelt-quarantine").glob(jid + "-*") if q.is_dir()]
+        label = "recorded attempt" if suffix else "legacy name, no recorded attempt"
+        check("959at at-18: parked recovery (%s) completes and the files reach the quarantine" % label,
+              done is True and qd and any((q / "gdelt-state" / "done.txt").exists() for q in qd), str((done, qd)))
+        if suffix:
+            check("959at at-18: only the claim recorded at parking (A-PARKED) is handed off, never the live B-LIVE claim",
+                  calls == ["A-PARKED"], str(calls))
+        else:
+            check("959at at-18: a legacy parked pair releases NO claim (unidentified claim kept)", calls == [], str(calls))
+            check("959at at-18: the live claim file is untouched", (bus / "queue" / "claims" / (jid + ".json")).exists())
+        for q in qd:
+            o_rm(q)
+        if suffix:
+            assert worker._begin_execution({"id": jid, "job": fix}) or worker._gdelt_intent_identity(jid) is None
+            ident = worker._gdelt_intent_identity(jid) or ident
+
+
 def test_959aa_worker_findings():
     _fixtures_env()
     _ensure_remote()
@@ -7487,6 +7886,13 @@ def test_959z_worker_findings():
         if job["id"].startswith("z-n8-unreadable"):
             saved = cp.read_text()
             wait_parses(saved, 1)            # a refresh iteration saw the readable claim first
+            # 959at: the refresh now replaces the claim atomically (fsync, rename), so its
+            # read-to-write window is wider. Write the unreadable state only right after an
+            # iteration FINISHED (its push), so the next read is ~one interval away.
+            _p0 = len(pushes)
+            _dl = time.time() + 10
+            while len(pushes) <= _p0 and time.time() < _dl:
+                _th.Event().wait(0.002)
             cp.write_text("{")
             wait_parses("{", 3)              # 959ac-9: the THIRD parse begins only after the second iteration finished (its write, if any, is done)
             seen[job["id"]] = cp.read_text(); cp.write_text(saved)
@@ -7565,6 +7971,11 @@ def test_959z_worker_findings():
     os.utime(wd, (1, 1))
     worker.prune_out()
     check("959z N10: retention resumes once the record is readable (gone)", not wd.exists())
+
+
+def main():
+    with _isolated_git_env():   # 959at at-6: Git overrides scoped to the suite run
+        return _main_body()
 
 
 if __name__ == "__main__":

@@ -755,6 +755,36 @@ def heartbeat():
     push_bus("heartbeat")
 
 
+def _write_claim_atomic(path, text):
+    """959at at-14: replace a claim record atomically. push_bus() runs `git add -A` on the
+    BUS checkout from other threads (the refresh thread, the GDELT publication-failure
+    handler), so a plain write_text() truncate-then-write could be staged half-written.
+    The complete record is written and fsynced to a temp file that is NOT inside the
+    work tree (under BUS/.git when that is a directory, else next to BUS: the same
+    filesystem either way, and never staged by `add -A`), then os.replace()d over the
+    claim, then the claim directory is synced."""
+    path = Path(path)
+    gitdir = Path(BUS) / ".git"
+    tmpdir = gitdir if gitdir.is_dir() else Path(BUS).parent
+    tmp = tmpdir / f"claim-{path.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        _fsync_dir(path.parent)
+    except OSError:
+        pass   # the content is already atomically in place; directory durability is best-effort here
+
+
 def read_queue():
     global QUEUE_ERROR
     q = BUS / "queue" / "queue.json"
@@ -959,11 +989,16 @@ def claim(job):
     # the current checkout, and claim only a job that is still queued (a fresh read
     # still admits a job the peer's change did not remove; an unreadable queue admits
     # nothing).
-    if not any(isinstance(_q, dict) and _q.get("id") == job_id for _q in read_queue()):
+    # 959at at-10: read_queue() returns None for a queue file holding JSON null (or any
+    # non-list), so the fresh read must be a list before it is iterated; anything else
+    # admits nothing instead of raising TypeError out of claim().
+    _fresh = read_queue()
+    if not isinstance(_fresh, list) or not any(
+            isinstance(_q, dict) and _q.get("id") == job_id for _q in _fresh):
         return False
     c = BUS / "queue" / "claims"
     c.mkdir(parents=True, exist_ok=True)
-    (c / f"{job_id}.json").write_text(json.dumps(
+    _write_claim_atomic(c / f"{job_id}.json", json.dumps(
         {"worker": os.uname().nodename, "at": now(), "job": job["job"],
          "attempt": uuid.uuid4().hex}))
     return push_bus(f"claim {job_id}")
@@ -4712,6 +4747,14 @@ def _gdelt_join_parts(dirpath, fn):
         return
     if (dirpath / fn).exists():
         raise RuntimeError("both %s and its parts are present" % fn)
+    # 959at at-12: a gap (part0000 and part0002 without part0001) would join the surviving
+    # parts into a valid-looking file that has lost rows. Require 0000, 0001, ... with no
+    # gap before the joined file is created (the parts _gdelt_copy_matches writes are
+    # consecutive from 0000).
+    for _want, _q in enumerate(parts):
+        if _q.name != "%s.part%04d" % (fn, _want):
+            raise RuntimeError("%s parts are not consecutive from part0000 (missing part%04d)"
+                               % (fn, _want))
     with open(dirpath / fn, "wb") as o:
         for q in parts:
             with open(q, "rb") as f:
@@ -5612,10 +5655,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             if not arch.exists() and url:
                 sh(_archive_clone_cmd(url, arch), timeout=900)
             if arch.exists():
-                fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
-                        "+refs/heads/archive:refs/remotes/origin/archive",
-                        timeout=180)
-                fetched = (fr.returncode == 0)
+                # 959at at-11: a plain directory inside a developer checkout resolves to the
+                # PARENT repository; fetching there would read the parent's origin/archive.
+                # An archive that is not its own worktree is an unknown archive result
+                # (the lookup-failed path), never a missing checkpoint.
+                if not _archive_is_own_worktree(arch):
+                    fetched = False
+                else:
+                    fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
+                            "+refs/heads/archive:refs/remotes/origin/archive",
+                            timeout=180)
+                    fetched = (fr.returncode == 0)
         except Exception:
             fetched = False
         if fetched:
@@ -5894,9 +5944,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         _gdelt_drop_parts(run_dir, fn)
                 # 959ai-11: a previous attempt's state summary must not survive in
                 # the run dir (publish() copies it next to this attempt's counts).
-                (run_dir / "gdelt-state-summary.json").unlink(missing_ok=True)
-                (run_dir / "gdelt-fetch.log").write_text(
-                    "master-download-failed\n")
+                # 959at at-13: the unlink and the log/sidecar writes below are REPORT
+                # writes made after staging finished: a failure there is
+                # report-io-failed (the intact checkpoint is kept for the retry), not
+                # checkpoint-io-failed (which quarantines it).
+                _rep_failed = False
+                try:
+                    (run_dir / "gdelt-state-summary.json").unlink(missing_ok=True)
+                    (run_dir / "gdelt-fetch.log").write_text(
+                        "master-download-failed\n")
+                except OSError:
+                    _rep_failed = True
                 # Report the RESTORED progress, not 0: the progress record
                 # (_gdelt_note_incomplete) must not see this failure as a
                 # drop to zero files done.
@@ -5919,7 +5977,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         return 0
                     with open(p, "rb") as f:
                         return sum(1 for _ in f)
-                (run_dir / "gdelt_fetch.json").write_text(json.dumps({
+                _sidecar = json.dumps({
                     "start": start, "end": end, "mode": mode,
                     "files_done": _gdelt_count_markers(state_dir / "done.txt"),          # 959ah-8
                     "macro_files_done": _gdelt_count_markers(state_dir / "macro_done.txt"),
@@ -5930,7 +5988,13 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     "matches": _mf_staged.get("matches.jsonl", 0),
                     "macro_matches": _mf_staged.get("macro_matches.jsonl", 0),
                     "error": "master-download-failed",
-                }, indent=1))
+                }, indent=1)
+                try:
+                    (run_dir / "gdelt_fetch.json").write_text(_sidecar)
+                except OSError:
+                    _rep_failed = True
+                if _rep_failed:
+                    return {"gdelt-fetch": "report-io-failed"}
                 return {"gdelt-fetch": "master-download-failed"}
             except _GdeltStagingSpaceError as _e:
                 # 959aq aq-15: scratch space only; the local checkpoint is intact. Retry,
@@ -6064,6 +6128,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     and ck_safe != "1") or unexpected_exit
                    or (timed_out and ck_safe == "0"))
     read_failed = False
+    _summary_write_failed = False   # 959at at-13
     staging_space = False   # 959aq aq-15
     files_done = macro_files_done = absent_files = transient_files = 0
     matches = macro_matches = 0
@@ -6123,14 +6188,21 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 except Exception:
                     state_summary = {}
 
-            # Copy state summary into workdir
-            (run_dir / "gdelt-state-summary.json").write_text(
-                json.dumps({"files_done": files_done,
-                            "macro_files_done": macro_files_done,
-                            "absent_files": absent_files,
-                            "matches": matches,
-                            "macro_matches": macro_matches,
-                            "config": state_summary}, indent=1))
+            # Copy state summary into workdir.
+            # 959at at-13: staging and every read are done; a failure of THIS write is a
+            # report write failure, not a checkpoint failure. It is deferred to the report
+            # try below, which returns report-io-failed (keeps the intact pair) unless the
+            # checkpoint itself is unsafe.
+            try:
+                (run_dir / "gdelt-state-summary.json").write_text(
+                    json.dumps({"files_done": files_done,
+                                "macro_files_done": macro_files_done,
+                                "absent_files": absent_files,
+                                "matches": matches,
+                                "macro_matches": macro_matches,
+                                "config": state_summary}, indent=1))
+            except OSError:
+                _summary_write_failed = True
 
         except (OSError, ValueError) as _e:
             # Checkpoint or report not readable/copied: never publish it as
@@ -6188,6 +6260,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         log_line += "--- filter output tail (max 4000 chars) ---\n" \
             + out_text[-4000:] + "\n"
     try:
+        if _summary_write_failed:
+            raise OSError("959at at-13: gdelt-state-summary.json could not be written")
         (run_dir / "gdelt-fetch.log").write_text(log_line)
 
         # Sidecar: runner writes workdir/gdelt/gdelt_fetch.json; the dispatch
@@ -7165,7 +7239,7 @@ def execute(job):
                        "job": job["job"]}
                 if att:
                     rec["attempt"] = att   # 959m F11: identity survives refresh
-                c.write_text(json.dumps(rec))
+                _write_claim_atomic(c, json.dumps(rec))   # 959at at-14
                 push_bus(f"claim refresh {job['id']}")
             except Exception:
                 pass
@@ -8131,6 +8205,11 @@ def _gdelt_move_dir(src, dst):
     if dst.exists():
         # a complete destination from an earlier interrupted move: the source is a leftover
         if src.exists():
+            # 959at at-15: the rename that created dst may have been interrupted before its
+            # directory sync. Make the destination entry durable (its parent, and the
+            # directory itself) BEFORE the only other copy is removed.
+            _fsync_dir(dst)
+            _fsync_dir(dst.parent)
             shutil.rmtree(src)
         return
     try:
@@ -8143,16 +8222,40 @@ def _gdelt_move_dir(src, dst):
     if tmp.exists():
         shutil.rmtree(tmp)
     shutil.copytree(src, tmp, symlinks=True)
-    for _dp, _dn, _fn in os.walk(tmp):
+    # 959at at-16: sync every copied file, then every copied DIRECTORY bottom-up (a file's
+    # fsync does not persist its directory entry), the scratch root last, before the rename.
+    for _dp, _dn, _fn in os.walk(tmp, topdown=False):
         for _f in _fn:
-            _fd = os.open(os.path.join(_dp, _f), os.O_RDONLY)
+            _p = os.path.join(_dp, _f)
+            if os.path.islink(_p):
+                continue
+            _fd = os.open(_p, os.O_RDONLY)
             try:
                 os.fsync(_fd)
             finally:
                 os.close(_fd)
+        _fsync_dir(_dp)
     os.rename(tmp, dst)
     _fsync_dir(dst.parent)
     shutil.rmtree(src)
+
+
+def _gdelt_new_qdir(root, job_id):
+    """959at at-17: a quarantine destination for a NEW record is always a fresh, empty
+    directory. The old name (job id + wall-clock milliseconds) could repeat after a clock
+    step, and an existing directory was accepted, so _gdelt_move_dir took an earlier
+    quarantine's contents as proof that the new source had already been copied and
+    deleted the new source. A name that exists is skipped (a numeric suffix); an existing
+    directory is reused only when a replay reads it back from its own record."""
+    ms = int(time.time() * 1000)
+    for n in range(10000):
+        d = root / (("%s-%d" % (job_id, ms)) if n == 0 else ("%s-%d-%d" % (job_id, ms, n)))
+        try:
+            d.mkdir(parents=True)
+            return d
+        except FileExistsError:
+            continue
+    raise OSError("no free quarantine directory for %s" % job_id)
 
 
 def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
@@ -8196,7 +8299,7 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
             # Park the unsafe pair in place (the 959w F7 pattern, a rename
             # that needs no new space) so the held intent never ends with
             # the pair still under the live gdelt-state/gdelt-out names.
-            _gdelt_park_unsafe_pair(wd, ident)
+            _gdelt_park_unsafe_pair(wd, ident, _local_claim_attempt(job_id))
             return False
         rec = root / ("%s.pending.json" % job_id)
         qdir = None
@@ -8218,9 +8321,8 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
                     return False
                 qdir = None
         if qdir is None:
-            qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
             try:
-                qdir.mkdir(parents=True, exist_ok=True)
+                qdir = _gdelt_new_qdir(root, job_id)   # 959at at-17: always a fresh empty dir
                 # 959t F7: the record also binds the workdir and the intent
                 # identity, so admission can replay the move on its own.
                 # 959v F4: and the claim attempt held NOW, so a later
@@ -8236,7 +8338,7 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
                 # space), under a name bound to this attempt's intent, so it
                 # cannot be reused; admission recovers it later. The intent
                 # is kept and the caller holds the job.
-                _gdelt_park_unsafe_pair(wd, ident)
+                _gdelt_park_unsafe_pair(wd, ident, _local_claim_attempt(job_id))
                 return False
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
@@ -8258,16 +8360,39 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
 _GDELT_PARK_PREFIX = ".gdelt-restore-unsafe-"   # stripped from a published run by _strip_restore_stages
 
 
-def _gdelt_park_unsafe_pair(wd, ident):
+def _gdelt_park_unsafe_pair(wd, ident, claim_attempt=None):
     """959w F7: rename the unsafe state/out pair aside inside workdir. Best
-    effort: a rename that fails leaves that directory where it is."""
+    effort: a rename that fails leaves that directory where it is.
+    959at at-18: the claim attempt held when the pair is parked is recorded in the parked
+    name ("...-<name>@<attempt>"; a rename needs no new space), because recovery may run
+    after that claim expired and a LATER attempt holds the job: the recovery record must
+    name the claim of the attempt that parked the pair, never whatever claim exists then."""
+    suffix = "@" + claim_attempt if isinstance(claim_attempt, str) and claim_attempt else ""
     for name in ("gdelt-state", "gdelt-out"):
         try:
             if (Path(wd) / name).exists():
                 os.rename(Path(wd) / name,
-                          Path(wd) / ("%s%s-%s" % (_GDELT_PARK_PREFIX, ident[:12], name)))
+                          Path(wd) / ("%s%s-%s%s" % (_GDELT_PARK_PREFIX, ident[:12], name, suffix)))
         except OSError:
             pass
+
+
+def _gdelt_parked_halves(wd, ident):
+    """959at at-18: [(src, dst, claim_attempt_or_None)] for the halves parked under this
+    intent identity, in either name form (the legacy unsuffixed name has no attempt)."""
+    wd = Path(wd)
+    out = []
+    for n in ("gdelt-state", "gdelt-out"):
+        base = "%s%s-%s" % (_GDELT_PARK_PREFIX, ident[:12], n)
+        if (wd / base).exists():
+            out.append((wd / base, wd / n, None))
+        try:
+            _names = sorted(x.name for x in wd.iterdir() if x.name.startswith(base + "@"))
+        except FileNotFoundError:
+            _names = []
+        for _nm in _names:
+            out.append((wd / _nm, wd / n, _nm[len(base) + 1:] or None))
+    return out
 
 
 def _gdelt_recover_parked(job_id):
@@ -8281,19 +8406,25 @@ def _gdelt_recover_parked(job_id):
         return True
     wd = OUT / job_id
     names = ("gdelt-state", "gdelt-out")
-    parked = [(wd / ("%s%s-%s" % (_GDELT_PARK_PREFIX, ident[:12], n)), wd / n)
-              for n in names]
+    halves = _gdelt_parked_halves(wd, ident)
+    parked = [(src, dst) for src, dst, _a in halves]
     if not any(src.exists() for src, _ in parked):
         return True
+    # 959at at-18: the record binds the claim attempt RECORDED when the pair was parked,
+    # never the claim held now (a later attempt on a same-hostname worker could hold it and
+    # the replay would remove that live claim). Halves that disagree, or a legacy name with
+    # no attempt, leave it None: the files and the intent are recovered and no
+    # unidentified claim is released.
+    _attempts = {a for _s, _d, a in halves}
+    rec_attempt = next(iter(_attempts)) if len(_attempts) == 1 else None
     root = JOB_STATE / "gdelt-quarantine"
     rec = root / ("%s.pending.json" % job_id)
     try:
         _ensure_durable_dir(root)
-        qdir = root / ("%s-%d" % (job_id, int(time.time() * 1000)))
-        qdir.mkdir(parents=True, exist_ok=True)
+        qdir = _gdelt_new_qdir(root, job_id)
         _write_synced(rec, json.dumps({
             "qdir": str(qdir), "workdir": str(wd), "intent": ident,
-            "claim_attempt": _local_claim_attempt(job_id)}))
+            "claim_attempt": rec_attempt}))
         for src, dst in parked:
             if src.exists():
                 if dst.exists():
@@ -8392,8 +8523,7 @@ def _gdelt_replay_quarantine(job_id):
         # intent identity. Put them back under their canonical names first
         # (a half whose canonical name is taken is a conflict: hold), so the
         # move below quarantines them and the check below sees them.
-        parked = [(wd / ("%s%s-%s" % (_GDELT_PARK_PREFIX, expect[:12], n)),
-                   wd / n) for n in ("gdelt-state", "gdelt-out")]
+        parked = [(src, dst) for src, dst, _a in _gdelt_parked_halves(wd, expect)]   # 959at at-18
         for src, dst in parked:
             if src.exists():
                 if dst.exists():
@@ -8517,6 +8647,8 @@ def _gdelt_candidate_probe(job_id):
         # or a missing origin leaves the candidate "unknown" and retained.
         if not _gdelt_ensure_archive_checkout():
             return ("unknown",)
+        if not _archive_is_own_worktree(arch):
+            return ("unknown",)   # 959at at-11: never fetch through a parent repository
         fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
                 "+refs/heads/archive:refs/remotes/origin/archive", timeout=180)
         if fr.returncode != 0:

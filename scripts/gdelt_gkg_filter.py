@@ -1003,7 +1003,10 @@ def run_fetch(a):
         with ck_setup():
             try:
                 with open(md_path, encoding="utf-8") as _f:
-                    macro_done_saved = set(_f.read().split())
+                    # 959at at-1: only LF-terminated records count; a trailing fragment
+                    # without a newline is an interrupted append, not a completion mark
+                    # (the themes-enabled path truncates the same fragment before reading).
+                    macro_done_saved = set(_f.read().split("\n")[:-1])
             except FileNotFoundError:
                 pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
@@ -1301,10 +1304,42 @@ _MACRO_KEYS = ("gkg_record_id", "url", "date", "stream", "source", "themes", "fa
                "features", "geo", "tone", "positive", "negative", "word_count", "theme_families")
 
 
+def _is_str_list(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+_COMPANY_STR = ("gkg_record_id", "url", "date", "stream", "source", "reason", "themes",
+                "tone", "positive", "negative", "word_count")
+_COMPANY_LIST = ("tickers", "matched_org_entries")
+_MACRO_STR = ("gkg_record_id", "url", "date", "stream", "source",
+              "tone", "positive", "negative", "word_count")
+_MACRO_LIST = ("themes", "families", "features", "geo")
+
+
 def _record_ok(r, keys):
     """959aq-4: a complete line can be valid JSON that is not a record (null, a list):
-    it counts as corrupt like an interrupted append, so one such line cannot stop the export."""
-    return isinstance(r, dict) and all(k in r for k in keys)
+    it counts as corrupt like an interrupted append, so one such line cannot stop the export.
+    959at at-3: the fields the dedup key, the sort, the exports and the summaries use
+    must also have their production types (strings, lists of strings, the macro
+    theme_families string map, the optional matched_by_ticker map of string lists),
+    so one record with e.g. "url": [] is counted as corrupt instead of raising later."""
+    if not (isinstance(r, dict) and all(k in r for k in keys)):
+        return False
+    if keys is _COMPANY_KEYS:
+        strs, lists = _COMPANY_STR, _COMPANY_LIST
+    else:
+        strs, lists = _MACRO_STR, _MACRO_LIST
+    if not all(isinstance(r[k], str) for k in strs):
+        return False
+    if not all(_is_str_list(r[k]) for k in lists):
+        return False
+    if keys is _COMPANY_KEYS:
+        m = r.get("matched_by_ticker", {})
+        return isinstance(m, dict) and all(isinstance(k, str) and _is_str_list(v)
+                                           for k, v in m.items())
+    tf = r.get("theme_families")
+    return isinstance(tf, dict) and all(isinstance(k, str) and isinstance(v, str)
+                                        for k, v in tf.items())
 
 
 def run_finalize(a):
@@ -1331,7 +1366,7 @@ def run_finalize(a):
                 continue
             seen[k] = len(rows)
             rows.append(r)
-    rows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
+    rows.sort(key=lambda r: (r["date"], r["gkg_record_id"], r["url"]))
     flat = [{
         "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
         "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
@@ -1392,7 +1427,7 @@ def run_finalize(a):
                     continue
                 mseen[k] = len(mrows)
                 mrows.append(r)
-        mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
+        mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"], r["url"]))
         mflat = [{
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
             "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),

@@ -2819,7 +2819,7 @@ def test_959aq_finalize_parts_and_records():
     def rec(i, tone, **kw):
         r = {"gkg_record_id": "R%d" % i, "url": "https://e.com/%d" % i, "date": "20240515000000",
              "stream": "english", "source": "e.com", "tickers": ["T"], "matched_org_entries": ["x"],
-             "reason": "alias", "tone": tone, "positive": 1, "negative": 1, "word_count": 5, "themes": ""}
+             "reason": "alias", "tone": tone, "positive": "1", "negative": "1", "word_count": "5", "themes": ""}
         r.update(kw); return r
 
     class A:
@@ -2878,22 +2878,26 @@ def test_959aq_finalize_parts_and_records():
         open(os.path.join(bad, "matches.jsonl"), "wb").write(junk)
         mrec = {"gkg_record_id": "M1", "url": "https://e.com/m", "date": "20240515000000", "stream": "english",
                 "source": "e.com", "themes": ["T"], "families": ["F"], "features": [], "geo": [], "theme_families": {"T": "F"}, "tone": "1",
-                "positive": 1, "negative": 1, "word_count": 5}
+                "positive": "1", "negative": "1", "word_count": "5"}
         open(os.path.join(bad, "macro_matches.jsonl"), "wb").write(b"null\n" + (json.dumps(mrec) + "\n").encode())
         out = finalize(bad)
         check("959aq-4: null / list / empty-object lines are counted corrupt (3 company, 1 macro) and the export continues",
-              "rows=1 " in out and "corrupt_lines_skipped=3" in out and "macro" in out.lower(), out[:300])
+              "rows=1 " in out and "corrupt_lines_skipped=3" in out, out[:300])
+        # 959at at-5: the macro status line carries its own count; the company line alone
+        # must not satisfy this check
+        check("959at at-5: the macro status line reports macro_rows=1 corrupt_lines_skipped=1",
+              "macro_rows=1 corrupt_lines_skipped=1" in out, out[:400])
 
 
 def test_959ar_1_duplicate_winner_is_order_independent():
     def rec(tone):
         return {"gkg_record_id": "R1", "url": "https://e.com/1", "date": "20240515000000", "stream": "english",
                 "source": "e.com", "tickers": ["T"], "matched_org_entries": ["x"], "reason": "alias",
-                "tone": tone, "positive": 1, "negative": 1, "word_count": 5, "themes": ""}
+                "tone": tone, "positive": "1", "negative": "1", "word_count": "5", "themes": ""}
     def mrec(tone):
         return {"gkg_record_id": "M1", "url": "https://e.com/m", "date": "20240515000000", "stream": "english",
                 "source": "e.com", "themes": ["T"], "families": ["F"], "features": [], "geo": [],
-                "theme_families": {"T": "F"}, "tone": tone, "positive": 1, "negative": 1, "word_count": 5}
+                "theme_families": {"T": "F"}, "tone": tone, "positive": "1", "negative": "1", "word_count": "5"}
     class A:
         pass
     def export(rows_in_order, macro_in_order):
@@ -2919,6 +2923,102 @@ def test_959ar_1_duplicate_winner_is_order_independent():
     check("959ar ar-1: two conflicting duplicates export the same company rows in both input orders", e1["matches.csv"] == e2["matches.csv"], str((e1["matches.csv"], e2["matches.csv"]))[:300])
     check("959ar ar-1: and the same macro rows in both input orders", e1["macro_matches.csv"] == e2["macro_matches.csv"], str((e1["macro_matches.csv"], e2["macro_matches.csv"]))[:300])
     check("959ar ar-1: the winner is the smaller canonical JSON (-1.5)", "-1.5" in e1["matches.csv"] and "2.5" not in e1["matches.csv"], e1["matches.csv"][:300])
+
+
+def test_959at_filter():
+    """at-1 (incomplete macro mark ignored with themes off), at-2 (URL breaks sort ties),
+    at-3 (malformed field types are corrupt, export continues)."""
+    class A:
+        pass
+
+    def crec(i, **kw):
+        r = {"gkg_record_id": "R%d" % i, "url": "https://e.com/%d" % i, "date": "20240515000000",
+             "stream": "english", "source": "e.com", "tickers": ["T"], "matched_org_entries": ["x"],
+             "reason": "alias", "tone": "1", "positive": "1", "negative": "1", "word_count": "5", "themes": ""}
+        r.update(kw); return r
+
+    def mrec(i, **kw):
+        r = {"gkg_record_id": "M%d" % i, "url": "https://e.com/m%d" % i, "date": "20240515000000",
+             "stream": "english", "source": "e.com", "themes": ["T"], "families": ["F"], "features": [],
+             "geo": [], "theme_families": {"T": "F"}, "tone": "1", "positive": "1", "negative": "1",
+             "word_count": "5"}
+        r.update(kw); return r
+
+    def enc(rs):
+        return b"".join((json.dumps(r) + "\n").encode() for r in rs)
+
+    def finalize(d):
+        a = A(); a.out = d
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            G.run_finalize(a)
+        return buf.getvalue()
+
+    def urls_in_order(d, name):
+        import csv as _csv
+        pth = os.path.join(d, name)
+        if os.path.exists(pth):
+            return [r["url"] for r in _csv.DictReader(open(pth, encoding="utf-8"))]
+        import pyarrow.parquet as pq
+        return [r["url"] for r in pq.read_table(os.path.join(d, name.replace(".csv", ".parquet"))).to_pylist()]
+
+    # at-2: same date and gkg_record_id, different urls, written in descending url order
+    with tempfile.TemporaryDirectory() as d:
+        c = [crec(1, url="https://e.com/z"), crec(1, url="https://e.com/a"), crec(1, url="https://e.com/m")]
+        m = [mrec(1, url="https://e.com/z"), mrec(1, url="https://e.com/a"), mrec(1, url="https://e.com/m")]
+        open(os.path.join(d, "matches.jsonl"), "wb").write(enc(c))
+        open(os.path.join(d, "macro_matches.jsonl"), "wb").write(enc(m))
+        finalize(d)
+        want = ["https://e.com/a", "https://e.com/m", "https://e.com/z"]
+        check("959at at-2: company rows with equal date and id are sorted by url",
+              urls_in_order(d, "matches.csv") == want, str(urls_in_order(d, "matches.csv")))
+        check("959at at-2: macro rows with equal date and id are sorted by url",
+              urls_in_order(d, "macro_matches.csv") == want, str(urls_in_order(d, "macro_matches.csv")))
+
+    # at-3: each malformed field is counted corrupt on both channels and valid rows still export
+    bad_company = [crec(2, url=[]), crec(3, gkg_record_id={}), crec(4, date=None), crec(5, tickers="T"),
+                   crec(6, matched_org_entries=[1]), crec(7, tone=1.5), crec(8, reason=[]),
+                   crec(9, matched_by_ticker={"T": 5})]
+    bad_macro = [mrec(2, url=[]), mrec(3, date=7), mrec(4, families="F"), mrec(5, geo=[None]),
+                 mrec(6, theme_families=[]), mrec(7, theme_families={"T": 1}), mrec(8, word_count=5)]
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, "matches.jsonl"), "wb").write(enc(bad_company[:4] + [crec(1)] + bad_company[4:]))
+        open(os.path.join(d, "macro_matches.jsonl"), "wb").write(enc(bad_macro[:3] + [mrec(1)] + bad_macro[3:]))
+        try:
+            out = finalize(d)
+        except Exception as e:   # the defect: TypeError from a list inside a dedup key
+            out = "RAISED %r" % (e,)
+        check("959at at-3: company rows with a wrong field type are counted corrupt (8) and the valid row exports",
+              "rows=1 " in out and "corrupt_lines_skipped=8" in out, out[:300])
+        check("959at at-3: macro rows with a wrong field type are counted corrupt (7) and the valid row exports",
+              "macro_rows=1 corrupt_lines_skipped=7" in out, out[:400])
+
+    # at-1: a macro_done.txt ending in a full basename WITHOUT a newline is an interrupted
+    # append, not a completion mark, when --themes is off
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english", themes=THEMES_CSV)
+        open(os.path.join(st, "done.txt"), "w").close()        # company ledger emptied (rebuild)
+        open(os.path.join(out, "matches.jsonl"), "w").close()
+        mp = os.path.join(st, "macro_done.txt")
+        raw = open(mp, "rb").read()
+        open(mp, "wb").write(raw.rstrip(b"\n"))               # same name, no LF: incomplete record
+        code = None
+        try:
+            _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        except SystemExit as e:
+            code = e.code
+            fetched = None
+        check("959at at-1: an LF-less macro_done.txt tail does not refuse a translation-only run",
+              code is None and fetched == ["n1.gkg.csv.zip"], str((code, fetched)))
+        check("959at at-1: the themes-off run left macro_done.txt unchanged (read-only)",
+              open(mp, "rb").read() == raw.rstrip(b"\n"))
 
 
 def test_959am_finalize_rejoins_parts():
@@ -2972,7 +3072,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
