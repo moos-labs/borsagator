@@ -51,6 +51,7 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
+import backtest as BT  # noqa: E402   (986k k-3: the one EGX_CLOSE_REPAIRS table)
 
 MIN_CELL, MAX_CELL = 91, 102
 HORIZONS = A.HORIZONS
@@ -60,19 +61,33 @@ REPS = A.DEFAULT_REPS
 BAR_START = "2021-12-01"
 
 
+class MissingSession(ValueError):
+    """986k k-3 (restored, 1005v v-2): a session the repair table KNOWS the price feed lost is absent."""
+
+
 def load_bars(store, ticker):
     """[(date, adjclose, close)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START.
     1005r-review r-1: a session whose adjclose is missing, non-finite or non-positive STAYS in the
     sequence with adjclose None (its date is a session); it is never dropped, since dropping it would
     compress the session positions (a one-session target would span two sessions, week and month
-    targets too many). Windows touching it are unusable: see unmeasurable_adjustment."""
+    targets too many). Windows touching it are unusable: see unmeasurable_adjustment.
+    1005v v-2: a session with NO row at all is a different case (nothing marks it, and the next
+    bar would stand in for it). A date in scripts/backtest.py EGX_CLOSE_REPAIRS for this ticker
+    (2024-05-01, 2024-07-01), on or after BAR_START and strictly inside the file's date range,
+    with no row, is refused loudly (MissingSession) before any label is built. Design choice
+    (mine, as on main): refuse, do not repair, since the repair table holds RAW closes and this
+    series is adjclose. No other absent date is treated as missing (there is no session calendar
+    here to tell a holiday from a lost session)."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
         return None
     out = []
+    seen = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
+            if r.get("date"):
+                seen.append(r["date"])
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
@@ -87,6 +102,15 @@ def load_bars(store, ticker):
                 v = None
             if r["date"] >= BAR_START:
                 out.append((r["date"], v, c))   # 1005a-9: close kept to detect adjustment events
+    have = {b[0] for b in out}
+    key = ticker.upper()
+    for d in sorted(BT.EGX_CLOSE_REPAIRS):
+        if (key in BT.EGX_CLOSE_REPAIRS[d] and d >= BAR_START and d not in have
+                and seen and min(seen) < d < max(seen)):
+            raise MissingSession(
+                "%s has no row for %s, a session the price feed is known to have lost "
+                "(scripts/backtest.py EGX_CLOSE_REPAIRS); refusing: the next bar would stand in "
+                "for it and shift every label over the gap" % (ticker, d))
     return out
 
 
@@ -116,7 +140,8 @@ FEATURES = ("d5", "d21", "r21", "regime", "since_dec")   # the features to_vecto
 
 def counts_by_bar(counts, dates):
     """Move session-date counts onto bar dates (first bar on or after)."""
-    out = {}
+    out = DC.TickerCounts()
+    out.start = getattr(counts, "start", None)   # 986i / 1005v v-3: keep the harvest start
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
@@ -132,6 +157,7 @@ def dense_features(cb, dates, decisions, cpi):
     for s in dates:
         pre.append(pre[-1] + cb.get(s, 0))
     ok = [d for d in decisions if RM.usable_decision(d)]
+    start = Q.effective_start(cb)   # 1005v v-3: measured history (DATA_START or the harvest start)
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
@@ -139,8 +165,8 @@ def dense_features(cb, dates, decisions, cpi):
         r21 = None
         # 1005n n-3: the same guard as qrf_centre.build_features (1005k k-1): every denominator
         # window needs measured history, so the earliest window's 20 extra look-back sessions must
-        # also be on or after DATA_START.
-        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= Q.DATA_START:
+        # also be on or after the ticker's effective start (v-3).
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= start:
             m = Q.mean_21_session_count(pre, i)   # 1005i i-2: same registered denominator as build_features
             if m > 0 and d21 is not None:
                 r21 = d21 / m

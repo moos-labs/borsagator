@@ -386,7 +386,96 @@ def test_1005t_t1_cpi_at_cutoff_date():
         check("t-1: a CPI published after the cutoff is not used (MISSING)", v_pre[5] == Q.MISSING, str(v_pre))
 
 
+def test_1005v_v2_absent_known_lost_session_refused():
+    """1005v v-2: a session in EGX_CLOSE_REPAIRS for the ticker with no row is refused before any
+    label is built; a kept row with an unusable adjclose, another ticker, and a date outside the
+    file's range are not."""
+    dates = bar_dates()
+    lost = "2024-05-01"
+    check("v-2 fixture: the lost date is a session inside the synthetic range", lost in dates and dates[0] < lost < dates[-1])
+    def without(d, t, day):
+        path = os.path.join(d, t.replace(".", "_") + ".csv")
+        lines = open(path).read().split("\n")
+        open(path, "w").write("\n".join(l for l in lines if not l.startswith(day + ",")))
+    counts = {"COMI.CA": {dates[i]: 1 for i in range(260, 600, 3)}}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["COMI.CA", "AAA.CA"], dates)
+        check("v-2: the complete file loads", len(S.load_bars(d, "COMI.CA")) == len(dates))
+        without(d, "COMI.CA", lost)
+        refused = False
+        try:
+            S.load_bars(d, "COMI.CA")
+        except S.MissingSession as e:
+            refused = lost in str(e)
+        check("v-2: load_bars refuses the known lost session with no row", refused)
+        built = []
+        orig = S.dense_features
+        S.dense_features = lambda *a, **k: built.append(1) or orig(*a, **k)
+        try:
+            raised = False
+            try:
+                S.training_pool(d, counts, DEC, CPI)
+            except S.MissingSession:
+                raised = True
+        finally:
+            S.dense_features = orig
+        check("v-2: training_pool refuses before features or labels are built", raised and not built)
+        raised = False
+        try:
+            S.scored_vector(d, "COMI.CA", "2024-06-01", counts, DEC, CPI)
+        except S.MissingSession:
+            raised = True
+        check("v-2: scored_vector refuses too", raised)
+        without(d, "AAA.CA", lost)
+        check("v-2: a ticker not in the repair table for that date is not refused", S.load_bars(d, "AAA.CA") is not None)
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["COMI.CA"], dates)
+        path = os.path.join(d, "COMI_CA.csv")
+        lines = open(path).read().split("\n")
+        ai = lines[0].split(",").index("adjclose")
+        for k, l in enumerate(lines):
+            if l.startswith(lost + ","):
+                parts = l.split(",")
+                parts[ai] = ""
+                lines[k] = ",".join(parts)
+        open(path, "w").write("\n".join(lines))
+        check("v-2: a row with a blank adjclose is a kept session, not an absent one", len(S.load_bars(d, "COMI.CA")) == len(dates))
+    with tempfile.TemporaryDirectory() as d:
+        short = [x for x in dates if x < lost]
+        write_store(d, ["COMI.CA"], short)
+        check("v-2: a lost date after the file's last row is outside its range and not refused",
+              len(S.load_bars(d, "COMI.CA")) == len(short))
+
+
+def test_1005v_v3_dense_guard_uses_effective_start():
+    """1005v v-3: for a late-harvest ticker the dense r21 guard equals build_features (it compares
+    the look-back with the harvest start, not DATA_START), through counts_by_bar."""
+    dates = bar_dates(n=700)
+    counts = S.DC.TickerCounts()
+    counts.start = "2023-03-01"
+    for i in range(0, len(dates), 2):
+        counts[dates[i]] = 1
+    cb = S.counts_by_bar(counts, dates)
+    check("v-3: counts_by_bar keeps the harvest start", getattr(cb, "start", None) == "2023-03-01")
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    bad = []
+    n_none_late = n_def = 0
+    for i in range(len(dates)):
+        ref = Q.build_features(counts, dates, i, DEC, CPI)["r21"]
+        if (ref is None) != (dense[i]["r21"] is None):
+            bad.append(i)
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] < "2023-03-01" and dense[i]["r21"] is None:
+            n_none_late += 1
+        if dense[i]["r21"] is not None:
+            n_def += 1
+    check("v-3: dense r21 is defined exactly where build_features defines it", not bad, str(bad[:5]))
+    check("v-3 fixture: rows exist whose look-back starts before the harvest start but after DATA_START", n_none_late > 0, str(n_none_late))
+    check("v-3 fixture: some rows are defined", n_def > 0)
+
+
 def main():
+    test_1005v_v2_absent_known_lost_session_refused()
+    test_1005v_v3_dense_guard_uses_effective_start()
     test_1005t_t1_cpi_at_cutoff_date()
     test_1005r_review_r1_missing_adjclose_keeps_positions()
     test_1005q_unmeasurable_close_and_rejected_rows()
