@@ -258,7 +258,10 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             "is_ch": bs.winkler_is(r["real"], c - v2h, c + v2h),
             "in_v2": abs(r["real"]) <= v2h,
             "in_ch": abs(r["real"] - c) <= v2h})
-    fit_info = {k: v["n"] for k, v in cache.items()}
+    # 1005e e-4 (986j J2 rule): only the current run's (as_of, horizon) keys are
+    # reported; other cache entries stay in the cache.
+    _run_keys = {"%s %s" % (a, h) for _r, a, h, _x in usable}
+    fit_info = {k: v["n"] for k, v in cache.items() if k in _run_keys}
     return pairs, dropped, fit_info
 
 

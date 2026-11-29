@@ -290,7 +290,88 @@ def test_1005d_f6_table_in_fresh_out():
           os.path.exists(tbl) and "NOPE" in open(tbl).read(), "rc=%r" % rc)
 
 
+def test_1005e():
+    import contextlib
+    import io
+    import http.client
+    import urllib.request
+    # e-1: redirect targets must be https
+    h = H._HttpsOnlyRedirect()
+    rq = urllib.request.Request("https://english.mubasher.info/x")
+    try:
+        h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "http://evil.example/x"); refused = False
+    except H.Fatal:
+        refused = True
+    check("1005e e-1: a redirect to http is refused", refused)
+    try:
+        h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "HTTP://evil.example/x"); refused2 = False
+    except H.Fatal:
+        refused2 = True
+    check("1005e e-1: the scheme check is case-insensitive", refused2)
+    ok = h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "https://english.mubasher.info/y")
+    check("1005e e-1: a redirect to https is followed", ok is not None and ok.full_url == "https://english.mubasher.info/y")
+    check("1005e e-1: http_get uses the https-only opener",
+          any(isinstance(x, H._HttpsOnlyRedirect) for x in H._opener.handlers))
+    # e-2: IncompleteRead is retried like other transient read failures
+    class _R:
+        def __init__(self, raw): self.raw = raw
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return self.raw
+    calls = []
+    class _O:
+        def open(self, req, timeout=30):
+            calls.append(1)
+            if len(calls) < 3:
+                raise http.client.IncompleteRead(b"par", 10)
+            return _R(b'{"data": {}}')
+    o_op = H._opener
+    H._opener = _O()
+    try:
+        got = H.http_get("https://english.mubasher.info/x", sleep=lambda s: None)
+    finally:
+        H._opener = o_op
+    check("1005e e-2: two IncompleteReads are retried and the third attempt succeeds", got == {"data": {}} and len(calls) == 3, str((got, calls)))
+    class _O2:
+        def open(self, req, timeout=30):
+            raise http.client.IncompleteRead(b"", 5)
+    H._opener = _O2()
+    try:
+        try:
+            H.http_get("https://english.mubasher.info/x", sleep=lambda s: None); err = None
+        except OSError as e:
+            err = e
+    finally:
+        H._opener = o_op
+    check("1005e e-2: a persistent IncompleteRead ends as OSError (the ticker-failure path)", err is not None)
+    # e-3: malformed pages fail the ticker with no completion state; a valid empty page is accepted
+    for label, payload in (("data null", {"data": None}), ("empty object", {}), ("content null", {"data": {"content": None}}),
+                           ("content not a list", {"data": {"content": {}}})):
+        def get(url, _p=payload):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            return _p
+        try:
+            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None); e3 = None
+        except OSError as e:
+            e3 = e
+        check("1005e e-3: a %s page is a failure, not an empty page" % label, e3 is not None)
+        d = tempfile.mkdtemp()
+        o_get = H.http_get; H.http_get = get
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.http_get = o_get
+        check("1005e e-3: %s: run exits nonzero, no completion state, no archive" % label,
+              rc != 0 and not os.path.exists(os.path.join(d, "_state", "POUL.json"))
+              and "INCOMPLETE" in buf.getvalue(), str((rc, buf.getvalue(), os.listdir(d))))
+    rows, m = run([[]])
+    check("1005e e-3: a valid content: [] stays an accepted empty page", rows == {} and m["stopped"] == "empty page", str(m))
+
+
 def main():
+    test_1005e()
     test_1005d_f6_table_in_fresh_out()
     test_parse_and_text()
     test_harvest()

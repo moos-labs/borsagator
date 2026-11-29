@@ -248,6 +248,13 @@ def test_boot_and_refusals():
         check("refuses %s" % name, rc == 2 and "refusing" in buf.getvalue())
 
 
+def test_1005e_4_fit_info_current_run_only():
+    cache = {"2025-08-15 day": {"n": 5, "c": {"AAA": 1.0}, "fp": "x"}}
+    pairs, dropped, info = S.centres([], {}, None, None, None, None, cache=cache)
+    check("1005e e-4: a run with no rows reports no fits from other cache entries", info == {}, str(info))
+    check("1005e e-4: the other cache entries stay in the cache", "2025-08-15 day" in cache and cache["2025-08-15 day"]["n"] == 5)
+
+
 def main():
     test_dense_equals_build_features()
     test_1005b_1_dense_since_non_session_day()
@@ -256,6 +263,7 @@ def main():
     test_1005a_9_dividend_windows_excluded()
     test_1005a_10_cache_fingerprint()
     test_boot_and_refusals()
+    test_1005e_4_fit_info_current_run_only()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

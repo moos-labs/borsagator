@@ -37,6 +37,7 @@ read as Cairo local, UNVERIFIED).
 import argparse
 import datetime as dt
 import html.parser
+import http.client
 import json
 import os
 import sys
@@ -104,6 +105,18 @@ def to_row(item):
             "text": text, "attachments": links}
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """1005e e-1: the initial URL must be https, and so must every redirect
+    target; a redirect to any other scheme is refused (Fatal)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise Fatal("redirect to a non-https URL refused: %s" % newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_HttpsOnlyRedirect)
+
+
 def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     if not url.startswith("https://"):
         raise Fatal("https required: %s" % url)
@@ -111,14 +124,14 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     for a in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _opener.open(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            last = e
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+            last = e   # 1005e e-2: IncompleteRead (an HTTPException) is transient too
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))
 
@@ -145,9 +158,15 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         return {}, meta
     rows, prev_min = {}, None
     for p in range(max_pages):
-        d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
-                 % (base, cid, size, p)) or {}).get("data") or {}
-        content = d.get("content") or []
+        _page = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
+                    % (base, cid, size, p))
+        # 1005e e-3: a page must carry data.content as a list. {"data": null},
+        # {} and a non-list content are malformed, never an empty page: they
+        # fail the ticker (OSError path: no archive, no completion state).
+        d = _page.get("data") if isinstance(_page, dict) else None
+        if not isinstance(d, dict) or not isinstance(d.get("content"), list):
+            raise OSError("malformed announcements page %d for %s" % (p, sym))
+        content = d["content"]
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:

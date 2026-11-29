@@ -72,7 +72,7 @@ def main():
     s6 = M.side_sigmas(bars(["d"] * 60))
     check("no prior bar: first window bar has no direction", s6[3] + s6[4] == 59, str(s6))
     # pairs
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     row = lambda real, h="day": {"cell": 1, "ticker": "AAA", "as_of": "2025-08-15", "horizon": h,
                                  "real": real, "mult": 1.0, "v2_sigma": 0.02, "naive_half": 3.0}
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
@@ -97,7 +97,7 @@ def main():
           and ps[3]["is_ch"] > up + dn)
     check("v2 column uses v2_sigma", abs(ps[0]["half_v2"] - 1.15 * 0.02 * 100) < 1e-9)
     check("above_v2/below_v2 are symmetric v2 tests", ps[1]["above_v2"] and ps[3]["below_v2"] is False)
-    p, d = M.asym_pairs([row(0.0)], want, {1: None})
+    p, d = M.asym_pairs([row(0.0)], want, {(1, "2025-08-15", "AAA"): None})
     check("under 60 bars row listed", p == [] and "valid bars" in d[0])
     p, d = M.asym_pairs([dict(row(0.0), v2_sigma=0)], want, sg)
     check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])
@@ -110,5 +110,22 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1005e_5_sig_keyed_by_capture():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]    # one cell number, two captures
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([], [])
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        _, _, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    ok = sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",), (91, "2025-08-22", "BBB"): ("sig-BBB",)}
+    print(("ok" if ok else "FAIL") + ": 1005e e-5: both captures of a shared cell keep their own side sigmas", "" if ok else sig)
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1005e_5_sig_keyed_by_capture()
     sys.exit(main())

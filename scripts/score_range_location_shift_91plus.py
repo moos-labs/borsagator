@@ -56,10 +56,10 @@ def shifted_centres(rows, centres, sig, mom, lam):
     out, info = dict(centres), {}
     for r in rows:
         key = (r["ticker"], str(r["as_of"])[:10], r["horizon"])
-        s, c = sig.get(r["cell"]), centres.get(key)
+        s, c = sig.get(AS.row_key(r)), centres.get(key)
         if s is None or c is None:
             continue
-        m = mom.get(r["cell"])
+        m = mom.get(AS.row_key(r))
         sh = shift_pp(m, s[0], SESSIONS[r["horizon"]], lam)
         out[key] = c + sh
         info[key] = (m, sh)
@@ -71,7 +71,7 @@ def build_mom(caps):
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
-        mom[A.cell_number(cap)] = location_mean(ohlc)
+        mom[AS.cap_key(cap)] = location_mean(ohlc)
     return mom
 
 
