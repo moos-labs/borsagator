@@ -55,12 +55,48 @@ def test_summary_and_keys():
     check("empty summary has no skill", M.summary([])["rs_ch"] is None)
 
 
+def test_995a_part_b_empty_post_regime():
+    import contextlib
+    import io
+    saved = (M.S.screen_pairs, M.S.load)
+    M.S.load = lambda h, x: {}
+    M.S.screen_pairs = lambda by, regime=None: {"ewma94": []}
+    try:
+        pb = M.part_b("h", ["A"])
+    finally:
+        M.S.screen_pairs, M.S.load = saved
+    check("empty post-regime set: part_b returns with no date range", pb["as_of_range"] is None and pb["all"]["rows"] == 0 and pb["cell_tickers_only"]["rows"] == 0, str(pb))
+    # non-empty keeps the range; the cell-ticker subset can be empty on its own
+    pairs = [{"ticker": "A", "horizon": "day", "as_of": "2024-02-01", "real": 1.0, "in_ch": True, "in_v2": True, "is_ch": 1.0, "is_naive": 1.0, "is_v2": 1.0},
+             {"ticker": "A", "horizon": "day", "as_of": "2024-01-02", "real": 1.0, "in_ch": True, "in_v2": True, "is_ch": 1.0, "is_naive": 1.0, "is_v2": 1.0}]
+    M.S.load = lambda h, x: {}
+    M.S.screen_pairs = lambda by, regime=None: {"ewma94": pairs}
+    try:
+        pb2 = M.part_b("h", ["Z"])
+    finally:
+        M.S.screen_pairs, M.S.load = saved
+    check("non-empty: range kept, empty cell subset reported", pb2["as_of_range"] == ["2024-01-02", "2024-02-01"] and pb2["cell_tickers_only"]["rows"] == 0, str(pb2))
+    # main renders the None range without indexing into it
+    import tempfile
+    rows_saved = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: ([], [])
+    M.R.build_rows = lambda k, r: ([], [])
+    M.part_b = lambda h, t: {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None}
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["--captures", "x", "--history", "y"])
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = rows_saved
+    check("main prints the empty range", rc == 0 and "none: no post-regime pairs" in buf.getvalue(), buf.getvalue()[:300])
+
+
 def test_guard():
     check("refuses cells above 90", M.main(["--captures", "x", "--history", "y", "--max-cell", "91"]) == 2)
 
 
 def main():
-    for t in (test_variants, test_summary_and_keys, test_guard):
+    for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_guard):
         t()
     print("test_reconcile_ewma94_sign: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

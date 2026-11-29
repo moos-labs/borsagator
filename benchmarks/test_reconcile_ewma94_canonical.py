@@ -50,8 +50,49 @@ def test_screen_rows_shape():
     check("empty history gives no rows", M.screen_rows(d) == [])
 
 
+def _run_main(pairs, argv):
+    import contextlib
+    import io
+    saved = (M.screen_rows, M.E.score_rows)
+    M.screen_rows = lambda h: []
+    M.E.score_rows = lambda rows: (pairs, [], 0)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["--history", "h"] + argv)
+    finally:
+        M.screen_rows, M.E.score_rows = saved
+    return rc, buf.getvalue()
+
+
+def pr2(d, t, n, c):
+    p = pr(d, t, n, c)
+    p["is_v2"] = n          # A.range_skill(pairs, "v2") needs the v2 column too
+    return p
+
+
+def test_995a_sampling_preconditions():
+    pairs = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
+    rc, out = _run_main(pairs, ["--draws", "50"])               # exactly 8 clusters, default 8: valid
+    check("8 clusters, 8 requested: runs", rc == 0 and "draws with RS_ch < 0" in out, out)
+    rc, out = _run_main(pairs[:7], ["--draws", "50"])           # 7 < 8: no ValueError
+    check("7 clusters, 8 requested: insufficient-data error, counts printed first", rc == 3 and out.startswith("COUNTS") and "insufficient data: 7 cutoff clusters available, 8 requested" in out, out)
+    rc, out = _run_main([], [])
+    check("no pairs: insufficient data, not a crash", rc == 3 and "insufficient data: 0 cutoff clusters" in out, out)
+    rc, out = _run_main(pairs, ["--draws", "0"])
+    check("--draws 0 refused with a clear message", rc == 2 and "--draws and --clusters must each be at least 1" in out, out)
+    rc, out = _run_main(pairs, ["--clusters", "0"])
+    check("--clusters 0 refused", rc == 2, out)
+    rc, out = _run_main(pairs, ["--draws", "-3"])
+    check("negative --draws refused", rc == 2, out)
+    # every draw undefined (naive IS sums to 0): no min()/max() of nothing
+    zero = [pr2("d%d" % i, "A", 0.0, 0.0) for i in range(8)]
+    rc, out = _run_main(zero, ["--draws", "5"])
+    check("all draws undefined: reported, no crash", rc == 0 and "no draw had a defined RangeSkill" in out and "RS_ch n/a" in out, out)
+
+
 def main():
-    for t in (test_skill_and_draws, test_screen_rows_shape):
+    for t in (test_skill_and_draws, test_screen_rows_shape, test_995a_sampling_preconditions):
         t()
     print("test_reconcile_ewma94_canonical: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

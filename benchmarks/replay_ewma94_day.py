@@ -43,6 +43,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -61,21 +62,55 @@ CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
 
 
+def _is_capture(dp, fn):
+    """The capture test A.find_captures applies (kept in step with it): the three scoring
+    inputs, under <cutoff>/<TICKER>/ with a dated cutoff, outside .tmp-/.old- paths."""
+    if ".tmp-" in dp or ".old-" in dp:
+        return False
+    if not ("manifest.json" in fn and "realised.json" in fn
+            and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
+        return False
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
+
+
 def select_captures(roots, min_cell, max_cell=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
-    file inside an out-of-range capture is opened."""
-    kept, excl = [], []
-    for c in A.find_captures(roots, None):
-        n = A.cell_number(c)
+    file inside an out-of-range capture is opened.
+    995a: BOTH cell bounds are applied BEFORE the one-observation-per-(cutoff, ticker) dedup
+    (lexically latest path wins), so an out-of-range rerun can never displace an in-range
+    capture of the same cutoff and ticker. Every out-of-range or unnumbered capture is listed
+    with its reason, and an in-range capture that loses the dedup to a later in-range rerun is
+    listed as superseded. (Design choice, mine: kept local rather than editing the shared
+    A.find_captures, whose main version already takes min_cell and max_cell.)"""
+    kept, excl, found = {}, [], []
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if _is_capture(dp, fn):
+                found.append(dp)
+    for dp in sorted(set(found)):
+        n = A.cell_number(dp)
         if n is None:
-            excl.append((c, "unnumbered capture"))
+            excl.append((dp, "unnumbered capture"))
         elif n < min_cell:
-            excl.append((c, "cell %d below min-cell %d" % (n, min_cell)))
+            excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
         elif max_cell is not None and n > max_cell:
-            excl.append((c, "cell %d above max-cell %d" % (n, max_cell)))
+            excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
         else:
-            kept.append(c)
-    return kept, excl
+            key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
+            if key in kept:      # sorted ascending: the later path wins
+                excl.append((kept[key], "superseded by a later in-range rerun %s" % dp))
+            kept[key] = dp
+    return [kept[k] for k in sorted(kept)], excl
+
+
+def cov_overlaps(ci, band=COV_BAND):
+    """995a: the registered rule for this challenger is overlap only: the cutoff-clustered
+    coverage CI overlaps [0.75, 0.85]. R.coverage_ci_ok also rejects a CI wider than its
+    MAX_CI_WIDTH, which this challenger's registration does not contain. An undefined CI
+    (None bound) is not an overlap."""
+    if not ci or ci[0] is None or ci[1] is None:
+        return False
+    return ci[0] <= band[1] and ci[1] >= band[0]
 
 
 def score_rows(rows):
@@ -122,8 +157,7 @@ def conditions(res):
     lo = res["ch_ci_cutoff"][0]
     ci = res["ch_cov_ci_cutoff"]
     return {"skill_ci_lower_gt_0": None if lo is None else lo > 0,
-            "coverage_ci_overlaps_0.75_0.85": bool(
-                R.coverage_ci_ok(ci, COV_BAND)),
+            "coverage_ci_overlaps_0.75_0.85": cov_overlaps(ci, COV_BAND),
             "clusters_ge_10": res["cutoffs"] >= MIN_CLUSTERS}
 
 

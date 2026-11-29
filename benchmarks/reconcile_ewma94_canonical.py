@@ -76,22 +76,36 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    # 995a: sampling preconditions, checked before any sampling
+    if a.draws < 1 or a.clusters < 1:
+        print("refusing: --draws and --clusters must each be at least 1 (got draws %d, clusters %d)"
+              % (a.draws, a.clusters))
+        return 2
     rows = screen_rows(a.history)
     pairs, excluded, other = E.score_rows(rows)
     c = E.counts(pairs)
+    fx = lambda v: "n/a" if v is None else "%.4f" % v
+    print("COUNTS\n  canonical-scored screen post day rows %d, clusters %d, "
+          "tickers %d, excluded %d" % (c["rows"], c["clusters"], c["tickers"], len(excluded)))
+    if c["clusters"] < a.clusters:
+        print("insufficient data: %d cutoff clusters available, %d requested per draw; "
+              "no draws taken" % (c["clusters"], a.clusters))
+        return 3
     ds = draws(pairs, a.clusters, a.draws, a.seed)
     neg = sum(1 for x in ds if x < 0)
     res = {"counts": c, "excluded": len(excluded), "rs_ch": skill(pairs),
            "rs_v2": A.range_skill(pairs, "v2"), "draw_clusters": a.clusters,
            "draws": len(ds), "draws_negative": neg,
-           "draw_min": min(ds), "draw_max": max(ds), "seed": a.seed}
-    print("COUNTS\n  canonical-scored screen post day rows %d, clusters %d, "
-          "tickers %d, excluded %d" % (c["rows"], c["clusters"], c["tickers"], len(excluded)))
-    print("  RS_ch %.4f  RS_v2 %.4f" % (res["rs_ch"], res["rs_v2"]))
+           "draw_min": min(ds) if ds else None, "draw_max": max(ds) if ds else None,
+           "seed": a.seed}
+    print("  RS_ch %s  RS_v2 %s" % (fx(res["rs_ch"]), fx(res["rs_v2"])))
     print("SMALL-SAMPLE SPREAD (%d clusters per draw, %d draws, seed %d)"
           % (a.clusters, len(ds), a.seed))
-    print("  draws with RS_ch < 0: %d of %d  min %.4f  max %.4f"
-          % (neg, len(ds), res["draw_min"], res["draw_max"]))
+    if not ds:
+        print("  no draw had a defined RangeSkill (%d draws requested)" % a.draws)
+    else:
+        print("  draws with RS_ch < 0: %d of %d  min %.4f  max %.4f"
+              % (neg, len(ds), res["draw_min"], res["draw_max"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(res, fh, indent=1)

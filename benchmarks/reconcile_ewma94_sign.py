@@ -79,7 +79,10 @@ def part_b(history, tickers):
     keys = {tkey(t) for t in tickers}
     sub = [p for p in pairs if tkey(p["ticker"]) in keys]
     return {"all": summary(pairs), "cell_tickers_only": summary(sub),
-            "as_of_range": [min(p["as_of"] for p in pairs), max(p["as_of"] for p in pairs)]}
+            # 995a: no post-regime pairs (history ends before BREAK_DATE, or no pair for the
+            # cell tickers) gives None, which the output shows as "none", never min() of nothing
+            "as_of_range": ([min(p["as_of"] for p in pairs), max(p["as_of"] for p in pairs)]
+                            if pairs else None)}
 
 
 def fmt(s):
@@ -105,7 +108,8 @@ def main(argv=None):
     pa = part_a(rows)
     pb = part_b(a.history, sorted({r["ticker"] for r in rows}))
     L = ["COUNTS", "  cells %d-%d: %s" % (a.min_cell, a.max_cell, fmt(summary(variant_pairs(rows, "row", True)))),
-         "  screen post day: %s (as_of %s to %s)" % (fmt(pb["all"]), pb["as_of_range"][0], pb["as_of_range"][1]),
+         "  screen post day: %s (as_of %s)" % (fmt(pb["all"]), "none: no post-regime pairs" if pb["as_of_range"] is None
+                                              else "%s to %s" % tuple(pb["as_of_range"])),
          "  screen post day, cell tickers only: %s" % fmt(pb["cell_tickers_only"]),
          "PART A variants (cells)"]
     L += ["  %s: %s" % (k, fmt(v)) for k, v in pa["variants"].items()]

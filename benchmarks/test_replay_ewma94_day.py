@@ -171,6 +171,56 @@ def test_capture_selection_and_guards():
     check("boundary: --min-cell 90 refused, 91 accepted", r90 == 2 and r91 == 0, str((r90, r91)))
 
 
+def _mk_capture(d, root, cell, cutoff, ticker):
+    p = os.path.join(d, root + "-cell%d" % cell, cutoff, ticker)
+    os.makedirs(os.path.join(p, "digest"))
+    for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(p, f), "w").write("{}")
+    return p
+
+
+def test_995a_bounds_before_dedup():
+    """995a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
+    capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
+    d = tempfile.mkdtemp()
+    p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
+    p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
+    kept, excl = E.select_captures([d], 91)
+    check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
+    check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
+    d2 = tempfile.mkdtemp()
+    p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
+    p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
+    kept2, excl2 = E.select_captures([d2], 48, 90)
+    check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
+    check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
+    # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
+    d3 = tempfile.mkdtemp()
+    q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
+    q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
+    kept3, excl3 = E.select_captures([d3], 48, 90)
+    check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
+    check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
+    # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
+    d4 = tempfile.mkdtemp()
+    k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
+    k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
+    _mk_capture(d4, "a", 62, "not-a-date", "DDD")
+    os.makedirs(os.path.join(d4, "x-cell63.tmp-1", "2026-01-05", "EEE", "digest"))
+    kept4, excl4 = E.select_captures([d4], 48, 90)
+    check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
+
+
+def test_995a_overlap_only_coverage():
+    check("wide overlapping CI [0.60, 0.90] overlaps", E.cov_overlaps([0.60, 0.90]) is True)
+    base = {"ch_ci_cutoff": [0.01, 0.05], "ch_cov_ci_cutoff": [0.60, 0.90], "cutoffs": 10}
+    check("conditions: wide overlap is true (R.coverage_ci_ok would say false)",
+          E.conditions(base)["coverage_ci_overlaps_0.75_0.85"] is True and R.coverage_ci_ok([0.60, 0.90], E.COV_BAND) is False)
+    check("touching edges overlap", E.cov_overlaps([0.50, 0.75]) is True and E.cov_overlaps([0.85, 0.99]) is True)
+    check("just below and just above do not", E.cov_overlaps([0.50, 0.7499]) is False and E.cov_overlaps([0.8501, 0.99]) is False)
+    check("undefined CI is not an overlap", E.cov_overlaps([None, 0.8]) is False and E.cov_overlaps(None) is False and E.cov_overlaps([0.8, None]) is False)
+
+
 def test_out_of_range_cells_not_read():
     d = tempfile.mkdtemp()
     p = os.path.join(d, "x-cell95", "2026-01-05", "T0")
@@ -190,7 +240,8 @@ def test_out_of_range_cells_not_read():
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
-              test_out_of_range_cells_not_read):
+              test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
+              test_995a_overlap_only_coverage):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
