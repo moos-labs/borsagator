@@ -42,8 +42,9 @@ not measured by me; everything marked "measured" was run in this task.
   (`SourceMismatch`: "no readable state or source record ... not merged"), the ticker is incomplete and
   the run exits 3. `--force` only bypasses the skip decision; it does not bypass this refusal (the
   refusal is in the store, which `--force` does not reach). What to do: keep the surviving JSONL
-  untouched and harvest into a FRESH `--out`, or restore a matching `<TICKER>.source.json` (and the
-  marker) from a backup, then retry in place. Do not delete the JSONL to force a merge. This is the
+  untouched and harvest into a FRESH `--out`, or restore only the matching `<TICKER>.source.json`
+  from a backup, then retry in place with a plain rerun (a restored COMPLETED marker makes the rerun skip the
+  ticker, so if the marker was restored as well, rerun with `--force`). Do not delete the JSONL to force a merge. This is the
   conservative path: an archive of unknown provenance is never merged.
   (3) The JSONL is gone: a surviving marker is stale, and the run re-harvests the ticker.
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing

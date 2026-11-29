@@ -2936,6 +2936,7 @@ def test_981ab_findings():
           skip_dir is False and H._old_marker(d, "POUL", "2022-01-01") is False
           and r.get("rows_since_2022") is None and "archive missing" in r["stop_reason"], str((skip_dir, r)))
     os.rmdir(arch); open(arch, "w").close()
+    _marker_published_empty(d, "POUL")
     with contextlib.redirect_stdout(io.StringIO()):
         skip_empty = H._skip_decision(ns, "POUL", sp)
     r = H.count_row(d, "POUL", None, "2022-01-01")
@@ -4079,6 +4080,7 @@ def test_981ag_findings():
     check("981ag ag-3: an archive missing at open time gives a reason-only row, no counts",
           "cid" not in r4 and "rows_since_2022" not in r4 and "disappeared" in str(r4.get("stop_reason")), str(r4))
     open(arch, "w").close()
+    _marker_published_empty(d4, "POUL")
     r5 = H.count_row(d4, "POUL", None, "2022-01-01", H.BASE)
     check("981ag ag-3: an archive that opens and is zero bytes still reports zero", r5.get("rows_since_2022") == 0 and r5.get("cid") == 62, str(r5))
 
@@ -4262,6 +4264,59 @@ def test_981ah_findings():
 
 
 
+def _marker_published_empty(d, sym):
+    """981aj aj-2 fixture update: an emptied archive is a legitimately empty publication only when the
+    marker records rows=0 (a marker recording rows>0 over an empty file is a damaged archive)."""
+    sp = os.path.join(d, "_state", sym + ".json")
+    st = json.load(open(sp))
+    st["rows"] = 0
+    json.dump(st, open(sp, "w"))
+
+
+def test_981aj_findings():
+    """981aj aj-2: a completed marker's recorded row count must be substantiated by the decoded archive."""
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True,
+            "undated": 0, "stopped": "isLast"}
+
+    def build(n):
+        d = tempfile.mkdtemp()
+        _MADE.append(d)
+        H.store(d, "POUL", {str(i): H.to_row(item(i, "15-Jun-2022 09:00")) for i in range(1, n + 1)},
+                meta, dt.datetime(2022, 1, 1))
+        return d
+    d = build(1)
+    st = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    ok = H.count_row(d, "POUL")
+    check("981aj aj-2: an intact one-row archive keeps its counts (marker rows %s)" % st.get("rows"),
+          st.get("rows") == 1 and ok.get("cid") == 62 and ok.get("rows_since_2022") == 1, str(ok))
+    open(os.path.join(d, "POUL.jsonl"), "w", encoding="utf-8").write("{not json\n")
+    r = H.count_row(d, "POUL")
+    check("981aj aj-2: the only line is damaged -> a reason-only row, no zero counts, no cid",
+          "cid" not in r and "rows_since_2022" not in r and "does not match the marker" in r.get("stop_reason", "")
+          and "marker rows=1, decoded rows=0, rejected lines=1" in r["stop_reason"], str(r))
+    d2 = build(2)
+    lines = open(os.path.join(d2, "POUL.jsonl"), encoding="utf-8").read().splitlines()
+    open(os.path.join(d2, "POUL.jsonl"), "w", encoding="utf-8").write(lines[0] + "\nbroken\n")
+    r2 = H.count_row(d2, "POUL")
+    check("981aj aj-2: one of two rows damaged -> reason-only (short counts are not reported either)",
+          "cid" not in r2 and "marker rows=2, decoded rows=1" in r2.get("stop_reason", ""), str(r2))
+    d4 = build(1)
+    extra = json.dumps(H.to_row(item(9, "16-Jun-2022 09:00"))) + "\n"
+    open(os.path.join(d4, "POUL.jsonl"), "a", encoding="utf-8").write(extra)
+    r4 = H.count_row(d4, "POUL")
+    check("981aj aj-2: more decoded rows than the marker records is not substantiated either",
+          "cid" not in r4 and "marker rows=1, decoded rows=2" in r4.get("stop_reason", ""), str(r4))
+    d3 = build(1)
+    sp = os.path.join(d3, "_state", "POUL.json")
+    st3 = json.load(open(sp))
+    st3["rows"] = 0
+    json.dump(st3, open(sp, "w"))
+    open(os.path.join(d3, "POUL.jsonl"), "w", encoding="utf-8").write("")
+    r3 = H.count_row(d3, "POUL")
+    check("981aj aj-2: an archive published empty (marker rows 0, file empty) keeps zero counts",
+          r3.get("cid") == 62 and r3.get("rows_since_2022") == 0, str(r3))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -4311,6 +4366,7 @@ def main():
         _guard(test_981ac_findings)
         _guard(test_981ab_findings)
         _guard(test_981af_findings)
+        _guard(test_981aj_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

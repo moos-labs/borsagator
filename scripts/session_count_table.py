@@ -126,7 +126,12 @@ def dest_conflict(directory, dest):
                         return "an alias of the harvest state file %s" % os.path.join(root, fn)
                 except OSError:
                     continue
-    rel = os.path.relpath(rt, rd)
+    try:
+        rel = os.path.relpath(rt, rd)
+    except ValueError:
+        # 981aj aj-3: another Windows drive has no relative path: outside the direct archive
+        # namespace. The state and alias checks above have already run.
+        rel = os.curdir
     if rel != os.curdir and rel != os.pardir and not rel.startswith(os.pardir + os.sep):
         if rel.split(os.sep)[0].lower().endswith(".jsonl"):
             return "a .jsonl path directly in the input directory (ticker archive namespace)"

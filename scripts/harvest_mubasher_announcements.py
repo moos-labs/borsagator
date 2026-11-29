@@ -1200,7 +1200,9 @@ def _count_row_read(out_dir, sym, since=None, base=None):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (state present)"}
     try:
-        rows = load_existing(ap_).values()
+        _rej = []
+        _loaded = load_existing(ap_, _rej)
+        rows = _loaded.values()
     except FileNotFoundError:
         rows = None
     if rows is None or (not rows and not os.path.exists(ap_)):
@@ -1210,6 +1212,15 @@ def _count_row_read(out_dir, sym, since=None, base=None):
         # still reports zero.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (disappeared before the read)"}
+    # 981aj aj-2: a completed marker records the published row count. When the rows decoded from the
+    # archive do not match it (a damaged line was dropped), the archive cannot substantiate the count:
+    # a reason-only row, never zero or short counts under the original CID and stop reason. An
+    # archive read as empty that the marker also records as empty keeps its zero counts.
+    _mrows = st.get("rows")
+    if isinstance(_mrows, int) and not isinstance(_mrows, bool) and _mrows != len(_loaded):
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "archive does not match the marker (marker rows=%d, decoded rows=%d,"
+                               " rejected lines=%d; not counted)" % (_mrows, len(_loaded), len(_rej))}
     # 981l F8: the state must be byte-identical after the archive read.
     try:
         with open(sp, "rb") as f:
