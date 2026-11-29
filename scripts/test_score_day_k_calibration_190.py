@@ -77,6 +77,49 @@ def test_fit_rows_exclusions():
           len(out) == 1 and len(ex) == 1 and "B 2024-01-01 day" in ex[0] and "under 60 valid bars" in ex[0], str((out, ex)))
 
 
+def test_1006m_m4_nonfinite_real():
+    base = {"horizon": "day", "as_of": "2024-01-01", "cell": 1, "mult": 1.0}
+    rows = [dict(base, ticker="A", real=0.1), dict(base, ticker="B", real=float("inf")),
+            dict(base, ticker="C", real=float("nan")), dict(base, ticker="D", real="Infinity"),
+            dict(base, ticker="E", real=None), dict(base, ticker="F", real=-float("inf")), dict(base, ticker="G", real=True)]
+    sig = {(1, "2024-01-01", t): S0 for t in "ABCDEFG"}
+    out, ex = M.fit_rows(rows, sig)
+    check("m-4: only the finite move is a fit row", [r["tag"] for r in out] == ["A 2024-01-01 day"], str(out))
+    check("m-4: each non-finite or missing move is listed with its reason",
+          len(ex) == 6 and all("missing or non-finite realised move" in e for e in ex)
+          and all(any("%s 2024-01-01 day" % t in e for e in ex) for t in "BCDEFG"), str(ex))
+    m_fin, _ = M.fit_m(out)
+    check("m-4: the fit over the finite rows is not tied at 1.0 by an infinite objective", out and all(
+        M.mean_is(out, g) < float("inf") for g in M.GRID))
+    def prow(t, real):
+        return {"ticker": t, "as_of": "2026-01-01", "horizon": "day", "cell": 91, "real": real, "mult": 1.0,
+                "v2_sigma": 0.01, "naive_half": 2.0}
+    srows = [prow("A", 0.5), prow("B", float("inf")), prow("C", float("nan"))]
+    want = {(t, "2026-01-01", "day") for t in "ABC"}
+    pairs, dropped = M.score_pairs(srows, want, {(91, "2026-01-01", t): S0 for t in "ABC"}, 0.85)
+    check("m-4: score_pairs scores the finite row and lists the others",
+          [p["ticker"] for p in pairs] == ["A"]
+          and sum("B 2026-01-01 day: missing or non-finite realised move" in d or "C 2026-01-01 day: missing or non-finite realised move" in d for d in dropped) == 2,
+          str((pairs, dropped)))
+    # the artifact: a non-finite value fails loudly and leaves no file with an Infinity token
+    o_caps, o_build, o_fm = M.caps_in, M.R.build_rows, M.fit_m
+    M.caps_in = lambda roots, lo, hi: []
+    M.R.build_rows = lambda c, c2: ([], [])
+    M.fit_m = lambda fr: (1.0, {0.85: float("inf")})
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            mf = os.path.join(d, "m.json")
+            err = None
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    M.main(["fit", "--captures", d, "--m-file", mf])
+            except ValueError as e:
+                err = e
+            check("m-4: a non-finite table value raises and no artifact is written", err is not None and not os.path.exists(mf), str(err))
+    finally:
+        M.caps_in, M.R.build_rows, M.fit_m = o_caps, o_build, o_fm
+
+
 def test_score_pairs():
     def row(t, a, h="day", v2=0.01, real=0.5, cell=91):
         return {"ticker": t, "as_of": a, "horizon": h, "cell": cell, "real": real, "mult": 1.0,
@@ -251,7 +294,7 @@ def test_1006f_f6_outside_rows_listed():
 def main():
     test_1006f_f6_outside_rows_listed()
     test_1006a_f8_empty_fit_writes_artifact()
-    for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_score_pairs,
+    for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_1006m_m4_nonfinite_real, test_score_pairs,
                test_refusals, test_caps_in_ranges_before_dedup, test_1006d_d1_sigmas_keyed_by_capture_identity,
                test_1006d_d2_non_object_ensemble_is_missing, test_1006d_d1_main_wires_the_capture_keys):
         fn()

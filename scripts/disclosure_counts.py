@@ -188,16 +188,29 @@ def _read_state_raw(directory, name):
         return b""
 
 
-def _snapshot(directory, stem):
+def _marker_present(directory, stem):
+    """1006m m-2: store() writes DIR/_state/<stem>.inprogress first and clears it last."""
+    return os.path.exists(os.path.join(directory, "_state", stem + ".inprogress"))
+
+
+def _snapshot(directory, stem, filename=None):
     """986l: (since, jsonl lines) read as ONE snapshot, or None when no stable
     pair was seen. The state bytes and the JSONL's identity (inode, size,
     mtime) must be identical before and after the read, else it is retried
     READ_TRIES times; a concurrent store() therefore cannot pair a start from
     one publication with rows of another. No lock, no lock file and no
     directory is created, so a read-only harvest dir works. An unreadable
-    JSONL (OSError) is also None, as before."""
-    path = os.path.join(directory, stem + ".jsonl")
+    JSONL (OSError) is also None, as before.
+    1006m m-1: `filename` is the discovered JSONL name (POUL.JSONL on a case-sensitive filesystem);
+    `stem` stays the key of the state file and the publication marker.
+    1006m m-2: the publication marker is re-checked before the first read and after the last one of
+    EVERY attempt, so a publication that begins during the snapshot is never accepted as a stable pair
+    (store() writes the marker first and clears it last); a present marker retries, and after
+    READ_TRIES the ticker is None (unmeasured)."""
+    path = os.path.join(directory, filename or (stem + ".jsonl"))
     for _ in range(READ_TRIES):
+        if _marker_present(directory, stem):
+            continue
         try:
             s0 = os.stat(path)
             raw0 = _read_state_raw(directory, stem)
@@ -207,6 +220,8 @@ def _snapshot(directory, stem):
             s1 = os.stat(path)
         except OSError:
             return None
+        if _marker_present(directory, stem):
+            continue
         key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
         if raw0 == raw1 and key(s0) == key(s1):
             _e = _end_from(raw0) if raw0 else None
@@ -237,9 +252,9 @@ def load_counts(directory):
         # 1006k M-minor: a publication marker means the JSONL and state are mid-publication (an
         # interrupted store()): the ticker is unmeasured, not zero, so it is skipped like an unreadable
         # file and annotate_rows leaves its rows unannotated.
-        if os.path.exists(os.path.join(directory, "_state", os.path.splitext(fn)[0] + ".inprogress")):
+        if _marker_present(directory, os.path.splitext(fn)[0]):
             continue
-        snap = _snapshot(directory, os.path.splitext(fn)[0])
+        snap = _snapshot(directory, os.path.splitext(fn)[0], fn)
         if snap is None:
             continue
         per.start, per.end, lines = snap

@@ -195,6 +195,23 @@ def test_1006e_e1_non_object_ensemble_is_missing():
         R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised = saved
 
 
+def test_1006m_m6_empty_cutoff_reads_no_bars():
+    import tempfile
+    cap = tempfile.mkdtemp()
+    os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+    lines = ["Date,Open,High,Low,Close"]
+    for i in range(70):
+        lines.append("2025-%02d-%02d,10,11,9,10" % (1 + i // 28, 1 + i % 28))
+    lines.append("2025-09-01,10,12,9,11")           # after the cutoff used below
+    with open(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    check("m-6: an empty cutoff returns no bars", R.read_ohlc(cap, "") == [] and R.read_ohlc(cap, None) == [])
+    check("m-6: no bars give no s60 (the capture becomes a gap, not a row)", R.sigmas(R.read_ohlc(cap, "")).get("s60") is None)
+    bars = R.read_ohlc(cap, "2025-08-31")
+    check("m-6: a real cutoff still reads the bars on or before it (70, not the 71st)", len(bars) == 70, str(len(bars)))
+    check("m-6: the cutoff is inclusive of the cutoff day", len(R.read_ohlc(cap, "2025-09-01")) == 71)
+
+
 if __name__ == "__main__":
     test_1006e_e1_non_object_ensemble_is_missing()
     test_estimators()
@@ -202,6 +219,7 @@ if __name__ == "__main__":
     test_keep_rule()
     test_risk_mult_carried()
     test_refuses_seen_cells()
+    test_1006m_m6_empty_cutoff_reads_no_bars()
     print("test_replay_band_candidates: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

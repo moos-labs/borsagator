@@ -188,7 +188,12 @@ def sigmas(ohlc):
 
 def read_ohlc(capture, base_date):
     """OHLC bars dated <= base_date from the capture's indicator CSV
-    (pandas-ta, then talib). Empty list when unreadable."""
+    (pandas-ta, then talib). Empty list when unreadable.
+    1006m m-6: an empty or missing cutoff returns NO bars (it used to disable the date filter and keep
+    every bar, so sigmas would use post-cutoff data). A capture with no cutoff has no pre-cutoff history
+    and the callers record it as a gap."""
+    if not base_date:
+        return []
     for rel in ("collected/pandas-ta/indicators.csv",
                 "collected/talib/indicators.csv"):
         path = os.path.join(capture, rel)

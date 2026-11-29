@@ -15,6 +15,7 @@ score outside cells 91-102. Cells 48-90 are never loaded.
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -38,6 +39,16 @@ def day_halves(s, k, mult, m):
     return (R.half_pct(s[1], DAY, k * m, mult), R.half_pct(s[2], DAY, k * m, mult))
 
 
+NONFINITE = "missing or non-finite realised move"
+
+
+def finite_real(r):
+    """1006m m-4: the realised move is a finite number (float() accepts "Infinity" and "NaN", and json
+    accepts bare Infinity/NaN, so an inf or nan move could reach the rows). Not a bool or a string."""
+    v = r.get("real")
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def fit_rows(rows, sig):
     """Day rows usable for the fit: (real, sigma tuple, mult, k) plus the excluded lines."""
     out, ex = [], []
@@ -46,6 +57,9 @@ def fit_rows(rows, sig):
         if r["horizon"] != DAY:
             continue
         tag = "%s %s day" % (r["ticker"], str(r["as_of"])[:10])
+        if not finite_real(r):      # 1006m m-4: before any use of the move
+            ex.append("excluded row %s: %s" % (tag, NONFINITE))
+            continue
         s = sig.get(AS.row_key(r))     # 1006d d-1: per capture identity, not the cell number
         if s is None:
             ex.append("excluded row %s: under %d valid bars" % (tag, AS.WINDOW))
@@ -86,6 +100,9 @@ def score_pairs(rows, want, sig, m):
         tag = "%s %s day" % (r["ticker"], a)
         if (r["ticker"], a, DAY) not in want:
             dropped.append(OUTSIDE + tag)
+            continue
+        if not finite_real(r):      # 1006m m-4: the same check as the fit rows
+            dropped.append("excluded row %s: %s" % (tag, NONFINITE))
             continue
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
@@ -177,8 +194,11 @@ def main(argv=None):
         for g in GRID:    # 1006a F8: an empty fit has no table; the artifact is still written below
             print("  m_day %.2f: %s" % (g, "%.6f" % table[g] if g in table else "n/a (no rows)"))
         print("FROZEN m_day (tie to closest to 1): %s" % json.dumps(m))
+        # 1006m m-4: allow_nan=False, serialised BEFORE the file is opened, so a non-finite value fails
+        # loudly and never leaves a partial artifact with an Infinity token
+        _doc = json.dumps({"m_day": m, "rows": len(fr), "grid": GRID, "table": table}, allow_nan=False)
         with open(o.m_file, "w", encoding="utf-8") as fh:
-            json.dump({"m_day": m, "rows": len(fr), "grid": GRID, "table": table}, fh)
+            fh.write(_doc)
         return 0
     with open(AS.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}

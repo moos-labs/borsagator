@@ -144,6 +144,17 @@ def test_1006j_j3_cutoff_required():
         out = buf.getvalue()
         check("1006j j-3: build_rows (and so HAR enrichment) never sees a capture without a cutoff", seen and all(c in (good, stamp) for c in seen[0]), str(seen))
         check("1006j j-3: the exclusions appear in the printed report and are counted", "no valid ensemble.base_date" in out and "exclusions=7" in out and "captures=9 " in out, out[-600:])
+        # 1006m m-5: base_date must not be later than the scoring cutoff ensemble.date
+        later = cap("LATER", '{"base_date": "2025-08-18", "date": "2025-08-15"}')
+        earlier = cap("EARLIER", '{"base_date": "2025-08-14", "date": "2025-08-15"}')
+        equal = cap("EQUAL", '{"base_date": "2025-08-15", "date": "2025-08-15"}')
+        stampd = cap("STAMPD", '{"base_date": "2025-08-15", "date": "2025-08-15T09:00:00"}')
+        nodate = cap("NODATE", '{"base_date": "2025-08-18"}')
+        k5, e5 = H.valid_cutoff_caps([later, earlier, equal, stampd, nodate])
+        check("1006m m-5: a base_date after ensemble.date is excluded; earlier, equal, time-suffixed and no-date captures stay",
+              k5 == [earlier, equal, stampd, nodate], str(k5))
+        check("1006m m-5: the exclusion is listed with its own reason",
+              len(e5) == 1 and later in e5[0] and "after the scoring cutoff" in e5[0] and "2025-08-18" in e5[0], str(e5))
 
 
 def test_1006d_d3_repairs_apart():

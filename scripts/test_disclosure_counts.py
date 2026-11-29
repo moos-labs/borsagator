@@ -117,6 +117,55 @@ def test_ledger_hook_is_env_gated():
           k < src.index('"tool": "calibration-ledger"'))
 
 
+def test_1006m_m1_m2():
+    def mk(d, fname, stem="POUL"):
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        with open(os.path.join(d, "_state", stem + ".json"), "w") as f:
+            json.dump({"since": "2022-01-01"}, f)
+        with open(os.path.join(d, fname), "w") as f:
+            f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    # m-1: both spellings of the extension load; the state file is found by the original stem
+    for fname in ("POUL.jsonl", "POUL.JSONL"):
+        d = tempfile.mkdtemp()
+        mk(d, fname)
+        per = DC.load_counts(d).get("POUL.CA")
+        check("1006m m-1: %s loads with its state start" % fname,
+              per is not None and sum(per.values()) == 1 and per.start == "2022-01-01", str(per))
+    # m-1: _snapshot itself takes the discovered filename
+    d = tempfile.mkdtemp()
+    mk(d, "POUL.JSONL")
+    check("1006m m-1: _snapshot(dir, stem) alone cannot find the upper-case file", DC._snapshot(d, "POUL") is None)
+    snap = DC._snapshot(d, "POUL", "POUL.JSONL")
+    check("1006m m-1: _snapshot(dir, stem, filename) reads it", snap is not None and snap[0] == "2022-01-01" and len(snap[2]) == 1, str(snap))
+    # m-2: a marker that appears DURING the first read (after load_counts' own pre-check) is never accepted
+    orig = DC._read_state_raw
+    for when in (1, 2):
+        d = tempfile.mkdtemp()
+        mk(d, "POUL.jsonl")
+        n = {"i": 0}
+        def racing(directory, name, _w=when, _d=d, _n=n):
+            _n["i"] += 1
+            if _n["i"] == _w:
+                open(os.path.join(_d, "_state", "POUL.inprogress"), "w").close()
+            return orig(directory, name)
+        DC._read_state_raw = racing
+        try:
+            out = DC.load_counts(d)
+        finally:
+            DC._read_state_raw = orig
+        check("1006m m-2: a marker appearing at state read %d (unchanged bytes and file identity) leaves the ticker unmeasured" % when,
+              "POUL.CA" not in out, str(out))
+    # a marker already present when the snapshot starts (it began after load_counts' own check) is refused too
+    d = tempfile.mkdtemp()
+    mk(d, "POUL.jsonl")
+    open(os.path.join(d, "_state", "POUL.inprogress"), "w").close()
+    check("1006m m-2: _snapshot itself refuses a pair while the marker is present", DC._snapshot(d, "POUL", "POUL.jsonl") is None)
+    # control: no marker, same shape is measured
+    d = tempfile.mkdtemp()
+    mk(d, "POUL.jsonl")
+    check("1006m m-2 control: with no marker the pair is accepted", "POUL.CA" in DC.load_counts(d))
+
+
 def test_986l_snapshot_pair():
     def write(d, since, items):
         os.makedirs(os.path.join(d, "_state"), exist_ok=True)
@@ -320,7 +369,7 @@ def test_1006j_j1_rows_after_end_unannotated():
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
+               test_1006m_m1_m2, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"

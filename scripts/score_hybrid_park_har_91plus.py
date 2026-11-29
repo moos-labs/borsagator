@@ -63,7 +63,23 @@ def valid_cutoff_caps(caps):
                 ok = _dt.date.fromisoformat(bd[:10]).isoformat() == bd[:10]
             except ValueError:
                 pass
+        late = False
         if ok:
+            # 1006m m-5: the training boundary must not be later than the capture's scoring cutoff
+            # (ensemble.date): base_date > date would train on bars after the labelled observation. An
+            # EARLIER base_date stays valid (the last session can precede the cutoff). When ensemble.date is
+            # absent or not a calendar date there is no cutoff to compare against here; scoring's own
+            # identity checks decide such a capture (design choice mine).
+            dd = ens.get("date") if isinstance(ens, dict) else None
+            if isinstance(dd, str) and len(dd) >= 10:
+                try:
+                    late = _dt.date.fromisoformat(dd[:10]).isoformat() == dd[:10] and bd[:10] > dd[:10]
+                except ValueError:
+                    late = False
+        if late:
+            ex.append("excluded capture %s: ensemble.base_date %s is after the scoring cutoff ensemble.date %s, HAR enrichment refused"
+                      % (cap, bd[:10], ens.get("date")[:10]))
+        elif ok:
             kept.append(cap)
         else:
             ex.append("excluded capture %s: no valid ensemble.base_date cutoff, HAR enrichment refused" % cap)
