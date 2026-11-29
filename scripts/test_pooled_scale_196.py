@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Tests for benchmarks/score_pooled_scale_196.py (INS-IMPROVE-196 implementation), written BEFORE the
+scorer exists. Fixed synthetic rows only; no repo data, no hold-out cell is read. stdlib only."""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
+sys.path.insert(0, HERE)
+import score_pooled_scale_196 as P  # noqa: E402
+import replay_band_candidates as R  # noqa: E402
+
+PASSED = FAILED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+    else:
+        FAILED += 1
+        print("FAIL: %s %s" % (name, detail))
+
+
+def rows(n_each, real=0.0, sigma=0.01, mult=1.0, cell=5):
+    out = []
+    for h in ("day", "week", "month"):
+        for i in range(n_each):
+            out.append({"cell": cell, "ticker": "T%d" % i, "as_of": "2024-01-%02d" % (1 + i % 28),
+                        "horizon": h, "real": real, "v2_sigma": sigma, "mult": mult})
+    return out
+
+
+def test_constants():
+    check("grid is 0.50..2.50 step 0.01 (201 values)", len(P.GRID) == 201 and P.GRID[0] == 0.5 and abs(P.GRID[-1] - 2.5) < 1e-9)
+    check("gate is 100 pooled rows", P.MIN_FIT_ROWS == 100)
+    check("bootstrap reps and seed are frozen", P.REPS == 5000 and P.SEED == 20261125)
+    check("fit cells are 1..47", P.FIT_CELLS == (1, 47))
+
+
+def test_fit_range_refusal():
+    for bad in ([48], [1, 48], [0], [91]):
+        try:
+            P.check_fit_cells(bad); ok = False
+        except ValueError:
+            ok = True
+        check("fit refuses cells %s" % bad, ok)
+    P.check_fit_cells([1, 20, 47])
+    check("cells 1..47 are accepted", True)
+
+
+def test_fit_edge_and_gate():
+    small = P.fit_pooled(rows(10))                      # 30 rows
+    check("under 100 rows: no fit, counts only", small["s"] is None and small["rows"] == 30 and "fewer than 100" in small["reason"], str(small))
+    f = P.fit_pooled(rows(40))                          # 120 rows, real 0: the narrowest band always wins
+    check("120 rows are fitted", f["rows"] == 120 and f["s"] is not None, str(f))
+    check("a fit at the grid edge is reported as an edge, not extended", f["s"] == 0.5 and f["edge"] is True, str(f))
+
+
+def test_objective_and_tie_rule():
+    rs = rows(40)
+    obj = P.pooled_objective(rs, 1.0)
+    exp = sum(R.bs.winkler_is(r["real"], -R.half_pct(r["v2_sigma"], r["horizon"], 1.0, r["mult"]),
+                              R.half_pct(r["v2_sigma"], r["horizon"], 1.0, r["mult"])) for r in rs) / len(rs)
+    check("pooled objective is the mean Winkler score of all pooled rows", abs(obj - exp) < 1e-12, "%r %r" % (obj, exp))
+    # ties go to the SMALLER s: sigma 0 is excluded, so build an objective that is flat via a tiny grid
+    f = P.fit_pooled(rs, grid=[1.0, 1.0, 2.0])
+    check("a repeated grid value cannot displace the incumbent (strict improvement needed)", f["s"] == 1.0 or f["s"] < 1.0 + 1e-12, str(f))
+
+
+def test_per_horizon_scores_and_degradation():
+    rs = rows(40)
+    f = P.fit_pooled(rs)
+    ph = f["per_horizon"]
+    check("per-horizon block has day, week, month with row counts", sorted(ph) == ["day", "month", "week"] and all(ph[h]["rows"] == 40 for h in ph), str(ph))
+    ok = all(abs(ph[h]["diff"] - (ph[h]["p_is"] - ph[h]["v2_is"])) < 1e-12 for h in ph)
+    check("diff is P minus frozen v2 for each horizon", ok)
+    check("each horizon states worse / equal / better against v2",
+          all(ph[h]["status"] == ("worse" if ph[h]["diff"] > 0 else "better" if ph[h]["diff"] < 0 else "equal") for h in ph))
+    v2 = sum(R.bs.winkler_is(0.0, -R.half_pct(0.01, "day", R.ens_mod.V2_BAND_K["day"], 1.0),
+                             R.half_pct(0.01, "day", R.ens_mod.V2_BAND_K["day"], 1.0)) for _ in range(40)) / 40
+    check("the v2 reference per horizon uses V2_BAND_K", abs(ph["day"]["v2_is"] - v2) < 1e-12, "%r %r" % (ph["day"]["v2_is"], v2))
+
+
+def test_exclusions_listed():
+    rs = rows(40)
+    rs.append(dict(rs[0], v2_sigma=None, ticker="NOSIG"))
+    rs.append(dict(rs[0], v2_sigma=0.0, ticker="ZERO"))
+    rs.append(dict(rs[0], real=float("nan"), ticker="NANREAL"))
+    f = P.fit_pooled(rs)
+    ex = f["excluded"]
+    check("rows without a positive sigma or a finite realised move are excluded and listed individually",
+          f["rows"] == 120 and len(ex) == 3 and all(("NOSIG" in e or "ZERO" in e or "NANREAL" in e) for e in ex), str(ex))
+
+
+def main():
+    for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule,
+              test_per_horizon_scores_and_degradation, test_exclusions_listed):
+        t()
+    print("test_pooled_scale_196: %d passed, %d failed" % (PASSED, FAILED))
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
