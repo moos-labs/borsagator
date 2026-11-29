@@ -172,11 +172,56 @@ def test_1025d_non_finite_contributions():
     check("1025d d-2: the finite check rejects NaN, inf and keeps zero", X._finite_or_none(float("nan")) is None
           and X._finite_or_none(float("inf")) is None and X._finite_or_none(0.0) == 0.0 and X._finite_or_none(None) is None)
 
+def test_1025e_findings():
+    import math
+    # e-1: two same-date rows of 1e308: every bootstrap draw has an undefined RangeSkill
+    two = [pair("2026-10-01", "A", 1e308, 1e308), pair("2026-10-01", "B", 1e308, 1e308)]
+    cnt = {}
+    ci, p = X.boot(two, 20, 7, cnt)
+    check("1025e e-1: no defined draw gives (None, None), not p = 1/(reps+1)", ci is None and p is None, str((ci, p)))
+    check("1025e e-1: the dropped draws are counted", cnt.get("dropped", 0) == 20, str(cnt))
+    res = X.analyse(two, 20, 7)
+    check("1025e e-1: analyse reports the CI and p unavailable and the dropped count",
+          res["full"]["ci"] is None and res["full"]["p"] is None and res["non_finite_bootstrap_draws_dropped"] >= 20, str(res["full"]))
+    # finite draws are unchanged: same CI as before the filter on a finite input
+    fin = [pair("2026-10-%02d" % i, "A", 2.0, 1.0 + (i % 3) * 0.5) for i in range(1, 9)]
+    ci2, p2 = X.boot(fin, 50, 3, {})
+    skill, _ = X.R._boot(fin, "as_of", 50, 3)
+    lo, hi = X.A.percentile_ci(skill)
+    check("1025e e-1: finite draws are unchanged (same CI and p as the raw draws)",
+          ci2 == [lo, hi] and p2 == (sum(1 for x in skill if x <= 0) + 1.0) / (len(skill) + 1.0), str((ci2, p2)))
+    # e-2: unequal magnitudes: (1e20, 1e20) and (2, 1): removing the first leaves RangeSkill 0.5
+    uneq = [pair("2026-11-01", "A", 1e20, 1e20), pair("2026-11-02", "A", 2.0, 1.0)]
+    loo, contrib, d = X.loo_cutoff(uneq)
+    check("1025e e-2: removing the huge date leaves the small date's RangeSkill 0.5, not None",
+          loo["2026-11-01"] is not None and abs(loo["2026-11-01"] - 0.5) < 1e-12, str(loo))
+    check("1025e e-2: removing the small date leaves the huge date (RangeSkill 0)", loo["2026-11-02"] is not None and abs(loo["2026-11-02"]) < 1e-12, str(loo))
+    eq = [pair("2026-12-01", "A", 2.0, 1.0), pair("2026-12-02", "A", 2.0, 3.0), pair("2026-12-03", "A", 2.0, 4.0)]
+    le, _c, _d = X.loo_cutoff(eq)
+    check("1025e e-2: equal-sized controls give the exact leave-one-out values",
+          abs(le["2026-12-01"] - (1 - 7 / 4.0)) < 1e-12 and abs(le["2026-12-02"] - (1 - 5 / 4.0)) < 1e-12 and abs(le["2026-12-03"] - (1 - 4 / 4.0)) < 1e-12, str(le))
+    # the two 1025d survivors: with the final _scrub pass DISABLED the guards must stand on their own
+    saved = X._scrub
+    X._scrub = lambda o: (o, 0)
+    try:
+        # total overflows while the top-5 numerator is finite: without the guard the share would be 0.0
+        many = [pair("2027-01-%03d" % i if False else "2027-%03d" % i, "A", 3e306, 0.0) for i in range(1, 101)]
+        rm = X.analyse(many, 5, 7)["top_k_cutoffs_removed"]["5"]
+        check("1025d survivor (total guard): an overflowing total gives a None share, not 0.0", rm["share_of_total_contribution"] is None, str(rm))
+        # a finite total with an overflowing quotient: the share filter must give None
+        abc = [pair("2028-01", "A", 1e308, 0.0), pair("2028-02", "A", 0.0, 1e308), pair("2028-03", "A", 1e-5, 0.0)]
+        ra = X.analyse(abc, 5, 7)["top_k_cutoffs_removed"]["5"]
+        check("1025d survivor (share filter): an overflowing quotient gives None, not Infinity",
+              ra["share_of_total_contribution"] is None, str(ra))
+    finally:
+        X._scrub = saved
+
 
 
 def main():
     test_1025b_positive_only()
     test_1025d_non_finite_contributions()
+    test_1025e_findings()
     test_undefined_skill()
     test_sparse()
     test_reps()

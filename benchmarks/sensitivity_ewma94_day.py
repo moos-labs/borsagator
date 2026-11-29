@@ -48,8 +48,15 @@ def cov(pairs):
     return sum(p["in_ch"] for p in pairs) / len(pairs) if pairs else None
 
 
-def boot(pairs, reps, seed):
+def boot(pairs, reps, seed, counts=None):
     skill, _ = R._boot(pairs, "as_of", reps, seed)
+    # 1025e e-1: R._boot drops only None draws, so NaN or infinite draws (a RangeSkill from
+    # overflowing sums) reach the CI and p. They are dropped here BEFORE inference and counted in
+    # counts["dropped"] when a dict is given; if none remain the CI and p are unavailable.
+    fin = [x for x in skill if math.isfinite(x)]
+    if counts is not None:
+        counts["dropped"] = counts.get("dropped", 0) + (len(skill) - len(fin))
+    skill = fin
     if not skill:
         return None, None
     lo, hi = A.percentile_ci(skill)
@@ -105,11 +112,19 @@ def split_finite(d):
 
 def loo_cutoff(pairs):
     d, _bad = split_finite(dates_effect(pairs))
-    tn = sum(v[0] for v in d.values())
-    tc = sum(v[1] for v in d.values())
     out = {}
-    for k, v in d.items():
-        n, c = tn - v[0], tc - v[1]
+    for k in d:
+        # 1025e e-2: each removal total is summed from the RETAINED dates (math.fsum), never as
+        # total - this date: with totals of very different size the subtraction cancels the small
+        # dates (1e20 + 2 rounds to 1e20). Cost is quadratic in the number of dates (mine, stated).
+        try:
+            n = math.fsum(v[0] for kk, v in d.items() if kk != k)
+            c = math.fsum(v[1] for kk, v in d.items() if kk != k)
+        except OverflowError:       # the retained sums themselves exceed the float range: unavailable
+            out[k] = None
+            continue
+        # n and c are finite here: split_finite admits finite sums only and math.fsum raises
+        # OverflowError (caught above) instead of returning inf, so no isfinite check is needed.
         out[k] = (1.0 - c / n) if n > 0 else None
     contrib = {k: v[0] - v[1] for k, v in d.items()}
     return out, contrib, d
@@ -118,7 +133,8 @@ def loo_cutoff(pairs):
 def analyse(pairs, reps, seed):
     res = {"n": len(pairs), "cutoffs": len({p["as_of"] for p in pairs}),
            "tickers": len({p["ticker"] for p in pairs})}
-    ci, p = boot(pairs, reps, seed)
+    bcounts = {"dropped": 0}
+    ci, p = boot(pairs, reps, seed, bcounts)
     res["full"] = {"range_skill": rs(pairs), "v2_range_skill": rs(pairs, "v2"),
                    "coverage": cov(pairs), "ci": ci, "p": p}
     rows = []
@@ -129,7 +145,7 @@ def analyse(pairs, reps, seed):
     tickers = sorted({q["ticker"] for q in pairs})
     for t in (tickers if len(tickers) >= MIN_TICKERS else []):
         rest = [q for q in pairs if q["ticker"] != t]
-        ci_t, p_t = boot(rest, reps, seed)
+        ci_t, p_t = boot(rest, reps, seed, bcounts)
         rows.append({"ticker": t, "n_removed": len(pairs) - len(rest),
                      "range_skill": rs(rest), "v2_range_skill": rs(rest, "v2"),
                      "coverage": cov(rest),
@@ -166,6 +182,7 @@ def analyse(pairs, reps, seed):
     # 1025d d-2: nothing non-finite may reach the --json output. Any remaining NaN or infinite value
     # (for example a RangeSkill computed from overflowing sums) is unavailable (None), and the number
     # of values set to None is reported. Design choice mine: one final pass over the result.
+    res["non_finite_bootstrap_draws_dropped"] = bcounts["dropped"]   # 1025e e-1 (key is my choice)
     res, n_bad = _scrub(res)
     res["non_finite_values_unavailable"] = n_bad
     return res
