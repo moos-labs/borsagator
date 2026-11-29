@@ -37,24 +37,39 @@ def test_quantiles():
         check("quantiles ordered", got[0] <= got[1] <= got[2])
 
 
+class FakeQRF:
+    """Records every fit; no real model."""
+    fits = []
+
+    def __init__(self, n_trees=100, seed=0, **kw):
+        self.n_trees, self.seed = n_trees, seed
+
+    def fit(self, X, y):
+        FakeQRF.fits.append({"X": [list(v) for v in X], "y": list(y), "n_trees": self.n_trees})
+        self.y = list(y)
+        return self
+
+
 def row(t, a, h, real, sigma=0.02):
     return {"ticker": t, "as_of": a, "horizon": h, "real": real, "v2_sigma": sigma,
             "mult": 1.0, "naive_half": 0.03}
 
 
 def test_band_arithmetic():
-    orig = W.S.scored_vector
+    orig, oq, oqf = W.S.scored_vector, W.quantiles, W.Q.QRF
     W.S.scored_vector = lambda store, t, a, c, d, p: ([0.0], None) if t != "BAD" else (None, "no vector")
+    W.quantiles = lambda model, x, qs: [-0.02, 0.01, 0.04]    # 1005a-14: fitted through the stub, not a pre-filled cache
+    W.Q.QRF = FakeQRF
     try:
         rows = [row("AAA", "2025-08-15", "day", 0.011), row("BBB", "2025-08-15", "day", 0.05),
                 row("CCC", "2025-08-15", "day", -0.025),
                 row("NVDA", "2025-08-15", "day", 0.0), row("BAD", "2025-08-15", "day", 0.0),
                 row("ZER", "2025-08-15", "day", 0.0, sigma=0)]
         want = {(t, "2025-08-15", "day") for t in ("AAA", "BBB", "CCC", "BAD", "ZER")}
-        cache = {"2025-08-15 day": {"n": 9, "q": {t: [-0.02, 0.01, 0.04] for t in ("AAA", "BBB", "CCC")}}}
-        pa, pb, dropped, info = W.band_pairs(rows, want, {}, None, None, None, None, cache=cache)
+        pool = {"day": [("2025-08-01", [0.0], 0.1)] * 9}
+        pa, pb, dropped, info = W.band_pairs(rows, want, pool, None, None, None, None, cache={})
     finally:
-        W.S.scored_vector = orig
+        W.S.scored_vector, W.quantiles, W.Q.QRF = orig, oq, oqf
     check("three usable rows", len(pa) == 3 and len(pb) == 3, "%d %d" % (len(pa), len(pb)))
     check("half is (q90-q10)/2", all(abs(p["half_qrf"] - 0.03) < 1e-12 for p in pa))
     check("arm a centre is q50", all(p["centre"] == 0.01 for p in pa))
@@ -77,17 +92,59 @@ def test_band_arithmetic():
 
 
 def test_asymmetric_asks_half_from_width_not_centre():
-    orig = W.S.scored_vector
+    orig, oq, oqf = W.S.scored_vector, W.quantiles, W.Q.QRF
     W.S.scored_vector = lambda *a: ([0.0], None)
+    W.quantiles = lambda model, x, qs: [-0.01, 0.00, 0.05]
+    W.Q.QRF = FakeQRF
     try:
-        cache = {"2025-08-15 week": {"n": 1, "q": {"AAA": [-0.01, 0.00, 0.05]}}}
         pa, pb, _, _ = W.band_pairs([row("AAA", "2025-08-15", "week", -0.029)],
-                                    {("AAA", "2025-08-15", "week")}, {}, None, None, None, None, cache=cache)
+                                    {("AAA", "2025-08-15", "week")},
+                                    {"week": [("2025-08-01", [0.0], 0.1)]}, None, None, None, None, cache={})
     finally:
-        W.S.scored_vector = orig
+        W.S.scored_vector, W.quantiles, W.Q.QRF = orig, oq, oqf
     check("half 0.03", abs(pa[0]["half_qrf"] - 0.03) < 1e-12)
     check("a band [-0.03,0.03] misses -0.031-ish? centre 0 -> covers -0.029", pa[0]["in_ch"] is True)
     check("b covers -0.029", pb[0]["in_ch"] is True)
+
+
+def test_1005a_14_cache_miss_fit():
+    orig, oq, oqf = W.S.scored_vector, W.quantiles, W.Q.QRF
+    W.S.scored_vector = lambda store, t, a, c, d, p: ([1.0], None)
+    W.quantiles = lambda model, x, qs: [min(model.y), sum(model.y) / len(model.y), max(model.y)]
+    W.Q.QRF = FakeQRF
+    FakeQRF.fits.clear()
+    try:
+        # maturities before, on and after the cutoff 2025-08-15
+        pool = {"day": [("2025-08-14", [1.0], 1.0), ("2025-08-15", [1.0], 3.0), ("2025-08-16", [1.0], 100.0)]}
+        rows = [row("AAA", "2025-08-15", "day", 0.01), row("BBB", "2025-08-15", "day", 0.02)]
+        want = {("AAA", "2025-08-15", "day"), ("BBB", "2025-08-15", "day")}
+        cache = {}
+        pa, _, _, info = W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+        check("1005a-14: the cache miss fits once for both tickers", len(FakeQRF.fits) == 1, str(len(FakeQRF.fits)))
+        check("1005a-14: the fit includes the before and on-cutoff rows and excludes the later one",
+              FakeQRF.fits[0]["y"] == [1.0, 3.0], str(FakeQRF.fits[0]["y"]))
+        check("1005a-14: both tickers are scored from that fit and the training count is 2",
+              len(pa) == 2 and info == {"2025-08-15 day": 2}, str((len(pa), info)))
+        W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+        check("1005a-14: a second call reuses the cache (no new fit)", len(FakeQRF.fits) == 1, str(len(FakeQRF.fits)))
+        # 1005a-12: a changed training input must not reuse the old quantiles
+        pool2 = {"day": [("2025-08-14", [1.0], 1.0), ("2025-08-15", [1.0], 7.0), ("2025-08-16", [1.0], 100.0)]}
+        pa2, _, _, _ = W.band_pairs(rows, want, pool2, None, None, None, None, cache=cache)
+        check("1005a-12: changed training labels trigger a refit", len(FakeQRF.fits) == 2 and FakeQRF.fits[1]["y"] == [1.0, 7.0],
+              str([f["y"] for f in FakeQRF.fits]))
+        check("1005a-12: the old quantiles are not reported", abs(pa2[0]["centre"] - 4.0) < 1e-12 and abs(pa[0]["centre"] - 2.0) < 1e-12,
+              str((pa[0]["centre"], pa2[0]["centre"])))
+        # a changed prediction vector is also a mismatch
+        W.S.scored_vector = lambda store, t, a, c, d, p: ([2.0], None)
+        W.band_pairs(rows, want, pool2, None, None, None, None, cache=cache)
+        check("1005a-12: a changed prediction vector triggers a refit", len(FakeQRF.fits) == 3, str(len(FakeQRF.fits)))
+        # an old cache entry with no fingerprint is rebuilt, not trusted
+        old = {"2025-08-15 day": {"n": 2, "q": {"AAA": [-9.0, -9.0, -9.0], "BBB": [-9.0, -9.0, -9.0]}}}
+        n0 = len(FakeQRF.fits)
+        pa3, _, _, _ = W.band_pairs(rows, want, pool2, None, None, None, None, cache=old)
+        check("1005a-12: an entry without a fingerprint is rebuilt", len(FakeQRF.fits) == n0 + 1 and pa3[0]["centre"] != -9.0)
+    finally:
+        W.S.scored_vector, W.quantiles, W.Q.QRF = orig, oq, oqf
 
 
 def test_guards():
@@ -107,6 +164,7 @@ if __name__ == "__main__":
     test_quantiles()
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()
+    test_1005a_14_cache_miss_fit()
     test_guards()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

@@ -84,9 +84,15 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
         ent = cache.setdefault(key, {"n": None, "q": {}})
+        tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        # 1005a-12: reuse only when the training rows, prediction vectors and
+        # model config match; otherwise the old quantiles are discarded.
+        fp = S.fingerprint(tr, n_trees, need)
+        if ent.get("fp") != fp:
+            ent.clear()
+            ent.update({"n": None, "q": {}, "fp": fp})
         if ent["n"] is not None and all(t in ent["q"] for t in need):
             continue
-        tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=S.SEED).fit(

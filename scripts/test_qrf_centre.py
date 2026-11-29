@@ -133,8 +133,25 @@ def test_cells():
         check("train rows grow with horizon shorter", r0["train_rows"]["day"] > r0["train_rows"]["month"], r0["train_rows"])
 
 
+def test_1005a_cpi_calendar_month():
+    def r(obs, pub, v):
+        return {"value": v, "observed": obs, "published": pub}
+    full = [r("2024-01-31", "2024-02-10", 10.0), r("2024-02-29", "2024-03-10", 11.0),
+            r("2024-03-31", "2024-04-10", 12.0), r("2024-04-30", "2024-05-10", 15.0)]
+    v, c = Q.cpi_at(full, "2024-05-20")
+    check("1005a-5: four consecutive months: change vs 3 calendar months back", v == 15.0 and c == 5.0, (v, c))
+    gap = [r("2024-01-31", "2024-02-10", 10.0), r("2024-02-29", "2024-03-10", 11.0),
+           r("2024-03-31", "2024-04-10", 12.0), r("2024-09-30", "2024-10-10", 20.0)]
+    v, c = Q.cpi_at(gap, "2024-10-20")
+    check("1005a-5: a 4th-latest row 8 months back gives no change (calendar rule), the level stays", v == 20.0 and c is None, (v, c))
+    three = full[:3]
+    check("1005a-5: three rows give no change", Q.cpi_at(three, "2024-04-20")[1] is None)
+    check("1005a-5: a not yet published row is ignored", Q.cpi_at(full, "2024-04-20") == (12.0, None))
+    check("1005a-5: nothing published gives (None, None)", Q.cpi_at(full, "2024-01-01") == (None, None))
+
+
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

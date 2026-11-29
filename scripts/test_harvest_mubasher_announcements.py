@@ -211,6 +211,70 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
+def test_1005a_harvest():
+    import contextlib
+    import io
+    # 2: an ordering failure must not stop as complete
+    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "02-Jan-2022 09:00")],
+             [item(6, "09-Mar-2023 09:00")]]
+    rows, m = run(pages)
+    check("1005a-2: an ordering failure with an old item does not stop at that page",
+          m["order_ok"] is False and m["stopped"] != "reached before --since" and m["pages_read"] == 2, str(m))
+    check("1005a-2: the later page's newer item is kept", "6" in rows and "7" in rows and "8" not in rows, str(sorted(rows)))
+    _, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(6, "09-Mar-2023 09:00")]])
+    check("1005a-2: in-order data still stops at the first old item", m["stopped"] == "reached before --since" and m["pages_read"] == 1, str(m))
+    # 3: a kill between the data write and the state write must refetch
+    d = tempfile.mkdtemp()
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 00:00"))},
+            meta, dt.datetime(2022, 1, 1))
+    state = os.path.join(d, "_state", "POUL.json")
+    check("1005a-3: a completed store wrote its state", os.path.exists(state))
+    o_w = H.write_atomic
+    def killed(path, text):
+        if path.endswith("POUL.json"):
+            raise OSError("killed before the state write")
+        return o_w(path, text)
+    H.write_atomic = killed
+    try:
+        try:
+            H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
+        except OSError:
+            pass
+    finally:
+        H.write_atomic = o_w
+    check("1005a-3: the old marker is gone after the interrupted store", not os.path.exists(state))
+    o_get = H.http_get
+    H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00"), item(1, "15-Jun-2022 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+    finally:
+        H.http_get = o_get
+    check("1005a-3: the next run with the old --since refetches, not skips", "skipped" not in buf.getvalue(), buf.getvalue())
+    # 4: an OSError for one ticker exits nonzero; full success is still 0
+    d = tempfile.mkdtemp()
+    def boom(url):
+        raise OSError("down")
+    H.http_get = boom
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("1005a-4: a ticker that fails with OSError makes the run exit nonzero and is listed",
+          rc != 0 and "INCOMPLETE" in buf.getvalue() and "POUL" in buf.getvalue(), buf.getvalue())
+    d = tempfile.mkdtemp()
+    H.http_get = fake([[item(3, "05-Jan-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("1005a-4: full success still exits 0", rc == 0, str(rc))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -218,6 +282,7 @@ def main():
     test_table()
     test_http_guard()
     test_981_fixes()
+    test_1005a_harvest()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

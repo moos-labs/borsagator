@@ -152,6 +152,74 @@ def test_pool_walk_forward_and_scored_rows():
         check("training count recorded per cutoff and horizon", fit["%s day" % dates[500]] > 0 and "%s week" % dates[100] not in fit)
 
 
+def test_1005a_9_dividend_windows_excluded():
+    dates = bar_dates(n=400)
+    items = {dates[i]: 1 for i in range(260, 400, 3)}
+    counts = {"AAA.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        # adjclose factor steps down at bar 300 (a dividend): windows that
+        # straddle it have adjclose move != close move.
+        with open(os.path.join(d, "AAA_CA.csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose\n")
+            for i, x in enumerate(dates):
+                p = 10.0 + 0.01 * i + (0.5 if i % 7 == 0 else 0.0)
+                f.write("%s,%f,%f,%f,100,%f\n" % (x, p + 1, p - 1, p, p * (0.95 if i < 300 else 1.0)))
+        pool, info = S.training_pool(d, counts, DEC, CPI)
+        key = [k for k in info if "dividend-gap" in k]
+        check("1005a-9: the excluded windows are listed with a count", len(key) == 1 and info[key[0]] > 0, str(info))
+        # every kept label equals the plain close move (= the ledger move) over its window
+        p = lambda k: 10.0 + 0.01 * k + (0.5 if k % 7 == 0 else 0.0)
+        bad = 0
+        for h, k in S.SESSIONS.items():
+            for m, v, y in pool[h]:
+                j = dates.index(m)
+                if abs(y - (p(j) / p(j - k) - 1) * 100) > 1e-6:
+                    bad += 1
+                if j - k < 300 <= j:
+                    bad += 1
+        check("1005a-9: no label spans a dividend window or differs from the realised move", bad == 0 and any(pool[h] for h in S.SESSIONS), str(bad))
+
+
+def test_1005a_10_cache_fingerprint():
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        pool, _ = S.training_pool(d, counts, DEC, CPI)
+        rows = [{"ticker": "AAA.CA", "as_of": dates[500], "horizon": "day", "real": 1.0, "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0}]
+        fits = []
+        orig = S.Q.QRF
+        class Rec:
+            def __init__(self, **kw):
+                pass
+            def fit(self, X, y):
+                fits.append(list(y))
+                self.m = sum(y) / len(y)
+                return self
+            def quantile(self, x, q):
+                return self.m
+        S.Q.QRF = Rec
+        try:
+            cache = {}
+            p1, _, _ = S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+            S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+            check("1005a-10: unchanged inputs reuse the cache", len(fits) == 1, str(len(fits)))
+            pool2 = {h: [(m, v, y + (50.0 if n == 0 else 0.0)) for n, (m, v, y) in enumerate(r)] for h, r in pool.items()}
+            p2, _, _ = S.centres(rows, pool2, d, counts, DEC, CPI, cache=cache)
+            check("1005a-10: one changed training label rebuilds the stale entry",
+                  len(fits) == 2 and p2[0]["centre"] != p1[0]["centre"], str((len(fits), p1[0]["centre"], p2[0]["centre"])))
+            old = {k: {"n": e["n"], "c": dict(e["c"])} for k, e in cache.items()}
+            for e in old.values():
+                e["c"] = {t: 99.0 for t in e["c"]}
+            p3, _, _ = S.centres(rows, pool2, d, counts, DEC, CPI, cache=old)
+            check("1005a-10: an entry with no fingerprint is rebuilt", len(fits) == 3 and p3[0]["centre"] != 99.0, str(len(fits)))
+            S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
+            check("1005a-10: a changed model config rebuilds", len(fits) == 4, str(len(fits)))
+        finally:
+            S.Q.QRF = orig
+
+
 def test_boot_and_refusals():
     pairs = []
     for a, base in (("2025-08-15", 1.0), ("2025-11-14", 2.0)):
@@ -174,6 +242,8 @@ def main():
     test_dense_equals_build_features()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
+    test_1005a_9_dividend_windows_excluded()
+    test_1005a_10_cache_fingerprint()
     test_boot_and_refusals()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0

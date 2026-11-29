@@ -65,7 +65,12 @@ def residual_rows(hist_rows, centre_by_key):
 def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     """(pairs arm a, pairs arm r, q info). hist_* are the history rows of all
     horizons; q is looked up per (horizon, cutoff) from rows of that horizon."""
-    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h] for h in HORIZONS}
+    # 1005a-7: the reference arm calibrates on the same row keys as arm (a):
+    # raw history rows whose key has no centre (so no residual row) are left
+    # out, each kept row keeping its original `real`.
+    _keys = {key3(r) for r in hist_res}
+    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h and key3(r) in _keys]
+                for h in HORIZONS}
     by_h_res = {h: [r for r in hist_res if r["horizon"] == h] for h in HORIZONS}
     qc, pa, pr = {}, [], []
     for r in targets:
@@ -92,6 +97,17 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     info = {"%s %s" % k: {"q_a": v[0][0], "alpha_a": v[0][1], "q_r": v[1][0],
                           "alpha_r": v[1][1]} for k, v in sorted(qc.items())}
     return pa, pr, info
+
+
+def group_resumable(cache, ad, h, fit_tickers):
+    """1005a-6: a (cutoff, horizon) group may be skipped by the budget guard
+    when every row S.centres can fit is cached. Rows it cannot fit (no
+    disclosure file, no v2_sigma) never get a cache entry and must not block
+    the resume; a group with nothing fittable has nothing left to fit."""
+    if not fit_tickers:
+        return True
+    ent = cache.get("%s %s" % (ad, h))
+    return ent is not None and ent.get("n") is not None and all(t in ent["c"] for t in fit_tickers)
 
 
 def f3(v):
@@ -151,9 +167,9 @@ def main(argv=None):
     for i, (ad, h) in enumerate(keys):
         sub = [r for r in allrows if str(r["as_of"])[:10] == ad and r["horizon"] == h]
         if a.budget is not None and time.time() - t0 > a.budget and \
-                not all("%s %s" % (ad, h) in cache and
-                        all(r["ticker"] in cache["%s %s" % (ad, h)]["c"] for r in sub)
-                        for _ in [0]):
+                not group_resumable(cache, ad, h, [
+                    r["ticker"] for r in sub if r.get("v2_sigma") and
+                    S.scored_vector(a.store, r["ticker"], ad, counts, decisions, cpi)[0] is not None]):
             print("INCOMPLETE: stopped before fit %d of %d; cache saved, re-run resumes"
                   % (i + 1, len(keys)))
             return 3

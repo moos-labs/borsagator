@@ -71,6 +71,36 @@ def test_band_pairs_with_fixed_q():
     check("fixture separates arms on B", a["B"]["in_ch"] != r["B"]["in_ch"], str((v2, a["B"], r["B"])))
 
 
+def test_1005a_7_same_calibration_rows():
+    orig = C.RA.q_for
+    seen = []
+    def fake_q(a, rows):
+        seen.append(sorted((r["ticker"], r["real"]) for r in rows))
+        return (1.0, 0.2)
+    C.RA.q_for = fake_q
+    try:
+        tg = [row("A", "2025-08-15", "day", 1.0)]
+        cen = {("A", "2025-08-15", "day"): 0.5}
+        hist_raw = [row("H1", "2024-01-31", "day", 0.01), row("Z", "2024-01-31", "day", 0.02)]
+        hist_res = [dict(row("H1", "2024-01-31", "day", -0.04))]   # Z has no centre: no residual row
+        C.band_pairs(tg, cen, hist_raw, hist_res)
+    finally:
+        C.RA.q_for = orig
+    check("1005a-7: arm (a) calibrates on the residual row only", seen[0] == [("H1", -0.04)], str(seen))
+    check("1005a-7: the reference arm calibrates on the same row keys, keeping the original real",
+          seen[1] == [("H1", 0.01)], str(seen))
+
+
+def test_1005a_6_resumable():
+    cache = {"2025-08-15 day": {"n": 12, "c": {"A": 0.1}}}
+    check("1005a-6: a cached fit plus an un-fittable row does not block the resume",
+          C.group_resumable(cache, "2025-08-15", "day", ["A"]) is True)
+    check("1005a-6: a fittable ticker with no cached centre still blocks",
+          C.group_resumable(cache, "2025-08-15", "day", ["A", "B"]) is False)
+    check("1005a-6: no cache entry for a fittable group blocks", C.group_resumable({}, "2025-08-15", "day", ["A"]) is False)
+    check("1005a-6: a group with nothing fittable has nothing to fit", C.group_resumable({}, "2025-08-15", "day", []) is True)
+
+
 def test_guards():
     for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"], ["--max-cell", "103"]):
         import contextlib
@@ -85,6 +115,8 @@ def test_guards():
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
+    test_1005a_7_same_calibration_rows()
+    test_1005a_6_resumable()
     test_guards()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

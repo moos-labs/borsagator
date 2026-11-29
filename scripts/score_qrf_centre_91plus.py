@@ -74,9 +74,27 @@ def load_bars(store, ticker):
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
                 continue
+            try:
+                c = float(r["close"])
+            except (ValueError, KeyError, TypeError):
+                c = None
+            if c is not None and not (math.isfinite(c) and c > 0):
+                c = None
             if r["date"] >= BAR_START and math.isfinite(v) and v > 0:
-                out.append((r["date"], v))
+                out.append((r["date"], v, c))   # 1005a-9: close kept to detect adjustment events
     return out
+
+
+def has_dividend_gap(b0, b1):
+    """1005a-9: True when the adjusted-close factor (adjclose / close) differs
+    between two bars, i.e. a dividend or split adjustment falls inside the
+    window. The scored target is the ledger's realised move, which dividend-gap
+    rows are excluded from (prereg section 4), so the training label must not
+    be an adjusted-close move for such a window. Bars with no close column
+    cannot be tested and are kept."""
+    if b0[2] is None or b1[2] is None:
+        return False
+    return abs((b1[1] / b1[2]) / (b0[1] / b0[2]) - 1.0) > 1e-6
 
 
 def counts_by_bar(counts, dates):
@@ -133,6 +151,7 @@ def training_pool(store, counts, decisions, cpi):
         feats = dense_features(counts_by_bar(counts[t], dates), dates,
                                decisions, cpi)
         n_used = 0
+        n_div = 0
         for i, f in enumerate(feats):
             v = Q.to_vector(f)
             if v is None:
@@ -140,9 +159,14 @@ def training_pool(store, counts, decisions, cpi):
             n_used += 1
             for h, k in SESSIONS.items():
                 if i + k < len(bars):
+                    if has_dividend_gap(bars[i], bars[i + k]):
+                        n_div += 1   # excluded and counted, never labelled
+                        continue
                     y = (bars[i + k][1] / bars[i][1] - 1.0) * 100.0
                     pool[h].append((dates[i + k], v, y))
         info[t] = n_used
+        if n_div:
+            info["%s dividend-gap windows excluded from the labels" % t] = n_div
     return pool, info
 
 
@@ -163,6 +187,17 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
         return None, "feature undefined: " + ",".join(
             k for k in ("d5", "d21", "r21", "regime", "since_dec") if f[k] is None)
     return v, None
+
+
+def fingerprint(tr, n_trees, need):
+    """1005a-10/12: digest of everything a cached prediction depends on: the
+    training rows (vector and target), the model config (trees, seed) and the
+    predicted vectors per ticker. A cache entry is reused only when it matches."""
+    import hashlib
+    body = json.dumps({"tr": [[list(v), y] for v, y in tr], "n_trees": n_trees,
+                       "seed": SEED, "need": {t: list(x) for t, x in sorted(need.items())}},
+                      sort_keys=True, allow_nan=False)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
@@ -190,9 +225,15 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
         ent = cache.setdefault(key, {"n": None, "c": {}})
+        tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        fp = fingerprint(tr, n_trees, need)
+        if ent.get("fp") != fp:
+            # 1005a-10: inputs or model config changed (or an old entry with
+            # no fingerprint): the stored centres are stale, rebuild them.
+            ent.clear()
+            ent.update({"n": None, "c": {}, "fp": fp})
         if ent["n"] is not None and all(t in ent["c"] for t in need):
             continue
-        tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=SEED).fit(
@@ -290,7 +331,7 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None
             and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)

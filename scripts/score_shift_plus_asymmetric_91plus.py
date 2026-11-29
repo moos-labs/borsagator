@@ -81,8 +81,10 @@ def main(argv=None):
         print("%s: n=%d, %d cutoffs, %d tickers" % (h, c["n"], c["cutoffs"], c["tickers"]))
         print("  arm: RangeSkill %s CI cutoff [%s, %s]" % (f3(c["rs_qrf"]), f3(c["rs_qrf_ci_cutoff"][0]), f3(c["rs_qrf_ci_cutoff"][1])))
         print("  arm: coverage %s CI cutoff [%s, %s]" % (f3(c["cov_qrf"]), f3(c["cov_qrf_ci_cutoff"][0]), f3(c["cov_qrf_ci_cutoff"][1])))
+        # 1005a-13: an empty horizon has no side shares (None); the complement
+        # is computed only when its source exists, so the line prints n/a.
         print("  arm: upper-edge coverage %s (share above the upper edge %s), lower-edge coverage %s (share below %s)"
-              % (f3(up), f3(1 - up), f3(lo), f3(1 - lo)))
+              % (f3(up), f3(None if up is None else 1 - up), f3(lo), f3(None if lo is None else 1 - lo)))
         print("  frozen v2: RangeSkill %s coverage %s, upper-edge coverage %s, lower-edge coverage %s"
               % (f3(c["rs_v2"]), f3(c["cov_v2"]), f3(upv), f3(lov)))
         print("  arm minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))

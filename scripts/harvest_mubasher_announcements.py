@@ -175,7 +175,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
             prev_min = min(stamps)
-        if old_seen:
+        if old_seen and meta["order_ok"]:
+            # 1005a-2: stopping on the first old item is only sound while the
+            # newest-first order held. After an ordering failure a later page
+            # can still carry newer items, so paging goes on instead.
             meta["stopped"] = "reached before --since"
             break
         if d.get("isLast"):
@@ -231,6 +234,16 @@ def store(out_dir, sym, new_rows, meta, since):
               if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=lambda r: int(r["id"])
                      if r["id"].isdigit() else 0, reverse=True)
+    # 1005a-3: the old completion marker is removed (durably) BEFORE the data
+    # file is replaced, and the new state is written only after the data write
+    # succeeded. An interruption in between leaves no marker, so a later run
+    # with the old --since refetches instead of skipping a narrowed archive.
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    try:
+        os.remove(state_path)
+    except FileNotFoundError:
+        pass
+    _fsync_dir(os.path.dirname(state_path))
     write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
                                for r in ordered))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
@@ -339,6 +352,7 @@ def main(argv=None):
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)   # 1005a-4: a failed ticker makes the run exit nonzero
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)

@@ -53,7 +53,7 @@ def hybrid_pairs(rows, want, centres):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
         sp = (r.get("sig") or {}).get("park60")
-        if not sp:
+        if sp is None:   # 1005a-8: a valid zero sigma (60 flat bars) is scored, only a missing one is excluded
             dropped.append("excluded row %s: no park60 sigma (under 60 valid bars)" % tag)
             continue
         if centres.get(key) is None:

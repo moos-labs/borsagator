@@ -195,12 +195,19 @@ def load_cpi(path):
 
 
 def cpi_at(cpi, as_of):
-    """(latest CPI YoY published <= as_of, change vs the value 3 releases
-    earlier) or (None, None) when absent; the change needs 4 releases."""
+    """(latest CPI YoY published <= as_of, change vs the value observed 3
+    calendar months earlier) or (None, None) when absent; the change is None
+    when that reference month has no row."""
     ok = [r for r in cpi if r["published"] <= as_of]
     if not ok:
         return None, None
-    chg = ok[-1]["value"] - ok[-4]["value"] if len(ok) >= 4 else None
+    # 1005a-5: calendar-month rule (prereg section 3): the reference is the
+    # row observed exactly 3 calendar months before the latest one; with no
+    # row for that month the change is missing (never the 4th-latest row).
+    def _ym(d):
+        return int(d[:4]) * 12 + int(d[5:7])
+    ref = [r for r in ok if _ym(r["observed"]) == _ym(ok[-1]["observed"]) - 3]
+    chg = ok[-1]["value"] - ref[-1]["value"] if ref else None
     return ok[-1]["value"], chg
 
 

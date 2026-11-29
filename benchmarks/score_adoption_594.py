@@ -166,7 +166,7 @@ def cell_number(path):
     return int(m[-1]) if m else None
 
 
-def find_captures(roots, min_cell=None):
+def find_captures(roots, min_cell=None, max_cell=None):
     """Capture dirs under roots: <cutoff>/<TICKER>/ holding the three
     scoring inputs. One (cutoff, ticker) is one observation: when a
     cell was rerun, the lexically latest path wins, but a numbered path
@@ -187,6 +187,12 @@ def find_captures(roots, min_cell=None):
                 num = cell_number(dp)
                 if min_cell is not None and num is not None \
                         and num < min_cell:
+                    continue
+                # 1005a-11: a numbered capture above max_cell is skipped
+                # BEFORE ranking, so an out-of-range rerun cannot win the dedup
+                # and push the in-range capture out silently.
+                if max_cell is not None and num is not None \
+                        and num > max_cell:
                     continue
                 key = (cutoff, os.path.basename(dp).upper())
                 rank = (num is not None, dp)
