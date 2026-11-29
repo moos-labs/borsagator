@@ -144,10 +144,30 @@ def test_unnumbered_and_json():
         H.build_rows = real_build
 
 
+def test_1005m_m1_rejected_capture_not_enriched():
+    """1005m m-1: a capture R.build_rows rejected (its ensemble.json is a list) is not
+    reloaded; the valid sibling still gets its row."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    def fake_build(caps, refs):
+        if caps[0].endswith("BAD"):
+            return [], ["%s: scoring failed: x" % caps[0]]
+        return [{"horizon": "day", "sig": {"s60": 0.01}}], []
+    H.R.build_rows = fake_build
+    H.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    H.R.read_ohlc = lambda cap, base: bars(200, wobble=0.3)
+    try:
+        rows, gaps = H.build_rows(["/r/c/BAD", "/r/c/GOOD"], ["/r/c/BAD", "/r/c/GOOD"])
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+    check("1005m m-1: the valid capture keeps its row, the rejected one adds none", len(rows) == 1, str(rows))
+    check("1005m m-1: the rejection is recorded once", sum("BAD" in g for g in gaps) == 1, str(gaps))
+
+
 def main():
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json):
+               test_unnumbered_and_json,
+               test_1005m_m1_rejected_capture_not_enriched):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

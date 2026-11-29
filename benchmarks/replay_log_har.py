@@ -156,6 +156,8 @@ def build_rows(capture_dirs, ref_dirs):
     for cap in capture_dirs:
         rows, g = R.build_rows([cap], ref_dirs)
         gaps.extend(g)
+        if not rows:   # 1005m m-1: a capture R.build_rows rejected is not enriched
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         bars = R.read_ohlc(cap, str((ens or {}).get("base_date")
                                     or "")[:10])

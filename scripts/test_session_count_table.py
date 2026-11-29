@@ -74,9 +74,24 @@ def test_1005b_11_id_less_records():
               a["assigned"] == 3 and sessions == [{"ticker": "AAA", "session": "2026-11-10", "n": 3}], str((a, sessions)))
 
 
+def test_1005m_m2_non_object_lines():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            for ln in ("null", "[]", '"s"', "7", json.dumps({"id": "1", "date": "10-Nov-2026 09:00"})):
+                f.write(ln + "\n")
+        with open(os.path.join(d, "BBB.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "2", "date": "10-Nov-2026 09:00"}) + "\n")
+        summary, sessions = S.summarise(d)
+        a = {r["ticker"]: r for r in summary}
+        check("1005m m-2: non-object lines are skipped, not counted as items", a["AAA"]["items"] == 1 and a["AAA"]["parsed"] == 1, str(a))
+        check("1005m m-2: the other ticker is still summarised", a["BBB"]["items"] == 1 and len(sessions) == 2, str((a, sessions)))
+
+
 def main():
     test_summarise()
     test_1005b_11_id_less_records()
+    test_1005m_m2_non_object_lines()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

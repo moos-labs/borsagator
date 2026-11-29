@@ -138,7 +138,8 @@ def main():
 def test_1005e_5_sig_keyed_by_capture():
     caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]    # one cell number, two captures
     saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
-    M.R.build_rows = lambda c, r: ([], [])
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"},
+                                    {"cell": 91, "as_of": "2025-08-22", "ticker": "BBB"}], [])   # 1005m: the accepted captures
     M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
     M.R.read_ohlc = lambda cap, base: cap
     M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
@@ -151,6 +152,23 @@ def test_1005e_5_sig_keyed_by_capture():
     assert ok
 
 
+def test_1005m_m1_rejected_capture_not_enriched():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BAD"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"}], ["BAD: scoring failed: x"])
+    M.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        rows, gaps, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    ok = sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",)} and gaps == ["BAD: scoring failed: x"]
+    print(("ok" if ok else "FAIL") + ": 1005m m-1: a rejected capture is not reloaded, its sibling keeps its sigmas", "" if ok else (sig, gaps))
+    assert ok
+
+
 if __name__ == "__main__":
     test_1005e_5_sig_keyed_by_capture()
+    test_1005m_m1_rejected_capture_not_enriched()
     sys.exit(main())

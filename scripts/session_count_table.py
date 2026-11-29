@@ -43,6 +43,8 @@ def summarise(directory):
                     rec = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(rec, dict):   # 1005m m-2: null, [], a string
+                    continue
                 items += 1
                 sd = DC.session_date(rec.get("date"))
                 if sd is None:

@@ -88,7 +88,10 @@ def build(caps):
     (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
+    accepted = {row_key(r) for r in rows}   # 1005m m-1: only captures R.build_rows accepted
     for cap in caps:
+        if cap_key(cap) not in accepted:
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
         sig[cap_key(cap)] = side_sigmas(ohlc)
