@@ -271,6 +271,24 @@ def test_1006i_i1_end_from_state():
     open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     per = DC.load_counts(d)["POUL.CA"]
     check("i-1: load_counts carries the coverage end and the start", per.end == _dt.datetime(2026, 11, 10, 12, 0) and per.start == "2022-01-01", str((per.end, per.start)))
+    # 1006k i-1 (Moos): acquired_from, then finished_at, then the max item stamp as a last resort only
+    def end_for(state, rows):
+        dd = tempfile.mkdtemp()
+        os.makedirs(os.path.join(dd, "_state"))
+        json.dump(state, open(os.path.join(dd, "_state", "POUL.json"), "w"))
+        open(os.path.join(dd, "POUL.jsonl"), "w").write("".join(json.dumps(rec(i, st)) + "\n" for i, st in enumerate(rows, 1)))
+        return DC.load_counts(dd)["POUL.CA"].end
+    items = ["05-Nov-2026 09:00", "09-Nov-2026 11:15", "07-Nov-2026 10:00"]
+    check("1006k i-1: a legacy state with neither acquired_from nor finished_at resolves its end from the max item stamp",
+          end_for({"since": "2022-01-01"}, items) == _dt.datetime(2026, 11, 9, 11, 15), str(end_for({"since": "2022-01-01"}, items)))
+    check("1006k i-1: finished_at is NOT overridden by the max item stamp",
+          end_for({"since": "2022-01-01", "finished_at": "2026-11-10T10:00:00+00:00"}, items) == _dt.datetime(2026, 11, 10, 12, 0))
+    check("1006k i-1: acquired_from is NOT overridden by the max item stamp",
+          end_for({"since": "2022-01-01", "acquired_from": "2026-11-08T10:00:00+00:00", "finished_at": "2026-11-10T10:00:00+00:00"}, items) == _dt.datetime(2026, 11, 8, 12, 0))
+    check("1006k i-1: a state whose key is present but unusable keeps NO end (never the item stamp)",
+          end_for({"since": "2022-01-01", "finished_at": "garbage"}, items) is None and end_for({"since": "2022-01-01", "acquired_from": None}, items) is None)
+    check("1006k i-1: no parseable item stamp and no key: no end",
+          end_for({"since": "2022-01-01"}, ["garbage"]) is None)
 
 
 def test_1006j_j1_rows_after_end_unannotated():

@@ -128,6 +128,31 @@ def _end_from(raw):
         return None
 
 
+def _state_has_end_key(raw):
+    """1006k i-1: True when the state file is a readable object that carries `acquired_from` or
+    `finished_at` (usable or not). Only a state with NEITHER may fall back to the max item stamp."""
+    try:
+        st = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return True      # unreadable: no end is claimed (never an end from the items)
+    return not isinstance(st, dict) or "acquired_from" in st or "finished_at" in st
+
+
+def _max_stamp_end(lines):
+    """1006k i-1: LAST RESORT coverage end: the latest parseable item stamp in the harvest rows (a naive
+    Cairo-local datetime, as parse_stamp gives). It is a lower bound on what was covered, never more;
+    None when no row has a parseable stamp."""
+    best = None
+    for line in lines:
+        try:
+            t = parse_stamp(json.loads(line).get("date"))
+        except (ValueError, AttributeError):
+            continue
+        if t is not None and (best is None or t > best):
+            best = t
+    return best
+
+
 def last_full_session(end):
     """1006i i-1: ISO date of the last session whose items were ALL inside a harvest that
     covered stamps up to the local datetime `end`: session d holds stamps up to its own close
@@ -184,8 +209,13 @@ def _snapshot(directory, stem):
             return None
         key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
         if raw0 == raw1 and key(s0) == key(s1):
-            return ((_since_from(raw0) if raw0 else None),
-                    (_end_from(raw0) if raw0 else None), lines)
+            _e = _end_from(raw0) if raw0 else None
+            if _e is None and raw0 and not _state_has_end_key(raw0):
+                # 1006k i-1 (Moos): acquired_from, then finished_at (legacy), then the max item stamp as a
+                # last resort only. It never overrides either key, and a state that carries a key with an
+                # unusable value keeps "no end".
+                _e = _max_stamp_end(lines)
+            return ((_since_from(raw0) if raw0 else None), _e, lines)
     return None
 
 
