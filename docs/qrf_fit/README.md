@@ -1,7 +1,7 @@
 # QRF fit and coverage build (INS-IMPROVE-176)
 
 Implements docs/round175_qrf_design_prereg.md. No return is read, nothing is scored, no verdict word.
-- scripts/qrf_centre.py: pure-stdlib quantile regression forest (Meinshausen), feature build (d5, d21, r21, policy regime, sessions since decision, CPI YoY and 3-release change), walk-forward eligibility (s + h <= cutoff), coverage CLI.
+- scripts/qrf_centre.py: pure-stdlib quantile regression forest (Meinshausen), feature build (d5, d21, r21, policy regime, sessions since decision, CPI YoY and its change vs the observation month 3 calendar months earlier (986k k-1)), walk-forward eligibility (s + h <= cutoff), coverage CLI.
 - scripts/test_qrf_centre.py: fixed synthetic inputs.
 - coverage_cells_1_90.txt / .json: counts per (cell, ticker, as_of) for cells 1-90. Cells >= 91 are never opened.
 Regenerated (986b F1) against the full harvest, with the command (run from the repo root, cells 1-90 forecast files in backtest/cells):

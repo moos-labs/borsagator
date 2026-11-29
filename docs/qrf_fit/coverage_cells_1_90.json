@@ -13,7 +13,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -35,7 +35,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -57,7 +57,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -79,7 +79,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -188,7 +188,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -210,7 +210,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -349,7 +349,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -371,7 +371,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -393,7 +393,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -466,7 +466,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {
@@ -488,7 +488,7 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": true
+    "cpi_chg": false
    },
    "usable_vector": true,
    "train_rows": {

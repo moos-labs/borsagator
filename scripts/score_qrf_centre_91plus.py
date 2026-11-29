@@ -52,6 +52,7 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
+import backtest as BT  # noqa: E402   (986k k-3: the one EGX_CLOSE_REPAIRS table)
 
 MIN_CELL, MAX_CELL = 91, 102
 HORIZONS = A.HORIZONS
@@ -61,22 +62,45 @@ REPS = A.DEFAULT_REPS
 BAR_START = "2021-12-01"
 
 
+class MissingSession(ValueError):
+    """986k k-3: a session the repair table KNOWS the price feed lost is absent."""
+
+
 def load_bars(store, ticker):
     """[(date, adjclose)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START;
-    bars with a missing or non-positive adjclose are skipped."""
+    bars with a missing or non-positive adjclose are skipped.
+    986k k-3: a skipped bar must not silently shift the session count (forward
+    returns use bar offsets). A date in scripts/backtest.py EGX_CLOSE_REPAIRS
+    for this ticker (2024-05-01, 2024-07-01), inside the file's date range but
+    without a usable bar, is refused loudly (MissingSession). Design choice
+    (mine): refuse, do not repair, because the repair table holds RAW closes and
+    this series is adjclose, so inserting one would mix price bases. No other
+    date is treated as missing."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
         return None
     out = []
+    seen = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
+            seen.append(r.get("date"))
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
                 continue
             if r["date"] >= BAR_START and math.isfinite(v) and v > 0:
                 out.append((r["date"], v))
+    have = {d for d, _ in out}
+    seen = [d for d in seen if d]
+    key = ticker.upper()
+    for d in sorted(BT.EGX_CLOSE_REPAIRS):
+        if (key in BT.EGX_CLOSE_REPAIRS[d] and d >= BAR_START and d not in have
+                and seen and min(seen) < d < max(seen)):
+            raise MissingSession(
+                "%s has no usable bar for %s, a session the price feed is known to have lost "
+                "(scripts/backtest.py EGX_CLOSE_REPAIRS); refusing: offsets over the gap would "
+                "shift every forward return" % (ticker, d))
     return out
 
 

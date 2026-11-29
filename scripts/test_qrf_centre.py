@@ -83,6 +83,18 @@ def test_features():
     check("since_dec counts sessions since 2023-06-14", f["since_dec"] == 1, f["since_dec"])
     check("cpi published on as_of is usable, latest point in time", f["cpi"] == 99.0, f["cpi"])
     check("cpi change vs 3 releases earlier", f["cpi_chg"] == 99.0 - 31.0, f["cpi_chg"])
+    # 986k k-1: the change is against the observation month 3 calendar months earlier
+    gap = [{"value": v, "observed": o, "published": p_} for v, o, p_ in (
+        (10.0, "2023-06", "2023-07-10"), (12.0, "2023-09", "2023-10-10"),
+        (13.0, "2023-10", "2023-11-10"), (40.0, "2023-12", "2024-01-10"))]
+    check("986k k-1: a missing reference month gives a missing change, level unchanged",
+          Q.cpi_at(gap, "2023-12-28") == (13.0, None), Q.cpi_at(gap, "2023-12-28"))
+    check("986k k-1: with the reference month present the change is vs that month",
+          Q.cpi_at(gap, "2024-01-15") == (40.0, 40.0 - 12.0) and Q.cpi_at(gap, "2023-10-15") == (12.0, 12.0 - 10.0),
+          str((Q.cpi_at(gap, "2024-01-15"), Q.cpi_at(gap, "2023-10-15"))))
+    check("986k k-1: the old positional rule (3 releases back, 2023-06) differs and is not used",
+          Q.cpi_at(gap, "2024-01-15")[1] != 40.0 - 10.0)
+    check("986k k-1: no rows gives (None, None)", Q.cpi_at([], "2023-10-15") == (None, None))
     j = sessions.index("2023-06-14")
     g = Q.build_features(counts, sessions, j, dec, cpi)
     check("decision day itself still previous regime", g["regime"] == Q.REGIMES["tightening"], g["regime"])

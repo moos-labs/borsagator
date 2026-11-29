@@ -194,14 +194,32 @@ def load_cpi(path):
     return rows
 
 
+def _month_shift(ym, k):
+    """'YYYY-MM' shifted back by k calendar months, or None when ym is not one."""
+    try:
+        y, m = int(ym[:4]), int(ym[5:7])
+        if len(ym) < 7 or ym[4] != "-" or not 1 <= m <= 12:
+            return None
+    except (TypeError, ValueError):
+        return None
+    n = y * 12 + (m - 1) - k
+    return "%04d-%02d" % (n // 12, n % 12 + 1)
+
+
 def cpi_at(cpi, as_of):
-    """(latest CPI YoY published <= as_of, change vs the value 3 releases
-    earlier) or (None, None) when absent; the change needs 4 releases."""
+    """(latest CPI YoY published <= as_of, change vs the observation month 3
+    CALENDAR months earlier) or (None, None) when absent. 986k k-1: the
+    reference is looked up by observation month among the rows published
+    <= as_of, never by position, so a missing month leaves the change missing
+    (None) and does not substitute another release. The level is unchanged."""
     ok = [r for r in cpi if r["published"] <= as_of]
     if not ok:
         return None, None
-    chg = ok[-1]["value"] - ok[-4]["value"] if len(ok) >= 4 else None
-    return ok[-1]["value"], chg
+    last = ok[-1]
+    ref_m = _month_shift(str(last["observed"])[:7], 3)
+    ref = [r for r in ok if str(r["observed"])[:7] == ref_m] if ref_m else []
+    chg = last["value"] - ref[-1]["value"] if ref else None
+    return last["value"], chg
 
 
 def effective_start(per):

@@ -7,7 +7,7 @@ defined[r21]=70 of 70
 defined[regime]=70 of 70
 defined[since_dec]=70 of 70
 defined[cpi]=70 of 70
-defined[cpi_chg]=70 of 70
+defined[cpi_chg]=59 of 70
 cell	ticker	as_of	harvest	usable	train_day	train_week	train_month
 1	COMI.CA	2023-12-29	True	True	8964	8820	8244
 2	ETEL.CA	2023-12-29	True	True	8964	8820	8244

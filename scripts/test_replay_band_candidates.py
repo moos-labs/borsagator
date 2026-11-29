@@ -236,6 +236,22 @@ def test_986h_h1_capture_level_gaps():
     check("986h H1: a scoring capture yields its row", len(rows) == 1, str(rows))
     check("986h H1: a scoring capture keeps non-removal notes out of gaps", gaps == [], str(gaps))
 
+    # 986k k-2: a split-invalidated naive-range row is listed with its reason,
+    # also when other rows of the capture scored
+    bad = dict(row, status="invalid", horizon="month",
+               invalid_reason="split inside the horizon (2024-01-15) - the price scale changes and the ledger has no split adjustment")
+    other = dict(bad, entrant="kronos")        # another entrant's invalid row is not an exclusion here
+    rows, gaps = _stubbed(lambda staged: ([row, bad, other], []), go)
+    check("986k k-2: the scored row is kept", len(rows) == 1, str(rows))
+    check("986k k-2: the split-invalidated naive-range row is in gaps with its reason (others scored)",
+          len(gaps) == 1 and "AAA month excluded" in gaps[0] and "split inside the horizon" in gaps[0], str(gaps))
+    rows, gaps = _stubbed(lambda staged: ([bad], []), go)
+    check("986k k-2: the same when nothing else scored",
+          rows == [] and len(gaps) == 1 and "split inside the horizon" in gaps[0], str((rows, gaps)))
+    two = dict(bad, horizon="week")
+    rows, gaps = _stubbed(lambda staged: ([row, bad, two], []), go)
+    check("986k k-2: one entry per invalidated row", len(gaps) == 2, str(gaps))
+
 
 if __name__ == "__main__":
     test_986_1_identity_skip_gaps_kept()

@@ -402,8 +402,40 @@ def test_986_3_fit_info_current_keys_only():
     check("986-3: pairs and dropped are unchanged (one pair, nothing dropped)", len(pairs) == 1 and dropped == [], str((len(pairs), dropped)))
 
 
+def test_986k_k3_known_missing_sessions_refused():
+    def store_with(rows):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "COMI_CA.csv"), "w") as f:
+            f.write("date,adjclose\n")
+            for dd, v in rows:
+                f.write("%s,%s\n" % (dd, v))
+        return d
+    base = [("2024-04-30", "10"), ("2024-05-02", "11"), ("2024-06-27", "12"), ("2024-07-02", "13")]
+    for label, rows in (("absent row", base), ("empty adjclose",
+                        base + [("2024-05-01", ""), ("2024-07-01", "12.5")])):
+        try:
+            S.load_bars(store_with(rows), "COMI.CA"); got = None
+        except S.MissingSession as e:
+            got = str(e)
+        check("986k k-3: %s on 2024-05-01 is refused, naming ticker and date" % label,
+              got is not None and "COMI.CA" in got and "2024-05-01" in got, str(got))
+    ok = base + [("2024-05-01", "10.5"), ("2024-07-01", "12.5")]
+    check("986k k-3: with both sessions present the bars load",
+          len(S.load_bars(store_with(ok), "COMI.CA")) == 6)
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "NVDA.csv"), "w") as f:
+        f.write("date,adjclose\n2024-04-30,1\n2024-05-02,2\n")
+    check("986k k-3: a ticker with no repair entry is not refused (no other date is invented)",
+          len(S.load_bars(d, "NVDA")) == 2)
+    check("986k k-3: a file that ends before the date is not refused",
+          len(S.load_bars(store_with([("2024-04-01", "1"), ("2024-04-30", "2")]), "COMI.CA")) == 2)
+    check("986k k-3: the repair table is the backtest.py table (no second copy)",
+          S.BT.EGX_CLOSE_REPAIRS is __import__("backtest").EGX_CLOSE_REPAIRS)
+
+
 def main():
     test_986d_p3_cell_bounds_before_dedup()
+    test_986k_k3_known_missing_sessions_refused()
     test_dense_equals_build_features()
     test_986e_b_dense_friday_decision_counts_one()
     test_986i_dense_r21_gated_on_measured_history()

@@ -301,6 +301,13 @@ def build_rows(capture_dirs, ref_dirs=None):
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        # 986k k-2: every naive-range row a split invalidated is listed with its
+        # reason, whether or not other rows of the capture scored.
+        for r in scored:
+            if (r.get("entrant") == "naive-range" and r.get("status") == "invalid"
+                    and str(r.get("invalid_reason") or "").startswith("split inside the horizon")):
+                gaps.append("%s: %s %s excluded: %s" % (
+                    cap, r.get("ticker"), r.get("horizon"), r.get("invalid_reason")))
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))
