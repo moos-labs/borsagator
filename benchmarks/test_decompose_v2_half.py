@@ -92,5 +92,15 @@ def main():
         check("991d d-2: %s endpoint is excluded with a reason, no exception" % nm, c is None and "published band endpoint" in (why or ""), str((c, why)))
     c, why = D.classify(row(-1, 1), ens(sigma_daily=0.02))
     check("991d d-2: integer endpoints still classify", c is not None, str(why))
+    # 991e (pin the chain, 994k j-1 pattern): zero and -0.0 are falsy, so they leave at the "no sigma" line
+    # BEFORE the <= 0 line; only a nonzero non-positive sigma reaches "non-positive". Both sigma keys.
+    for nm, e in (("0.0 sigma_daily", ens(sigma_daily=0.0)), ("-0.0 sigma_daily", ens(sigma_daily=-0.0)),
+                  ("0 sigma60 and 0 sigma_daily", ens(sigma60_daily=0, sigma_daily=0)),
+                  ("-0.0 sigma60 and 0.0 sigma_daily", ens(sigma60_daily=-0.0, sigma_daily=0.0))):
+        c, why = D.classify(row(-1.0, 1.0), e)
+        check("991e: %s leaves at the no-sigma line" % nm, c is None and why == "no sigma in sweep ensemble.json", str((c, why)))
+    for nm, e in (("-0.01 sigma_daily", ens(sigma_daily=-0.01)), ("-1e-300 sigma_daily", ens(sigma_daily=-1e-300))):
+        c, why = D.classify(row(-1.0, 1.0), e)
+        check("991e: %s reaches the non-positive line, not the no-sigma line" % nm, c is None and why == "non-positive sigma in sweep ensemble.json", str((c, why)))
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())
