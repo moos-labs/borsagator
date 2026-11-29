@@ -4464,6 +4464,23 @@ def _gdelt_drop_parts(dirpath, fn):
         q.unlink()
 
 
+def _gdelt_copy_matches_trimmed(src, dst):
+    """959af-8: stage a copy of `src`, drop an unterminated last record from the
+    STAGED copy only (the local checkpoint keeps it for the filter's own
+    recovery), copy the staged file to `dst` and return its line count."""
+    import tempfile
+    _tmpd = tempfile.mkdtemp(prefix=".gdelt-stage-")
+    try:
+        _stg = Path(_tmpd) / Path(src).name
+        shutil.copy2(src, _stg)
+        _truncate_tail_bytes(_stg)
+        _gdelt_copy_matches(_stg, dst)
+        with open(_stg, "rb") as _sf:
+            return sum(1 for _ in _sf)
+    finally:
+        shutil.rmtree(_tmpd, ignore_errors=True)
+
+
 def _gdelt_copy_matches(src, dst, limit=None):
     """959p F2: copy a matches file into the run dir. A file over `limit`
     bytes is written as line-aligned parts (<name>.partNNNN, each at most
@@ -5146,9 +5163,14 @@ def _validate_master_file(path, label="", stream=None, window=None):
                 # 959ad-8: the unparseable-URL fallback strips the query and
                 # fragment before taking the basename, as the filter's url_name.
                 base = _raw.split("#", 1)[0].split("?", 1)[0]
-            if "#" in fld[2] and (_raw != _ref_base) and _raw.split("#")[0] != "" and \
+            # 959af-6: a trailing "#/" leaves _raw empty, so the parsed basename
+            # decides: a recognised GKG name carrying any fragment is refused.
+            _gkg_named = (_ref_base.endswith(".gkg.csv.zip")
+                          and _ref_base.split(".")[0].isdigit())
+            if "#" in fld[2] and (_raw != _ref_base) and \
+                    (_raw.split("#")[0] != "" or _gkg_named) and \
                     (_raw.split(".")[0].isdigit() or base.endswith(".gkg.csv.zip")
-                     or "gkg.csv.zip" in _raw):
+                     or "gkg.csv.zip" in _raw or _gkg_named):
                 raise ValueError(
                     "master listing entry has a fragment that changes its "
                     "apparent identity: %s" % label)
@@ -5292,7 +5314,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 mismatch = str(e)
                 picked = None
             if picked is not None:
-                local = (state_dir / "done.txt").exists()
+                # 959af-7: a completed marker alone is not a checkpoint; the
+                # matches file (zero bytes is valid) must exist with it.
+                local = ((state_dir / "done.txt").exists()
+                         and (out_dir / "matches.jsonl").exists())
                 # 959x F8: the binding is only a run id. The local config
                 # pair must still match the job window and the current
                 # input digests, or the filter refuses it later and the
@@ -5484,7 +5509,9 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             try:
                 for fn in ("matches.jsonl", "macro_matches.jsonl"):
                     if (out_dir / fn).exists():
-                        _gdelt_copy_matches(out_dir / fn, run_dir / fn)
+                        # 959af-8: the same staged trim as the timeout path: a
+                        # partial tail is dropped from the staged copy only.
+                        _gdelt_copy_matches_trimmed(out_dir / fn, run_dir / fn)
                     else:
                         (run_dir / fn).unlink(missing_ok=True)   # no stale copy
                         _gdelt_drop_parts(run_dir, fn)
@@ -5612,17 +5639,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             for fn in ("matches.jsonl", "macro_matches.jsonl"):
                 src = out_dir / fn
                 if src.exists():
-                    import tempfile
-                    _tmpd = tempfile.mkdtemp(prefix=".gdelt-stage-")
-                    try:
-                        _stg = Path(_tmpd) / fn
-                        shutil.copy2(src, _stg)
-                        _truncate_tail_bytes(_stg)
-                        _gdelt_copy_matches(_stg, run_dir / fn)
-                        with open(_stg, "rb") as _sf:
-                            _staged_lines[fn] = sum(1 for _ in _sf)
-                    finally:
-                        shutil.rmtree(_tmpd, ignore_errors=True)
+                    _staged_lines[fn] = _gdelt_copy_matches_trimmed(src, run_dir / fn)
                 else:
                     (run_dir / fn).unlink(missing_ok=True)   # no stale copy
                     _gdelt_drop_parts(run_dir, fn)
@@ -6719,16 +6736,27 @@ def execute(job):
                 # instead of waiting out the 6 h stale reclaim.
                 mp = _gdelt_cleanup_marker(job["id"])
                 marked = False
-                try:
-                    mp.parent.mkdir(parents=True, exist_ok=True)
-                    _ensure_durable_dir(mp.parent)   # 959t F6
-                    _write_synced(mp, json.dumps({
-                        "claim_pending": True,
-                        "claim_attempt": _local_claim_attempt(job["id"])}))
-                    marked = True
-                except OSError:
-                    pass
-                released = _release_claim(job["id"])
+                released = False
+                if admitted_attempt is None:
+                    # 959af-9: the admitted claim has no attributable attempt,
+                    # so this run cannot tell its own claim from a replacement.
+                    # Leave it to the stale-claim reclaim.
+                    print("execute: admitted claim of %s has no attempt id; "
+                          "claim left to stale reclaim" % job["id"],
+                          file=sys.stderr, flush=True)
+                else:
+                    try:
+                        mp.parent.mkdir(parents=True, exist_ok=True)
+                        _ensure_durable_dir(mp.parent)   # 959t F6
+                        _write_synced(mp, json.dumps({
+                            "claim_pending": True,
+                            "claim_attempt": admitted_attempt}))
+                        marked = True
+                    except OSError:
+                        pass
+                    # 959af-9: only the claim this run was admitted with is removed.
+                    released = _release_claim(job["id"], only_own=True,
+                                              expect_attempt=admitted_attempt)
                 if released and marked:
                     try:
                         mp.unlink(missing_ok=True)
@@ -8197,7 +8225,10 @@ def _execute_body(job):
             _gdelt_note_incomplete(job["id"], 0)
             if _gdelt_release_intent(job["id"]):
                 return "incomplete"
-        return None
+            return None
+        # 959af-10: a non-GDELT job has no retryable recovery here. The intent
+        # is already written, so re-raise and let the cycle logger report it.
+        raise
     manifest = {"job": job, "worker": os.uname().nodename,
                 "started": now(), "tools": {},
                 # Issue #371: pin the running code SHA on EVERY run

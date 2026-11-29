@@ -102,7 +102,7 @@ pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
 import argparse, contextlib, csv, hashlib, io, json, os, re, sys, time, zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
@@ -491,6 +491,12 @@ def _urlopen_approved(req, host, timeout):
     return r
 
 
+# 959af-1: total wall-clock cap for ONE archive download, below the worker's
+# 7200 s filter timeout. Past it the archive is a transient failure (not
+# absent, not done) and is retried on the next run.
+ARCHIVE_DEADLINE_S = 600
+
+
 def fetch(url, timeout=90):
     parts = urlsplit(url)
     if parts.netloc != ALLOWED_HOST:
@@ -499,8 +505,18 @@ def fetch(url, timeout=90):
         raise ValueError(f"refusing non-HTTPS scheme: {parts.scheme}")
     url = eff_url(url)
     req = Request(url, headers={"User-Agent": "gdelt-gkg-filter/1.0 (research index)"})
+    deadline = time.monotonic() + ARCHIVE_DEADLINE_S
+    chunks, total = [], 0
     with _urlopen_approved(req, ALLOWED_HOST, timeout) as r:
-        data = r.read(MAX_FILE_BYTES + 1)
+        while total <= MAX_FILE_BYTES:
+            c = r.read(min(1 << 20, MAX_FILE_BYTES + 1 - total))
+            if not c:
+                break
+            chunks.append(c)
+            total += len(c)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"archive download exceeded the {ARCHIVE_DEADLINE_S}s deadline")
+    data = b"".join(chunks)
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"file over {MAX_FILE_BYTES} bytes")
     return data
@@ -966,7 +982,14 @@ def run_fetch(a):
             i = 0
             while i < len(files):
                 chunk = files[i:i + batch]
-                for _it, (name, stream, nbytes, rows, mrows, bad, need_c, need_m, err) in zip(chunk, ex.map(work, chunk)):
+                # 959af-1: handle each archive as it COMPLETES, so a slow first
+                # archive cannot hold back the checkpoints of finished ones.
+                futs = {ex.submit(work, _x): _x for _x in chunk}
+
+                def _completed():
+                    for _fu in as_completed(futs):
+                        yield futs[_fu], _fu.result()
+                for _it, (name, stream, nbytes, rows, mrows, bad, need_c, need_m, err) in _completed():
                     if err:
                         # NOT marked done either way: retried on the next run.
                         phase = "record"   # absent/transient records only

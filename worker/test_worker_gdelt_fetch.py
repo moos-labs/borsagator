@@ -112,10 +112,15 @@ def test_deferred_unparseable_deadline():
 def _rel(d):
     return "worker-runs/%s/%s" % (d.parent.name, d.name)
 
-def _local_state(wd, text, binding=None):
+def _local_state(wd, text, binding=None, matches=True):
     st = wd / "gdelt-state"
     st.mkdir(parents=True, exist_ok=True)
     (st / "done.txt").write_text(text)
+    if matches:
+        # 959af-7: a usable local checkpoint is the done marker AND a matches
+        # file (zero bytes is valid), so the fixture now carries both.
+        (wd / "gdelt-out").mkdir(parents=True, exist_ok=True)
+        (wd / "gdelt-out" / "matches.jsonl").touch()
     if binding is not None:
         (st / worker.GDELT_BINDING).write_text(json.dumps({"run": binding}))
 
@@ -968,6 +973,119 @@ def test_unfinished_status_from_filter_output():
     log = (worker.OUT / "t959-unf" / "gdelt" / "gdelt-fetch.log").read_text()
     check("unfinished run keeps the skip diagnostics in the log", "skip a.zip: URLError" in log)
 
+def test_959af_9_release_uses_admitted_attempt():
+    """The immediate release removes only the claim this run was admitted with."""
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus9-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "queue", str(bare))
+    _git("init", "-b", "queue", str(seed))
+    (seed / "queue" / "claims").mkdir(parents=True)
+    me = os.uname().nodename
+    claims = {"own-1": {"worker": me, "attempt": "A1"},         # admitted attempt, still current
+              "repl-1": {"worker": me, "attempt": "A1"},        # replaced on origin before release
+              "noatt-1": {"worker": me}}                        # admitted claim has no attempt id
+    for jid, rec in claims.items():
+        (seed / "queue" / "claims" / (jid + ".json")).write_text(json.dumps(rec))
+    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+    _git("push", str(bare), "queue:queue", cwd=seed)
+    bus = base / "bus"
+    _git("clone", "--branch", "queue", str(bare), str(bus))
+    _git("config", "user.name", "t", cwd=bus); _git("config", "user.email", "t@example.invalid", cwd=bus)
+    o_bus, o_exec, o_sec = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS
+    worker.BUS = bus
+    worker.CLAIM_REFRESH_SECONDS = 3600
+    def fake_exec(job):
+        if job["id"] == "repl-1":
+            # a replacement claim lands on origin AFTER this run was admitted
+            _git("pull", "--no-rebase", "--no-edit", str(bare), "queue", cwd=seed)
+            (seed / "queue" / "claims" / "repl-1.json").write_text(json.dumps({"worker": me, "attempt": "A2"}))
+            _git("add", "-A", cwd=seed); _git("commit", "-m", "replacement", cwd=seed)
+            _git("push", str(bare), "queue:queue", cwd=seed)
+        return "incomplete"
+    worker._execute = fake_exec
+    try:
+        for jid in ("own-1", "repl-1", "noatt-1"):
+            worker.execute({"id": jid, "job": "gdelt-fetch"})
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS = o_bus, o_exec, o_sec
+    ls = _git("ls-tree", "-r", "--name-only", "queue", cwd=bare)
+    check("959af-9: the claim of the admitted attempt is released", "queue/claims/own-1.json" not in ls)
+    check("959af-9: a replacement claim (another attempt) already on origin is not deleted", "queue/claims/repl-1.json" in ls)
+    check("959af-9: an admitted claim with no attempt id is left to stale reclaim", "queue/claims/noatt-1.json" in ls)
+
+
+def test_959af_6_7_8_10():
+    _fixtures_env()
+    # 6: a trailing "#/" leaves the text after the last slash empty; the parsed
+    # basename still names a GKG archive, so the fragment is refused.
+    win = ("20240501000000", "20240501235959")
+    def val(lines):
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_text(lines)
+        try:
+            return worker._validate_master_file(tf, "m", None, win)
+        except ValueError as e:
+            return str(e)
+    U = "http://data.gdeltproject.org/gdeltv2/"
+    A = "20240501000000.gkg.csv.zip"
+    r = val("1 a %s%s#/\n" % (U, A))
+    check("959af-6: a trailing '#/' on an in-window GKG entry is refused", isinstance(r, str) and "fragment" in r, str(r))
+    r = val("1 a %s%s#frag\n" % (U, A))
+    check("959af-6: a plain '#frag' is still refused", isinstance(r, str) and "fragment" in r, str(r))
+    check("959af-6: the same URL without a fragment is valid", val("1 a %s%s\n" % (U, A)) == 1)
+    # 7: done marker without a matches file is not a local checkpoint
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    a_ = _make_archive_run("2026-11-26", "100000", "x", "p7-1", "SNAP-A\n")
+    b_ = _make_archive_run("2026-11-27", "100000", "x", "p7-1", "SNAP-B\n")
+    job = {"id": "p7-1", "job": fix}
+    wd = worker.OUT / "t959af-7a"; _local_state(wd, "LOCAL\n", binding=_rel(b_), matches=False)
+    res, seen = _run_capture(job, wd, lambda c: _Res())
+    check("959af-7: done marker with no matches.jsonl is not reused locally; the published snapshot is restored",
+          seen["state_text"] == "SNAP-B\n", str(seen["state_text"]))
+    wd = worker.OUT / "t959af-7b"; _local_state(wd, "LOCAL\n", binding=_rel(b_), matches=True)
+    res, seen = _run_capture(job, wd, lambda c: _Res())
+    check("959af-7: a zero-byte matches.jsonl with the marker is a valid local checkpoint", seen["state_text"] == "LOCAL\n", str(seen["state_text"]))
+    # 8: the master-download-failed branch publishes a trimmed copy, the local file keeps its tail
+    jid = "p8-mdf"
+    _make_archive_run("2026-11-27", "110000", "x", jid, "f0\n", matches='{"c": 1}\n', mode="live",
+                      config={"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501235959", "out": "/o"}})
+    def boom(req, timeout=300):
+        raise OSError("down")
+    o_url = worker.urlopen; worker.urlopen = boom
+    try:
+        wd = worker.OUT / "t959af-8"; wd.mkdir(parents=True, exist_ok=True)
+        # the restore happens inside the run; afterwards add a partial tail locally and rerun with it as the checkpoint
+        res = worker.run_gdelt_fetch({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501235959"}, wd)
+        loc = wd / "gdelt-out" / "matches.jsonl"
+        with open(loc, "ab") as fh:
+            fh.write(b'{"par')
+        res = worker.run_gdelt_fetch({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501235959"}, wd)
+    finally:
+        worker.urlopen = o_url
+    pub = (wd / "gdelt" / "matches.jsonl").read_bytes()
+    check("959af-8: master-download-failed publishes complete records only (partial tail trimmed from the copy)",
+          res == {"gdelt-fetch": "master-download-failed"} and pub == b'{"c": 1}\n', repr((res, pub)))
+    check("959af-8: the local checkpoint file keeps its tail for the filter's recovery", loc.read_bytes().endswith(b'{"par'), repr(loc.read_bytes()))
+    # 10: a non-GDELT job's workdir mkdir failure is re-raised; a gdelt-fetch one keeps the retryable path
+    o_mk = Path.mkdir
+    def pmk(self, *a, **k):
+        if "t959af-10" in str(self):
+            raise OSError("no space")
+        return o_mk(self, *a, **k)
+    o_begin, o_out = worker._begin_execution, worker.OUT
+    worker._begin_execution = lambda job: True
+    Path.mkdir = pmk
+    err = None
+    try:
+        try:
+            worker._execute_body({"id": "t959af-10", "job": "unknown-job-kind"})
+        except OSError as e:
+            err = e
+    finally:
+        Path.mkdir = o_mk
+        worker._begin_execution = o_begin
+    check("959af-10: a non-GDELT job's workdir OSError is re-raised for the cycle logger", err is not None and "no space" in str(err), str(err))
+
+
 def test_execute_releases_bus_claim_for_incomplete_run():
     """execute() level: an incomplete run stops the refresh thread and the
     bus claim is gone from origin/queue; a finished run keeps its claim."""
@@ -977,7 +1095,9 @@ def test_execute_releases_bus_claim_for_incomplete_run():
     _git("init", "-b", "queue", str(seed))
     (seed / "queue" / "claims").mkdir(parents=True)
     for jid in ("inc-1", "fin-1"):
-        (seed / "queue" / "claims" / (jid + ".json")).write_text('{"worker": "w"}')
+        # 959af-9: the release is own-claim + attempt bound, so the fixture
+        # claim names this host and an attempt.
+        (seed / "queue" / "claims" / (jid + ".json")).write_text(json.dumps({"worker": os.uname().nodename, "attempt": "A-" + jid}))
     _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
     _git("push", str(bare), "queue:queue", cwd=seed)
     bus = base / "bus"
@@ -1066,11 +1186,17 @@ def test_959v_timeout_publishable_only_when_window_bound():
                               config={}, extra_state=_stf, window=_wn, no_matches=True)
             _rd = worker.OUT / "t959ad-3-restore"; _rd.mkdir(parents=True, exist_ok=True)
             try:
-                worker._gdelt_restore_remote(worker.ROOT / "archive-push", "v-f7m-pub", _rd / "st", _rd / "out",
-                                             mode="fixtures", window=_wn, digests=_dg); _re = None
+                _rv = worker._gdelt_restore_remote(worker.ROOT / "archive-push", "v-f7m-pub", _rd / "st", _rd / "out",
+                                                   mode="fixtures", window=_wn, digests=_dg); _re = None
             except worker.GdeltRestoreMismatch as e:
-                _re = str(e)
-            check("959ad-3: the macro-only timeout checkpoint is accepted by restore", _re is None, str(_re))
+                _rv, _re = None, str(e)
+            check("959ad-3: the macro-only timeout checkpoint is accepted by restore (a real restore result)",
+                  _re is None and _rv is not None, str((_re, _rv)))
+            _mt, _md = _rd / "out" / "macro_matches.jsonl", _rd / "st" / "macro_done.txt"
+            check("959ad-3: the restored output has macro_done.txt and macro_matches.jsonl with the produced bytes",
+                  _mt.is_file() and _md.is_file() and _mt.read_text() == _of.get("macro_matches.jsonl")
+                  and _md.read_text() == _stf.get("macro_done.txt"),
+                  str((_mt.is_file(), _md.is_file(), _of.get("macro_matches.jsonl"), _stf.get("macro_done.txt"))))
     # 959w F2: with a bus URL set and no archive checkout, the run must not clone
     prev_url = os.environ.get("GATOR_BUS_URL")
     os.environ["GATOR_BUS_URL"] = "/nonexistent/developer-archive.git"
@@ -2714,11 +2840,14 @@ def test_959s_worker_findings():
     import time as _t
     class _Slow:
         reads = 0
+        chunks = 0
+        clock = 0.0
         def read(self, n=-1):
             _Slow.reads += 1
             if _Slow.reads > 60:
                 return b""
-            _t.sleep(0.02)
+            _Slow.clock += 0.05      # fake monotonic time advances per nonempty chunk
+            _Slow.chunks += 1
             return b"x" * 16
         def __enter__(self): return self
         def __exit__(self, *a): return False
@@ -2726,14 +2855,18 @@ def test_959s_worker_findings():
     o_url, o_dl = worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S
     worker.urlopen = lambda req, timeout=300: _Slow()
     worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = 0.1
+    _o_mono = worker.time.monotonic
+    worker.time.monotonic = lambda: _Slow.clock
     wd = worker.OUT / "t959s-f5"; wd.mkdir(parents=True, exist_ok=True)
     try:
         r5 = worker.run_gdelt_fetch({"id": "s-f5", "job": "gdelt-fetch --start 20240501000000 --end 20240531235959"}, wd)
     finally:
         worker.urlopen, worker.GDELT_MASTER_DOWNLOAD_DEADLINE_S = o_url, o_dl
+        worker.time.monotonic = _o_mono
     check("959s F5: a slow-but-alive master hits the overall deadline and routes to master-download-failed",
           r5 == {"gdelt-fetch": "master-download-failed"}, str(r5))
-    check("959s F5: the deadline stopped the read loop early (not all 60 reads)", _Slow.reads < 60, str(_Slow.reads))
+    check("959s F5: at least one chunk was read and the download was rejected before EOF (fake clock, no sleeps)",
+          _Slow.chunks >= 1 and _Slow.reads <= 60 and _Slow.chunks < 60, str((_Slow.chunks, _Slow.reads)))
     check("959s F5: no partial master listing left behind", not any("masterfilelist" in str(q) for q in wd.rglob("*")))
     # F7: the marker replacement is atomic; a failure mid-write keeps the old marker
     mk = Path(_test_tmp.mkdtemp()) / "marker.json"
@@ -4056,18 +4189,22 @@ def test_959ae_worker_findings():
     # 959ae-10: claim release builds on the fetched revision, retries, never removes a replacement
     host = os.uname().nodename
     rel = "queue/claims/ae10.json"
-    def fake_bus(claim_seq, push_results):
+    def fake_bus(claim_seq, push_results, sticky=False):
         """claim_seq: the claim visible on origin at fetch #1, #2, ... (None = gone)."""
-        st = {"fetch": 0, "pushes": 0, "cmds": [], "gone": False}
+        st = {"fetch": 0, "pushes": 0, "cmds": [], "gone": False, "log": []}
         class R_:
             pass
         def gb(cmd, timeout=120):
             st["cmds"].append(cmd)
             if cmd.startswith("fetch"):
+                st["log"].append("fetch")
                 st["fetch"] += 1
                 return _Res(0, "")
             cur = None if st["gone"] else claim_seq[min(max(st["fetch"] - 1, 0), len(claim_seq) - 1)]
+            if cmd.startswith("reset --hard origin/queue"):
+                st["log"].append("reset")
             if cmd.startswith("ls-tree"):
+                st["log"].append("lookup")
                 return _Res(0, rel + "\n" if cur is not None else "")
             if cmd.startswith("show"):
                 return _Res(0, json.dumps(cur))
@@ -4075,7 +4212,8 @@ def test_959ae_worker_findings():
         def pb(msg):
             r = push_results[min(st["pushes"], len(push_results) - 1)]
             st["pushes"] += 1
-            if r:
+            st["log"].append("push")
+            if r and not sticky:
                 st["gone"] = True
             return r
         return st, gb, pb
@@ -4089,6 +4227,26 @@ def test_959ae_worker_findings():
               ok is True and st["pushes"] == 2, str((ok, st["pushes"], st["cmds"])))
         resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard origin/queue")]
         check("959ae-10: each deletion is built on the fetched origin/queue revision", len(resets) == 2 and resets[0] > 0, str(st["cmds"]))
+        # 959af-5: per attempt, fetch precedes reset and reset precedes push (one ordered log)
+        lg = st["log"]
+        attempts, cur_ = [], []
+        for ev in lg:
+            cur_.append(ev)
+            if ev == "push":
+                attempts.append(cur_); cur_ = []
+        check("959af-5: two attempts, each ordered fetch < reset < push",
+              len(attempts) == 2 and all(a_.index("fetch") < a_.index("reset") < a_.index("push") for a_ in attempts), str(lg))
+        # 959af-4: after the successful push a FRESH fetch and claim lookup happen
+        tail = lg[lg.index("push", len(lg) - 1 - lg[::-1].index("push")) + 1:] if "push" in lg else []
+        check("959af-4: a fresh fetch then a claim lookup follow the successful push",
+              tail[:1] == ["fetch"] and "lookup" in tail, str(lg))
+        st, gb, pb = fake_bus([mine], [True], sticky=True)
+        worker.git_bus, worker.push_bus = gb, pb
+        ok = worker._release_claim("ae10")
+        check("959af-4: a push that succeeded but whose lookup still finds the claim returns False",
+              ok is False and st["pushes"] == 1, str((ok, st["pushes"], st["log"])))
+        st, gb, pb = fake_bus([mine, mine, mine], [False, True])
+        worker.git_bus, worker.push_bus = gb, pb
         repl = {"worker": "other-host", "attempt": "b1"}
         st, gb, pb = fake_bus([mine, repl, repl], [False, True])
         worker.git_bus, worker.push_bus = gb, pb
@@ -4347,6 +4505,8 @@ def main():
     test_master_download_failed_publishes_restored_matches()
     test_unfinished_status_from_filter_output()
     test_execute_releases_bus_claim_for_incomplete_run()
+    test_959af_9_release_uses_admitted_attempt()
+    test_959af_6_7_8_10()
     test_959v_timeout_publishable_only_when_window_bound()
     test_timeout_with_truncated_utf8_record()
     test_stuck_incomplete_job_yields_the_lane()

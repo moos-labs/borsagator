@@ -489,6 +489,7 @@ def test_crash_recovery_tail():
     blob = gkg_line(rec="R1", orgs="Telecom Egypt,10")
     # a record whose text has a 2-byte char; the crash cuts it in half
     good = {"gkg_record_id": "KEEP", "url": "u1", "date": "20240515000000",
+            "file": "20240514000000.gkg.csv.zip",
             "stream": "english", "source": "s", "tickers": ["T"],
             "matched_org_entries": ["x"], "reason": "r", "tone": "0",
             "positive": "0", "negative": "0", "word_count": "1",
@@ -559,6 +560,9 @@ def test_crash_recovery_tail():
                 G.run_fetch(r)
             open(os.path.join(out2, "matches.jsonl"), "wb").write(
                 line + partial)
+            # 959af-11: KEEP belongs to a DIFFERENT, already-done archive
+            with open(os.path.join(st, "done.txt"), "a") as _df:
+                _df.write("20240514000000.gkg.csv.zip\n")
             G.list_files = lambda specs, s0, e0, skipped=None: [
                 ("http://x/20240515000000.gkg.csv.zip", "english")]
             with contextlib.redirect_stdout(io.StringIO()):
@@ -574,6 +578,87 @@ def test_crash_recovery_tail():
         check("replayed record present, cut record gone",
               b'"KEEP"' in data and b'"CUT"' not in data
               and data.count(b"R1") >= 1)
+        _rows = [json.loads(x.decode("utf-8")) for x in lines if x]
+        check("959af-11: exactly one KEEP row (its done archive is not replayed) and exactly one R1 row",
+              [r_["gkg_record_id"] for r_ in _rows].count("KEEP") == 1
+              and [r_["gkg_record_id"] for r_ in _rows].count("R1") == 1, str(_rows)[:300])
+
+
+def test_959af_1_slow_first_archive_does_not_block_later_ones():
+    """A slow first archive must not delay the done markers of later archives
+    that already finished (completion order, not submission order)."""
+    import threading
+    import time as _time
+    items, blocks, reqs, pre = loaded()
+    names = ["2024051500%02d00.gkg.csv.zip" % k for k in range(3)]
+    def raw_for(nm):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(nm[:-4], gkg_line(rec="R" + nm[10:12], orgs="Telecom Egypt,10"))
+        return buf.getvalue()
+    raws = {nm: raw_for(nm) for nm in names}
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        seen = {}
+        def fake(url, timeout=90):
+            nm = url.rsplit("/", 1)[1]
+            if nm == names[0]:
+                t0 = _time.monotonic()
+                while _time.monotonic() - t0 < 5:
+                    try:
+                        dn = open(os.path.join(st, "done.txt")).read().split()
+                    except OSError:
+                        dn = []
+                    if names[1] in dn and names[2] in dn:
+                        seen["later_done_first"] = True
+                        break
+                    _time.sleep(0.02)
+            return raws[nm]
+        orig = (G.list_files, G.fetch)
+        G.list_files = lambda specs, s0, e0, skipped=None: [("http://x/" + n, "english") for n in names]
+        G.fetch = fake
+        class R:
+            pass
+        r = R()
+        r.state, r.out, r.start, r.end = st, out, "20240515", "20240515"
+        r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
+        r.workers, r.budget_seconds = 3, 0
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_fetch(r)
+        finally:
+            G.list_files, G.fetch = orig
+        check("959af-1: the later archives' done markers were written while the first was still running",
+              seen.get("later_done_first") is True, str(seen))
+        done = open(os.path.join(st, "done.txt")).read().split()
+        check("959af-1: all three archives end done", sorted(done) == sorted(names), str(done))
+    # per-archive total deadline: a trickling download is cut and stays retryable
+    class _Trickle:
+        n = 0
+        def read(self, k=-1):
+            _Trickle.n += 1
+            return b"x" if _Trickle.n < 50 else b""
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    clock = [0.0]
+    o_ua, o_mono, o_dl = G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S
+    def ticking():
+        clock[0] += 1.0
+        return clock[0]
+    G._urlopen_approved = lambda req, host, timeout: _Trickle()
+    G.time.monotonic = ticking
+    G.ARCHIVE_DEADLINE_S = 5
+    err = None
+    try:
+        try:
+            G.fetch("http://" + G.ALLOWED_HOST + "/gdeltv2/20240515000000.gkg.csv.zip")
+        except TimeoutError as e:
+            err = str(e)
+    finally:
+        G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S = o_ua, o_mono, o_dl
+    check("959af-1: a trickling download past the per-archive deadline raises TimeoutError (retryable, not absent)",
+          err is not None and "deadline" in err and _Trickle.n < 50, str((err, _Trickle.n)))
 
 
 def test_unfinished_vs_absent():
@@ -1656,7 +1741,12 @@ def test_959y_f12_redirects():
     check("959y F12: fetch refuses a final URL downgraded to http on the approved host", out == "refused", out)
     # 959z N3: an approved HTTPS final URL through the same substituted opener is returned
     class Ok(R):
-        def read(self, n=-1): return b"BODY"
+        def read(self, n=-1):
+            # a real response returns EOF (b"") after the body
+            if getattr(self, "_eof", False):
+                return b""
+            self._eof = True
+            return b"BODY"
     try:
         G.urlopen = lambda req, timeout=None: Ok("https://data.gdeltproject.org/gdeltv2/alt/20240515091500.gkg.csv.zip")
         got = G.fetch("https://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip", 5)
@@ -1725,7 +1815,12 @@ def test_959z_filter_n1_n2():
     orig = G.urlopen
     class R2:
         def geturl(self): return "https://data.gdeltproject.org/gdeltv2/alt/" + "20240515091500.gkg.csv.zip"
-        def read(self, n=-1): return b"X"
+        def read(self, n=-1):
+            # a real response returns EOF (b"") after the body
+            if getattr(self, "_eof", False):
+                return b""
+            self._eof = True
+            return b"X"
         def close(self): pass
         def __enter__(self): return self
         def __exit__(self, *a): return False
@@ -1880,7 +1975,12 @@ def test_959ad_filter():
     class R:
         def __init__(self, u): self.u = u
         def geturl(self): return self.u
-        def read(self, n=-1): return b"B"
+        def read(self, n=-1):
+            # a real response returns EOF (b"") after the body
+            if getattr(self, "_eof", False):
+                return b""
+            self._eof = True
+            return b"B"
         def close(self): pass
         def __enter__(self): return self
         def __exit__(self, *a): return False
@@ -2096,7 +2196,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
