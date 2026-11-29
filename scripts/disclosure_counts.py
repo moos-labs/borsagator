@@ -172,7 +172,13 @@ def annotate_rows(rows, counts):
         per = counts.get(r.get("ticker"))
         if per is None:
             continue
-        c = per.get(str(r.get("as_of"))[:10], 0)
+        key = str(r.get("as_of"))[:10]
+        start = getattr(per, "start", None)   # a plain dict has no start
+        if start is not None and key < start:
+            # 986m m-1: before the first measured date (986i): unmeasured, not
+            # zero, so the row stays unannotated (a missing key is not measured).
+            continue
+        c = per.get(key, 0)
         r["news_count"] = c
         r["has_disclosure"] = c > 0
         n += 1
