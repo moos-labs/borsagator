@@ -1,0 +1,208 @@
+From d4e1cb18ec116c52c6c0860ea2107b031808916d Mon Sep 17 00:00:00 2001
+From: ins-sherbeeny <ins-sherbeeny@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:05:09 +0200
+Subject: [PATCH] Require company relevance for headlines found only through
+ the short-form query
+
+---
+ scripts/fetch_headlines.py      | 72 +++++++++++++++++++++++++++----
+ scripts/test_fetch_headlines.py | 76 +++++++++++++++++++++++++++++++++
+ 2 files changed, 139 insertions(+), 9 deletions(-)
+ create mode 100644 scripts/test_fetch_headlines.py
+
+diff --git a/scripts/fetch_headlines.py b/scripts/fetch_headlines.py
+index c2e25d1..e84e720 100644
+--- a/scripts/fetch_headlines.py
++++ b/scripts/fetch_headlines.py
+@@ -82,6 +82,56 @@ ALIASES = {
+     "SKPC.CA": {"ar": "سيدى كرير للبتروكيماويات - سيدبك", "en": "Sidi Kerir Petrochemicals Co."},
+ }
+ 
++# Words that name no particular company (1017): too common in EGX legal names
++# to prove a headline is about this company.
++GENERIC_AR = {"مصر", "مصري", "مصرية", "المصرية", "المصري", "شركة", "شركه", "القابضة", "القابضه",
++              "للاستثمار", "والاستثمار", "للصناعات", "للصناعه", "والتنمية", "للتنمية", "بنك", "من", "في"}
++GENERIC_EN = {"egypt", "egyptian", "company", "misr", "group", "industries", "holding", "bank",
++              "stock", "development", "investment", "investments", "international", "financial",
++              "food", "foods", "for", "and", "the", "of"}
++
++
++def _ar_stem(w):
++    for p in ("وال", "لل", "ال", "ل", "و"):
++        if w.startswith(p) and len(w) - len(p) >= 3:
++            return w[len(p):]
++    return w
++
++
++def _ar_words(s):
++    return [w for w in re.split(r"[^\u0600-\u06FFA-Za-z0-9]+", s or "") if w]
++
++
++def distinctive_tokens(alias, ticker, short):
++    """(arabic stems, english words, ticker code) that identify the company
++    beyond the short-form query (1017). The short form itself, generic words
++    and words shorter than 3 (Arabic) or 4 (English) letters never count."""
++    ar_full = alias.get("ar", "")
++    short_stems = {_ar_stem(w) for w in _ar_words(short)}
++    ar = set()
++    for w in _ar_words(ar_full):
++        if w in GENERIC_AR or _ar_stem(w) in {_ar_stem(g) for g in GENERIC_AR}:
++            continue
++        s = _ar_stem(w)
++        if len(s) >= 3 and s not in short_stems:
++            ar.add(s)
++    en = {w.lower() for w in _ar_words(alias.get("en", ""))
++          if w.isascii() and len(w) >= 4 and w.lower() not in GENERIC_EN
++          and w.lower() not in {x.lower() for x in _ar_words(short) if x.isascii()}}
++    return ar, en, ticker.split(".")[0].lower()
++
++
++def short_form_relevant(title, alias, ticker, short):
++    """1017: a headline found only through the SHORT-form query must also carry
++    another distinctive token of the full legal name, the English alias or the
++    ticker code. Full-name and English results never pass through this check."""
++    ar, en, code = distinctive_tokens(alias, ticker, short)
++    words = _ar_words(title)
++    stems = {_ar_stem(w) for w in words}
++    lower = {w.lower() for w in words}
++    return bool(stems & ar) or bool(lower & en) or code in lower
++
++
+ GTX_URL = "https://translate.googleapis.com/translate_a/single"
+ MAX_TRANSLATE = 40        # per-run cap on translation calls
+ TRANSLATE_TIMEOUT = 10    # seconds per translation call
+@@ -137,36 +187,40 @@ def main():
+     queries = []
+     if ticker.endswith(".CA"):
+         if alias.get("ar"):
+-            queries.append((alias["ar"], "ar", "EG"))
++            queries.append((alias["ar"], "ar", "EG", None))
+             # A long legal name can underperform as a query; when the
+             # name carries a short form — "(سوديك)" or a trailing
+             # "- عتاقة" — query that too.
++            # 1017: results of a short-form query must pass short_form_relevant
++            # (the 5th element is the short form; None for full-name queries).
+             m = re.search(r"\(([^)]{3,})\)", alias["ar"])
+             if m:
+-                queries.append((m.group(1), "ar", "EG"))
++                queries.append((m.group(1), "ar", "EG", m.group(1)))
+             else:
+                 tail = re.split(r"-\s*", alias["ar"])[-1].strip()
+                 if tail != alias["ar"] and len(tail) >= 4:
+-                    queries.append((tail, "ar", "EG"))
++                    queries.append((tail, "ar", "EG", tail))
+         if alias.get("en"):
+-            queries.append((alias["en"], "en", "US"))
+-        queries.append((ticker + " stock", "en", "US"))
+-        queries.append((ticker, "en", "US"))
++            queries.append((alias["en"], "en", "US", None))
++        queries.append((ticker + " stock", "en", "US", None))
++        queries.append((ticker, "en", "US", None))
+     else:
+         bare = ticker.split(".")[0]
+-        queries.append((f"{bare} stock", "en", "US"))
+-        queries.append((f"{bare} earnings", "en", "US"))
++        queries.append((f"{bare} stock", "en", "US", None))
++        queries.append((f"{bare} earnings", "en", "US", None))
+ 
+     days = args.days
+     items, seen = [], set()
+     for _ in range(2):  # widen the window once if English coverage is thin
+-        for q, lang, country in queries:
++        for q, lang, country, short in queries:
+             try:
+                 got = gnews(q, lang, country, days)
+             except Exception as e:
+                 print(f"WARN gnews failed ({q}): {e}", file=sys.stderr)
+                 continue
+             for it in got:
++                if short and not short_form_relevant(it["title"], alias, ticker, short):
++                    continue
+                 key = re.sub(r"\s+", " ", re.sub(r" - [^-]+$", "", it["title"])).strip().lower()
+                 if key and key not in seen:
+                     seen.add(key)
+diff --git a/scripts/test_fetch_headlines.py b/scripts/test_fetch_headlines.py
+new file mode 100644
+index 0000000..83e7654
+--- /dev/null
++++ b/scripts/test_fetch_headlines.py
+@@ -0,0 +1,76 @@
++#!/usr/bin/env python3
++"""Tests for the short-form relevance check in scripts/fetch_headlines.py (1017).
++Fixed synthetic headlines, no network."""
++import json
++import os
++import sys
++import tempfile
++import types
++
++sys.dont_write_bytecode = True
++try:
++    import requests  # noqa: F401
++except ImportError:
++    sys.modules["requests"] = types.ModuleType("requests")
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import fetch_headlines as F  # noqa: E402
++
++N = {"pass": 0, "fail": 0}
++
++
++def check(name, ok, detail=""):
++    N["pass" if ok else "fail"] += 1
++    if not ok:
++        print("FAIL", name, detail)
++
++
++def run(ticker, feed):
++    """Run main() with gnews mocked: feed[query] -> list of titles."""
++    seen = []
++    def fake(q, lang, country, days):
++        seen.append(q)
++        return [{"title": t, "date": ""} for t in feed.get(q, [])]
++    og, ot, oa = F.gnews, F.translate_ar_en, sys.argv
++    F.gnews = fake
++    F.translate_ar_en = lambda t: "EN:" + t
++    d = tempfile.mkdtemp()
++    out = os.path.join(d, "h.json")
++    sys.argv = ["x", "--ticker", ticker, "--out", out]
++    try:
++        F.main()
++    finally:
++        F.gnews, F.translate_ar_en, sys.argv = og, ot, oa
++    return json.load(open(out)), seen
++
++
++ATQA = F.ALIASES["ATQA.CA"]["ar"]
++check("fixture: ATQA full name is the dashed legal name", ATQA == "مصر الوطنية للصلب - عتاقة", ATQA)
++district = "حريق في منطقة عتاقة بالسويس"
++company = "عتاقة: مصر الوطنية للصلب تعلن نتائج الأعمال"
++english_alias = "Ataqa steel mill expands output"
++ticker_only = "ATQA shares rise"
++check("ATQA district headline (short form only) is rejected",
++      not F.short_form_relevant(district, F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++check("ATQA company headline (short form plus a full-name word) passes",
++      F.short_form_relevant(company, F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++check("a headline with the English alias word passes",
++      F.short_form_relevant("Misr National Steel output up عتاقة", F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++check("a headline carrying the ticker code passes",
++      F.short_form_relevant("ATQA عتاقة", F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++check("a generic word alone (مصر) does not pass",
++      not F.short_form_relevant("عتاقة مصر السويس", F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++# parenthesised short form (OCDI / SODIC)
++check("OCDI: a SODIC-only headline is rejected, one with another name word passes",
++      not F.short_form_relevant("سوديك تطلق مشروع", F.ALIASES["OCDI.CA"], "OCDI.CA", "سوديك")
++      and F.short_form_relevant("السادس من اكتوبر للتنميه (سوديك) توزع", F.ALIASES["OCDI.CA"], "OCDI.CA", "سوديك"))
++# whole flow
++scored, seen = run("ATQA.CA", {ATQA: [], "عتاقة": [district, company],
++                               "Misr National Steel - Ataqa": ["Ataqa Steel in English"]})
++check("flow: the short query ran", "عتاقة" in seen, str(seen))
++check("flow: district headline not scored, company headline scored, English unaffected",
++      scored == ["Ataqa Steel in English", "EN:" + company] or sorted(scored) == sorted(["Ataqa Steel in English", "EN:" + company]),
++      str(scored))
++scored, _ = run("ATQA.CA", {ATQA: [district]})
++check("flow: a full-name query result is NOT filtered (district text kept)", scored == ["EN:" + district], str(scored))
++print("test_fetch_headlines: %d passed, %d failed" % (N["pass"], N["fail"]))
++sys.exit(1 if N["fail"] else 0)
+-- 
+2.34.1
+
