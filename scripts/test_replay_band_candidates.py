@@ -244,7 +244,7 @@ def test_986h_h1_capture_level_gaps():
     rows, gaps = _stubbed(lambda staged: ([row, bad, other], []), go)
     check("986k k-2: the scored row is kept", len(rows) == 1, str(rows))
     check("986k k-2: the split-invalidated naive-range row is in gaps with its reason (others scored)",
-          len(gaps) == 1 and "AAA month excluded" in gaps[0] and "split inside the horizon" in gaps[0], str(gaps))
+          len(gaps) == 1 and "AAA 2024-01-01 month: no matured row" in gaps[0] and "split inside the horizon" in gaps[0], str(gaps))
     rows, gaps = _stubbed(lambda staged: ([bad], []), go)
     check("986k k-2: the same when nothing else scored",
           rows == [] and len(gaps) == 1 and "split inside the horizon" in gaps[0], str((rows, gaps)))
