@@ -4634,11 +4634,15 @@ def _gdelt_input_digests():
             "macro_config.json": ("themes_sha256", t_sha)}
 
 
-def _gdelt_local_state_compatible(state_dir, window, digests):
+def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
     """959x F8: True when every config present in the local checkpoint
     carries the job window and the current input digest. Unreadable or
     malformed config is incompatible. No config at all is compatible (the
-    filter binds a fresh one); that case is only reached with no rows."""
+    filter binds a fresh one); that case is only reached with no rows.
+    959z N6: with out_dir given, every present config's `out` must also
+    resolve (os.path.realpath) to that output directory, the one the filter
+    binds; the filter refuses any other out, and that refusal would be
+    published as done. A config with no string `out` is incompatible."""
     found = True
     for name, (dkey, dwant) in digests.items():
         cp = Path(state_dir) / name
@@ -4653,6 +4657,11 @@ def _gdelt_local_state_compatible(state_dir, window, digests):
                 return False
             if c.get(dkey) != dwant:
                 return False
+            if out_dir is not None:
+                co = c.get("out")
+                if not isinstance(co, str) or not co or \
+                        os.path.realpath(co) != os.path.realpath(str(out_dir)):
+                    return False
         except (OSError, ValueError):
             return False
     return found
@@ -4964,7 +4973,7 @@ def _gdelt_refusal_marked(stdout_text):
     return "gkg-filter-refusal" in lines
 GDELT_INCOMPLETE = ("budget-exhausted", "timeout", "unfinished",
                     "master-download-failed", "checkpoint-io-incomplete")
-def _gdelt_state_window_bound(state_dir, start, end, digests=None):
+def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None):
     """959v F7: True only when the state dir holds a readable config.json or
     macro_config.json and every config present carries this job's window.
     959y F13: and every config present carries the CURRENT input digest
@@ -4975,7 +4984,8 @@ def _gdelt_state_window_bound(state_dir, start, end, digests=None):
             digests = _gdelt_input_digests()
         except OSError:
             return False
-    if not _gdelt_local_state_compatible(state_dir, (start, end), digests):
+    if not _gdelt_local_state_compatible(state_dir, (start, end), digests,
+                                         out_dir):
         return False
     bounds = []
     for name in ("config.json", "macro_config.json"):
@@ -5163,7 +5173,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 # falls through to the published snapshot, whose restore
                 # applies the same checks (mismatch: no publish).
                 if local and not _gdelt_local_state_compatible(
-                        state_dir, (start, end), _gdelt_input_digests()):
+                        state_dir, (start, end), _gdelt_input_digests(),
+                        out_dir):
                     local = False
                 if not (local and _gdelt_binding(state_dir) == picked[0]):
                     _gdelt_restore_remote(arch, src, state_dir, out_dir,
@@ -5208,7 +5219,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # published and marked done. Fresh starts (no config) stay valid.
     try:
         _local_ok = _gdelt_local_state_compatible(
-            state_dir, (start, end), _gdelt_input_digests())
+            state_dir, (start, end), _gdelt_input_digests(), out_dir)
         _local_err = None
     except OSError as e:
         _local_ok, _local_err = False, e
@@ -5249,6 +5260,18 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                             "master download exceeded the overall "
                             "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
                     with _urlopen_approved(req, GDELT_ALLOWED_HOST, min(300, _left)) as r, open(dest, "wb") as out:
+                        # 959z N7: only HTTP 200 is a complete listing; a 206
+                        # Partial Content whose Content-Length matches its
+                        # partial body would pass the byte-count check below.
+                        # Raised before any body byte is read. A response
+                        # object with no status (a test double) is not
+                        # checked.
+                        _status = getattr(r, "status", None)
+                        if _status is None and callable(getattr(r, "getcode", None)):
+                            _status = r.getcode()
+                        if _status is not None and _status != 200:
+                            raise ValueError(
+                                "master download HTTP %s, not 200" % _status)
                         # 959q F6: count the bytes written and compare with
                         # the declared Content-Length when present.
                         got = 0
@@ -5300,7 +5323,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             except OSError:
                 _st_has_files = True
             if _st_has_files and not _gdelt_state_window_bound(
-                    state_dir, start, end):
+                    state_dir, start, end, out_dir=out_dir):
                 try:
                     (run_dir / "gdelt-fetch.log").write_text(
                         "master-download-unbound: state has no window-bound "
@@ -5343,7 +5366,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     "start": start, "end": end, "mode": mode,
                     "files_done": _nonblank(state_dir / "done.txt"),
                     "macro_files_done": _nonblank(state_dir / "macro_done.txt"),
-                    "absent_files": _nonblank(state_dir / "absent.txt"),
+                    "absent_files": _gdelt_absent_count(state_dir),
                     "transient_files": _distinct(state_dir / "transient.txt"),
                     "matches": _rawlines(out_dir / "matches.jsonl"),
                     "macro_matches": _rawlines(out_dir / "macro_matches.jsonl"),
@@ -5446,9 +5469,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 files_done = len([l for l in done_txt.read_text().splitlines() if l.strip()])
             if macro_done_txt.exists():
                 macro_files_done = len([l for l in macro_done_txt.read_text().splitlines() if l.strip()])
-            absent_txt = state_dir / "absent.txt"
-            if absent_txt.exists():
-                absent_files = len([l for l in absent_txt.read_text().splitlines() if l.strip()])
+            absent_files = _gdelt_absent_count(state_dir)   # 959z N9
             transient_txt = state_dir / "transient.txt"
             if transient_txt.exists():
                 # DISTINCT files that have failed transiently at least once: a new
@@ -5511,7 +5532,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # window-bound config; otherwise nothing is published (retryable, the
         # next attempt resumes from the last valid snapshot or starts fresh).
         status = ("timeout" if _gdelt_state_window_bound(
-            state_dir, start, end) else "timeout-unbound")
+            state_dir, start, end, out_dir=out_dir) else "timeout-unbound")
     elif rc == GDELT_CHECKPOINT_IO_RC:
         # Retryable checkpoint I/O failure (distinct from deterministic
         # refusals, which stay "exit-1"). Incomplete only when the filter
@@ -6482,14 +6503,22 @@ def execute(job):
     import threading
     stop = threading.Event()
 
+    admitted_attempt = _local_claim_attempt(job["id"])   # 959z N8: identity of the admitted claim
+
     def refresh():
         c = BUS / "queue" / "claims" / f"{job['id']}.json"
         while not stop.wait(CLAIM_REFRESH_SECONDS):
             try:
                 try:
-                    att = json.loads(c.read_text()).get("attempt")
+                    cur = json.loads(c.read_text())
+                    att = cur.get("attempt")
                 except (OSError, ValueError, AttributeError):
-                    att = None
+                    # 959z N8: an unreadable claim is NOT a legacy identity-less
+                    # one. Never rewrite it without its attempt ID; skip this
+                    # refresh (the 6 h reclaim_stale_claims fallback remains).
+                    continue
+                if admitted_attempt is not None and att != admitted_attempt:
+                    continue   # the claim is no longer the one this run was admitted with
                 rec = {"worker": os.uname().nodename, "at": now(),
                        "job": job["job"]}
                 if att:
@@ -7723,6 +7752,27 @@ def _strip_restore_stages(dest):
               timeout=60).returncode
 
 
+def _gdelt_absent_count(state_dir):
+    """959z N9: progress count of absent files. Distinct (basename, effective
+    URL) bindings from absent_urls.txt, plus basenames in absent.txt that have
+    no binding (legacy). A re-404 at a NEW URL is a new binding and so counts
+    as progress; an identical pair repeated does not."""
+    state_dir = Path(state_dir)
+    def _lines(n):
+        try:
+            return [l for l in (state_dir / n).read_text(errors="replace").splitlines() if l.strip()]
+        except FileNotFoundError:
+            return []   # other read errors propagate, as the old absent.txt read did
+    pairs, bound = set(), set()
+    for l in _lines("absent_urls.txt"):
+        parts = l.split()
+        if len(parts) >= 2:
+            pairs.add((parts[0], parts[1]))
+            bound.add(parts[0])
+    names = {l.strip() for l in _lines("absent.txt")}
+    return len(pairs) + len(names - bound)
+
+
 def _gdelt_total_done(gf):
     """files_done + macro + absent + transient from a gdelt_fetch summary
     (0 when missing or malformed)."""
@@ -8233,16 +8283,21 @@ def prune_gdelt_quarantine():
 
 def _gdelt_pending_source_workdirs():
     """959u F6: workdirs named by an unfinished quarantine record. Their
-    replay still has to sync them, so retention must not delete them."""
+    replay still has to sync them, so retention must not delete them.
+    959z N10: returns None ("protection unknown") when a pending record is
+    unreadable or malformed, or the record directory cannot be listed; the
+    caller then defers workdir pruning for that pass (fail closed)."""
     out = set()
     try:
         for r in (JOB_STATE / "gdelt-quarantine").glob("*.pending.json"):
             try:
                 out.add(str(Path(json.loads(r.read_text())["workdir"])))
+            except FileNotFoundError:
+                continue   # finished and removed between listing and read
             except (OSError, ValueError, KeyError, TypeError):
-                pass
+                return None
     except OSError:
-        pass
+        return None
     return out
 
 
@@ -8272,6 +8327,11 @@ def prune_out():
     prune_gdelt_quarantine()
     cutoff = time.time() - OUT_RETENTION_DAYS * 86400
     pending_wd = _gdelt_pending_source_workdirs()
+    if pending_wd is None:
+        # 959z N10: an unreadable pending record may protect any workdir;
+        # defer workdir pruning this pass, retention resumes once readable.
+        print("prune_out: unreadable pending quarantine record; workdir pruning deferred", flush=True)
+        return
     for d in OUT.iterdir() if OUT.exists() else []:
         if str(d) in pending_wd:
             continue

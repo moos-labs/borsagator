@@ -26,9 +26,10 @@ append can leave, counting them. STATE/config.json binds the state dir to
 the alias table hash, date range and out dir; it is written atomically
 (temp file, fsync, os.replace) before any archive is recorded done. A
 mismatch or unreadable config refuses to run: rebind with a FRESH --out
-directory (delete config.json + done.txt + absent.txt + transient.txt:
-the absence and transient checkpoints are NOT bound to the configuration,
-so a stale absent.txt would exclude a basename a fresh master serves from
+directory (delete config.json + done.txt + absent.txt + absent_urls.txt +
+transient.txt: the absence and transient checkpoints are NOT bound to the
+configuration, so a stale absent.txt, or a stale (name, URL) binding in
+absent_urls.txt, would exclude a basename a fresh master serves from
 a new location before it is ever fetched), or also delete matches.jsonl to
 reuse the out dir -- a fresh bind never inherits prior matches, and an
 unchanged config keeps them so normal restarts keep working.
@@ -404,8 +405,7 @@ def list_files(master_specs, start, end, skipped=None):
                         sys.exit(f"master listing assigns {base} to more "
                                  f"than one stream ({base_stream[base]}, "
                                  f"{stream}); refusing")
-                    eff = ("https" + url[len("http"):]
-                           if scheme == "http" else url)
+                    eff = eff_url(url)
                     if key in seen:
                         if seen[key] != eff:
                             # Same archive name, different URL: which bytes
@@ -458,10 +458,9 @@ def fetch(url, timeout=90):
     parts = urlsplit(url)
     if parts.netloc != ALLOWED_HOST:
         raise ValueError(f"refusing non-GDELT host: {parts.netloc or url[:40]}")
-    if parts.scheme == "http":
-        url = "https" + url[len("http"):]
-    elif parts.scheme != "https":
+    if parts.scheme not in ("http", "https"):
         raise ValueError(f"refusing non-HTTPS scheme: {parts.scheme}")
+    url = eff_url(url)
     req = Request(url, headers={"User-Agent": "gdelt-gkg-filter/1.0 (research index)"})
     with _urlopen_approved(req, ALLOWED_HOST, timeout) as r:
         data = r.read(MAX_FILE_BYTES + 1)
@@ -620,8 +619,17 @@ def ck_setup(opened=()):
 
 
 def eff_url(url):
-    """The URL fetch() actually requests: http is upgraded to https."""
-    return "https" + url[len("http"):] if url.startswith("http://") else url
+    """The URL fetch() actually requests (959z N2): ONE normalisation shared by
+    fetch, the listing dedup and the absence lookup. urlsplit lowercases the
+    scheme, so HTTP:// and Http:// are upgraded exactly like http://, and
+    HTTPS:// is lowercased; a URL urlsplit rejects is returned unchanged."""
+    try:
+        sch = urlsplit(url).scheme
+    except ValueError:
+        return url
+    if sch in ("http", "https") and url[:len(sch)].lower() == sch:
+        return "https" + url[len(sch):]
+    return url
 
 
 def _rebind_out(old):
@@ -660,11 +668,11 @@ def run_fetch(a):
         except ValueError as e:
             sys.exit(f"state config unreadable ({e}); rebind with a fresh --out "
                      f"directory AND a fresh --state (the other channel's config still names the old out dir), "
-                     f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, transient.txt and matches.jsonl")
+                     f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, absent_urls.txt, transient.txt and matches.jsonl")
         if _rebind_out(old) != config:
             sys.exit(f"state config mismatch: {old} vs {config}; rebind with a "
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
-                     f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt and transient.txt, "
+                     f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt, absent_urls.txt and transient.txt, "
                      f"and matches.jsonl)")
     else:
         probe = os.path.join(a.out, "matches.jsonl")
@@ -743,11 +751,11 @@ def run_fetch(a):
             except ValueError as e:
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory AND a fresh --state (the other channel's config still names the old out dir), "
-                         f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, transient.txt and macro_matches.jsonl")
+                         f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt, transient.txt and macro_matches.jsonl")
             if _rebind_out(oldm) != mcfg:
                 sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
-                         f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt and transient.txt, "
+                         f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt and transient.txt, "
                          f"and macro_matches.jsonl)")
         else:
             if os.path.exists(macro_matches_path) and os.path.getsize(macro_matches_path) > 0:

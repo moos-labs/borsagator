@@ -998,7 +998,8 @@ def test_checkpoint_io_failure_and_rebind_text():
         check("959m F2: fresh --out rebind also says to use a fresh --state", "fresh --state" in msg and "fresh --out" in msg, msg)
         src = open(G.__file__, encoding="utf-8").read()
         check("959m F2: all four refusals (company+macro, mismatch+unreadable) name a fresh --state", src.count("AND a fresh --state") == 4)
-    check("module docstring rebind procedure names absent.txt and transient.txt", "absent.txt + transient.txt" in G.__doc__)
+    check("module docstring rebind procedure names absent.txt, absent_urls.txt and transient.txt",
+          "absent.txt + absent_urls.txt" in G.__doc__ and "transient.txt" in G.__doc__)
 
 def test_rebind_retries_previously_absent_basename():
     """Documented rebind (delete config, done, absent, transient) makes a
@@ -1630,8 +1631,10 @@ def test_959y_f12_redirects():
         G.urlopen = lambda req, timeout=None: R("https://evil.example/x")
         try:
             G.fetch("https://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip", 5); out = "fetched"
+        except urllib.error.HTTPError as e:
+            out = "refused" if "disallowed URL" in str(e.reason) else "wrong reason: %s" % e.reason
         except Exception as e:
-            out = "refused"
+            out = "unrelated %s" % type(e).__name__
     finally:
         G.urlopen = orig
     check("959y F12: fetch refuses a response whose final URL is off the approved host", out == "refused", out)
@@ -1639,11 +1642,96 @@ def test_959y_f12_redirects():
         G.urlopen = lambda req, timeout=None: R("http://data.gdeltproject.org/x")
         try:
             G.fetch("https://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip", 5); out = "fetched"
+        except urllib.error.HTTPError as e:
+            out = "refused" if "disallowed URL" in str(e.reason) else "wrong reason: %s" % e.reason
         except Exception as e:
-            out = "refused"
+            out = "unrelated %s" % type(e).__name__
     finally:
         G.urlopen = orig
     check("959y F12: fetch refuses a final URL downgraded to http on the approved host", out == "refused", out)
+    # 959z N3: an approved HTTPS final URL through the same substituted opener is returned
+    class Ok(R):
+        def read(self, n=-1): return b"BODY"
+    try:
+        G.urlopen = lambda req, timeout=None: Ok("https://data.gdeltproject.org/gdeltv2/x.zip")
+        got = G.fetch("https://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip", 5)
+    finally:
+        G.urlopen = orig
+    check("959z N3: an approved HTTPS final URL returns the body", got == b"BODY", repr(got))
+
+
+def test_959z_filter_n1_n2():
+    import re
+    import urllib.error
+    N = "20240515091500.gkg.csv.zip"
+    A_ = "https://data.gdeltproject.org/gdeltv2/" + N
+    B_ = "https://data.gdeltproject.org/gdeltv2/alt/" + N
+    def nf(url):
+        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+    # N1: follow the documented rebind literally (delete the files the refusal names)
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _urls_run(st, out, [A_], nf)
+        cfg = os.path.join(st, "config.json")
+        c = json.load(open(cfg)); c["start"] = "19990101"; json.dump(c, open(cfg, "w"))
+        try:
+            _urls_run(st, out, [A_], nf)
+            msg = ""
+        except SystemExit as e:
+            msg = str(e.code)
+        named = set(re.findall(r"([A-Za-z_]+\.(?:txt|json|jsonl))", msg))
+        check("959z N1: the company mismatch refusal names absent_urls.txt", "absent_urls.txt" in named, msg)
+        with open(cfg, "w") as f:
+            f.write("{not json")
+        try:
+            _urls_run(st, out, [A_], nf)
+            msg2 = ""
+        except SystemExit as e:
+            msg2 = str(e.code)
+        check("959z N1: the company unreadable-config refusal names absent_urls.txt", "absent_urls.txt" in msg2, msg2)
+        for fn in named:
+            pth = os.path.join(st, fn)
+            if fn != "matches.jsonl" and os.path.exists(pth):
+                os.remove(pth)
+        _, f2, _ = _urls_run(st, out, [B_], nf)
+        check("959z N1: after the rebind a 404 at B is attempted and recorded", f2 == [B_], str(f2))
+        _, f3, _ = _urls_run(st, out, [A_], lambda u: b"")
+        check("959z N1: re-listing A after the rebind is NOT suppressed by a stale (name, A) binding", f3 == [A_], str(f3))
+    src = open(G.__file__, encoding="utf-8").read()
+    check("959z N1: the macro refusals and the docstring name absent_urls.txt too",
+          "macro_done.txt, absent.txt, transient" not in src and "macro_done.txt, absent.txt and transient" not in src
+          and src.count("macro_done.txt, absent.txt, absent_urls.txt") == 2 and "absent.txt + absent_urls.txt" in G.__doc__)
+    # N2: one normalisation for eff_url, fetch and the absence lookup
+    check("959z N2: eff_url upgrades HTTP:// and lowercases HTTPS://",
+          G.eff_url("HTTP://h/x") == "https://h/x" and G.eff_url("Http://h/x") == "https://h/x"
+          and G.eff_url("HTTPS://h/x") == "https://h/x" and G.eff_url("https://h/x") == "https://h/x"
+          and G.eff_url("ftp://h/x") == "ftp://h/x")
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        up = "HTTP://data.gdeltproject.org/gdeltv2/" + N
+        _, f1, _ = _urls_run(st, out, [up], nf)
+        _, f2, _ = _urls_run(st, out, [A_], nf)
+        check("959z N2: after a 404 on HTTP://, the equivalent https:// listing is suppressed", f1 == [up] and f2 == [], str((f1, f2)))
+        _, f3, _ = _urls_run(st, out, [B_], nf)
+        check("959z N2: a genuinely different effective URL is still retried", f3 == [B_], str(f3))
+    seen = []
+    orig = G.urlopen
+    class R2:
+        def geturl(self): return "https://data.gdeltproject.org/gdeltv2/x.zip"
+        def read(self, n=-1): return b"X"
+        def close(self): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    try:
+        G.urlopen = lambda req, timeout=None: (seen.append(req.full_url), R2())[1]
+        G.fetch("HTTP://data.gdeltproject.org/gdeltv2/" + N, 5)
+        G.fetch("HTTPS://data.gdeltproject.org/gdeltv2/" + N, 5)
+    finally:
+        G.urlopen = orig
+    check("959z N2: fetch requests the normalised https URL for HTTP:// and HTTPS://",
+          seen == [A_, A_], str(seen))
 
 
 def main():
@@ -1654,7 +1742,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

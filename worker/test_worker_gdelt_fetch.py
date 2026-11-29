@@ -696,6 +696,8 @@ def test_resume_key_predecessor_and_requeue():
     check("no predecessor: fresh state", seen["state_text"] is None)
 
 def test_budget_run_not_queue_done_and_complete_is_done():
+    _fixtures_env()
+    _ensure_remote()   # 959z N4: local archive availability, so the publish stub is reached standalone
     done_calls, pub_calls, rets = [], [], {}
     o_pub, o_md, o_run = worker.publish, worker._mark_done, worker.run_gdelt_fetch
     worker.publish = lambda job, wd, m: pub_calls.append(job["id"]) or "sha123"
@@ -768,7 +770,7 @@ def test_timeout_archives_partial_output():
     def runner(cmd):
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_text('{"a": 1}\n{"a": 2}\n')
-        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000"}))
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": _tok(cmd, "--out")}))
         (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\nf2\nf3\n")
         raise _sp.TimeoutExpired(cmd, 7200, output=b"partial-out", stderr="partial-err")
     wd = worker.OUT / "t959-timeout"
@@ -982,16 +984,20 @@ def test_959v_timeout_publishable_only_when_window_bound():
     _fixtures_env()
     _ensure_remote()   # 959w F2: the archive lookup must not reach a developer's archive
     base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
-    def make(cfg, macro=None):
+    def make(cfg, macro=None, with_out=True):
         def runner(cmd):
             out = Path(_tok(cmd, "--out"))
             (out / "matches.jsonl").write_text('{"a": 1}\n')
             st = Path(_tok(cmd, "--state"))
             (st / "done.txt").write_text("f1\n")
+            # 959z N5: a positive timeout checkpoint carries a complete channel
+            # config, `out` included, or the next worker cannot restore it.
+            def full(c):
+                return dict(c, out=str(out)) if (with_out and isinstance(c, dict) and "start" in c) else c
             if cfg is not None:
-                (st / "config.json").write_text(cfg if isinstance(cfg, str) else json.dumps(cfg))
+                (st / "config.json").write_text(cfg if isinstance(cfg, str) else json.dumps(full(cfg)))
             if macro is not None:
-                (st / "macro_config.json").write_text(json.dumps(macro))
+                (st / "macro_config.json").write_text(json.dumps(full(macro)))
             raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
         return runner
     _dg = worker._gdelt_input_digests()
@@ -1040,7 +1046,7 @@ def test_timeout_with_truncated_utf8_record():
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_bytes(b'{"a": 1}\n{"a": "\xd8')   # cut inside a 2-byte character
         (out / "macro_matches.jsonl").write_bytes(b'{"m": "\xe2\x82')   # cut inside a 3-byte character
-        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000"}))
+        (Path(_tok(cmd, "--state")) / "config.json").write_text(json.dumps({"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501000000", "out": _tok(cmd, "--out")}))
         raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
     wd = worker.OUT / "t959-utf8"
     res, _ = _run_capture(job, wd, runner)
@@ -1050,6 +1056,8 @@ def test_timeout_with_truncated_utf8_record():
 
 def _progress_run(jid, files_done, status="budget-exhausted", absent=None, transient=None, pubs=None, mark_done=None):
     """One incomplete run through _execute with the fetch and publish stubbed."""
+    _fixtures_env()
+    _ensure_remote()   # 959z N4: without archive availability _execute skips publish() and the stub
     o_pub, o_md, o_run = worker.publish, worker._mark_done, worker.run_gdelt_fetch
     def fake_run(job, wd):
         g = Path(wd) / "gdelt"; g.mkdir(parents=True, exist_ok=True)
@@ -3446,7 +3454,7 @@ def test_959x_worker_findings():
             _sh.rmtree(wd)
         (wd / "gdelt-state").mkdir(parents=True)
         (wd / "gdelt-state" / "config.json").write_text(json.dumps(
-            dict(good, start="20240501000000", end="20240531235959")))
+            dict(good, out=str(wd / "gdelt-out"), start="20240501000000", end="20240531235959")))
         (wd / "gdelt-state" / "done.txt").write_text("f1\n")
         res = worker.run_gdelt_fetch({"id": "x-f6b", "job": live}, wd)
         check("959x F6: a window-bound checkpoint is still published with the master failure",
@@ -3456,7 +3464,7 @@ def test_959x_worker_findings():
         if wd.exists():
             _sh.rmtree(wd)
         (wd / "gdelt-state").mkdir(parents=True)
-        (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, start="20240101000000", end="20240131235959")))
+        (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, out=str(wd / "gdelt-out"), start="20240101000000", end="20240131235959")))
         res = worker.run_gdelt_fetch({"id": "x-f6c", "job": live}, wd)
         # 959y F8: a stale local checkpoint is now refused BEFORE any download
         # (it used to be caught only after the master failure).
@@ -3505,14 +3513,14 @@ def test_959x_worker_findings():
     if wd.exists():
         _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
-    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good)))
+    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, out=str(wd / "gdelt-out"))))
     res, seen = _run_capture({"id": jid, "job": FIXJOB}, wd, lambda c: _Res())
     check("959x F8: a compatible local checkpoint keeps the fast path", seen.get("state_text") == "LOCAL\n", str(res))
     wd = worker.OUT / "t959x-f8c"
     if wd.exists():
         _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
-    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, start="20240101000000")))
+    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(good, out=str(wd / "gdelt-out"), start="20240101000000")))
     res, seen = _run_capture({"id": jid, "job": FIXJOB}, wd, lambda c: _Res())
     check("959x F8: a local checkpoint bound to another window is not reused either",
           seen.get("state_text") == "SNAP\n", str((res, seen.get("state_text"))))
@@ -3821,6 +3829,7 @@ def main():
     test_959t_worker_f5_f6()
     test_959w_f4_to_f8()
     test_959x_worker_findings()
+    test_959z_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -4022,6 +4031,147 @@ def test_959r_worker_findings():
     worker._gdelt_release_intent(j)
     check("959r F10: the marker survives an intent release that defers to the claim release, and is dropped otherwise",
           kept and not mk.exists())
+
+
+class _RespStatus(_RespCL):
+    """959z N7: a response that reports an HTTP status."""
+    def __init__(self, b, cl, status):
+        _RespCL.__init__(self, b, cl)
+        self.status = status
+
+
+def test_959z_worker_findings():
+    import threading
+    _fixtures_env()
+    _ensure_remote()
+    dg = worker._gdelt_input_digests()
+    win = ("20240501000000", "20240501000000")
+    cfg = {"start": win[0], "end": win[1], dg["config.json"][0]: dg["config.json"][1]}
+    # N5: a positive timeout checkpoint needs `out`; a bound config without it is unbound
+    base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    def runner_no_out(cmd):
+        out = Path(_tok(cmd, "--out")); st = Path(_tok(cmd, "--state"))
+        (out / "matches.jsonl").write_text('{"a": 1}\n'); (st / "done.txt").write_text("f1\n")
+        (st / "config.json").write_text(json.dumps(cfg))
+        raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+    res, _ = _run_capture({"id": "z-n5a", "job": base}, worker.OUT / "t959z-n5a", runner_no_out)
+    check("959z N5: a window-bound timeout config WITHOUT out is timeout-unbound", res == {"gdelt-fetch": "timeout-unbound"}, str(res))
+    def runner_out(cmd):
+        out = Path(_tok(cmd, "--out")); st = Path(_tok(cmd, "--state"))
+        (out / "matches.jsonl").write_text('{"a": 1}\n'); (st / "done.txt").write_text("f1\n")
+        (st / "config.json").write_text(json.dumps(dict(cfg, out=str(out))))
+        raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+    res, _ = _run_capture({"id": "z-n5b", "job": base}, worker.OUT / "t959z-n5b", runner_out)
+    check("959z N5: the same timeout WITH out is published as timeout", res == {"gdelt-fetch": "timeout"}, str(res))
+    # published timeout checkpoint restores into a fresh workdir
+    rd = _make_archive_run("2026-11-27", "130000", "x", "z-n5r", "f1\n", config={"config.json": dict(cfg, out="/old/predecessor/out")})
+    wd = worker.OUT / "t959z-n5r"
+    if wd.exists():
+        _sh.rmtree(wd)
+    wd.mkdir(parents=True)
+    arch = worker.ROOT / "archive-push"
+    got = worker._gdelt_restore_remote(arch, "z-n5r", wd / "gdelt-state", wd / "gdelt-out", mode="fixtures")
+    c = json.loads((wd / "gdelt-state" / "config.json").read_text()) if got else {}
+    check("959z N5: a published timeout checkpoint restores into a fresh workdir with out re-pointed",
+          got is not None and c.get("out") == str(wd / "gdelt-out") and (wd / "gdelt-state" / "done.txt").read_text() == "f1\n", str((got, c)))
+    # N6: out comparison
+    sd = Path(tempfile.mkdtemp()); od = Path(tempfile.mkdtemp())
+    check("959z N6: no config at all is compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od))))
+    check("959z N6: matching out is compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    link = Path(tempfile.mkdtemp()) / "lnk"; os.symlink(od, link)
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(link))))
+    check("959z N6: out compared by realpath (symlink to the same dir)", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od) + "-other")))
+    check("959z N6: a different out is incompatible", not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "config.json").write_text(json.dumps(cfg))
+    check("959z N6: a config with no out is incompatible when out_dir is given", not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    check("959z N6: out is not compared when no out_dir is given", worker._gdelt_local_state_compatible(sd, win, dg))
+    wd = worker.OUT / "t959z-n6"
+    if wd.exists():
+        _sh.rmtree(wd)
+    _local_state(wd, "LOCAL\n")
+    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(cfg, out="/some/other/out")))
+    res, seen = _run_capture({"id": "z-n6", "job": FIXJOB}, wd, lambda c: _Res())
+    check("959z N6: an out-mismatched local checkpoint never reaches the filter and is a no-publish outcome",
+          "cmd" not in seen and worker._gdelt_no_publish(res["gdelt-fetch"]), str((res, seen.get("state_text"))))
+    # N7: only HTTP 200 is accepted
+    body = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
+    livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
+    o_open = worker.urlopen
+    for status, want in ((206, "master-download-failed"), (200, "ok")):
+        worker.urlopen = lambda req, timeout=0, _s=status: _RespStatus(_stream_body(req, body), 0, _s)
+        try:
+            res, _ = _run_capture({"id": "z-n7-%d" % status, "job": livejob}, worker.OUT / ("t959z-n7-%d" % status), lambda c: _Res())
+        finally:
+            worker.urlopen = o_open
+        check("959z N7: master download HTTP %d (matching Content-Length) -> %s" % (status, want), res == {"gdelt-fetch": want}, str(res))
+    # N8: claim refresh never rewrites an unreadable claim without its attempt ID
+    bus = Path(tempfile.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
+    pushes = []
+    worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 0.05, lambda m: pushes.append(m)
+    def fake_exec(job):
+        cp = bus / "queue" / "claims" / (job["id"] + ".json")
+        if job["id"].startswith("z-n8-unreadable"):
+            time.sleep(0.3)   # let a refresh cycle see a readable claim first
+            saved = cp.read_text(); cp.write_text("{"); time.sleep(0.4); seen[job["id"]] = cp.read_text(); cp.write_text(saved)
+        else:
+            time.sleep(0.4)
+        return None
+    worker._execute = fake_exec
+    seen = {}
+    try:
+        (bus / "queue" / "claims" / "z-n8-unreadable.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-1"}))
+        worker.execute({"id": "z-n8-unreadable", "job": "gdelt-fetch"})
+        (bus / "queue" / "claims" / "z-n8-unreadable-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
+        worker.execute({"id": "z-n8-unreadable-legacy", "job": "gdelt-fetch"})
+        (bus / "queue" / "claims" / "z-n8-ok.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-2"}))
+        worker.execute({"id": "z-n8-ok", "job": "gdelt-fetch"})
+        (bus / "queue" / "claims" / "z-n8-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
+        worker.execute({"id": "z-n8-legacy", "job": "gdelt-fetch"})
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_exec, o_sec, o_push
+    check("959z N8: an unreadable claim is left alone by the refresh (not rewritten without its attempt ID)", seen.get("z-n8-unreadable") == "{" and seen.get("z-n8-unreadable-legacy") == "{", str(seen))
+    ok = json.loads((bus / "queue" / "claims" / "z-n8-ok.json").read_text()) if (bus / "queue" / "claims" / "z-n8-ok.json").exists() else {}
+    check("959z N8: a readable claim is refreshed and keeps its attempt ID", ok.get("attempt") == "ATT-2" and ok.get("at") != "x", str(ok))
+    lg = json.loads((bus / "queue" / "claims" / "z-n8-legacy.json").read_text()) if (bus / "queue" / "claims" / "z-n8-legacy.json").exists() else {}
+    check("959z N8: a legacy identity-less claim is still refreshed, without inventing an attempt", "attempt" not in lg and lg.get("at") != "x", str(lg))
+    # N9: a re-404 at a new URL is progress; an identical pair is not
+    sd = Path(tempfile.mkdtemp())
+    (sd / "absent.txt").write_text("a.gkg.csv.zip\n")
+    (sd / "absent_urls.txt").write_text("a.gkg.csv.zip https://x/a.gkg.csv.zip\n")
+    n1 = worker._gdelt_absent_count(sd)
+    with open(sd / "absent_urls.txt", "a") as f:
+        f.write("a.gkg.csv.zip https://x/a.gkg.csv.zip\n")
+    n_dup = worker._gdelt_absent_count(sd)
+    with open(sd / "absent_urls.txt", "a") as f:
+        f.write("a.gkg.csv.zip https://y/a.gkg.csv.zip\n")
+    n2 = worker._gdelt_absent_count(sd)
+    check("959z N9: absent count is distinct (name, URL) pairs: repeat does not grow, new URL does", (n1, n_dup, n2) == (1, 1, 2), str((n1, n_dup, n2)))
+    (sd / "absent.txt").write_text("a.gkg.csv.zip\nlegacy.gkg.csv.zip\n")
+    check("959z N9: a legacy basename with no binding still counts", worker._gdelt_absent_count(sd) == 3)
+    jid = "z-n9"; worker._gdelt_progress_clear(jid)
+    _progress_run(jid, 0, absent=1)
+    r2 = worker._gdelt_note_incomplete(jid, worker._gdelt_total_done({"absent_files": 2}))
+    check("959z N9: a new absent binding raises the total, so the stall counter resets", r2 and r2["stalls"] == 0, str(r2))
+    r3 = worker._gdelt_note_incomplete(jid, worker._gdelt_total_done({"absent_files": 2}))
+    check("959z N9: an unchanged count is a stall", r3 and r3["stalls"] == 1, str(r3))
+    worker._gdelt_progress_clear(jid)
+    # N10: an unreadable pending record defers workdir pruning
+    qd = worker.JOB_STATE / "gdelt-quarantine"; qd.mkdir(parents=True, exist_ok=True)
+    bad = qd / "z-n10.pending.json"; bad.write_text("{not json")
+    wd = worker.OUT / "t959z-n10"
+    if wd.exists():
+        _sh.rmtree(wd)
+    wd.mkdir(parents=True); (wd / "f").write_text("x"); os.utime(wd, (1, 1))
+    check("959z N10: _gdelt_pending_source_workdirs reports unknown protection (None)", worker._gdelt_pending_source_workdirs() is None)
+    worker.prune_out()
+    check("959z N10: an expired workdir is NOT pruned while a pending record is unreadable", wd.exists())
+    bad.unlink()
+    os.utime(wd, (1, 1))
+    worker.prune_out()
+    check("959z N10: retention resumes once the record is readable (gone)", not wd.exists())
 
 
 if __name__ == "__main__":
