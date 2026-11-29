@@ -29,8 +29,8 @@ not measured by me; everything marked "measured" was run in this task.
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing
   file by id. Corrupt existing lines are skipped on load.
 - **Session-date rule**: not applied at harvest. The store keeps the raw
-  stamp. `scripts/disclosure_counts.py` owns the rule (at or before 14:30
-  Sun-Thu is that day's session, else the next trading day; Mubasher time
+  stamp. `scripts/disclosure_counts.py` owns the rule (before 14:30
+  Sun-Thu is that day's session, else the next trading day, so 14:30 itself is next day (INS-IMPROVE-175); Mubasher time
   read as Cairo local, UNVERIFIED). The 20-item EGX NewsDetails timestamp
   comparison has not been run (Moos), so that rule stays unverified, and
   whether Mubasher id equals EGX NewsID is unverified.
@@ -55,11 +55,18 @@ Command: `harvest_mubasher_announcements.py --tickers POUL --out ann2 --force`
 - **2022-2023 disclosures for POUL: 65** (2022: 29, 2023: 36), 65 distinct ids.
 - Files: `docs/disclosure_harvest/ann2/POUL.jsonl` (158 rows, 2022-01-01
   onward) and `ann2/_state/POUL.json`.
-- Stop-rule check (measured): a separate full pull of POUL with no
-  `--since` read 9 pages and 813 rows, equal to the API `totalElements`,
-  oldest 2008-11-09, newest 2026-11-12, newest-first order held on every
-  page, and the rows dated 2022-01-01 or later were the same 158 ids as the
-  stopped pull. This checks the stop rule for POUL only.
+- Stop-rule check (full-history pull). `--since` defaults to 2022-01-01, so
+  a run without `--since` is bounded and is not a full pull. The full-history
+  check needs an explicit earlier cutoff and a separate output directory, so
+  the bounded archive above stays unchanged:
+  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 1900-01-01 --out /tmp/poul-full --force`.
+  Compare its row count with the API `totalElements` (813 in the COUNTS
+  line above), check newest-first order, and check that the rows dated
+  2022-01-01 or later are the same 158 ids as in the bounded pull. An earlier
+  version of this file reported 9 pages, 813 rows and oldest 2008-11-09 for a
+  pull described as having no `--since`; that description was wrong, and I
+  have not re-run the pull with this command, so those figures are not
+  claimed here. This checks the stop rule for POUL only.
 - Of the 65 rows for 2022-2023, 53 carry at least one attachment link and
   none has empty text.
 
@@ -123,7 +130,7 @@ Command: `harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sour
 ## 6. Session-date counts and disclosure_counts.py compatibility (INS-IMPROVE-173)
 
 Rule: `scripts/disclosure_counts.py` session rule as written there (Mubasher time read as Cairo
-local, 14:30 close, Sun-Thu, no holiday calendar; the rule is still PENDING Moos's confirmation and
+local, 14:30 close (>= 14:30 is next day, INS-IMPROVE-175), Sun-Thu, no holiday calendar; the rule is still PENDING Moos's confirmation and
 the 20-item EGX NewsDetails timestamp check is still not done, so these are counts under that rule).
 Files: `full/session_summary.tsv` (one row per ticker file, 34 rows) and `full/session_counts.tsv`
 (ticker, session, n; 5,257 rows with n > 0), made by `scripts/session_count_table.py`.
