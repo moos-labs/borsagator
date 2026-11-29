@@ -83,6 +83,35 @@ def test_guards():
         check("guard %s refused" % argv, rc == 2 and "refusing" in buf.getvalue(), buf.getvalue())
 
 
+def test_986b_f3_budget_needs_cache():
+    import contextlib
+    import io
+    base = ["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
+            "--decisions", "x", "--cpi", "x"]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = C.main(base + ["--budget", "5"])
+    check("986b F3: --budget without --cache is refused before any fit",
+          rc == 2 and "--budget needs --cache" in buf.getvalue(), buf.getvalue())
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            rc2 = C.main(base + ["--budget", "5", "--cache", "/nonexistent-dir/c.json"])
+        except BaseException:
+            rc2 = "went past the guard"
+    check("986b F3: with --cache the guard does not fire", "--budget needs --cache" not in buf.getvalue())
+
+
+def test_986b_f4_unscored_keys():
+    want = {("A", "2026-01-01", "day"), ("A", "2026-01-01", "week"), ("B", "2026-01-01", "day")}
+    pairs = [{"ticker": "A", "as_of": "2026-01-01", "horizon": "day"}]
+    check("986b F4: requested keys with no scored row are listed (week of A, day of B)",
+          C.unscored_keys(want, pairs) == [("A", "2026-01-01", "week"), ("B", "2026-01-01", "day")], str(C.unscored_keys(want, pairs)))
+    check("986b F4: a timestamped as_of still matches its date key",
+          C.unscored_keys({("A", "2026-01-01", "day")}, [{"ticker": "A", "as_of": "2026-01-01T00:00:00", "horizon": "day"}]) == [])
+    check("986b F4: everything scored gives an empty list", C.unscored_keys(set(), pairs) == [])
+
+
 def test_986a_g1_split_gaps():
     note = C.R.RebuildNote("/c/1: realised window rebuilt to 21 sessions from price.csv")
     plain_same_words = "/c/2: realised window rebuilt to 21 sessions from price.csv"
@@ -146,6 +175,8 @@ if __name__ == "__main__":
     test_band_pairs_with_fixed_q()
     test_guards()
     test_986a_g1_split_gaps()
+    test_986b_f3_budget_needs_cache()
+    test_986b_f4_unscored_keys()
     test_986a_g6_reference_arm_same_history()
     test_986a_g5_budget_blocks()
     print("passed %d failed %d" % (PASSED, FAILED))

@@ -138,6 +138,13 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_gaps(gaps):
+    """986b F5: (rebuild notes, removed gap notes). A rebuilt capture stays in
+    scoring, so it is not an exclusion. Told apart by record type (R.RebuildNote)."""
+    return ([g for g in gaps if isinstance(g, R.RebuildNote)],
+            [g for g in gaps if not isinstance(g, R.RebuildNote)])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -179,7 +186,8 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    rebuilt, removed = split_gaps(gaps)
+    ex = ["excluded: %s" % g for g in removed] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -195,7 +203,9 @@ def main(argv=None):
         print("  %s: %d" % (k, fit_info[k]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex,
+    print("REBUILT WINDOWS (realised window rebuilt to 21 sessions; scored, not exclusions): %d" % len(rebuilt))
+    print("\n".join("rebuilt: %s" % g for g in rebuilt))
+    out = {"descriptive": True, "rebuilt_captures": [str(g) for g in rebuilt], "quantile_pair": [QLO, QHI], "excluded": ex,
            "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):

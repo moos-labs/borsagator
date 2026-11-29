@@ -98,6 +98,11 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     return pa, pr, info
 
 
+def unscored_keys(want, pairs):
+    """986b F4: requested (ticker, as_of, horizon) keys with no scored row."""
+    return sorted(want - {(p["ticker"], str(p["as_of"])[:10], p["horizon"]) for p in pairs})
+
+
 def split_gaps(gaps):
     """(rebuild notes, removed gap notes). 986a G1: a rebuilt capture stays in
     the history and the calibration, so it is not an exclusion. Told apart
@@ -143,6 +148,10 @@ def main(argv=None):
     if a.reps != REPS or a.seed != SEED:
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
+    if a.budget is not None and not a.cache:
+        # 986b F3: a budget stop saves its fits to the cache; without one the stop would discard them
+        print("refusing: --budget needs --cache (a stopped run must save its fits)")
+        return 2
     t0 = time.time()
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
@@ -187,6 +196,9 @@ def main(argv=None):
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
     rebuilt, removed = split_gaps(tgaps + hgaps)
     ex = ["excluded: %s" % g for g in removed] + drops
+    # 986b F4: requested target keys against the rows actually scored. A key that
+    # never produced a scored row is a SCOPE gap, listed apart from the row removals above.
+    unscored = unscored_keys(want, pa)
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
     print("target rows=%d scored=%d of %d in the 179 set; history rows built=%d with a centre=%d; "
@@ -199,6 +211,9 @@ def main(argv=None):
                  len([r for r in hres if r["horizon"] == h])))
     print("EXCLUSIONS (rows or captures actually removed; every one listed, before any statistic)")
     print("\n".join(ex))
+    print("NOT SCORED from the 179 set (scope, not row removals): %d" % len(unscored))
+    for u in unscored:
+        print("not scored from the 179 set: %s %s %s" % u)
     print("REBUILT CAPTURES (realised window rebuilt to 21 sessions; kept in history and calibration, "
           "not exclusions): %d" % len(rebuilt))
     print("\n".join("rebuilt: %s" % g for g in rebuilt))
@@ -206,7 +221,7 @@ def main(argv=None):
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "rebuilt_captures": [str(g) for g in rebuilt],
+    out = {"descriptive": True, "excluded": ex, "not_scored": [list(u) for u in unscored], "rebuilt_captures": [str(g) for g in rebuilt],
            "q": qinfo, "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):

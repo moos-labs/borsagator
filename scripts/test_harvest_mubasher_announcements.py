@@ -211,6 +211,29 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
+def test_986b_f2_out_created_first():
+    import contextlib
+    import io
+    base = tempfile.mkdtemp()
+    out = os.path.join(base, "new", "ann2")
+    tab = os.path.join(base, "t.tsv")
+    def down(url):
+        raise OSError("down")
+    o_get = H.http_get
+    H.http_get = down
+    try:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = H.main(["--tickers", "POUL", "--out", out, "--pause", "0", "--since", "2023-01-01", "--table", tab])
+        except Exception as e:   # the old code fails here when the directory does not exist
+            rc = repr(e)
+    finally:
+        H.http_get = o_get
+    check("986b F2: --out exists before any ticker is processed (nothing stored, a failed ticker)",
+          os.path.isdir(out) and rc == 4, str((rc, os.path.isdir(out))))
+    check("986b F2: the --table file is written even with nothing stored", os.path.exists(tab))
+
+
 def test_986a_fixes():
     import contextlib
     import io
@@ -327,6 +350,7 @@ def main():
     test_http_guard()
     test_981_fixes()
     test_986a_fixes()
+    test_986b_f2_out_created_first()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

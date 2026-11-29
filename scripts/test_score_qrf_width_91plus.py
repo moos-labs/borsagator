@@ -176,11 +176,24 @@ def test_guards():
               "%r %r" % (rc, buf.getvalue()))
 
 
+def test_986b_f5_split_gaps():
+    note = W.R.RebuildNote("/c/1: realised window rebuilt to 21 sessions from price.csv")
+    same_words = "/c/2: realised window rebuilt to 21 sessions from price.csv"
+    fail = "/c/3: scoring failed: boom"
+    rebuilt, removed = W.split_gaps([note, same_words, fail])
+    check("986b F5: rebuild notes are split from removals by record type", rebuilt == [note] and removed == [same_words, fail], str((rebuilt, removed)))
+    ex = ["excluded: %s" % g for g in removed]
+    check("986b F5: a rebuild note never reaches the exclusion list", not any("/c/1" in e for e in ex))
+    check("986b F5: the script builds ex from the removed list (source check)",
+          "rebuilt, removed = split_gaps(gaps)" in open(W.__file__, encoding="utf-8").read())
+
+
 if __name__ == "__main__":
     test_quantiles()
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()
     test_986a_g8_cache_identity()
     test_guards()
+    test_986b_f5_split_gaps()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

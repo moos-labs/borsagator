@@ -329,6 +329,7 @@ def main(argv=None):
     since = dt.datetime.strptime(a.since, "%Y-%m-%d")
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
+    os.makedirs(a.out, exist_ok=True)   # 986b F2: --out exists before any ticker, so --table works with nothing stored
     t0 = time.time()
     incomplete, failed = [], []
     for sym in syms:

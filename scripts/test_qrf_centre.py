@@ -133,8 +133,27 @@ def test_cells():
         check("train rows grow with horizon shorter", r0["train_rows"]["day"] > r0["train_rows"]["month"], r0["train_rows"])
 
 
+def test_986b_f1_committed_coverage_matches_harvest():
+    """986b F1: the committed coverage JSON was built against the full harvest in
+    docs/disclosure_harvest/full/ann2 (reads those file names and the committed
+    JSON only; no returns)."""
+    root = os.path.dirname(HERE)
+    cov = os.path.join(root, "docs", "qrf_fit", "coverage_cells_1_90.json")
+    ann = os.path.join(root, "docs", "disclosure_harvest", "full", "ann2")
+    if not (os.path.exists(cov) and os.path.isdir(ann)):
+        check("986b F1: coverage JSON and harvest present", False, "missing repo files")
+        return
+    have = {fn[:-6].upper() for fn in os.listdir(ann) if fn.endswith(".jsonl")}
+    rows = json.load(open(cov, encoding="utf-8"))["rows"]
+    bad = [(r["cell"], r["ticker"]) for r in rows
+           if bool(r.get("has_harvest")) != (r["ticker"].upper().rsplit(".CA", 1)[0] in have)]
+    check("986b F1: every coverage row's has_harvest matches the full harvest files", not bad, str(bad[:6]))
+    check("986b F1: more than the 29 partial-harvest rows are covered",
+          sum(1 for r in rows if r.get("has_harvest")) > 29)
+
+
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
