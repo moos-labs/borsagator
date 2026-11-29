@@ -65,21 +65,49 @@ def candidates(directory):
     return out
 
 
+def _match(slots, cands_by_slot, used):
+    """Size of a maximum matching of the remaining strata slots to distinct tickers not in `used`
+    (a slot may stay empty). Small bipartite matching by augmenting paths."""
+    owner = {}
+
+    def aug(si, seen):
+        for t in cands_by_slot[si]:
+            if t in used or t in seen:
+                continue
+            seen.add(t)
+            if t not in owner or aug(owner[t], seen):
+                owner[t] = si
+                return True
+        return False
+    return sum(1 for si in slots if aug(si, set()))
+
+
 def pick(cands, seed=SEED):
+    """1005-style defect 992b: the draw keeps every stratum quota that is still feasible. A candidate
+    is eligible for a slot only if, after taking its ticker, the remaining slots of that year can still
+    reach the year's maximum fill (maximum matching of slots to distinct tickers). When no draw can
+    hurt feasibility the eligible set is the whole pool, so the seeded result is the same as the
+    plain greedy draw."""
     rng = random.Random(seed)
     chosen = []
     for y in YEARS:
-        used = set()
-        for name, n in STRATA:
+        slots = [name for name, n in STRATA for _ in range(n)]
+        cb = [sorted({c["ticker"] for c in cands if c["year"] == y and c["stratum"] == nm})
+              for nm in slots]
+        best = _match(range(len(slots)), cb, set())
+        used, filled = set(), 0
+        for si, name in enumerate(slots):
             pool = [c for c in cands if c["year"] == y and c["stratum"] == name
                     and c["ticker"] not in used]
-            for _ in range(n):
-                pool = [c for c in pool if c["ticker"] not in used]
-                if not pool:
-                    break
-                c = rng.choice(pool)
-                used.add(c["ticker"])
-                chosen.append(c)
+            rest = range(si + 1, len(slots))
+            ok = [c for c in pool
+                  if filled + 1 + _match(rest, cb, used | {c["ticker"]}) >= best]
+            if not ok:
+                continue
+            c = rng.choice(ok)
+            used.add(c["ticker"])
+            filled += 1
+            chosen.append(c)
     return chosen
 
 
