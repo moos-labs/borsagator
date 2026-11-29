@@ -6519,6 +6519,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-01-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6526,6 +6527,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-02-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6533,6 +6535,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-03-03",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6540,6 +6543,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-04-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6547,6 +6551,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-05-07",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6554,6 +6559,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-06-15",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6561,6 +6567,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-07-21",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6568,6 +6575,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-08-26",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6575,6 +6583,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-10-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -6582,6 +6591,7 @@
   },
   {
    "cell": "EURUSD",
+   "cutoff": "2026-11-05",
    "horizon": "month",
    "in_mature_cluster": false,
    "matured": false,
@@ -12279,6 +12289,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-01-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12286,6 +12297,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-02-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12293,6 +12305,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-03-03",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12300,6 +12313,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-04-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12307,6 +12321,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-05-07",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12314,6 +12329,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-06-15",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12321,6 +12337,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-07-21",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12328,6 +12345,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-08-26",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12335,6 +12353,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-10-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -12342,6 +12361,7 @@
   },
   {
    "cell": "USDJPY",
+   "cutoff": "2026-11-05",
    "horizon": "month",
    "in_mature_cluster": false,
    "matured": false,
@@ -17080,6 +17100,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-01-02",
    "horizon": "day",
    "in_mature_cluster": true,
    "matured": true,
@@ -18046,6 +18067,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-01-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18053,6 +18075,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-02-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18060,6 +18083,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-03-03",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18067,6 +18091,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-04-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18074,6 +18099,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-05-07",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18081,6 +18107,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-06-15",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18088,6 +18115,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-07-21",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18095,6 +18123,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-08-26",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18102,6 +18131,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-10-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -18109,6 +18139,7 @@
   },
   {
    "cell": "USDEGP",
+   "cutoff": "2026-11-05",
    "horizon": "month",
    "in_mature_cluster": false,
    "matured": false,
@@ -22847,6 +22878,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-01-02",
    "horizon": "day",
    "in_mature_cluster": true,
    "matured": true,
@@ -23813,6 +23845,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-01-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23820,6 +23853,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-02-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23827,6 +23861,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-03-03",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23834,6 +23869,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-04-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23841,6 +23877,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-05-07",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23848,6 +23885,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-06-15",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23855,6 +23893,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-07-21",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23862,6 +23901,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-08-26",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23869,6 +23909,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-10-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -23876,6 +23917,7 @@
   },
   {
    "cell": "SAREGP_DERIVED",
+   "cutoff": "2026-11-05",
    "horizon": "month",
    "in_mature_cluster": false,
    "matured": false,
@@ -28614,6 +28656,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-01-02",
    "horizon": "day",
    "in_mature_cluster": true,
    "matured": true,
@@ -29580,6 +29623,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-01-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29587,6 +29631,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-02-02",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29594,6 +29639,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-03-03",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29601,6 +29647,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-04-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29608,6 +29655,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-05-07",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29615,6 +29663,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-06-15",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29622,6 +29671,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-07-21",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29629,6 +29679,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-08-26",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29636,6 +29687,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-10-01",
    "horizon": "month",
    "in_mature_cluster": true,
    "matured": true,
@@ -29643,6 +29695,7 @@
   },
   {
    "cell": "AEDEGP_DERIVED",
+   "cutoff": "2026-11-05",
    "horizon": "month",
    "in_mature_cluster": false,
    "matured": false,

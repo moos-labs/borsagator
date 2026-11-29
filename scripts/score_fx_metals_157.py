@@ -190,9 +190,10 @@ def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
 
 def serialise_rows(rows, name, hname, vname, mature, info):
     """Row listing of one group. Counts-only groups (including NO FIT) carry maturity flags
-    only (H.counts_only_rows); eligible groups keep their full rows (990b b-8)."""
+    plus the cutoff identifier (H.counts_only_rows with_cutoff, 990c); eligible groups keep their
+    full rows (990b b-8). The 159 run serialises through this function too."""
     if info.get("counts_only"):
-        return H.counts_only_rows(rows, name, hname, vname, mature)
+        return H.counts_only_rows(rows, name, hname, vname, mature, with_cutoff=True)
     out = []
     for r in rows:
         d = dict(r, cell=name, horizon=hname, in_mature_cluster=r["cluster"] in mature)

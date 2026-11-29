@@ -166,17 +166,22 @@ def test_990b():
     # b-8: counts-only groups serialise flags only, in both modes
     rows = [{"cutoff": "2026-01-02", "cluster": "2026-01", "real": 1.0, "sigma": 0.1, "matured": True, "is_ch": 1.0, "in_ch": True}]
     co = M.serialise_rows(rows, "EURUSD", "day", None, {"2026-01"}, {"counts_only": True})
-    check("counts-only: flags only, no score, no cutoff", co == [{"cell": "EURUSD", "horizon": "day", "matured": True, "in_mature_cluster": True}], str(co))
+    # 990c changed this check: the cutoff is now carried (Moos's decision), and nothing else
+    check("counts-only: flags plus the cutoff only, no score, no cluster, no sigma",
+          co == [{"cell": "EURUSD", "horizon": "day", "matured": True, "in_mature_cluster": True, "cutoff": "2026-01-02"}], str(co))
+    cov = M.serialise_rows(rows, "EURUSD", "day", "v", {"2026-01"}, {"counts_only": True})
+    check("990c: with a variant the keys are exactly cell, horizon, matured, in_mature_cluster, cutoff, variant",
+          set(cov[0]) == {"cell", "horizon", "matured", "in_mature_cluster", "cutoff", "variant"}, str(cov))
     full = M.serialise_rows(rows, "EURUSD", "day", None, {"2026-01"}, {"counts_only": False})
     check("eligible group keeps its full rows", full[0]["is_ch"] == 1.0 and full[0]["cutoff"] == "2026-01-02" and full[0]["in_mature_cluster"] is True)
     # fx run: every counts-only group in the output carries no scoring field; eligible ones keep theirs
     res, dd = T.run_dir(end="2026-11-27", asof="2026-11-28")
     out = M.run_fx(dd, "2026-11-28", reps=100)
     flagged = {(c, hk) for c, cell in out["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
-    sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_ch", "cutoff"}
-    check("fx run: counts-only groups have no scoring field and no cutoff; the fixture has both kinds",
+    sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_ch"}   # 990c: the cutoff is carried, not a scoring field
+    check("fx run: counts-only groups have no scoring field and carry the cutoff; the fixture has both kinds",
           flagged and any(not i.get("counts_only") for cell in out["cells"].values() for i in cell["horizons"].values())
-          and all(not (sc & set(r)) for r in out["rows"] if (r["cell"], r["horizon"]) in flagged)
+          and all(not (sc & set(r)) and r["cutoff"] for r in out["rows"] if (r["cell"], r["horizon"]) in flagged)
           and any("is_ch" in r for r in out["rows"] if (r["cell"], r["horizon"]) not in flagged))
     # metals: counts-only groups too
     sess = sessions(260)
@@ -189,7 +194,7 @@ def test_990b():
     om = M.run_metals(dm, "2026-12-31", reps=100)
     mflag = {(c, hk) for c, cell in om["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
     check("metals run: counts-only groups carry no scoring field",
-          mflag and all(not (sc & set(r)) for r in om["rows"] if (r["cell"], r["horizon"]) in mflag), str(mflag))
+          mflag and all(not (sc & set(r)) and r["cutoff"] for r in om["rows"] if (r["cell"], r["horizon"]) in mflag), str(mflag))
     # b-2 and asof: non-finite metal close and strict --asof
     with open(os.path.join(dm, "GC.csv"), "w") as f:
         f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n2026-01-02,,,1e309,,,0,x\n")

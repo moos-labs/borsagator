@@ -201,9 +201,12 @@ def test_990b():
             listed[(r["cell"], r["horizon"], r["variant"])] = listed.get((r["cell"], r["horizon"], r["variant"]), 0) + 1
         check("a row audit exists for every group, one record per intended row",
               res["rows"] and all(listed.get((c, hk.split("/")[0], hk.split("/")[1])) == i["rows_intended"] for (c, hk), i in groups.items()), str(list(listed.items())[:3]))
-        sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_v2", "half_naive", "q_lo", "q_hi", "cutoff", "cluster"}
+        sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_v2", "half_naive", "q_lo", "q_hi", "cluster"}   # 990c: cutoff is carried
         co_keys = {(c, hk.split("/")[0], hk.split("/")[1]) for (c, hk), i in groups.items() if i["counts_only"]}
         check("counts-only groups carry flags only", co_keys and all(not (sc & set(r)) and {"matured", "in_mature_cluster"} <= set(r) for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) in co_keys))
+        check("990c: counts-only rows carry the cutoff and exactly cell, horizon, variant, matured, in_mature_cluster, cutoff",
+              all(set(r) == {"cell", "horizon", "variant", "matured", "in_mature_cluster", "cutoff"} and r["cutoff"]
+                  for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) in co_keys))
         full = [r for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) not in co_keys]
         check("eligible groups: full rows with the usable flag", full is not None and (not full or all("usable" in r and "cutoff" in r for r in full)))
     # NO FIT message and strict asof

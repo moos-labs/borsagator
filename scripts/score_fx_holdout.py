@@ -190,17 +190,21 @@ def cross_counts(data_dir, name, asof):
             "overlap_rate_common_over_usdegp": len(common) / len(e) if e else None}
 
 
-def counts_only_rows(rows, name, hname, vname, mature):
-    """Audit rows of a counts-only group: maturity flags only, NO cutoff or cluster identity.
-    Realised move, sigma, band halves, interval scores and coverage flags would let a reader
-    rebuild the withheld metrics, and a cutoff identity would let a reader join this group's
-    row to the full row of the same cell, horizon and cutoff published by another variant
-    (990b b-6). The aggregate exclusion and maturity counts stay in the group's summary.
+def counts_only_rows(rows, name, hname, vname, mature, with_cutoff=False):
+    """Audit rows of a counts-only group: maturity flags only. Realised move, sigma, band halves,
+    interval scores and coverage flags would let a reader rebuild the withheld metrics (990b b-6),
+    so none is carried. No cluster identity either.
+    with_cutoff (990c, the 157 and 159 runs, Moos's decision): the cutoff is an identifier, and without
+    it a counts-only row cannot be joined to the full row of the same cell, horizon and cutoff. When
+    True the cutoff is the ONLY field added. The default (False, the 156 run) is unchanged.
+    The aggregate exclusion and maturity counts stay in the group's summary.
     vname None leaves the variant key out (groups without variants)."""
     out = []
     for r in rows:
         d = {"cell": name, "horizon": hname, "matured": r["matured"],
              "in_mature_cluster": r["cluster"] in mature}
+        if with_cutoff:
+            d["cutoff"] = r["cutoff"]
         if vname is not None:
             d["variant"] = vname
         out.append(d)
