@@ -1694,6 +1694,136 @@ def test_sidecar_reports_absent_both_paths():
     data2 = json.loads((wd2 / "gdelt" / "gdelt_fetch.json").read_text())
     check("normal path sidecar reports absent_files", data2.get("absent_files") == 2)
 
+def test_959au_6_landed_cleanup_keeps_a_recovery_record():
+    _fixtures_env()
+    win = ("20240501000000", "20240501235959")
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    jid = "au-6"
+    worker._gdelt_progress_clear(jid)
+    o_pub, o_run, o_md, o_po = worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_persist_claim_obligation
+    ran = []
+    worker.publish = lambda job, wd, m: None
+    worker.run_gdelt_fetch = lambda job, wd: ran.append(1) or {"gdelt-fetch": "ok"}
+    worker._mark_done = lambda job, sha, extra=None: True
+    try:
+        cp = worker._gdelt_candidate_path(jid); cp.parent.mkdir(parents=True, exist_ok=True)
+        cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "unfinished",
+                                  "mode": "fixtures", "publication_id": "pid-au6",
+                                  "intent": "earlier-attempt-identity", "claim_attempt": "earlier"}))
+        _make_archive_run("2026-11-27", "150100", "x", jid, "f1\n", matches="", window=win,
+                          manifest={"publication_id": "pid-au6", "tools": {"gdelt-fetch": "unfinished"},
+                                    "gdelt_fetch": {"files_done": 5, "macro_files_done": 2, "absent_files": 1, "transient_files": 1}})
+        worker._gdelt_persist_claim_obligation = lambda j, c: False     # the obligation write fails
+        r1 = worker._execute({"id": jid, "job": fix})
+        pp = worker._gdelt_prepub_path(jid)
+        rec1 = worker._gdelt_progress_read(jid) or {}
+        pre = json.loads(pp.read_text()) if pp.exists() else {}
+        check("959au au-6: a failed obligation write returns None, nothing re-acquired", r1 is None and not ran, str((r1, ran)))
+        check("959au au-6: the landed candidate is KEPT (cleanup is replayable)", cp.exists())
+        check("959au au-6: a recovery record bound to the current intent exists",
+              pp.exists() and pre.get("intent") == worker._gdelt_intent_identity(jid) and worker._intent_path(jid).exists(), str(pre))
+        check("959au au-6: progress counted once under the landed publication id (total 9, no stall)",
+              rec1.get("total") == 9 and rec1.get("stalls") == 0 and rec1.get("last_pub") == "pid-au6", str(rec1))
+        # storage recovers: the replay completes, counts no second stall and removes both records
+        worker._gdelt_persist_claim_obligation = o_po
+        r2 = worker._execute({"id": jid, "job": fix})
+        rec2 = worker._gdelt_progress_read(jid) or {}
+        check("959au au-6: the replay returns incomplete, clears the candidate and the recovery record, releases the intent",
+              r2 == "incomplete" and not cp.exists() and not pp.exists() and not worker._intent_path(jid).exists(), str((r2, cp.exists(), pp.exists())))
+        check("959au au-6: the replay counted no second stall", rec2.get("total") == 9 and rec2.get("stalls") == 0, str(rec2))
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_persist_claim_obligation = o_pub, o_run, o_md, o_po
+
+
+def test_959au_7_failed_publication_counts_one_stall():
+    _fixtures_env()
+    _ensure_remote()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    o_pub, o_run, o_md, o_po, o_pr = (worker.publish, worker.run_gdelt_fetch, worker._mark_done,
+                                      worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe)
+    def run_stub(job, wd):
+        st = Path(wd) / "gdelt-state"; st.mkdir(parents=True, exist_ok=True)
+        (st / "done.txt").write_text("f1\n")
+        return {"gdelt-fetch": "ok"}
+    worker.publish = lambda job, wd, m: None        # the push fails
+    worker.run_gdelt_fetch = run_stub
+    worker._mark_done = lambda job, sha, extra=None: True
+    try:
+        # A: the obligation write fails, so the intent is kept; admission later verifies absence.
+        jid = "au7a"; worker._gdelt_progress_clear(jid); worker._gdelt_note_incomplete(jid, 0)   # one prior stall
+        worker._gdelt_persist_claim_obligation = lambda j, c: False
+        r1 = worker._execute({"id": jid, "job": fix})
+        s1 = (worker._gdelt_progress_read(jid) or {}).get("stalls")
+        check("959au au-7: a failed push whose intent could not be released counts NO stall yet (still 1)", r1 is None and s1 == 1, str((r1, s1)))
+        worker._gdelt_persist_claim_obligation = o_po
+        worker._gdelt_candidate_probe = lambda j: ("absent",)
+        worker._gdelt_reconcile_at_admission(jid)
+        s2 = (worker._gdelt_progress_read(jid) or {}).get("stalls")
+        check("959au au-7: admission verifying absence counts the failed publication once (2, not 3)", s2 == 2, str(s2))
+        worker._gdelt_reconcile_at_admission(jid)
+        check("959au au-7: a replay of that reconciliation counts no more", (worker._gdelt_progress_read(jid) or {}).get("stalls") == 2)
+        # B: the intent is released at once: counted exactly once there
+        worker._gdelt_candidate_probe = o_pr
+        jid = "au7b"; worker._gdelt_progress_clear(jid); worker._gdelt_note_incomplete(jid, 0)
+        r3 = worker._execute({"id": jid, "job": fix})
+        s3 = (worker._gdelt_progress_read(jid) or {}).get("stalls")
+        check("959au au-7: a failed push whose intent is released counts one stall (2)", r3 == "incomplete" and s3 == 2, str((r3, s3)))
+        check("959au au-7: that stall is NOT keyed by the publication id (a later verified landed progress for it must still count)",
+              "last_pub" not in (worker._gdelt_progress_read(jid) or {}), str(worker._gdelt_progress_read(jid)))
+    finally:
+        (worker.publish, worker.run_gdelt_fetch, worker._mark_done,
+         worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe) = o_pub, o_run, o_md, o_po, o_pr
+
+
+def test_959au_4_spawn_point_receipt():
+    marker = Path(_test_tmp.mkdtemp()) / "ran.txt"
+    cmd = "echo x > %s" % marker
+    rec = Path(_test_tmp.mkdtemp()) / "w.json"
+    # normal: the pre-spawn record is replaced by the pgid record
+    worker._GROUP_RECORD.path = str(rec)
+    try:
+        worker.sh_group("true")
+    finally:
+        worker._GROUP_RECORD.path = None
+    got = json.loads(rec.read_text())
+    check("959au au-4: a normal run leaves the pgid record", isinstance(got.get("pgid"), int) and got["pgid"] > 1 and "spawning" not in got, str(got))
+    # the pre-spawn write fails: nothing is launched, OSError (the caller's setup-io-failed)
+    o_wr = worker._write_receipt
+    def fail(path, text):
+        raise OSError("disk")
+    worker._write_receipt = fail
+    worker._GROUP_RECORD.path = str(rec)
+    try:
+        try:
+            worker.sh_group(cmd); raised = False
+        except OSError:
+            raised = True
+    finally:
+        worker._write_receipt = o_wr; worker._GROUP_RECORD.path = None
+    check("959au au-4: a failed pre-spawn record raises OSError and the command never ran", raised and not marker.exists())
+    # the post-spawn write fails: the pre-spawn record stays and reads as UNKNOWN (alive), not as never launched
+    jid = "au4-unknown"
+    wp = worker._gdelt_writer_path(jid); wp.parent.mkdir(parents=True, exist_ok=True)
+    wp.unlink(missing_ok=True)
+    n = [0]
+    def second_fails(path, text):
+        n[0] += 1
+        if n[0] >= 2:
+            raise OSError("disk")
+        return o_wr(path, text)
+    worker._write_receipt = second_fails
+    worker._GROUP_RECORD.path = str(wp)
+    try:
+        worker.sh_group("true")
+    finally:
+        worker._write_receipt = o_wr; worker._GROUP_RECORD.path = None
+    got = json.loads(wp.read_text())
+    check("959au au-4: after a failed post-spawn write the record says spawning with no pgid", got == {"pgid": None, "spawning": True}, str(got))
+    check("959au au-4: _gdelt_filter_alive is True (unknown) for it", worker._gdelt_filter_alive(jid) is True)
+    wp.unlink()
+    check("959au au-4: with NO record the filter was never launched (False)", worker._gdelt_filter_alive(jid) is False)
+
+
 def test_959au_5_transient_counts_complete_records_only():
     _fixtures_env()
     # the helper itself: terminated records only, then distinct; absent file is 0
@@ -7028,6 +7158,9 @@ def _main_tests():
     test_download_failure_reports_restored_progress()
     test_absent_counts_as_progress()
     test_sidecar_reports_absent_both_paths()
+    test_959au_4_spawn_point_receipt()
+    test_959au_7_failed_publication_counts_one_stall()
+    test_959au_6_landed_cleanup_keeps_a_recovery_record()
     test_959au_5_transient_counts_complete_records_only()
     test_959r_worker_findings()
     test_959s_worker_findings()

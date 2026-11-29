@@ -8810,7 +8810,7 @@ def _gdelt_filter_alive(job_id):
     return True
 
 
-def _gdelt_prepub_mark(job_id):
+def _gdelt_prepub_mark(job_id, landed_pub=None):
     """959ap-10: durably record, BEFORE the filter starts, that attempt `intent` is in
     its pre-publication phase. No push can have started while this record exists and
     no candidate does (the candidate is retained before every push), so admission can
@@ -8822,8 +8822,12 @@ def _gdelt_prepub_mark(job_id):
             return False
         d = _gdelt_prepub_path(job_id)
         _ensure_durable_dir(d.parent)
-        _write_receipt(d, json.dumps({"intent": ident,
-                                      "claim_attempt": _local_claim_attempt(job_id)}))
+        _rec = {"intent": ident, "claim_attempt": _local_claim_attempt(job_id)}
+        if isinstance(landed_pub, str) and landed_pub:
+            # 959au au-6: the landed publication whose progress this recovery record already
+            # counted, so a recovery of it counts no second stall
+            _rec["landed_pub"] = landed_pub
+        _write_receipt(d, json.dumps(_rec))
         return True
     except (OSError, TypeError, ValueError):
         return False
@@ -8903,7 +8907,8 @@ def _gdelt_recover_prepub(job_id):
     # attempt is reopened.
     if rec.get("unsafe") and not _gdelt_quarantine_checkpoint(job_id, OUT / job_id, ident):
         return ("unknown",)
-    _gdelt_note_incomplete(job_id, 0)
+    _lp = rec.get("landed_pub")
+    _gdelt_note_incomplete(job_id, 0, pub_id=_lp if isinstance(_lp, str) and _lp else None)   # 959au au-6: keyed
     if not _gdelt_persist_claim_obligation(job_id, rec_claim):
         return ("unknown",)
     if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
@@ -9398,11 +9403,20 @@ def _execute_body(job):
             # master-download-failed over the completed run): finish it.
             _lstatus, _ltip, _ltotal = _landed
             if _lstatus in GDELT_INCOMPLETE:
-                _gdelt_candidate_clear(job["id"])
-                released = _gdelt_release_intent_with_obligation(job["id"], _ltip)   # 959aq aq-17
+                # 959au au-6: the candidate is cleared only AFTER the intent is released with
+                # its claim obligation. Until then (a failed obligation write leaves this
+                # attempt's intent on disk) a recovery record bound to the CURRENT intent (the
+                # pre-publication record; no filter was launched, so admission can reconcile
+                # it) and the landed candidate both stay, so a retry replays this cleanup.
+                # The progress update is keyed by the landed publication id and runs first, so
+                # a replay counts no second stall (idempotent on last_pub).
+                _gdelt_prepub_mark(job["id"], landed_pub=_probe[4])
                 _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_probe[4])   # 959ae-11, 959ap-4
+                released = _gdelt_release_intent_with_obligation(job["id"], _ltip)   # 959aq aq-17
                 if not released:
                     return None
+                _gdelt_candidate_clear(job["id"])
+                _gdelt_prepub_clear(job["id"])
                 return "incomplete"
             # 959ai-16: clear the candidate only after a durable completion receipt.
             _ok = _mark_done(job, _ltip)
@@ -9534,7 +9548,13 @@ def _execute_body(job):
                 # stall counter advances and the high-water mark stays put.
                 # 959q F8: pass 0 (as the no-publish path): the callee keeps
                 # the prior stored total, and no int() runs in the caller.
-                _gdelt_note_incomplete(job["id"], 0)
+                # 959au au-7: the stall is counted ONCE. When the intent is released here, no
+                # admission reconciliation will see this attempt, so it is counted here (total 0,
+                # unkeyed: if the push in fact landed, the next dispatch's verified progress for
+                # its publication id still counts, which a keyed stall would suppress). When the
+                # intent is KEPT (return None), admission verifies absence later and counts the
+                # stall keyed by the publication id, or uses the landed progress; counting here as
+                # well made one failed publication two stalls.
                 # 959m F12: an incomplete gdelt-fetch chunk is resumable by
                 # design. An unconfirmed push is not proof nothing landed, so
                 # make the chunk resumable instead of leaving the job gated:
@@ -9542,6 +9562,7 @@ def _execute_body(job):
                 # same-id retry restores from the last VERIFIED published
                 # checkpoint (or finds the snapshot if it did land).
                 if _gdelt_release_intent_with_obligation(job["id"]):   # 959aq aq-17
+                    _gdelt_note_incomplete(job["id"], 0)
                     return "incomplete"
                 return None
         elif manifest["tools"].get("gdelt-fetch") in GDELT_INCOMPLETE:
