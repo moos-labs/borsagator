@@ -65,10 +65,76 @@ def session_date(stamp):
     return d.isoformat()
 
 
+class TickerCounts(dict):
+    """{session_iso: n} for one ticker. `start` is the first date the harvest
+    measured for it (the `since` stored in _state/<T>.json), or None when no
+    readable state names one. 986i: a harvest narrowed with --since holds no
+    older items, so earlier sessions are unmeasured, not zero."""
+    start = None
+
+
+def _since_from(raw):
+    """The `since` date string from a state file's bytes, or None."""
+    try:
+        st = json.loads(raw.decode("utf-8"))
+        s = st.get("since") if isinstance(st, dict) else None
+        dt.datetime.strptime(s, "%Y-%m-%d")
+        return s
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _stored_since(directory, name):
+    try:
+        with open(os.path.join(directory, "_state", name + ".json"), "rb") as f:
+            return _since_from(f.read())
+    except OSError:
+        return None
+
+
+READ_TRIES = 3
+
+
+def _read_state_raw(directory, name):
+    """State bytes, b"" when absent or unreadable (the comparison value)."""
+    try:
+        with open(os.path.join(directory, "_state", name + ".json"), "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+def _snapshot(directory, stem):
+    """986l: (since, jsonl lines) read as ONE snapshot, or None when no stable
+    pair was seen. The state bytes and the JSONL's identity (inode, size,
+    mtime) must be identical before and after the read, else it is retried
+    READ_TRIES times; a concurrent store() therefore cannot pair a start from
+    one publication with rows of another. No lock, no lock file and no
+    directory is created, so a read-only harvest dir works. An unreadable
+    JSONL (OSError) is also None, as before."""
+    path = os.path.join(directory, stem + ".jsonl")
+    for _ in range(READ_TRIES):
+        try:
+            s0 = os.stat(path)
+            raw0 = _read_state_raw(directory, stem)
+            with open(path, encoding="utf-8") as f:
+                lines = f.readlines()
+            raw1 = _read_state_raw(directory, stem)
+            s1 = os.stat(path)
+        except OSError:
+            return None
+        key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
+        if raw0 == raw1 and key(s0) == key(s1):
+            return (_since_from(raw0) if raw0 else None), lines
+    return None
+
+
 def load_counts(directory):
     """{ledger_ticker: {session_iso: n}} from DIR/<T>.jsonl. A ticker
     with a readable file but no usable item maps to {} (measured, zero
-    items). Unreadable files and bad lines are skipped."""
+    items). Unreadable files and bad lines are skipped. 986l: the coverage
+    start and the rows are one snapshot (see _snapshot); a ticker whose pair
+    never stabilised is skipped like an unreadable file."""
     out = {}
     if not directory or not os.path.isdir(directory):
         return out
@@ -77,22 +143,22 @@ def load_counts(directory):
             continue
         t = os.path.splitext(fn)[0].upper()
         ticker = t if t == "NVDA" or "." in t else t + ".CA"
-        seen, per = set(), {}
-        try:
-            with open(os.path.join(directory, fn), encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        rec = json.loads(line)
-                    except ValueError:
-                        continue
-                    sd = session_date(rec.get("date"))
-                    rid = str(rec.get("id") or "")
-                    if sd is None or (rid and rid in seen):
-                        continue
-                    seen.add(rid)
-                    per[sd] = per.get(sd, 0) + 1
-        except OSError:
+        seen, per = set(), TickerCounts()
+        snap = _snapshot(directory, os.path.splitext(fn)[0])
+        if snap is None:
             continue
+        per.start, lines = snap
+        for line in lines:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            sd = session_date(rec.get("date"))
+            rid = str(rec.get("id") or "")
+            if sd is None or (rid and rid in seen):
+                continue
+            seen.add(rid)
+            per[sd] = per.get(sd, 0) + 1
         out[ticker] = per
     return out
 
@@ -106,7 +172,13 @@ def annotate_rows(rows, counts):
         per = counts.get(r.get("ticker"))
         if per is None:
             continue
-        c = per.get(str(r.get("as_of"))[:10], 0)
+        key = str(r.get("as_of"))[:10]
+        start = getattr(per, "start", None)   # a plain dict has no start
+        if start is not None and key < start:
+            # 986m m-1: before the first measured date (986i): unmeasured, not
+            # zero, so the row stays unannotated (a missing key is not measured).
+            continue
+        c = per.get(key, 0)
         r["news_count"] = c
         r["has_disclosure"] = c > 0
         n += 1

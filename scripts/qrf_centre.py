@@ -194,14 +194,40 @@ def load_cpi(path):
     return rows
 
 
+def _month_shift(ym, k):
+    """'YYYY-MM' shifted back by k calendar months, or None when ym is not one."""
+    try:
+        y, m = int(ym[:4]), int(ym[5:7])
+        if len(ym) < 7 or ym[4] != "-" or not 1 <= m <= 12:
+            return None
+    except (TypeError, ValueError):
+        return None
+    n = y * 12 + (m - 1) - k
+    return "%04d-%02d" % (n // 12, n % 12 + 1)
+
+
 def cpi_at(cpi, as_of):
-    """(latest CPI YoY published <= as_of, change vs the value 3 releases
-    earlier) or (None, None) when absent; the change needs 4 releases."""
+    """(latest CPI YoY published <= as_of, change vs the observation month 3
+    CALENDAR months earlier) or (None, None) when absent. 986k k-1: the
+    reference is looked up by observation month among the rows published
+    <= as_of, never by position, so a missing month leaves the change missing
+    (None) and does not substitute another release. The level is unchanged."""
     ok = [r for r in cpi if r["published"] <= as_of]
     if not ok:
         return None, None
-    chg = ok[-1]["value"] - ok[-4]["value"] if len(ok) >= 4 else None
-    return ok[-1]["value"], chg
+    last = ok[-1]
+    ref_m = _month_shift(str(last["observed"])[:7], 3)
+    ref = [r for r in ok if str(r["observed"])[:7] == ref_m] if ref_m else []
+    chg = last["value"] - ref[-1]["value"] if ref else None
+    return last["value"], chg
+
+
+def effective_start(per):
+    """986i: first date with measured counts for this ticker: the later of
+    DATA_START and the harvest's stored --since (carried as per.start). With no
+    stored start (a plain dict, or no readable state) DATA_START applies."""
+    s = getattr(per, "start", None)
+    return max(DATA_START, s) if s else DATA_START
 
 
 def build_features(counts_by_session, sessions, i, decisions, cpi):
@@ -216,8 +242,12 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
         return pre[i + 1] - pre[max(0, i + 1 - k)] if i + 1 >= k else None
     d5, d21 = win(5), win(21)
     r21 = None
-    if i >= HIST and sessions[i - HIST] >= DATA_START:
-        m = (pre[i] - pre[i - HIST]) / float(HIST) * 21.0
+    # 986c P2: m is the mean TRAILING 21-session count over the HIST sessions
+    # before i (sessions j in [i-HIST, i), window ending at j), so r21 compares
+    # d21 with a like-for-like 21-session count. The earliest window starts at
+    # i-HIST-20, so that session must be on or after DATA_START.
+    if i >= HIST + 20 and sessions[i - HIST - 20] >= effective_start(counts_by_session):
+        m = sum(pre[j + 1] - pre[j + 1 - 21] for j in range(i - HIST, i)) / float(HIST)
         if m > 0 and d21 is not None:
             r21 = d21 / m
     as_of = sessions[i]
@@ -227,7 +257,10 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
           and d["published_date"] < as_of]
     if ok:
         last = max(d["published_date"] for d in ok)
-        since = i - bisect.bisect_left(sessions, last)
+        # 986e B: bisect_right + 1, so a decision published on a NON-session day
+        # (a Friday) counts 1 on its first counted session, as the regime feature
+        # does; a session-day decision gives the same value as before.
+        since = i - bisect.bisect_right(sessions, last) + 1
     cv, cc = cpi_at(cpi, as_of)
     return {"d5": d5, "d21": d21, "r21": r21,
             "regime": None if reg is None else REGIMES[reg],
