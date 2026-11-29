@@ -1617,7 +1617,10 @@ def test_959y_f12_redirects():
             return "refused"
     check("959y F12: an http hop on the approved host is refused", hop("http://data.gdeltproject.org/b.zip") == "refused")
     check("959y F12: an https hop to another host is refused", hop("https://evil.example/b.zip") == "refused")
-    check("959y F12: an https hop on the approved host is followed", hop("https://data.gdeltproject.org/b.zip") == "followed")
+    check("959y F12: an https same-name hop on the approved host is followed", hop("https://data.gdeltproject.org/alt/a.zip") == "followed")
+    check("959ad-1: an https hop to a DIFFERENT archive name on the approved host is refused", hop("https://data.gdeltproject.org/b.zip") == "refused")
+    check("959ad-1: a same-name hop with a query is followed, a different name with the same query is refused",
+          hop("https://data.gdeltproject.org/alt/a.zip?x=1") == "followed" and hop("https://data.gdeltproject.org/b.zip?x=1") == "refused")
     # the fetch seam: a replaced urlopen reporting a foreign final URL is refused
     class R:
         def __init__(self, u): self.u = u
@@ -1653,7 +1656,7 @@ def test_959y_f12_redirects():
     class Ok(R):
         def read(self, n=-1): return b"BODY"
     try:
-        G.urlopen = lambda req, timeout=None: Ok("https://data.gdeltproject.org/gdeltv2/x.zip")
+        G.urlopen = lambda req, timeout=None: Ok("https://data.gdeltproject.org/gdeltv2/alt/20240515091500.gkg.csv.zip")
         got = G.fetch("https://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip", 5)
     finally:
         G.urlopen = orig
@@ -1719,7 +1722,7 @@ def test_959z_filter_n1_n2():
     seen = []
     orig = G.urlopen
     class R2:
-        def geturl(self): return "https://data.gdeltproject.org/gdeltv2/x.zip"
+        def geturl(self): return "https://data.gdeltproject.org/gdeltv2/alt/" + "20240515091500.gkg.csv.zip"
         def read(self, n=-1): return b"X"
         def close(self): pass
         def __enter__(self): return self
@@ -1849,6 +1852,7 @@ def test_959ac_filter_1_2():
             a.master, a.master_translation, a.start, a.end, a.offline = m, None, "20240515000000", "20240515235959", True
             a.state, a.out = st, out
             a.aliases, a.workers, a.budget_seconds = ALIASES_CSV, 1, 0
+            a.themes = THEMES_CSV   # 959ad-N2: the macro channel is bound too
             return a
         out, st = os.path.join(real, "out"), os.path.join(real, "st")
         os.makedirs(out)
@@ -1857,10 +1861,89 @@ def test_959ac_filter_1_2():
         cp = os.path.join(st, "config.json")
         cfg = json.load(open(cp))
         link = os.path.join(real, "lnk"); os.symlink(out, link)
+        mp = os.path.join(st, "macro_config.json")
+        mcfg = json.load(open(mp))
         json.dump(dict(cfg, out=link), open(cp, "w"))
+        json.dump(dict(mcfg, out=link), open(mp, "w"))
         with contextlib.redirect_stdout(io.StringIO()):
             G.run_fetch(args(out, st))
         check("959ac-2: the accepted legacy symlink binding is rewritten to the canonical out", json.load(open(cp)).get("out") == cfg["out"] != link, str(json.load(open(cp))))
+        check("959ad-N2: the macro channel's legacy symlink binding is rewritten too",
+              json.load(open(mp)).get("out") == mcfg["out"] != link, str(json.load(open(mp))))
+
+def test_959ad_filter():
+    import urllib.error
+    # 959-1 (final-URL seam): a different archive name is a transient HTTPError, a same-name relocation passes
+    N = "20240515091500.gkg.csv.zip"
+    class R:
+        def __init__(self, u): self.u = u
+        def geturl(self): return self.u
+        def read(self, n=-1): return b"B"
+        def close(self): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    orig = G.urlopen
+    try:
+        G.urlopen = lambda req, timeout=None: R("https://data.gdeltproject.org/gdeltv2/20240515091600.gkg.csv.zip")
+        try:
+            G.fetch("https://data.gdeltproject.org/gdeltv2/" + N, 5); out = "fetched"
+        except urllib.error.HTTPError as e:
+            out = "refused:%s" % e.code if "different archive" in str(e.reason) else "other"
+        check("959ad-1: a final URL naming another archive is refused as an HTTPError that is not 404", out == "refused:0", out)
+    finally:
+        G.urlopen = orig
+    # 959-2: a pre-existing directory under a search-only parent does not exit 75 on its parent sync
+    with tempfile.TemporaryDirectory() as d:
+        existing = os.path.join(d, "a", "b"); os.makedirs(existing)
+        o_fs = G.fsync_dir
+        parent = os.path.dirname(existing)
+        def fs_deny(path):
+            if os.path.abspath(path) == parent:
+                raise PermissionError("search-only")
+            return o_fs(path)
+        G.fsync_dir = fs_deny
+        try:
+            try:
+                G.makedirs_durable(existing); ok = True
+            except PermissionError:
+                ok = False
+            check("959ad-2: a pre-existing directory tolerates a denied parent sync", ok)
+            new = os.path.join(d, "a", "b", "c")
+            def fs_deny2(path):
+                if os.path.abspath(path) == os.path.dirname(new):
+                    raise PermissionError("search-only")
+                return o_fs(path)
+            G.fsync_dir = fs_deny2
+            try:
+                G.makedirs_durable(new); ok2 = True
+            except PermissionError:
+                ok2 = False
+            check("959ad-2: a directory this job created still fails hard when its parent sync is denied", not ok2)
+        finally:
+            G.fsync_dir = o_fs
+    # 959-N1: the offline run reaches no fetch
+    with tempfile.TemporaryDirectory() as d:
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write("1 aa http://data.gdeltproject.org/gdeltv2/20240515091700.gkg.csv.zip\n")
+            f.write("2 bb http://data.gdeltproject.org/gdeltv2/20240515091500.gkg.csv.zip 3\n")
+            f.write("124 http://data.gdeltproject.org/gdeltv2/20240515091600.gkg.csv.zip /unrelated/path.txt\n")
+        a = type("R", (), {})()
+        a.master, a.master_translation, a.start, a.end, a.offline = m, None, "20240515000000", "20240515235959", True
+        a.state, a.out = os.path.join(d, "st"), os.path.join(d, "out")
+        a.aliases, a.workers, a.budget_seconds = ALIASES_CSV, 1, 0
+        fetched = []
+        o_fetch = G.fetch
+        G.fetch = lambda url, timeout=90: fetched.append(url) or b""
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    G.run_fetch(a)
+            except SystemExit:
+                pass
+        finally:
+            G.fetch = o_fetch
+        check("959ad-N1: an offline run attempts no fetch", fetched == [], str(fetched))
 
 def test_959ab_filter_a_b():
     H = "http://data.gdeltproject.org/gdeltv2/"
@@ -1968,7 +2051,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

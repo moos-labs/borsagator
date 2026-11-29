@@ -4660,6 +4660,13 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
                 return False
             if c.get(dkey) != dwant:
                 return False
+            # 959ad-6: the WHOLE config must equal the expected one (window,
+            # digest) once the permitted `out` normalisation is set aside
+            # (out is checked below, by realpath and the _rebind_out rule), so
+            # an extra key cannot pass here and then be refused by the filter.
+            if {k: v for k, v in c.items() if k != "out"} != \
+                    {dkey: dwant, "start": str(window[0]), "end": str(window[1])}:
+                return False
             if out_dir is not None:
                 co = c.get("out")
                 if not isinstance(co, str) or not co or \
@@ -4814,14 +4821,25 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     "for window %s..%s" % (run_path, want_w[0], want_w[1]))
         # 959u F3: every channel that carries rows needs its own config,
         # whether or not a window was given.
-        for fn, cfg_name in (("matches.jsonl", "config.json"),
-                             ("macro_matches.jsonl", "macro_config.json")):
+        for fn, cfg_name, done_fn in (
+                ("matches.jsonl", "config.json", "done.txt"),
+                ("macro_matches.jsonl", "macro_config.json", "macro_done.txt")):
             mp = out_stage / fn
-            if mp.exists() and mp.stat().st_size > 0 \
-                    and not (st_stage / cfg_name).exists():
+            if (st_stage / cfg_name).exists():
+                continue
+            if mp.exists() and mp.stat().st_size > 0:
                 raise GdeltRestoreMismatch(
                     "restored checkpoint %s has %s rows but no %s"
                     % (run_path, fn, cfg_name))
+            # 959ad-7: a channel with completion-marker entries needs its
+            # config even when its matches file is zero bytes: the filter
+            # refuses done entries without a config.
+            dp = st_stage / done_fn
+            if mp.exists() and dp.exists() \
+                    and dp.read_text(encoding="utf-8").split():
+                raise GdeltRestoreMismatch(
+                    "restored checkpoint %s lists completed files in %s but has no %s"
+                    % (run_path, done_fn, cfg_name))
         # 959ac-11: completed-file markers need their matches file. A
         # checkpoint with done names and no matches file would make the filter
         # skip those archives and silently omit their matches. A PRESENT
@@ -4954,6 +4972,14 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     "checkpoint-io-failed", "setup-io-failed",
                     "timeout-unbound",   # 959v F7
                     "master-download-unbound",   # 959x F6
+                    # 959ad-4: master download failed AND the state/out pair is
+                    # one restore refuses (done marks without their matches
+                    # file): publishing it would make dispatch mark the job done
+                    # from an unrestorable checkpoint. Distinct code (a design
+                    # choice of mine): plain master-download-failed stays the
+                    # publishable, retry-eligible outcome for a restorable pair.
+                    "master-download-failed-unrestorable",
+                    "summary-unreadable",   # 959ad-11
                     "local-state-mismatch",      # 959y F8
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
@@ -5089,7 +5115,12 @@ def _validate_master_file(path, label="", stream=None, window=None):
             except ValueError:
                 base = fld[2].rsplit("/", 1)[-1]
             _raw = fld[2].rsplit("/", 1)[-1]
-            if "#" in fld[2] and (_raw != base) and _raw.split("#")[0] != "" and \
+            _ref_base = base   # the fragment-refusal check keeps its own input
+            if _ref_base == _raw:
+                # 959ad-8: the unparseable-URL fallback strips the query and
+                # fragment before taking the basename, as the filter's url_name.
+                base = _raw.split("#", 1)[0].split("?", 1)[0]
+            if "#" in fld[2] and (_raw != _ref_base) and _raw.split("#")[0] != "" and \
                     (_raw.split(".")[0].isdigit() or base.endswith(".gkg.csv.zip")
                      or "gkg.csv.zip" in _raw):
                 raise ValueError(
@@ -5401,6 +5432,24 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 except OSError:
                     pass
                 return {"gdelt-fetch": "master-download-unbound"}
+            # 959ad-4: the restore-side completed-file-to-matches rule, applied
+            # BEFORE anything is written for publication.
+            try:
+                for _dn, _mn in (("done.txt", "matches.jsonl"),
+                                 ("macro_done.txt", "macro_matches.jsonl")):
+                    _dp = state_dir / _dn
+                    if _dp.exists() and _dp.read_text(encoding="utf-8").split() \
+                            and not (out_dir / _mn).exists():
+                        try:
+                            (run_dir / "gdelt-fetch.log").write_text(
+                                "master-download-failed-unrestorable: %s lists "
+                                "completed files but %s is missing, nothing "
+                                "published\n" % (_dn, _mn))
+                        except OSError:
+                            pass
+                        return {"gdelt-fetch": "master-download-failed-unrestorable"}
+            except (OSError, ValueError):
+                return {"gdelt-fetch": "checkpoint-io-failed"}
             try:
                 for fn in ("matches.jsonl", "macro_matches.jsonl"):
                     if (out_dir / fn).exists():
@@ -7766,7 +7815,7 @@ def _gdelt_done_digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _gdelt_candidate_retain(job_id, workdir, status, mode):
+def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
     """959ac-13: an UNCONFIRMED publication (the push response is not proof
     the remote update failed) retains the identity of the candidate that was
     pushed: the sha256 of its done.txt (the append-only completed-file set)
@@ -7783,7 +7832,9 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode):
         tmp = d.with_suffix(".tmp")
         with open(tmp, "w") as f:
             json.dump({"done_sha256": _gdelt_done_digest(raw),
-                       "status": str(status), "mode": mode}, f)
+                       "status": str(status), "mode": mode,
+                       # 959ad-9: the unique id of THIS attempt's publication
+                       "publication_id": publication_id}, f)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, d)
@@ -7807,6 +7858,9 @@ def _gdelt_candidate_landed(job_id):
     try:
         rec = json.loads(_gdelt_candidate_path(job_id).read_text())
         want = rec["done_sha256"]
+        want_pub = rec["publication_id"]
+        if not isinstance(want_pub, str) or not want_pub:
+            return None   # a record with no publication id cannot be confirmed
     except (OSError, ValueError, KeyError, TypeError):
         return None
     arch = ROOT / "archive-push"
@@ -7827,8 +7881,24 @@ def _gdelt_candidate_landed(job_id):
             raw = b""
         if _gdelt_done_digest(raw) != want:
             return None
+        # 959ad-9: the done.txt digest alone cannot tell two attempts apart (an
+        # older incomplete run and a newer final one can share it). Confirm
+        # only the attempt itself: the picked run's published manifest must
+        # carry this attempt's publication id AND the candidate's status, and
+        # the status returned is the PICKED run's recorded one.
+        try:
+            pm = json.loads(_git_out(arch, "show", "%s:%s/manifest.json"
+                                     % (GDELT_RESTORE_REF, picked[0])).decode("utf-8"))
+        except (RuntimeError, ValueError):
+            return None
+        if not isinstance(pm, dict) or pm.get("publication_id") != want_pub:
+            return None
+        ptools = pm.get("tools")
+        pstatus = ptools.get("gdelt-fetch") if isinstance(ptools, dict) else None
+        if not isinstance(pstatus, str) or pstatus != str(rec.get("status")):
+            return None
         tip = _git_out(arch, "rev-parse", GDELT_RESTORE_REF).decode().strip()
-        return str(rec.get("status")), tip
+        return pstatus, tip
     except Exception:
         return None
 
@@ -7923,13 +7993,16 @@ def _gdelt_absent_count(state_dir):
             return [l for l in (state_dir / n).read_text(errors="replace").splitlines() if l.strip()]
         except FileNotFoundError:
             return []   # other read errors propagate, as the old absent.txt read did
+    names = {l.strip() for l in _lines("absent.txt")}
     pairs, bound = set(), set()
     for l in _lines("absent_urls.txt"):
         parts = l.split()
-        if len(parts) >= 2:
+        # 959ad-10: a binding counts only when its basename is a recorded
+        # absent name; a binding for a name absent.txt does not list is not
+        # an absent file.
+        if len(parts) >= 2 and parts[0] in names:
             pairs.add((parts[0], parts[1]))
             bound.add(parts[0])
-    names = {l.strip() for l in _lines("absent.txt")}
     return len(pairs) + len(names - bound)
 
 
@@ -8173,7 +8246,23 @@ def _execute_body(job):
             _mark_done(job, _ltip)
             _gdelt_progress_clear(job["id"])
             return
+        # 959ad-9: one unique publication id per attempt, generated at attempt
+        # start; it goes into the published manifest and the retained candidate.
+        manifest["publication_id"] = uuid.uuid4().hex
         manifest["tools"] = run_gdelt_fetch(job, workdir)
+        # 959ad-11: a run that would be published must carry a readable summary
+        # (gdelt_fetch.json). An empty stand-in would publish a run whose
+        # progress record reads zero; keep the checkpoint eligible for retry.
+        _gf_summary = None
+        if not _gdelt_no_publish(manifest["tools"].get("gdelt-fetch")):
+            _gf_file = Path(workdir) / "gdelt" / "gdelt_fetch.json"
+            if _gf_file.exists():   # a missing file keeps the old "no summary" shape
+                try:
+                    _gf_summary = json.loads(_gf_file.read_text())
+                    if not isinstance(_gf_summary, dict):
+                        raise ValueError("summary is not an object")
+                except (OSError, ValueError):
+                    manifest["tools"]["gdelt-fetch"] = "summary-unreadable"
         if _gdelt_no_publish(manifest["tools"].get("gdelt-fetch")):
             # Unknown resume state (archive lookup failed, or a restore
             # could not be rolled back): publish NOTHING (a stale or
@@ -8202,12 +8291,8 @@ def _execute_body(job):
                 return "incomplete"
             return None
         # Load gdelt_fetch summary from sidecar written by runner
-        gf_path = Path(workdir) / "gdelt" / "gdelt_fetch.json"
-        if gf_path.exists():
-            try:
-                manifest["gdelt_fetch"] = json.loads(gf_path.read_text())
-            except Exception:
-                manifest["gdelt_fetch"] = {}
+        if _gf_summary is not None:
+            manifest["gdelt_fetch"] = _gf_summary
         manifest["finished"] = now()
         try:
             if not (ROOT / "archive-push").exists() and not _archive_url():
@@ -8236,7 +8321,8 @@ def _execute_body(job):
             _record_publish_failure(job)
             _gdelt_candidate_retain(job["id"], workdir,
                                     manifest["tools"].get("gdelt-fetch"),
-                                    plan_mode_of(job))
+                                    plan_mode_of(job),
+                                    manifest.get("publication_id"))
             # 959q F5: EVERY failed publication (not only GDELT_INCOMPLETE
             # tools) takes the recovery path: the local manifest and
             # gdelt-state stay in the workdir, the intent is released and the

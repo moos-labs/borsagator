@@ -557,7 +557,7 @@ def _ensure_remote():
 
 def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
                       published=True, matches=None, macro=None, config=None,
-                      extra_state=None, mode="fixtures", window=None, macro_config=True, omit_out=False, no_matches=False):
+                      extra_state=None, mode="fixtures", window=None, macro_config=True, omit_out=False, no_matches=False, manifest=None):
     """Create worker-runs/DATE/HMS__slug__jobid in the local checkout.
     published=True commits and pushes it to the remote archive branch;
     published=False leaves it as local residue (a failed publish)."""
@@ -611,6 +611,8 @@ def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
     if macro is not None:
         (d / "gdelt" / "macro_matches.jsonl").write_text(macro)
     (d / "gdelt" / "keep").write_text("x")
+    if manifest is not None:   # 959ad-9: the published run's manifest.json
+        (d / "manifest.json").write_text(json.dumps(manifest))
     if mode is not None:   # the sidecar every real run writes; None = a legacy run without it
         side = {"mode": mode}
         if window is not None:
@@ -1018,7 +1020,9 @@ def test_959v_timeout_publishable_only_when_window_bound():
             for _fn in rows:
                 (out / _fn).write_text('{"a": 1}\n')
             st = Path(_tok(cmd, "--state"))
-            (st / "done.txt").write_text("f1\n")
+            # 959ad-3: a macro-only run completes a MACRO file (macro_done.txt),
+            # never a company done.txt with no matches.jsonl.
+            (st / ("macro_done.txt" if tuple(rows) == ("macro_matches.jsonl",) else "done.txt")).write_text("f1\n")
             # 959z N5: a positive timeout checkpoint carries a complete channel
             # config, `out` included, or the next worker cannot restore it.
             def full(c):
@@ -1051,6 +1055,22 @@ def test_959v_timeout_publishable_only_when_window_bound():
     for j, (label, cfg, macro, want, rws) in enumerate(macro_cases):
         res, _ = _run_capture({"id": "v-f7m-%d" % j, "job": base}, worker.OUT / ("t959v-f7m-%d" % j), make(cfg, macro, rows=rws))
         check("959v F7: timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
+        if j == 0:
+            # 959ad-3: restore the checkpoint this run actually produced
+            _wd = worker.OUT / ("t959v-f7m-%d" % j)
+            _stf = {f.name: f.read_text() for f in (_wd / "gdelt-state").iterdir() if f.is_file()}
+            _of = {f.name: f.read_text() for f in (_wd / "gdelt-out").iterdir() if f.is_file()}
+            _wn = ("20240501000000", "20240501000000")
+            _make_archive_run("2026-11-27", "140000", "x", "v-f7m-pub", _stf.pop("done.txt", ""),
+                              matches=_of.get("matches.jsonl"), macro=_of.get("macro_matches.jsonl"),
+                              config={}, extra_state=_stf, window=_wn, no_matches=True)
+            _rd = worker.OUT / "t959ad-3-restore"; _rd.mkdir(parents=True, exist_ok=True)
+            try:
+                worker._gdelt_restore_remote(worker.ROOT / "archive-push", "v-f7m-pub", _rd / "st", _rd / "out",
+                                             mode="fixtures", window=_wn, digests=_dg); _re = None
+            except worker.GdeltRestoreMismatch as e:
+                _re = str(e)
+            check("959ad-3: the macro-only timeout checkpoint is accepted by restore", _re is None, str(_re))
     # 959w F2: with a bus URL set and no archive checkout, the run must not clone
     prev_url = os.environ.get("GATOR_BUS_URL")
     os.environ["GATOR_BUS_URL"] = "/nonexistent/developer-archive.git"
@@ -2627,7 +2647,21 @@ def test_959q_findings():
         hard = True
     finally:
         gf.fsync_dir = o_fs
-    check("959q M1: a read-denied direct parent is still a hard error", hard)
+    # 959ad-2: this encoded the bug for a directory the job did NOT create.
+    check("959ad-2: a read-denied direct parent of a pre-existing directory is tolerated", not hard)
+    new_t = target / "c"
+    def fs3(path):
+        if str(path) == str(new_t.parent):
+            raise PermissionError("denied")
+        return o_fs(path)
+    gf.fsync_dir = fs3
+    try:
+        gf.makedirs_durable(str(new_t)); hard2 = False
+    except PermissionError:
+        hard2 = True
+    finally:
+        gf.fsync_dir = o_fs
+    check("959q M1: a read-denied direct parent of a directory the job created is still a hard error", hard2)
 
 
 def test_959s_worker_findings():
@@ -3520,10 +3554,26 @@ def test_959x_worker_findings():
         (wd / "gdelt-state" / "config.json").write_text(json.dumps(
             dict(good, out=str(wd / "gdelt-out"), start="20240501000000", end="20240531235959")))
         (wd / "gdelt-state" / "done.txt").write_text("f1\n")
+        # 959ad-4: done marks with NO matches file is a shape restore refuses:
+        # nothing is published and the status is a no-publish one.
+        res = worker.run_gdelt_fetch({"id": "x-f6b0", "job": live}, wd)
+        check("959ad-4: master failure with done marks and no matches file publishes nothing",
+              res == {"gdelt-fetch": "master-download-failed-unrestorable"}
+              and worker._gdelt_no_publish(res["gdelt-fetch"])
+              and not (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
+        (wd / "gdelt-state" / "macro_done.txt").write_text("m1\n")
+        (wd / "gdelt-out").mkdir(exist_ok=True)
+        (wd / "gdelt-out" / "matches.jsonl").write_text("")
+        res = worker.run_gdelt_fetch({"id": "x-f6b1", "job": live}, wd)
+        check("959ad-4: the macro channel is validated too (macro done marks, no macro matches)",
+              res == {"gdelt-fetch": "master-download-failed-unrestorable"}, str(res))
+        (wd / "gdelt-out" / "macro_matches.jsonl").write_text("")
         res = worker.run_gdelt_fetch({"id": "x-f6b", "job": live}, wd)
         check("959x F6: a window-bound checkpoint is still published with the master failure",
               res == {"gdelt-fetch": "master-download-failed"}
-              and (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
+              and (wd / "gdelt" / "gdelt_fetch.json").exists()
+              and (wd / "gdelt" / "matches.jsonl").exists()
+              and (wd / "gdelt" / "macro_matches.jsonl").exists(), str(res))
         wd = worker.OUT / "t959x-f6-other"
         if wd.exists():
             _sh.rmtree(wd)
@@ -3569,7 +3619,8 @@ def test_959x_worker_findings():
     if wd.exists():
         _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
-    (wd / "gdelt-state" / "config.json").write_text(json.dumps(stale))
+    # 959ad-5: the ONLY difference from the good config is the stale digest
+    (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(stale, out=str(wd / "gdelt-out"))))
     res, seen = _run_capture({"id": jid, "job": FIXJOB}, wd, lambda c: _Res())
     check("959x F8: a bound local checkpoint with a stale aliases digest is replaced by the published snapshot",
           seen.get("state_text") == "SNAP\n", str((res, seen.get("state_text"))))
@@ -3879,6 +3930,65 @@ def test_959ab_worker_findings():
     raw = [m.start() for m in _re.finditer(r"(?<![\w.])tempfile\.mkdtemp\(", src)]
     check("959ab D: every scratch dir goes through _test_tmp.mkdtemp", not raw, str(len(raw)))
 
+def test_959ad_worker_findings():
+    _fixtures_env()
+    _ensure_remote()
+    # 959-6: the whole local config must equal the expected one
+    d = Path(_test_tmp.mkdtemp()); out = d / "out"; out.mkdir()
+    win = ("20240501000000", "20240501000000")
+    dgs = {"config.json": ("aliases_sha256", "AA")}
+    cfg = {"aliases_sha256": "AA", "start": win[0], "end": win[1], "out": str(out)}
+    (d / "st").mkdir()
+    def compat(c):
+        (d / "st" / "config.json").write_text(json.dumps(c))
+        return worker._gdelt_local_state_compatible(d / "st", win, dgs, out)
+    check("959ad-6: an exact local config is compatible", compat(cfg) is True)
+    check("959ad-6: a local config with an extra key is incompatible", compat(dict(cfg, extra=1)) is False)
+    link = d / "lnk"; os.symlink(out, link)
+    check("959ad-6: the permitted empty-mark legacy symlink rebind is still accepted", compat(dict(cfg, out=str(link))) is True)
+    # 959-8: an unparseable in-window archive URL with a query is refused, not ignored
+    H = "https://data.gdeltproject.org/gdeltv2/"
+    lst = d / "master.txt"
+    lst.write_text("1 aa %s20240501000000.gkg.csv.zip\n2 bb http://[bad/20240501000100.gkg.csv.zip?x=1\n" % H)
+    try:
+        worker._validate_master_file(lst, "english", stream="english", window=win); err = None
+    except ValueError as e:
+        err = str(e)
+    check("959ad-8: an unparseable in-window archive URL with a query string is refused", err is not None, str(err))
+    lst.write_text("1 aa %s20240501000000.gkg.csv.zip\n2 bb http://[bad/20240501000100.gkg.csv.zip\n" % H)
+    try:
+        worker._validate_master_file(lst, "english", stream="english", window=win); err2 = None
+    except ValueError as e:
+        err2 = str(e)
+    check("959ad-8: the same unparseable URL without a query is refused as before", err2 is not None, str(err2))
+    # 959-10: a binding counts only when its basename is a recorded absent name
+    ad = d / "ab"; ad.mkdir()
+    (ad / "absent.txt").write_text("a.zip\nlegacy.zip\n")
+    (ad / "absent_urls.txt").write_text("a.zip https://h/a.zip\nghost.zip https://h/g.zip\n")
+    check("959ad-10: a binding for a name absent.txt does not list counts nothing (bound a + legacy = 2)",
+          worker._gdelt_absent_count(ad) == 2, str(worker._gdelt_absent_count(ad)))
+    (ad / "absent_urls.txt").write_text("a.zip https://h/a.zip\na.zip https://h/other/a.zip\n")
+    check("959ad-10: two URLs for one recorded name still count as two pairs plus the legacy name",
+          worker._gdelt_absent_count(ad) == 3, str(worker._gdelt_absent_count(ad)))
+    # 959-11: a completed run whose gdelt_fetch.json is unreadable is not published with an empty stand-in
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    o_pub, o_run, o_md = worker.publish, worker.run_gdelt_fetch, worker._mark_done
+    pubs, marked = [], []
+    def run_stub(job, wd):
+        g = Path(wd) / "gdelt"; g.mkdir(parents=True, exist_ok=True)
+        (g / "gdelt_fetch.json").write_text("{not json")
+        return {"gdelt-fetch": "ok"}
+    worker.publish = lambda job, wd, m: (pubs.append(dict(m)), None)[1]
+    worker.run_gdelt_fetch = run_stub
+    worker._mark_done = lambda job, sha, extra=None: marked.append(sha)
+    try:
+        r = worker._execute({"id": "ad-11", "job": fix})
+        check("959ad-11: an unreadable gdelt_fetch.json publishes nothing and keeps the job retryable",
+              not pubs and not marked and r in ("incomplete", None), str((r, pubs, marked)))
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._mark_done = o_pub, o_run, o_md
+
+
 def test_959ac_worker_findings():
     _fixtures_env()
     dg = worker._gdelt_input_digests()
@@ -3914,10 +4024,23 @@ def test_959ac_worker_findings():
     _make_archive_run("2026-11-27", "130300", "x", "ac-11empty", "f1\n", matches="", window=win)
     got, err = restore("ac-11empty")
     check("959ac-11: a present zero-byte matches.jsonl is accepted", got is not None and err is None, str((got, err)))
+    # 959ad-7: the macro channel's config is what makes its zero-byte file valid
+    _cfgw = {"start": win[0], "end": win[1]}
     _make_archive_run("2026-11-27", "130400", "x", "ac-11mac", "f1\n", matches="", window=win,
-                      macro="", extra_state={"macro_done.txt": "f1\n"})
+                      macro="", extra_state={"macro_done.txt": "f1\n"},
+                      config={"config.json": dict(_cfgw), "macro_config.json": dict(_cfgw)})
     got, err = restore("ac-11mac")
     check("959ac-11: macro channel with macro_done and its (empty) file is accepted", got is not None and err is None, str((got, err)))
+    _make_archive_run("2026-11-27", "130410", "x", "ad-7mac", "f1\n", matches="", window=win,
+                      macro="", extra_state={"macro_done.txt": "f1\n"})
+    got, err = restore("ad-7mac")
+    check("959ad-7: macro_done entries with a zero-byte macro file and NO macro_config are refused",
+          got is None and err is not None and "macro_config.json" in err, str((got, err)))
+    _make_archive_run("2026-11-27", "130420", "x", "ad-7co", "f1\n", matches="", window=win,
+                      config={"macro_config.json": dict(_cfgw)}, macro="")
+    got, err = restore("ad-7co")
+    check("959ad-7: done entries with a zero-byte matches.jsonl and NO config.json are refused",
+          got is None and err is not None and " no config.json" in err, str((got, err)))
     _make_archive_run("2026-11-27", "130450", "x", "ac-11blank", "\n", no_matches=True, window=win)
     got, err = restore("ac-11blank")
     check("959ac-11: an empty done.txt with no matches file is accepted (nothing completed)", got is not None and err is None, str((got, err)))
@@ -3968,8 +4091,45 @@ def test_959ac_worker_findings():
         retained = cand.exists()
         check("959ac-13: the unconfirmed publication retains the candidate identity", r1 == "incomplete" and retained and not marked, str((r1, retained)))
         # the push actually landed
-        _make_archive_run("2026-11-27", "130500", "x", jid, "f1\n", matches="", window=("20240501000000", "20240501000000"))
-        ran.clear()
+        _pid = json.loads(cand.read_text()).get("publication_id")
+        check("959ad-9: the retained candidate records a publication id", isinstance(_pid, str) and len(_pid) >= 16, str(_pid))
+        W = ("20240501000000", "20240501000000")
+        # 959ad-9: an OLDER incomplete run with the same done.txt (other id, other status) must not confirm
+        _make_archive_run("2026-11-27", "130450", "x", jid, "f1\n", matches="", window=W,
+                          manifest={"publication_id": "older-attempt", "tools": {"gdelt-fetch": "unfinished"}})
+        ran.clear(); marked.clear()
+        r2o = worker._execute({"id": jid, "job": fix})
+        check("959ad-9: an older run sharing the done.txt digest does not confirm the newer attempt (normal run, not marked done from it)",
+              ran == [1] and not marked, str((r2o, ran, marked)))
+        (worker._gdelt_candidate_path(jid)).write_text(json.dumps(
+            {"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok", "mode": "fixtures", "publication_id": _pid}))
+        # same id but a different recorded status: not confirmed
+        _make_archive_run("2026-11-27", "130510", "x", jid, "f1\n", matches="", window=W,
+                          manifest={"publication_id": _pid, "tools": {"gdelt-fetch": "unfinished"}})
+        check("959ad-9: matching id with a different recorded status is not landed", worker._gdelt_candidate_landed(jid) is None)
+        # same status AND digest but another attempt's id: not confirmed
+        _make_archive_run("2026-11-27", "130515", "x", jid, "f1\n", matches="", window=W,
+                          manifest={"publication_id": "other-attempt", "tools": {"gdelt-fetch": "ok"}})
+        check("959ad-9: another attempt's id with the same status and digest is not landed", worker._gdelt_candidate_landed(jid) is None)
+        # a record id of None against a manifest with no id must not match by equality of absences
+        _rn = json.loads(worker._gdelt_candidate_path(jid).read_text()); _rn["publication_id"] = None
+        worker._gdelt_candidate_path(jid).write_text(json.dumps(_rn))
+        _make_archive_run("2026-11-27", "130516", "x", jid, "f1\n", matches="", window=W,
+                          manifest={"tools": {"gdelt-fetch": "ok"}})
+        check("959ad-9: a record with a null id does not match a manifest with no id", worker._gdelt_candidate_landed(jid) is None)
+        worker._gdelt_candidate_path(jid).write_text(json.dumps(dict(_rn, publication_id=_pid)))
+        # no id in the record (legacy shape): not confirmed
+        _rec = json.loads(worker._gdelt_candidate_path(jid).read_text()); _rec.pop("publication_id")
+        worker._gdelt_candidate_path(jid).write_text(json.dumps(_rec))
+        _make_archive_run("2026-11-27", "130520", "x", jid, "f1\n", matches="", window=W,
+                          manifest={"publication_id": _pid, "tools": {"gdelt-fetch": "ok"}})
+        check("959ad-9: a candidate record without a publication id is not landed", worker._gdelt_candidate_landed(jid) is None)
+        _rec["publication_id"] = _pid
+        worker._gdelt_candidate_path(jid).write_text(json.dumps(_rec))
+        _l = worker._gdelt_candidate_landed(jid)
+        check("959ad-9: matching id + status + digest confirms, returning the PICKED run's status",
+              _l is not None and _l[0] == "ok" and len(_l[1]) == 40, str(_l))
+        ran.clear(); marked.clear()
         r2 = worker._execute({"id": jid, "job": fix})
         check("959ac-13: the next attempt reconciles: no re-acquisition, job marked done with the archive tip",
               r2 is None and not ran and len(marked) == 1 and len(marked[0]) == 40 and not cand.exists(), str((r2, ran, marked)))
@@ -4054,6 +4214,7 @@ def main():
     test_959aa_worker_findings()
     test_959ab_worker_findings()
     test_959ac_worker_findings()
+    test_959ad_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 

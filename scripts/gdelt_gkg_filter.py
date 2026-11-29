@@ -457,6 +457,13 @@ class _ApprovedRedirects(HTTPRedirectHandler):
         if p.scheme != "https" or p.netloc != self.host:
             raise HTTPError(req.full_url, code, "redirect to a disallowed URL refused",
                             headers, fp)
+        if url_name(newurl) != url_name(req.full_url):
+            # 959ad-1: a redirect to a DIFFERENT archive on the approved host
+            # would label its rows as the requested archive. A same-name
+            # relocation is allowed. HTTPError with the 3xx code is a
+            # transient failure to work(): never absent, never done.
+            raise HTTPError(req.full_url, code,
+                            "redirect to a different archive refused", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -478,6 +485,9 @@ def _urlopen_approved(req, host, timeout):
             if p.scheme != "https" or p.netloc != host:
                 r.close()
                 raise HTTPError(req.full_url, 0, "redirected to a disallowed URL", None, None)
+            if url_name(fu) != url_name(req.full_url):   # 959ad-1: same archive name only
+                r.close()
+                raise HTTPError(req.full_url, 0, "redirected to a different archive", None, None)
     return r
 
 
@@ -617,7 +627,16 @@ def makedirs_durable(path):
     # the first attempt may have died before the entry naming it was synced.
     # Always sync the parent that holds its entry (the directory's own
     # contents are synced by the caller's fsync_dir(state/out)).
-    fsync_dir(os.path.dirname(path))
+    try:
+        fsync_dir(os.path.dirname(path))
+    except PermissionError:
+        # 959ad-2: a directory this job found already in place (created == [])
+        # under a search-only parent cannot have that parent opened for fsync;
+        # tolerate it as the ancestor walk does. When this job CREATED an
+        # entry, its parent sync above is the confirmation and a failure
+        # there is still hard; so is this one then.
+        if created:
+            raise
 
 
 # Exit status for a retryable checkpoint I/O failure (EX_TEMPFAIL); every
