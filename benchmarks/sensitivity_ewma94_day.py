@@ -36,6 +36,7 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 
 MODEL, HORIZON = "ewma94", "day"
+MIN_TICKERS = 2
 
 
 def rs(pairs, name="ch"):
@@ -83,7 +84,12 @@ def analyse(pairs, reps, seed):
     res["full"] = {"range_skill": rs(pairs), "v2_range_skill": rs(pairs, "v2"),
                    "coverage": cov(pairs), "ci": ci, "p": p}
     rows = []
-    for t in sorted({q["ticker"] for q in pairs}):
+    # 1025a (my design choice): a leave-one-ticker-out removal needs at least MIN_TICKERS tickers
+    # (one ticker leaves nothing after the removal) and a leave-one-cutoff-out removal needs at
+    # least 2 cutoff dates; with one cutoff its removal leaves no rows, so loo_cutoff gives None and
+    # the statistic is reported unavailable (None) while the other results are kept.
+    tickers = sorted({q["ticker"] for q in pairs})
+    for t in (tickers if len(tickers) >= MIN_TICKERS else []):
         rest = [q for q in pairs if q["ticker"] != t]
         ci_t, p_t = boot(rest, reps, seed)
         rows.append({"ticker": t, "n_removed": len(pairs) - len(rest),
@@ -93,9 +99,10 @@ def analyse(pairs, reps, seed):
     res["leave_one_ticker_out"] = rows
     loo, contrib, d = loo_cutoff(pairs)
     vals = [v for v in loo.values() if v is not None]
-    ordered = sorted(loo.items(), key=lambda kv: kv[1])
+    ordered = sorted(((k, v) for k, v in loo.items() if v is not None),
+                     key=lambda kv: kv[1])
     res["leave_one_cutoff_out"] = {
-        "min": min(vals), "max": max(vals),
+        "min": min(vals) if vals else None, "max": max(vals) if vals else None,
         "removals_with_range_skill_le_0": sum(1 for v in vals if v <= 0),
         "lowest5": [{"date": k, "range_skill": v, "n_rows": d[k][2]}
                     for k, v in ordered[:5]],
@@ -126,18 +133,25 @@ def render(out):
         L.append("  full: RangeSkill %s (v2 %s), coverage %s, CI %s, p %s"
                  % (S._f(f["range_skill"]), S._f(f["v2_range_skill"]),
                     S._f(f["coverage"]),
-                    "[%s, %s]" % (S._f(f["ci"][0]), S._f(f["ci"][1])),
+                    ("[%s, %s]" % (S._f(f["ci"][0]), S._f(f["ci"][1]))
+                     if f["ci"] else "n/a"),
                     S._f(f["p"])))
         rows = r["leave_one_ticker_out"]
-        lo = min(rows, key=lambda x: x["range_skill"])
-        hi = max(rows, key=lambda x: x["range_skill"])
-        L.append("  leave-one-ticker-out (%d removals): RangeSkill min %s "
-                 "(without %s), max %s (without %s); CI lower bound min %s; "
-                 "removals with CI lower bound <= 0: %d" % (
-                     len(rows), S._f(lo["range_skill"]), lo["ticker"],
-                     S._f(hi["range_skill"]), hi["ticker"],
-                     S._f(min(x["ci_lower"] for x in rows)),
-                     sum(1 for x in rows if x["ci_lower"] <= 0)))
+        rk = [x for x in rows if x["range_skill"] is not None]
+        cl = [x["ci_lower"] for x in rows if x["ci_lower"] is not None]
+        if not rk:
+            L.append("  leave-one-ticker-out (%d removals): n/a (needs at least %d tickers "
+                     "with a defined RangeSkill)" % (len(rows), MIN_TICKERS))
+        else:
+            lo = min(rk, key=lambda x: x["range_skill"])
+            hi = max(rk, key=lambda x: x["range_skill"])
+            L.append("  leave-one-ticker-out (%d removals): RangeSkill min %s "
+                     "(without %s), max %s (without %s); CI lower bound min %s; "
+                     "removals with CI lower bound <= 0: %d (CI unavailable: %d)" % (
+                         len(rows), S._f(lo["range_skill"]), lo["ticker"],
+                         S._f(hi["range_skill"]), hi["ticker"],
+                         S._f(min(cl) if cl else None),
+                         sum(1 for v in cl if v <= 0), len(rows) - len(cl)))
         c = r["leave_one_cutoff_out"]
         L.append("  leave-one-cutoff-out: RangeSkill min %s, max %s; "
                  "removals with RangeSkill <= 0: %d" % (
@@ -156,7 +170,12 @@ def main(argv=None):
                                  formatter_class=argparse.
                                  RawDescriptionHelpFormatter)
     ap.add_argument("--history", required=True)
-    ap.add_argument("--reps", type=int, default=1000)
+    def _pos(v):
+        n = int(v)
+        if n <= 0:
+            raise argparse.ArgumentTypeError("--reps must be a positive integer (got %s)" % v)
+        return n
+    ap.add_argument("--reps", type=_pos, default=1000)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     by_t = S.load(a.history, [])

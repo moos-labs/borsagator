@@ -74,7 +74,20 @@ def test_date_table():
     check("negative-contribution date sorted last", t[-1]["contribution"] < 0)
 
 
+def test_up_share_unavailable():
+    rows = [{"n_rows": 1, "xs_mean_abs": 1.0, "egx30_vol20": None, "egx30_move": None, "top_row_share": 1.0},
+            {"n_rows": 1, "xs_mean_abs": 1.0, "egx30_vol20": None, "egx30_move": None, "top_row_share": 1.0}]
+    st = C.summary(rows, None)
+    check("1025a d-1: no observed index move gives an unavailable up-share (None), not 0.0", st["egx30_up_share"] is None and st["with_index"] == 0, str(st))
+    check("1025a d-1: None prints as n/a", C._f(st["egx30_up_share"], 2) == "n/a")
+    rows[0]["egx30_move"] = 1.0
+    rows.append(dict(rows[1], egx30_move=-1.0))
+    st = C.summary(rows, None)
+    check("1025a d-1: with observations the fraction is kept (1 up of 2 observed = 0.5)", abs(st["egx30_up_share"] - 0.5) < 1e-12 and st["with_index"] == 2, str(st))
+
+
 def main():
+    test_up_share_unavailable()
     test_stats()
     test_date_table()
     print("test_characterise_ewma94_contribution_dates: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

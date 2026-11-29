@@ -123,8 +123,11 @@ def summary(rows, base):
     keys = ("n_rows", "xs_mean_abs", "egx30_vol20")
     s = {k: median([r[k] for r in rows]) for k in keys}
     s["egx30_abs_move"] = median([abs(r["egx30_move"]) if r["egx30_move"] is not None else None for r in rows])
+    # 1025a d-1: no observed index move means the share is unavailable (None, printed n/a, null in
+    # JSON), not 0.0
+    _obs = sum(1 for r in rows if r["egx30_move"] is not None)
     s["egx30_up_share"] = (sum(1 for r in rows if r["egx30_move"] is not None and r["egx30_move"] > 0)
-                           / max(1, sum(1 for r in rows if r["egx30_move"] is not None)))
+                           / _obs) if _obs else None
     s["top_row_share"] = median([r["top_row_share"] for r in rows])
     s["with_index"] = sum(1 for r in rows if r["egx30_move"] is not None)
     s["n_dates"] = len(rows)
