@@ -95,7 +95,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.A.find_captures = lambda roots, lo, hi=None: []
     M.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
-    M.build_mom = lambda caps: {}
+    M.build_mom = lambda caps, no_base=None: {}
     M.shifted_centres = lambda *a, **k: ({}, {})
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
     try:
@@ -107,7 +107,9 @@ def main():
             _out, _js = _buf.getvalue(), _json.load(open(_jp))
     finally:
         for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved):
-            setattr(_o, _a, _v)
+            setattr(_o, _a, _v[1])
+    check("1005k k-7 range_location_shift: teardown restores the original callables, not the saved pairs",
+          all(getattr(_o, _a) is _v[1] and callable(_v[1]) for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved)))
     check("1005i i-3/4 (range_location_shift): the repair is printed apart and not counted as an exclusion",
           _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
           and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
@@ -130,7 +132,7 @@ def test_1005b_10_none_rangeskill_difference():
     M.HA.load_centres = lambda: {}
     M.A.find_captures = lambda roots, lo, hi=None: []
     M.AS.build = lambda caps: ([], [], {})
-    M.build_mom = lambda caps: {}
+    M.build_mom = lambda caps, no_base=None: {}
     M.shifted_centres = lambda *a, **k: ({}, {})
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
     err, rc, buf = None, None, io.StringIO()
@@ -146,6 +148,52 @@ def test_1005b_10_none_rangeskill_difference():
          M.HA.hybrid_pairs) = saved
     check("1005b-10: an empty selection (RangeSkill None) does not raise on the difference", err is None, repr(err))
     check("1005b-10: the point-difference line prints n/a", "A minus 186 RangeSkill: n/a" in buf.getvalue(), buf.getvalue()[-300:])
+
+
+def test_1005k_4_no_base_date_never_reads_uncut_bars():
+    import contextlib, io, tempfile
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB"]
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    calls = []
+    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: calls.append((cap, base)) or bars(100, c=12.0)
+    nb = []
+    try:
+        mom = M.build_mom(caps, nb)
+        mom_bare = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    k_a, k_b = (91, "2025-08-15", "AAA"), (91, "2025-08-15", "BBB")
+    check("1005k k-4: the capture without base_date is never read (no read_ohlc call with an empty cutoff)",
+          all(b == "2025-08-15" for _c, b in calls) and not any(c.endswith("AAA") for c, _b in calls), str(calls))
+    check("1005k k-4: its mean is None and it is reported in no_base; the other capture keeps its mean",
+          mom[k_a] is None and mom[k_b] == 1.0 and [k for k, _c in nb] == [k_a], str((mom, nb)))
+    check("1005k k-4: calling without a no_base list is still safe (mean None, no uncut read)",
+          mom_bare[k_a] is None)
+    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
+    kept, gaps2 = M.drop_no_base(rows, ["old gap"], nb)
+    check("1005k k-4: drop_no_base removes only that capture's rows and lists the capture once",
+          [r["ticker"] for r in kept] == ["BBB"] and len(gaps2) == 2 and gaps2[0] == "old gap"
+          and "/r/cell91/2025-08-15/AAA" in gaps2[1] and "no base_date" in gaps2[1], str((kept, gaps2)))
+    # main wiring: the scored rows exclude the capture and the exclusion is counted
+    _saved = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
+    seen = []
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda roots, lo, hi=None: []
+    M.AS.build = lambda c: (rows, [], {})
+    M.build_mom = lambda c, no_base=None: (no_base.append((k_a, "/r/cell91/2025-08-15/AAA")), {})[1]
+    M.shifted_centres = lambda *a, **k: ({}, {})
+    M.HA.hybrid_pairs = lambda r, want, c1, sig: (seen.append([x["ticker"] for x in r]) or [], [])
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.main(["--captures", "x"])
+    finally:
+        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved):
+            setattr(_o, _a, _v[1])
+    out = buf.getvalue()
+    check("1005k k-4: main scores no row of the capture without base_date, in every arm", seen and all(t == ["BBB"] for t in seen), str(seen))
+    check("1005k k-4: main lists that capture as one exclusion", "exclusions=1" in out and "excluded: /r/cell91/2025-08-15/AAA: ensemble has no base_date" in out, out[:600])
 
 
 def test_1005e_5_capture_keyed_mom_and_sig():
@@ -174,5 +222,6 @@ def test_1005e_5_capture_keyed_mom_and_sig():
 
 if __name__ == "__main__":
     test_1005e_5_capture_keyed_mom_and_sig()
+    test_1005k_4_no_base_date_never_reads_uncut_bars()
     test_1005b_10_none_rangeskill_difference()
     sys.exit(main())

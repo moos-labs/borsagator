@@ -106,6 +106,16 @@ def test_features():
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])
+    # 1005k k-1: every one of the 250 denominator windows must lie inside the harvest. One
+    # announcement per HARVESTED session (on or after DATA_START); earlier sessions have no counts.
+    harv = {x: 1 for x in sessions if x >= Q.DATA_START}
+    i0 = next(n for n in range(len(sessions)) if n >= Q.HIST and sessions[n - Q.HIST] >= Q.DATA_START)
+    rows = {n: Q.build_features(harv, sessions, n, dec, cpi)["r21"] for n in range(i0 - 1, i0 + 22)}
+    check("1005k k-1: rows whose earliest window reaches before the harvest have undefined r21 (first 20 rows)",
+          all(rows[n] is None for n in range(i0 - 1, i0 + 20)), str({n: rows[n] for n in range(i0, i0 + 20) if rows[n] is not None}))
+    check("1005k k-1: the first row with all 250 windows measured has r21 exactly 1 (not 25/24)",
+          rows[i0 + 20] is not None and abs(rows[i0 + 20] - 1.0) < 1e-12, str(rows[i0 + 20]))
+    check("1005k k-1: the next row stays defined", rows[i0 + 21] is not None and abs(rows[i0 + 21] - 1.0) < 1e-12, str(rows[i0 + 21]))
     # 1005b-1: a decision published on a non-session day (Friday 2023-06-16) is
     # one session behind the next session (Sunday 2023-06-18), not zero.
     fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]

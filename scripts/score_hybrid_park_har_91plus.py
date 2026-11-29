@@ -65,6 +65,14 @@ def hybrid_pairs(rows, want):
     return pairs, dropped
 
 
+def drop_har_duplicates(gaps):
+    """1005k k-2: build_rows keeps a row without sigma_har and reports it ("log-HAR under N
+    obs"); hybrid_pairs then lists the same row again. The hybrid's per-row line is the one
+    kept, so the build's HAR lines are removed before the lists are combined. Every other
+    build message (failures, repairs) is kept."""
+    return [g for g in gaps if "log-HAR under" not in g]
+
+
 def mean_ratio(pairs, h):
     hp = [p for p in pairs if p["horizon"] == h]
     if not hp:
@@ -97,7 +105,7 @@ def main(argv=None):
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    repairs, ex = S.gap_report(drop_har_duplicates(gaps), dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"

@@ -94,6 +94,9 @@ def main(argv=None):
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; stored centres=%d; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(centres), len(ex)))
+    stale = HQ.centres_stale_note()   # 1005k k-3: same stale-provenance carry as the Parkinson hybrid
+    if stale:
+        print("STALE INPUT: " + stale)
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
@@ -127,7 +130,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

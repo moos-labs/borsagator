@@ -41,7 +41,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: ([], [], {})
-    M.SH.build_mom = lambda caps: {}
+    M.SH.build_mom = lambda caps, no_base=None: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
     try:
@@ -67,7 +67,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
-    M.SH.build_mom = lambda caps: {}
+    M.SH.build_mom = lambda caps, no_base=None: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
     try:
@@ -89,6 +89,27 @@ def main():
     finally:
         (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
          M.SH.shifted_centres, M.HA.hybrid_pairs) = saved
+    # 1005k k-4: the capture without a base_date leaves the scored rows and is listed once.
+    saved = (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
+             M.SH.shifted_centres, M.HA.hybrid_pairs)
+    _rows = [{"cell": 91, "ticker": t, "as_of": "2025-08-15", "horizon": "day"} for t in ("AAA", "BBB")]
+    _seen = []
+    M.HA.load_centres = lambda: {}
+    M.SH.A.find_captures = lambda roots, lo, hi=None: []
+    M.SH.AS.build = lambda caps: (_rows, [], {})
+    M.SH.build_mom = lambda caps, no_base=None: (no_base.append(((91, "2025-08-15", "AAA"), "/r/cell91/2025-08-15/AAA")), {})[1]
+    M.SH.shifted_centres = lambda *a, **k: ({}, None)
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: (_seen.append([r["ticker"] for r in rows]) or [], [])
+    try:
+        _b = io.StringIO()
+        with contextlib.redirect_stdout(_b):
+            M.main(["--captures", "x"])
+    finally:
+        (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
+         M.SH.shifted_centres, M.HA.hybrid_pairs) = saved
+    check("1005k k-4 (shift_plus_asymmetric): no row of the capture without base_date is scored", _seen == [["BBB"]], str(_seen))
+    check("1005k k-4 (shift_plus_asymmetric): the capture is listed as one exclusion",
+          "exclusions=1" in _b.getvalue() and "excluded: /r/cell91/2025-08-15/AAA: ensemble has no base_date" in _b.getvalue(), _b.getvalue()[:500])
     print("test_score_shift_plus_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

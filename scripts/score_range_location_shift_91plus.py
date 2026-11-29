@@ -66,13 +66,33 @@ def shifted_centres(rows, centres, sig, mom, lam):
     return out, info
 
 
-def build_mom(caps):
+def build_mom(caps, no_base=None):
+    """{capture key: location mean}. 1005k k-4: a capture whose ensemble has no base_date is NEVER
+    read without a cutoff (R.read_ohlc applies its <= base_date filter only for a non-empty date,
+    so an empty one would average bars after the as-of date). Its mean is None and its key is
+    appended to `no_base`; the callers exclude those captures and list each one (design choice,
+    mine: exclusion with a recorded line, not a per-capture failure)."""
     mom = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
-        mom[AS.cap_key(cap)] = location_mean(ohlc)
+        base = str((ens or {}).get("base_date") or "")[:10]
+        key = AS.cap_key(cap)
+        if not base:
+            if no_base is not None:
+                no_base.append((key, cap))
+            mom[key] = None
+            continue
+        mom[key] = location_mean(R.read_ohlc(cap, base))
     return mom
+
+
+def drop_no_base(rows, gaps, no_base):
+    """1005k k-4: the rows of captures without a base_date leave every arm, and each capture is
+    listed once in the gap lines (counted as an exclusion by S.gap_report)."""
+    gone = {k for k, _c in no_base}
+    kept = [r for r in rows if AS.row_key(r) not in gone]
+    return kept, list(gaps) + ["%s: ensemble has no base_date, capture excluded (an uncut location "
+                               "mean would use bars after the as-of date)" % c for _k, c in no_base]
 
 
 def same_rows(p, q):
@@ -102,7 +122,9 @@ def main(argv=None):
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
-    mom = build_mom(caps)
+    _nb = []
+    mom = build_mom(caps, _nb)
+    rows, gaps = drop_no_base(rows, gaps, _nb)
     base, dropped = HA.hybrid_pairs(rows, want, centres, sig)          # 186
     c0, _ = shifted_centres(rows, centres, sig, mom, 0.0)
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0

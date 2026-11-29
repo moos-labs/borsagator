@@ -88,13 +88,28 @@ def main():
             _out, _js = _buf.getvalue(), _json.load(open(_jp))
     finally:
         for (_o, _a), _v in zip([(M.A,"find_captures"),(M.AS,"build"),(M,"load_centres"),(M,"hybrid_pairs")], _saved):
-            setattr(_o, _a, _v)
+            setattr(_o, _a, _v[1])
+    check("1005k k-6 qrf_asymmetric: teardown restores the original callables, not the saved pairs",
+          all(getattr(_o, _a) is _v[1] and callable(_v[1]) for (_o, _a), _v in zip([(M.A,"find_captures"),(M.AS,"build"),(M,"load_centres"),(M,"hybrid_pairs")], _saved)))
     check("1005i i-3/4 (qrf_asymmetric): the repair is printed apart and not counted as an exclusion",
           _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
           and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
     check("1005i i-3/4 (qrf_asymmetric): the JSON carries repairs apart from excluded",
           _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
           and "excluded: y: no price file" in _js["excluded"])
+    # 1005k k-3: the stale status of the stored centres is carried into the output and the JSON.
+    check("1005k k-3 (qrf_asymmetric): the printed counts are followed by a STALE INPUT line naming the centres",
+          "STALE INPUT: the q50 centres" in _out and _out.index("COUNTS") < _out.index("STALE INPUT") < _out.index("EXCLUSIONS"), _out[:400])
+    check("1005k k-3 (qrf_asymmetric): the JSON carries stale_centres", isinstance(_js.get("stale_centres"), str) and "STALE" in _js["stale_centres"])
+    with tempfile.TemporaryDirectory() as _d2:
+        _rm = os.path.join(_d2, "README.md")
+        open(_rm, "w").write("# x\n\n## STALE after something\n\ntext\n")
+        _marked = M.HQ.centres_stale_note(_rm)
+        open(_rm, "w").write("# x\n\nregenerated, current\n")
+        _clean = M.HQ.centres_stale_note(_rm)
+        _gone = M.HQ.centres_stale_note(os.path.join(_d2, "missing.md"))
+    check("1005k k-3 (qrf_asymmetric): a STALE heading gives the note, a README without it gives none, an unreadable one counts as stale",
+          isinstance(_marked, str) and _clean is None and isinstance(_gone, str) and "unreadable" in _gone, str((_marked, _clean, _gone)))
     print("test_score_hybrid_qrf_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

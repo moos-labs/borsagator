@@ -51,7 +51,9 @@ def main(argv=None):
     caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
-    mom = SH.build_mom(caps)
+    _nb = []
+    mom = SH.build_mom(caps, _nb)
+    rows, gaps = SH.drop_no_base(rows, gaps, _nb)
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
     repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion

@@ -237,7 +237,11 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
         return pre[i + 1] - pre[max(0, i + 1 - k)] if i + 1 >= k else None
     d5, d21 = win(5), win(21)
     r21 = None
-    if i >= HIST and sessions[i - HIST] >= DATA_START:
+    # 1005k k-1: r21 needs measured history for EVERY denominator window, not only the first
+    # session: the earliest window (j = i - HIST) looks back 20 more sessions, and a session
+    # before DATA_START was never harvested (it must not count as zero). Otherwise r21 is
+    # None and the row is unusable (listed as dropped by the callers).
+    if i >= HIST + 20 and sessions[i - HIST - 20] >= DATA_START:
         m = mean_21_session_count(pre, i)
         if m > 0 and d21 is not None:
             r21 = d21 / m

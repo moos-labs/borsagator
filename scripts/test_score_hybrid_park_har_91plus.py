@@ -49,6 +49,15 @@ def main():
     check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])
     p, d = H.hybrid_pairs([row(t="ZZZ")], want)
     check("row outside set listed", p == [] and "outside" in d[0])
+    # 1005k k-2: three matured rows without sigma_har are three exclusions, not six.
+    _rows3 = [row(har=None, a="2025-08-1%d" % n) for n in (5, 6, 7)]
+    _want3 = {("AAA", "2025-08-1%d" % n, "day") for n in (5, 6, 7)}
+    _p3, _d3 = H.hybrid_pairs(_rows3, _want3)
+    _gaps3 = ["cap day: log-HAR under 120 obs, row excluded"] * 3 + ["cap2: no price file", "cap3: realised window rebuilt (n)"]
+    _rep3, _ex3 = H.S.gap_report(H.drop_har_duplicates(_gaps3), _d3)
+    check("1005k k-2: three rejected rows are counted once each (3 HAR lines), the unrelated failure stays",
+          len([e for e in _ex3 if "log-HAR" in e]) == 3 and "excluded: cap2: no price file" in _ex3 and len(_ex3) == 4, str(_ex3))
+    check("1005k k-2: the repair message is kept as a repair", _rep3 == ["cap3: realised window rebuilt (n)"], str(_rep3))
     # refusals
     check("refuses other reps", H.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", H.main(["--captures", "x", "--seed", "1"]) == 2)
@@ -57,8 +66,8 @@ def main():
     import contextlib, io, json as _json, tempfile
     _saved = [(obj, getattr(obj, attr)) for obj, attr in [(H.A,"find_captures"),(H.L,"build_rows"),(H,"hybrid_pairs")]]
     H.A.find_captures = lambda *a, **k: []
-    H.L.build_rows = lambda caps, c2: ([], ["x: realised window rebuilt (n)", "y: no price file"])
-    H.hybrid_pairs = lambda rows, want: ([], ["excluded row z: missing or zero v2_sigma"])
+    H.L.build_rows = lambda caps, c2: ([], ["x: realised window rebuilt (n)", "y: no price file", "cap day: log-HAR under 120 obs, row excluded"])
+    H.hybrid_pairs = lambda rows, want: ([], ["excluded row z: missing or zero v2_sigma", "excluded row w: log-HAR under 120 obs"])
     try:
         with tempfile.TemporaryDirectory() as _d:
             _jp = os.path.join(_d, "o.json")
@@ -68,9 +77,11 @@ def main():
             _out, _js = _buf.getvalue(), _json.load(open(_jp))
     finally:
         for (_o, _a), _v in zip([(H.A,"find_captures"),(H.L,"build_rows"),(H,"hybrid_pairs")], _saved):
-            setattr(_o, _a, _v)
+            setattr(_o, _a, _v[1])
+    check("1005k k-5 park_har: teardown restores the original callables, not the saved pairs",
+          all(getattr(_o, _a) is _v[1] and callable(_v[1]) for (_o, _a), _v in zip([(H.A,"find_captures"),(H.L,"build_rows"),(H,"hybrid_pairs")], _saved)))
     check("1005i i-3/4 (park_har): the repair is printed apart and not counted as an exclusion",
-          _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
+          _rc == 0 and "exclusions=3" in _out and "repaired: x: realised window rebuilt (n)" in _out
           and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
     check("1005i i-3/4 (park_har): the JSON carries repairs apart from excluded",
           _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
