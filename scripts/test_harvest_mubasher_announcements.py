@@ -632,7 +632,58 @@ def test_1005p_findings():
     check("1005p p-2: archive missing -> the ticker is refetched and the archive is back", refetched > 0 and exists_again, str((refetched, exists_again)))
 
 
+def test_1005t_t2_count_table_unreadable_archive():
+    import contextlib, io
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    for sym in ("POUL", "GOOD"):
+        open(os.path.join(d, "_state", sym + ".json"), "w").write(json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7, "pages_read": 1}))
+        open(os.path.join(d, sym + ".jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
+    real = H.load_existing
+    def flaky(path):
+        if os.path.basename(path) == "POUL.jsonl":
+            raise PermissionError(13, "Permission denied", path)
+        return real(path)
+    H.load_existing = flaky
+    try:
+        r = H.count_row(d, "POUL")
+        g = H.count_row(d, "GOOD")
+        tbl = os.path.join(d, "table.tsv")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            H.write_table(d, ["POUL", "GOOD"], tbl)
+        text = open(tbl).read() if os.path.exists(tbl) else ""
+    finally:
+        H.load_existing = real
+    check("1005t t-2: an unreadable archive gives a reason-only row with blank counts, no raise",
+          "archive unreadable" in r["stop_reason"] and r.get("rows_since_2022") is None and r.get("n_2023") is None, str(r))
+    check("1005t t-2: a readable archive keeps its counts", g.get("rows_since_2022") == 1 and g.get("n_2023") == 1, str(g))
+    check("1005t t-2: the table is written with both tickers (the failed one carries its reason)",
+          "POUL" in text and "GOOD" in text and "archive unreadable" in text, text)
+    # end to end: --force reaches store() (read failure, caught as s-1) and the requested --table is still written
+    d2 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d2, "_state"))
+    open(os.path.join(d2, "_state", "POUL.json"), "w").write(json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7}))
+    open(os.path.join(d2, "POUL.jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
+    tbl2 = os.path.join(d2, "t.tsv")
+    o_get = H.http_get
+    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]])
+    H.load_existing = flaky
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "POUL", "--out", d2, "--pause", "0", "--since", "2022-01-01", "--force", "--table", tbl2])
+    except OSError as e:
+        rc, buf = "raised %r" % e, io.StringIO()
+    finally:
+        H.http_get = o_get
+        H.load_existing = real
+    check("1005t t-2: --force with an unreadable archive and --table: no raise, rc 3, table written with the reason",
+          rc == 3 and os.path.exists(tbl2) and "archive unreadable" in open(tbl2).read(), "rc=%r %s" % (rc, buf.getvalue()[-200:]))
+
+
 def main():
+    test_1005t_t2_count_table_unreadable_archive()
     test_1005p_findings()
     test_1005g_types_and_search_structure()
     test_1005e()

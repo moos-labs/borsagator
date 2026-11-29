@@ -360,7 +360,34 @@ def test_1005r_review_r1_missing_adjclose_keeps_positions():
         check("r-1: the feature sequence is not compressed (bar count equals the date count)", counts_ok)
 
 
+def test_1005t_t1_cpi_at_cutoff_date():
+    dates = bar_dates()
+    k = next(i for i in range(400, 420) if dt.date.fromisoformat(dates[i]).weekday() == 3)
+    thu = dates[k]
+    fri = (dt.date.fromisoformat(thu) + dt.timedelta(days=1)).isoformat()
+    check("t-1 fixture: the cutoff is a Friday and not a bar", dt.date.fromisoformat(fri).weekday() == 4 and fri not in dates)
+    prev = {"value": 5.0, "observed": "2022-01-01", "published": "2022-02-10"}
+    cpi = [prev, {"value": 7.5, "observed": "2022-02-01", "published": fri}]
+    cb = {dates[i]: (i % 3) for i in range(0, 700, 4)}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["T.CA"], dates)
+        v_fri, why = S.scored_vector(d, "T.CA", fri, {"T.CA": cb}, DEC, cpi)
+        v_thu, _w = S.scored_vector(d, "T.CA", thu, {"T.CA": cb}, DEC, cpi)
+        check("t-1: the vector is usable", v_fri is not None and v_thu is not None, str(why))
+        check("t-1: a Friday cutoff sees the CPI published that Friday", v_fri[5] == 7.5, str(v_fri))
+        check("t-1: the session-day cutoff (Thursday) still sees the earlier CPI", v_thu[5] == 5.0, str(v_thu))
+        check("t-1: price and disclosure features are the same for Friday and the preceding Thursday",
+              v_fri[:5] == v_thu[:5], str((v_fri, v_thu)))
+        v_sess, _w = S.scored_vector(d, "T.CA", dates[k - 1], {"T.CA": cb}, DEC, cpi)
+        ref = Q.build_features(cb, dates, k - 1, DEC, cpi)
+        check("t-1: a session-day cutoff is unchanged (cpi equals build_features at that bar)",
+              v_sess[5] == (Q.MISSING if ref["cpi"] is None else float(ref["cpi"])), str(v_sess))
+        v_pre, _w = S.scored_vector(d, "T.CA", thu, {"T.CA": cb}, DEC, [{"value": 9.0, "observed": "2022-01-01", "published": fri}])
+        check("t-1: a CPI published after the cutoff is not used (MISSING)", v_pre[5] == Q.MISSING, str(v_pre))
+
+
 def main():
+    test_1005t_t1_cpi_at_cutoff_date()
     test_1005r_review_r1_missing_adjclose_keeps_positions()
     test_1005q_unmeasurable_close_and_rejected_rows()
     test_dense_equals_build_features()

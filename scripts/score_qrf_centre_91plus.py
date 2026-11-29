@@ -212,7 +212,10 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     i = bisect.bisect_right(dates, as_of) - 1
     if i < 0:
         return None, "no bar on or before as_of"
-    f = dense_features(counts_by_bar(counts[t], dates), dates, decisions, cpi)[i]
+    f = dict(dense_features(counts_by_bar(counts[t], dates), dates, decisions, cpi)[i])
+    # 1005t t-1: price-session and disclosure features stay at the last bar, but the CPI is the
+    # latest one published on or before the cutoff itself (a Friday cutoff sees a Friday release).
+    f["cpi"], f["cpi_chg"] = Q.cpi_at(cpi, as_of)
     v = Q.to_vector(f)
     if v is None:
         return None, "feature undefined: " + ",".join(

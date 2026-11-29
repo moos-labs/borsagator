@@ -297,8 +297,25 @@ def test_1005r_review_r3_cpi_observation_month_validated_at_load():
           and len(js["cpi_skipped"]) == 3, out[-500:])
 
 
+def test_1005t_t1_coverage_cpi_at_cutoff():
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-12-29", "horizon": "day"}]}, fh)
+        dec = [{"published_date": "2022-03-21", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+        counts = {"ETEL.CA": {"2023-06-01": 1, "2023-12-28": 1}}
+        cpi_fri = [{"value": 7.5, "observed": "2023-11-30", "published": "2023-12-29"}]
+        r = Q.coverage(d, counts, dec, cpi_fri)[0]
+        check("t-1: Friday as_of: cpi is defined from the CPI published on that Friday", r["session_used"] == "2023-12-28" and r["feature_defined"]["cpi"] is True, r)
+        cpi_thu = [{"value": 7.5, "observed": "2023-11-30", "published": "2023-12-28"}]
+        r2 = Q.coverage(d, counts, dec, cpi_thu)[0]
+        check("t-1: a CPI published on the preceding session is still used", r2["feature_defined"]["cpi"] is True, r2)
+        cpi_late = [{"value": 7.5, "observed": "2023-12-31", "published": "2024-01-02"}]
+        r3 = Q.coverage(d, counts, dec, cpi_late)[0]
+        check("t-1: a CPI published after the cutoff is not used", r3["feature_defined"]["cpi"] is False, r3)
+
+
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month, test_1005l_decision_proximity,
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005t_t1_coverage_cpi_at_cutoff, test_1005a_cpi_calendar_month, test_1005l_decision_proximity,
                test_1005r_review_r3_cpi_observation_month_validated_at_load):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

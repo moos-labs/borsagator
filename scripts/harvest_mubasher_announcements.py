@@ -358,7 +358,13 @@ def count_row(out_dir, sym):
         # 1005p p-2: a state without its archive is missing data, never a zero count
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym), "cid": st.get("cid"),
                 "stop_reason": "archive missing (state present; not counted)"}
-    rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
+    try:
+        rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
+    except OSError as e:
+        # 1005t t-2: an archive that exists but cannot be read is that ticker's failure, listed with
+        # its reason and blank counts, never a crash of the requested table.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym), "cid": st.get("cid"),
+                "stop_reason": "archive unreadable (%s: not counted)" % type(e).__name__}
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
