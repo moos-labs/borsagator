@@ -71,6 +71,20 @@ def test_objective_and_tie_rule():
     check("a repeated grid value cannot displace the incumbent (strict improvement needed)", f["s"] == 1.0 or f["s"] < 1.0 + 1e-12, str(f))
 
 
+def test_gate_boundary_and_flat_ties():
+    r99 = rows(33)[:99]
+    r100 = rows(34)[:100]
+    check("99 rows: counts only", P.fit_pooled(r99)["s"] is None)
+    check("exactly 100 rows: fitted", P.fit_pooled(r100)["s"] is not None)
+    # a flat objective: 80 rows with real 0 (cost 2h) and 20 rows with real 10 (cost 10*10-8h): 2*80 = 8*20
+    flat = [dict(rows(1)[0], ticker="A%d" % i, real=0.0, horizon="day") for i in range(80)] + \
+           [dict(rows(1)[0], ticker="B%d" % i, real=10.0, horizon="day") for i in range(20)]
+    o = [P.pooled_objective(flat, s_) for s_ in (0.5, 1.0, 2.0)]
+    check("the flat fixture really is flat", max(o) - min(o) < 1e-9, str(o))
+    f = P.fit_pooled(flat, grid=[0.5, 1.0, 2.0])
+    check("tie: the SMALLER s wins", f["s"] == 0.5, str(f["s"]))
+
+
 def test_per_horizon_scores_and_degradation():
     rs = rows(40)
     f = P.fit_pooled(rs)
@@ -97,7 +111,7 @@ def test_exclusions_listed():
 
 
 def main():
-    for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule,
+    for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule, test_gate_boundary_and_flat_ties,
               test_per_horizon_scores_and_degradation, test_exclusions_listed):
         t()
     print("test_pooled_scale_196: %d passed, %d failed" % (PASSED, FAILED))
