@@ -121,8 +121,25 @@ def test_986a_g1_split_gaps():
     check("986a G1: a rebuild note is told apart by record type, not wording",
           rebuilt == [note] and removed == [plain_same_words, fail, nohist], str((rebuilt, removed)))
     check("986a G1: the note keeps its text for printing", str(rebuilt[0]) == str(note) and isinstance(rebuilt[0], str))
-    check("986a G1: build_rows marks its rebuild notes with the type (source check)",
-          "RebuildNote(" in open(C.R.__file__, encoding="utf-8").read())
+    # 986f D: trigger a rebuild through build_rows itself and test the type of what it returns
+    R = C.R
+    saved = (R.price_reference, R.A._stage, R._extend_realised, R.bs.score_capture, R.bs.load_json, R.read_ohlc, R.sigmas)
+    R.price_reference = lambda dirs: {}
+    R.A._stage = lambda cap, v, tmp: tmp
+    R._extend_realised = lambda staged, prices: True
+    R.bs.score_capture = lambda staged: ([], [])
+    R.bs.load_json = lambda p: {}
+    R.read_ohlc = lambda cap, base: None
+    R.sigmas = lambda ohlc: {"s60": None}
+    try:
+        rows_b, gaps_b = R.build_rows(["/cap/c1"])
+    finally:
+        (R.price_reference, R.A._stage, R._extend_realised, R.bs.score_capture, R.bs.load_json, R.read_ohlc, R.sigmas) = saved
+    notes_b = [g for g in gaps_b if "realised window rebuilt to 21 sessions from price.csv" in g]
+    check("986f D: build_rows returns its rebuild note as a RebuildNote, with the wording",
+          len(notes_b) == 1 and isinstance(notes_b[0], R.RebuildNote) and str(notes_b[0]) == "/cap/c1: realised window rebuilt to 21 sessions from price.csv", str(gaps_b))
+    check("986f D: the other gap in that run (no usable history) stays a plain string",
+          any(not isinstance(g, R.RebuildNote) and "no usable pre-cutoff" in g for g in gaps_b), str(gaps_b))
     r2, x2 = C.split_gaps([])
     check("986a G1: empty input", r2 == [] and x2 == [])
 

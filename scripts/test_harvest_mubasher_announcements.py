@@ -342,6 +342,85 @@ def test_986a_fixes():
         H.http_get = o_get
 
 
+def test_986f_b_c():
+    import contextlib
+    import http.client
+    import io
+    import urllib.error
+    # B: a truncated body (IncompleteRead) is retried, then leaves through OSError
+    class Resp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            raise http.client.IncompleteRead(b"{", 10)
+    o_open, o_opener = H.urllib.request.urlopen, None
+    tries = []
+    def urlopen(req, timeout=30):
+        tries.append(1)
+        return Resp()
+    H.urllib.request.urlopen = urlopen
+    try:
+        sl = []
+        err = None
+        try:
+            H.http_get("https://x/y", sleep=sl.append)
+        except OSError as e:
+            err = e
+        except Exception as e:
+            err = e
+        check("986f B: IncompleteRead is retried 3 times and ends as OSError (not an escaping HTTPException)",
+              isinstance(err, OSError) and len(tries) == 3 and sl == [2, 4, 8], str((type(err), len(tries), sl)))
+        # main records the failed ticker and continues (exit 3), no crash
+        o_get = H.http_get
+        H.http_get = lambda u: o_get(u, sleep=lambda s: None)
+        d = tempfile.mkdtemp()
+        buf = io.StringIO()
+        rc = None
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        except Exception as e:
+            rc = "crash %r" % (e,)
+        finally:
+            H.http_get = o_get
+        check("986f B: a truncated read fails its ticker through main (exit 4, listed), not a crash",
+              rc == 4 and "FAILED tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue()[-200:])))
+    finally:
+        H.urllib.request.urlopen = o_open
+    # C: one pause between EVERY pair of consecutive requests, across lookups, pages and tickers
+    events = []
+    items = [{"id": 62, "symbol": "POUL", "market": "CASE"}, {"id": 63, "symbol": "ZZZ", "market": "CASE"}]
+    g = fake([[item(1, "01-Mar-2023 09:00")], [item(2, "02-Feb-2023 09:00")]], search_items=items)
+    def rec(url, **kw):
+        events.append(("get", url.rsplit("/", 1)[-1][:30]))
+        return g(url)
+    o_get, o_sleep = H.http_get, H.time.sleep
+    H.http_get = rec
+    H.time.sleep = lambda x: events.append(("sleep", x))
+    try:
+        d = tempfile.mkdtemp()
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL,ZZZ", "--out", d, "--pause", "0.25"])
+    finally:
+        H.http_get, H.time.sleep = o_get, o_sleep
+    kinds = [e[0] for e in events]
+    gets = kinds.count("get")
+    check("986f C: the run made lookup+2 pages for each of two tickers", rc == 0 and gets == 6, str((rc, events)))
+    check("986f C: every request except the first is preceded by exactly one pause (lookup to page, page to page, ticker to ticker)",
+          kinds[0] == "get" and all(kinds[i] != kinds[i + 1] for i in range(len(kinds) - 1)) and kinds.count("sleep") == gets - 1
+          and kinds[-1] == "get", str(events))
+    check("986f C: the pause is the --pause value", all(e[1] == 0.25 for e in events if e[0] == "sleep"), str(events))
+    # harvest_ticker alone: no page-level delay on top of the throttle
+    ev2 = []
+    H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1),
+                     lambda u, **k: (ev2.append("get"), fake([[item(1, "01-Mar-2023 09:00")], [item(2, "02-Feb-2023 09:00")]])(u))[1],
+                     sleep=lambda x: ev2.append("sleep"), pause=0.5)
+    check("986f C: one delay per request gap, none duplicated at page level (3 requests, 2 pauses)",
+          ev2 == ["get", "sleep", "get", "sleep", "get"], str(ev2))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -351,6 +430,7 @@ def main():
     test_981_fixes()
     test_986a_fixes()
     test_986b_f2_out_created_first()
+    test_986f_b_c()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

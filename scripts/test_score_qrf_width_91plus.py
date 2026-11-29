@@ -220,7 +220,19 @@ def test_986b_f5_split_gaps():
           "rebuilt, removed = split_gaps(gaps)" in open(W.__file__, encoding="utf-8").read())
 
 
+def test_986f_a_readme_names_producing_revision():
+    here = os.path.dirname(os.path.abspath(__file__))
+    txt = open(os.path.join(here, "..", "docs", "qrf_width_91plus", "README.md"), encoding="utf-8").read()
+    src = txt.split("Two arms")[0]   # the Source paragraph
+    check("986f A: the Source line names the producing commit in full", "3c8b0d756e9559aec5afba62ff015a3f5129aeb8" in src, src[:200])
+    check("986f A: the Source line says the artifacts predate the r21 correction and names that commit",
+          "predate the r21 correction" in src and "06555b0e18765138904fa54edf662d9d82bc1493" in src, src[:300])
+    check("986f A: it says a re-run at the current head does not reproduce the committed numbers",
+          "does NOT reproduce the committed numbers" in src)
+
+
 if __name__ == "__main__":
+    test_986f_a_readme_names_producing_revision()
     test_quantiles()
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()

@@ -37,6 +37,7 @@ read as Cairo local, UNVERIFIED).
 import argparse
 import datetime as dt
 import html.parser
+import http.client
 import json
 import os
 import sys
@@ -104,6 +105,27 @@ def to_row(item):
             "text": text, "attachments": links}
 
 
+class Throttle:
+    """986f C: ONE delay between consecutive requests, shared by lookups, page
+    requests and ticker transitions (including after a terminal page). wait()
+    sleeps `pause` before every request except the first this object sees;
+    pause <= 0 disables the delay."""
+
+    def __init__(self, pause=0.5, sleep=None):
+        self.pause, self.sleep, self.requests = pause, sleep, 0
+
+    def wait(self):
+        if self.requests and self.pause and self.pause > 0:
+            (self.sleep or time.sleep)(self.pause)
+        self.requests += 1
+
+    def wrap(self, get):
+        def throttled(url):
+            self.wait()
+            return get(url)
+        return throttled
+
+
 def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     if not url.startswith("https://"):
         raise Fatal("https required: %s" % url)
@@ -117,7 +139,11 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError,
+                http.client.IncompleteRead) as e:
+            # 986f B: a truncated body (IncompleteRead is not an OSError) is
+            # retried like a network error; after the last attempt it leaves
+            # through the OSError below, so main records the failed ticker.
             last = e
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))
@@ -133,10 +159,15 @@ def lookup_cid(sym, base, get):
     return hits[0]["id"] if hits else None
 
 
-def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
-                   size=100, max_pages=400):
+def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
+                   size=100, max_pages=400, throttle=None):
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
-    or the first page holding an item older than `since`."""
+    or the first page holding an item older than `since`. 986f C: every request
+    (the lookup and each page) goes through one Throttle; the caller passes a
+    shared one so the delay also spans ticker transitions."""
+    if throttle is None:
+        throttle = Throttle(pause, sleep)
+    get = throttle.wrap(get)
     cid = lookup_cid(sym, base, get)
     meta = {"symbol": sym, "cid": cid, "pages_read": 0, "total_elements": None,
             "order_ok": True, "stopped": None, "undated": 0}
@@ -185,7 +216,6 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if d.get("isLast"):
             meta["stopped"] = "isLast"
             break
-        sleep(pause)
     else:
         meta["stopped"] = "max_pages"
     return rows, meta
@@ -332,6 +362,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)   # 986b F2: --out exists before any ticker, so --table works with nothing stored
     t0 = time.time()
     incomplete, failed = [], []
+    throttle = Throttle(a.pause)   # 986f C: one throttle for the whole run
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
@@ -346,7 +377,8 @@ def main(argv=None):
                 pass
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u), pause=a.pause)
+                                        lambda u: http_get(u), pause=a.pause,
+                                        throttle=throttle)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
             return 2
