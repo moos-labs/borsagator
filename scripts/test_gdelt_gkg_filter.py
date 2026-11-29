@@ -2104,11 +2104,20 @@ def test_959aa_filter_n1_n2_n3():
         check("959aa N3: with no completed files a legacy symlink binding resolves as before",
               ok_empty == {"out": real_out, "start": "20240515000000"}, str(ok_empty))
         open(marks, "w").write("20240515090000.gkg.csv.zip\n")
+        import io as _io, contextlib as _cl
+        _ob = _io.StringIO()
         try:
-            G._rebind_out(legacy, marks, "state config")
+            with _cl.redirect_stdout(_ob):
+                G._rebind_out(legacy, marks, "state config")
             msg = None
         except SystemExit as e:
             msg = str(e.code)
+        check("959av f164: the symlink-binding migration refusal prints the distinct migration marker on its own line",
+              "gkg-filter-migration-refusal" in _ob.getvalue().split("\n"), repr(_ob.getvalue()))
+        _ob2 = _io.StringIO()
+        with _cl.redirect_stdout(_ob2):
+            G._rebind_out({"out": real_out, "start": "x"}, marks, "state config")
+        check("959av f164: a canonical binding (no refusal) prints no marker", _ob2.getvalue() == "", repr(_ob2.getvalue()))
         check("959aa N3: completed files plus a legacy symlink binding require explicit migration",
               msg is not None and "explicit migration required" in msg and real_out in msg, str(msg))
         check("959aa N3: a canonical saved out resumes unchanged even with completed files",

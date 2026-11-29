@@ -796,6 +796,9 @@ def _rebind_out(old, marks_path=None, label="state config"):
         o = old["out"]
         real = os.path.realpath(o)
         if real != os.path.normpath(o) and marks_path and _has_marks(marks_path):
+            # 959av follow-up (f164): the same distinct marker as the legacy-stream refusal, so the worker
+            # keeps the job open (checkpoint-migration-required) until the operator migrates.
+            print("gkg-filter-migration-refusal", flush=True)
             sys.exit(f"{label} binds out through a symlink ({o} resolves to {real}) "
                      f"and the checkpoint has completed files whose rows cannot be "
                      f"verified in the rebound out dir; explicit migration required: "
