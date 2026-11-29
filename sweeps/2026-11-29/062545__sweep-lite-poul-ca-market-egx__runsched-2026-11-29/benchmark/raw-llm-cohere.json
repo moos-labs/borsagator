@@ -1,0 +1,79 @@
+{
+ "as_of": "2026-11-29",
+ "base_date": "2026-11-26",
+ "base_price": 6.83,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": "entitlement+1",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -27.82,
+   "title": "القاهرة للدواجن (POUL.CA) تعلن عن توزيع نقدي",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "raw-llm-cohere-v1: frozen prompt v1, model command-r-08-2024, temperature 0, bounded retry (3 attempts, backoff) on transient failures; inputs ticker/as_of/base/sigma/corporate actions/last 10 closes only — no family scores, no news, no Kronos path",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-11-29T06:26:22.255098+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.65,
+   "direction": "down",
+   "expected_move_pct": -1.47,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 0.27,
+   "range_low_pct": -3.21,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.78,
+   "direction": "down",
+   "expected_move_pct": -4.45,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": -1.27,
+   "range_low_pct": -7.63,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.72,
+   "direction": "down",
+   "expected_move_pct": -2.96,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": -0.44,
+   "range_low_pct": -5.48,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/egx-data/egxpy_poul.csv": "443d0689b9d6fcb70866006234a4d62fa451a9d537d8ef0282c4b89848e9e409",
+  "digest.json": "4682606255b463e5597a8cf168379e5e1745ba2d24bd5250a47602ac69004ba8",
+  "ensemble.json": "c1cd36939b3cf37a9dcfedd20aab325483c0f43c58c553546ceb7a6360449b8e",
+  "scripts/benchmark_prompt_v1.txt": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d"
+ },
+ "llm_model": "command-r-08-2024",
+ "price_series_file": "collected/egx-data/egxpy_poul.csv",
+ "prompt_sha256": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d",
+ "prompt_version": "v1",
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.66,
+ "sigma_daily": 0.0668,
+ "status": "present",
+ "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

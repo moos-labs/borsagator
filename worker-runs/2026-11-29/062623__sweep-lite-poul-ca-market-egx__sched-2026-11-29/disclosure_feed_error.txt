@@ -1,0 +1,4 @@
+disclosure feed: status=failed
+sweep_id=sched-2026-11-29 origin=scheduled mode=sweep-live
+POUL: refresh=failed run_harvest returned exit-3; cache too old (70.7h > 12h)
+POUL: extraction=skipped no usable harvest (refresh: failed); extraction refused rather than run on stale input

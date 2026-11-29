@@ -1,0 +1,79 @@
+{
+ "as_of": "2026-11-29",
+ "base_date": "2026-11-26",
+ "base_price": 6.83,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": "entitlement+1",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -27.82,
+   "title": "القاهرة للدواجن (POUL.CA) تعلن عن توزيع نقدي",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "family-alone-v1: combine re-run, weight 1 for technicals, 0 else; kmove zeroed (non-price family — the Kronos anchor belongs to price-forecast alone); risk mult + conf formula as ensemble.py; single voter, no disagreement widening",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-11-29T06:25:45.759419+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.45,
+   "direction": "up",
+   "expected_move_pct": 1.7,
+   "families": {
+    "technicals": 0.497
+   },
+   "horizon_short": false,
+   "net_score": 0.497,
+   "range_high_pct": 11.96,
+   "range_low_pct": -8.56,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.45,
+   "direction": "up",
+   "expected_move_pct": 7.79,
+   "families": {
+    "technicals": 0.497
+   },
+   "horizon_short": false,
+   "net_score": 0.497,
+   "range_high_pct": 54.81,
+   "range_low_pct": -39.23,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.45,
+   "direction": "up",
+   "expected_move_pct": 3.8,
+   "families": {
+    "technicals": 0.497
+   },
+   "horizon_short": false,
+   "net_score": 0.497,
+   "range_high_pct": 26.74,
+   "range_low_pct": -19.14,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "digest.json": "4682606255b463e5597a8cf168379e5e1745ba2d24bd5250a47602ac69004ba8",
+  "ensemble.json": "c1cd36939b3cf37a9dcfedd20aab325483c0f43c58c553546ceb7a6360449b8e"
+ },
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.66,
+ "sigma_daily": 0.0668,
+ "status": "present",
+ "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

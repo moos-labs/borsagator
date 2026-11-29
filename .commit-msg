@@ -1,1 +1,1 @@
-worker run w6-harvest-hrho-003: harvest-egx HRHO
+worker run sched-2026-11-29: sweep-lite POUL.CA market=EGX

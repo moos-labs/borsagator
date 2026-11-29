@@ -1,0 +1,31 @@
+WARN body http failed: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))
+WARN body http failed: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))
+WARN body http 403: https://sa.investing.com/news/stock-market-news/article-3447360
+bodies: 9/12 fetched; failures by stage: {'decode': 0, 'http': 3, 'extract': 0}
+egx-harvest: attached 0 official bodies, added 7 harvested disclosures
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5420.01it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 21665.68it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+
+Loading weights:   0%|          | 0/512 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 512/512 [00:00<00:00, 16550.42it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5081.43it/s]
+{"tool": "news-disclosure", "ticker": "POUL.CA", "news_count": 23, "disclosure_count": 7, "arabic_headlines": 26, "latest_news_date": "Fri, 27 Nov 2026 11:10:54 GMT", "latest_disclosure_date": "2026-11-12", "top_headline": "القاهرة للدواجن (POUL.CA) تعلن نتائج أعمالها المجمعة عن 9 أشهر", "llm_provider": "cohere", "finbert_positive": 0.443, "finbert_negative": 0.016, "finbert_neutral": 0.54, "finbert_scored": 4, "multilingual_positive": 0.47, "multilingual_negative": 0.082, "multilingual_neutral": 0.449, "multilingual_scored": 26, "bodies_fetched": 9, "egx_bodies_attached": 0, "egx_disclosures_added": 7, "egx_harvest_source": "local-file", "translation_provider": "nllb+cohere", "translated_positive": 0.176, "translated_negative": 0.164, "translated_neutral": 0.66, "translated_scored": 26}
+BRIEF:
+- Paul Pogba expresses sadness over Michael Carrick's departure from Manchester United, stating that Carrick didn't get enough time.
+- France raises the bird flu risk level to the highest across mainland, which could impact poultry and agriculture-related stocks.
+- Egyptian food stocks surge: Fodico jumps 25% after a final ruling, and Cairo Poultry announces a dividend distribution of 1.9 EGP.
+- Prime Minister Mostafa Madbouly witnesses the signing of a strategic partnership to develop a 36-million-square-metre tourism destination in Greater Cairo, attracting investors and developers.
+- The Agricultural Innovation Festival in Cairo brings together 100 Egyptian students, aiming to introduce them to agricultural technology and foster scientific cooperation.
+- No specific stock-related information in the remaining headlines. However, the presence of international figures like Paul Davies at the Cairo Film Festival could boost Egypt's cultural and tourism industries.
+- The small and medium-sized companies index in the Egyptian stock exchange dropped by over 2% during Monday's trading session, led by Cairo Poultry.
+- The main index, "EGX 30," rose by 0.15% to reach 52263 points, indicating a positive performance for leading stocks.

@@ -1,0 +1,29 @@
+{
+  "ticker": "POUL.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 6531,
+  "rows_used": 1931,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-11-26"
+  },
+  "last_date": "2026-11-26",
+  "last_close": 6.829999923706055,
+  "indicators": {
+    "RSI_14": 18.27927234693563,
+    "MACD": -1.894712983093128,
+    "MACD_signal": -2.110503459564033,
+    "MACD_hist": 0.2157904764709051,
+    "EMA_20": 8.735245167579109,
+    "EMA_50": 14.39551183798007,
+    "ADX_14": 58.18835321664849
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-11-24",
+    "CDLENGULFING": "2026-11-10",
+    "CDLHAMMER": "2026-10-25",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

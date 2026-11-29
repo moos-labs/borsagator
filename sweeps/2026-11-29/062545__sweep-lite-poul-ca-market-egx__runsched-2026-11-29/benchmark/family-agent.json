@@ -1,0 +1,37 @@
+{
+ "as_of": "2026-11-29",
+ "base_date": "2026-11-26",
+ "base_price": 6.83,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": "entitlement+1",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -27.82,
+   "title": "القاهرة للدواجن (POUL.CA) تعلن عن توزيع نقدي",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "family-alone-v1: agent score null in every horizon",
+ "entrant": "family-agent",
+ "frozen_at": "2026-11-29T06:25:45.759957+00:00",
+ "inputs_sha256": {
+  "digest.json": "4682606255b463e5597a8cf168379e5e1745ba2d24bd5250a47602ac69004ba8",
+  "ensemble.json": "c1cd36939b3cf37a9dcfedd20aab325483c0f43c58c553546ceb7a6360449b8e"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
