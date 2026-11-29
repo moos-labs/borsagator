@@ -125,7 +125,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert",
    "repo": "finbert-runner",
-   "ref": "de46d17b374d0a9027e4cb20b0a3889c911a0e44",
+   "ref": "ae0ddf38c4d8808dc839e788069b4cd73c3aea65",
    "status": "active",
    "markets": [
     "EGX"
@@ -141,7 +141,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert-tone",
    "repo": "finbert-tone-runner",
-   "ref": "2de51265b431d1fb0c310d897c4465a4da2a1eca",
+   "ref": "7b519f612cd34b74cf52f377b7b429b4c632e844",
    "status": "active",
    "markets": [
     "EGX"
@@ -157,7 +157,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "financial-roberta",
    "repo": "roberta-sentiment-runner",
-   "ref": "325e40c47cd07ab6745d2a10ce4824b98a3b36ad",
+   "ref": "7339a9047af70677c5bf15f0573ee854109a9617",
    "status": "active",
    "markets": [
     "EGX"
@@ -536,7 +536,7 @@
   {
    "id": "news-disclosure",
    "repo": "news-disclosure-runner",
-   "ref": "1d0ee7db23a82088025ac6905e8764af9e948de9",
+   "ref": "478fa33996bca67ec703abe1fa6cccf141aa536b",
    "category": "news",
    "status": "active",
    "markets": [
@@ -544,7 +544,7 @@
     "US"
    ],
    "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_feed.py --ticker {ticker} 2>&1 | tee results/run.log",
-   "note": "Free disclosures + news layer (added 2026-11-12): Google News RSS AR+EN (Mubasher EGX disclosure republications classified as disclosures) + SEC EDGAR for US. FinBERT sentiment on English headlines - no LLM. Brief: one short Cohere call with a deterministic extractive fallback. Cost $0 per run.",
+   "note": "Free disclosures + news layer (added 2026-11-12): Google News RSS AR+EN (Mubasher EGX disclosure republications classified as disclosures) + SEC EDGAR for US. FinBERT sentiment on English headlines - no LLM. Brief: one short Cohere call with a deterministic extractive fallback. Cost $0 per run. 2026-11-29: ALIASES extended to the verified EGX name table (bare-code queries returned zero items for most EGX names).",
    "family": "news",
    "role": "risk-overlay",
    "inputs": true
