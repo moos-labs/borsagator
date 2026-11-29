@@ -239,7 +239,27 @@ def test_981aa_findings():
           S.tsv_cell("AAA") == "AAA" and S.tsv_cell(12) == "12" and S.tsv_cell(None) == "" and S.tsv_cell("a\r\nb") == "a\\r\\nb")
 
 
+def test_981ag_missing_ids_not_distinct():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "NOID.jsonl"), "w") as f:
+            for r in ({"date": "10-Nov-2026 09:00"}, {"id": "", "date": "10-Nov-2026 10:00"},
+                      {"id": None, "date": "10-Nov-2026 11:00"}):
+                f.write(json.dumps(r) + "\n")
+        with open(os.path.join(d, "MIX.jsonl"), "w") as f:
+            for r in ({"date": "10-Nov-2026 09:00"}, {"date": "10-Nov-2026 10:00"},
+                      {"id": "7", "date": "10-Nov-2026 11:00"}, {"id": "7", "date": "10-Nov-2026 12:00"}):
+                f.write(json.dumps(r) + "\n")
+        summary, _ = S.summarise(d)
+        by = {r["ticker"]: r for r in summary}
+        check("981ag ag-4: three rows with no id are all assigned and none is a distinct id",
+              by["NOID"]["assigned"] == 3 and by["NOID"]["distinct_ids"] == 0, str(by["NOID"]))
+        check("981ag ag-4: id-less rows count, one identified id dedups: assigned 3, distinct 1",
+              by["MIX"]["assigned"] == 3 and by["MIX"]["distinct_ids"] == 1, str(by["MIX"]))
+
+
 def main():
+    test_981ag_missing_ids_not_distinct()
     test_981aa_findings()
     test_981y_hardlink_alias_between_reports()
     test_summarise()

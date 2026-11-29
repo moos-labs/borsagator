@@ -241,7 +241,9 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
                 raise OSError("HTTP %d for %s (permanent client error, not retried)" % (e.code, url))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
-                http.client.IncompleteRead) as e:
+                http.client.IncompleteRead, RecursionError) as e:
+            # 981ag ag-1: a body nested past the decoder's depth limit is a decode failure like
+            # any other (retried, then the OSError below fails this ticker, not the batch)
             last = e
         if a < retries - 1:   # 981l F5: no sleep after the final failed attempt
             sleep(max(2 ** a * 2, pause or 0))
@@ -447,7 +449,8 @@ def load_existing(path, rejected=None):
     """Archive rows by id. 981h H6: a row is kept only with a valid id (int
     or non-empty string, stored as a string) and a date that is absent or a
     string; an absent date is an undated row, kept. Every other line is
-    skipped and its reason appended to `rejected` when a list is given."""
+    skipped and its reason appended to `rejected` when a list is given.
+"""
     out = {}
     if os.path.exists(path):
         with open(path, "rb") as f:
@@ -532,11 +535,20 @@ def ticker_lock(out_dir, sym):
             yield
         finally:
             held.discard(key)
-            os.close(xfd)
+            # 981ag ag-2: a failed release never raises into the batch (the publication it guarded
+            # stays valid). It is logged with the lock path; the file is left, and the next run's
+            # wait error names it.
+            try:
+                os.close(xfd)
+            except OSError as _e:
+                _say("  %s: lock release warning (close): %s (lock file %s)" % (sym, _e, lpath))
             try:
                 os.remove(lpath)
             except FileNotFoundError:
                 pass
+            except OSError as _e:
+                _say("  %s: lock release warning: could not remove %s: %s; remove it once no run is "
+                     "active, the next run for this ticker waits on it" % (sym, lpath, _e))
         return
     _makedirs_synced(os.path.join(out_dir, "_state"))
     fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"),
@@ -547,7 +559,10 @@ def ticker_lock(out_dir, sym):
         yield
     finally:
         held.discard(key)
-        os.close(fd)
+        try:
+            os.close(fd)     # 981ag ag-2: closing the flock descriptor frees the lock; a failure is logged
+        except OSError as _e:
+            _say("  %s: lock release warning (close): %s" % (sym, _e))
 
 
 @contextlib.contextmanager
@@ -1141,7 +1156,17 @@ def _count_row_read(out_dir, sym, since=None, base=None):
         # 981h H10: a missing archive is not an empty one: no counts.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (state present)"}
-    rows = load_existing(ap_).values()
+    try:
+        rows = load_existing(ap_).values()
+    except FileNotFoundError:
+        rows = None
+    if rows is None or (not rows and not os.path.exists(ap_)):
+        # 981ag ag-3: the archive was moved aside after the isfile() check (load_existing returns an
+        # empty dict for a missing file): missing data is reported as missing (a reason-only row, so
+        # the ticker is incomplete), never as zero counts. An archive that exists and is zero bytes
+        # still reports zero.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "archive missing (disappeared before the read)"}
     # 981l F8: the state must be byte-identical after the archive read.
     try:
         with open(sp, "rb") as f:
@@ -1352,7 +1377,10 @@ def main(argv=None):
     if a.tickers_json:
         with open(a.tickers_json, encoding="utf-8") as f:
             # 981i H7: .CA is stripped only as a suffix (AAA.CAX stays)
-            _doc = json.load(f)
+            try:
+                _doc = json.load(f)
+            except (ValueError, RecursionError) as _e:
+                ap.error("--tickers-json is not readable JSON: %s" % type(_e).__name__)
         # 981v v-5: validate the decoded structure before normalising
         if not isinstance(_doc, dict) or not isinstance(_doc.get("rows"), list):
             ap.error("--tickers-json must hold an object with a 'rows' list")
@@ -1589,7 +1617,11 @@ def main(argv=None):
                 stale_hint(sym)
                 continue
         finally:
-            _lk.close()
+            try:
+                _lk.close()
+            except OSError as _e:
+                # 981ag ag-2: an unlock failure after the work never stops the batch or the table
+                _say("  %s: lock cleanup failed %s; continuing" % (sym, _e))
         yc = year_counts(ordered)
         _say("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
              "order_ok %s undated %d by-year %s"

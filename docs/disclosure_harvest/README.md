@@ -29,8 +29,11 @@ not measured by me; everything marked "measured" was run in this task.
   since, stop reason, order_ok, undated, finished_at). Atomic write (temp,
   fsync, rename, dir fsync). Durability by platform (981ae): on POSIX the directory is fsynced
   after every rename. Windows cannot open a directory, so there the directory sync is skipped;
-  file fsync and the atomic rename stay, but a power loss right after a rename may lose that
-  rename (the previous complete file is then still in place).
+  file fsync and the atomic rename stay, but Windows does not guarantee which directory entries
+  survive a power loss right after a rename. On a first harvest there is no previous file, and on a
+  refresh the old completion marker is removed before the new one is published, so after such a loss
+  neither the old nor the new file (or marker) is guaranteed to be present. A rerun re-harvests from
+  whatever survived (a missing marker is not a completed run).
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing
   file by id. Corrupt existing lines are skipped on load.
 - **Session-date rule**: not applied at harvest. The store keeps the raw

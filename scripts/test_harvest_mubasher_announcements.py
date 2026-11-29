@@ -1151,9 +1151,9 @@ def test_981i_fixes():
             yield
         finally:
             held.pop()
-    def spyload(path, rejected=None):
+    def spyload(path, rejected=None, **kw):     # 981ag: count_row passes require=True
         seen_held.append(bool(held))
-        return o_load(path, rejected)
+        return o_load(path, rejected, **kw)
     seen_held = []
     H.read_lock, H.load_existing = spylock, spyload
     try:
@@ -2356,9 +2356,20 @@ def test_981t_findings():
           rc == 3 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
     d = tempfile.mkdtemp()
     H.store(d, "POUL", {"1": row("1")}, meta, since, None, 1)
-    with contextlib.redirect_stdout(io.StringIO()):
-        rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
-    check("981t t-3: an untouched skip stays complete (exit 0)", rc == 0, str(rc))
+    # 981ag ag-6: offline sentinel getter, and the skip itself is asserted (not only exit 0)
+    net = []
+    def sentinel(url, **kw):
+        net.append(url)
+        raise OSError("network reached in an offline control")
+    o_get6 = H.http_get
+    H.http_get = sentinel
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf6:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get6
+    check("981t t-3: an untouched skip stays complete (exit 0), reports the skip and never reaches the network",
+          rc == 0 and not net and "POUL: skipped (state exists for this --since)" in buf6.getvalue(), str((rc, net, buf6.getvalue())))
 
 
 def test_981x_findings():
@@ -3919,7 +3930,131 @@ def test_981af_findings():
           narrowed4 is False and open(os.path.join(d4, "POUL.jsonl")).read() == _OLD_ROW_981AE)
 
 
+def test_981ag_findings():
+    import contextlib, io, unittest.mock as um
+    meta = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    deep = ("[" * 200000 + "]" * 200000).encode("ascii")
+    # ag-1: a too-deep HTTP body is a decode failure of that request, never a batch abort
+    class Resp:
+        def __init__(self, body): self.body = body
+        def read(self): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    o_op = H._OPENER
+    H._OPENER = Opener(lambda req, timeout=30: Resp(deep))
+    try:
+        try:
+            H.http_get("https://x.example/a", retries=2, sleep=lambda s_: None)
+            kind = "returned"
+        except OSError as e:
+            kind = "OSError"
+        except RecursionError:
+            kind = "RecursionError"
+    finally:
+        H._OPENER = o_op
+    check("981ag ag-1: a body nested past the decoder limit ends as OSError (ticker failure), not RecursionError", kind == "OSError", kind)
+    base_get = fake([[item(1, "01-Mar-2023 09:00")]])
+    real_get = H.http_get
+    def get(url, **kw):
+        if "query=BAD" in url:
+            H._OPENER = Opener(lambda req, timeout=30: Resp(deep))
+            try:
+                return real_get(url, sleep=lambda s_: None)
+            finally:
+                H._OPENER = o_op
+        return base_get(url)
+    d = tempfile.mkdtemp()
+    tbl = os.path.join(tempfile.mkdtemp(), "t.tsv")
+    H.http_get = get
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "BAD,POUL", "--out", d, "--pause", "0", "--table", tbl])
+    finally:
+        H.http_get = real_get
+    check("981ag ag-1: a too-deep response fails only its ticker: exit 3, later ticker stored, table written",
+          rc == 3 and "INCOMPLETE tickers (1): BAD" in buf.getvalue() and os.path.exists(os.path.join(d, "POUL.jsonl"))
+          and os.path.exists(tbl), str((rc, buf.getvalue())))
+    dj = tempfile.mkdtemp()
+    lst = os.path.join(dj, "l.json")
+    open(lst, "wb").write(b'{"rows": ' + deep + b'}')
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        try:
+            rcj = H.main(["--tickers-json", lst, "--out", os.path.join(dj, "o")])
+        except SystemExit as e:
+            rcj = "exit%s" % e.code
+        except RecursionError:
+            rcj = "RecursionError"
+    check("981ag ag-1: a too-deep --tickers-json is a usage error (exit 2)", rcj == "exit2", str(rcj))
+    # ag-2: lock release failures never stop the batch
+    def get_two(url, **kw):
+        r_ = base_get(url)
+        if "search/global" in url:
+            q_ = urllib_q(url)
+            r_ = json.loads(json.dumps(r_).replace("POUL", q_))
+        return r_
+    def urllib_q(url):
+        import urllib.parse as up
+        return up.parse_qs(up.urlparse(url).query)["query"][0]
+    d2 = tempfile.mkdtemp()
+    tbl2 = os.path.join(tempfile.mkdtemp(), "t.tsv")
+    real_remove = os.remove
+    def rm(path, *a, **k):
+        if str(path).endswith("POUL.lock.excl"):
+            raise PermissionError(13, "denied", path)
+        return real_remove(path, *a, **k)
+    o_f = H.fcntl
+    H.fcntl = None
+    H.http_get = get_two
+    try:
+        with um.patch.object(os, "remove", rm), contextlib.redirect_stdout(io.StringIO()) as buf2:
+            rc2 = H.main(["--tickers", "POUL,ADIB", "--out", d2, "--pause", "0", "--table", tbl2])
+    finally:
+        H.fcntl = o_f
+        H.http_get = real_get
+    out2 = buf2.getvalue()
+    check("981ag ag-2: a lock-file removal failure after POUL's publication is logged with the lock path; ADIB runs, table written, exit 0",
+          rc2 == 0 and "POUL.lock.excl" in out2 and "lock release warning" in out2
+          and os.path.exists(os.path.join(d2, "ADIB.jsonl")) and os.path.exists(os.path.join(d2, "POUL.jsonl"))
+          and os.path.exists(os.path.join(d2, "_state", "POUL.json")) and os.path.exists(tbl2), str((rc2, out2)))
+    depth = []
+    real_tl = H.ticker_lock
+    @contextlib.contextmanager
+    def bad_exit(out_dir, sym):
+        depth.append(1)
+        try:
+            with real_tl(out_dir, sym):
+                yield
+        finally:
+            depth.pop()
+        if not depth:                 # only the outermost (main's) release fails
+            raise OSError("unlock failed")
+    d3 = tempfile.mkdtemp()
+    H.http_get = get_two
+    try:
+        with um.patch.object(H, "ticker_lock", bad_exit), contextlib.redirect_stdout(io.StringIO()) as buf3:
+            rc3 = H.main(["--tickers", "POUL,ADIB", "--out", d3, "--pause", "0"])
+    finally:
+        H.http_get = real_get
+    check("981ag ag-2: a failed unlock at the ticker boundary is logged and the batch continues (both stored, exit 0)",
+          rc3 == 0 and "lock cleanup failed" in buf3.getvalue() and os.path.exists(os.path.join(d3, "ADIB.jsonl")), str((rc3, buf3.getvalue())))
+    # ag-3: an archive that disappears after the isfile check is missing, not zero
+    d4 = tempfile.mkdtemp()
+    H.store(d4, "POUL", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, meta, since, H.BASE)
+    real_isfile = os.path.isfile
+    arch = os.path.join(d4, "POUL.jsonl")
+    os.remove(arch)
+    with um.patch.object(os.path, "isfile", lambda p_: True if p_ == arch else real_isfile(p_)):
+        r4 = H.count_row(d4, "POUL", None, "2022-01-01", H.BASE)
+    check("981ag ag-3: an archive missing at open time gives a reason-only row, no counts",
+          "cid" not in r4 and "rows_since_2022" not in r4 and "disappeared" in str(r4.get("stop_reason")), str(r4))
+    open(arch, "w").close()
+    r5 = H.count_row(d4, "POUL", None, "2022-01-01", H.BASE)
+    check("981ag ag-3: an archive that opens and is zero bytes still reports zero", r5.get("rows_since_2022") == 0 and r5.get("cid") == 62, str(r5))
+
+
 def main():
+    _guard(test_981ag_findings)
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
     # this module leaves tempfile.mkdtemp untouched.

@@ -59,7 +59,8 @@ def summarise(directory):
                 rid = str(rec.get("id") or "")
                 if rid and rid in ids:
                     continue
-                ids.add(rid)
+                if rid:
+                    ids.add(rid)    # 981ag ag-4: a row with no id counts as assigned but is not a distinct id
                 per[sd] = per.get(sd, 0) + 1
         ss = sorted(per)
         summary.append({"ticker": t, "items": items, "parsed": parsed,
