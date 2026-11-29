@@ -350,12 +350,30 @@ def test_995i_findings():
           rc == 0 and out.count("excluded capture:") == 5 and "captures found 6, kept 1, excluded 5" in out, out[:300])
 
 
+def test_995j_unsafe_ledger_ticker():
+    d = tempfile.mkdtemp()
+    sep = _mk_sweep(d, "2026-11-20", "0601__a", "AAA/BBB")
+    bsl = _mk_sweep(d, "2026-11-21", "0601__b", "AAA\\BBB")
+    ab = _mk_sweep(d, "2026-11-22", "0601__c", "/etc/passwd")
+    dd = _mk_sweep(d, "2026-11-23", "0601__d", "..")
+    ok = _mk_sweep(d, "2026-11-24", "0601__e", "AAA.CA")
+    kept, excl = E.select_ledger_sweeps([d])
+    why = dict(excl)
+    check("j-1: only the ordinary .CA symbol is kept", [(k[1], k[2]) for k in kept] == [("AAA.CA", ok)], str(kept))
+    for name, path in (("separator", sep), ("backslash", bsl), ("absolute", ab), ("dotdot", dd)):
+        check("j-1: %s ticker is excluded with the path-safety reason" % name, "not a safe path component" in why.get(path, ""), str(excl))
+    check("j-1: every sweep is accounted for", len(kept) + len(excl) == 5, str((len(kept), len(excl))))
+    check("j-1: no staged path can leave the staging root", all(".." not in k[1] and "/" not in k[1] for k in kept))
+    check("j-1: helper accepts AAA.CA and a dotted name that only contains dots", not E._unsafe_ticker("AAA.CA") and not E._unsafe_ticker("A..B"))
+    check("j-1: helper refuses a drive path and a drive-relative name", E._unsafe_ticker("C:\\x") and E._unsafe_ticker("C:x"))
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
-              test_995f_nonfinite_interval_score, test_995i_findings):
+              test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

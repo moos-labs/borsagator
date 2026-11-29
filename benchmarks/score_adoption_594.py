@@ -288,11 +288,12 @@ def range_skill(pairs, name):
         return None
     n = sum(p["is_naive"] for p in pairs)
     m = sum(p["is_" + name] for p in pairs)
-    # 995g g-1: every row can be finite and the TOTAL still overflow. A non-finite sum makes the
-    # skill undefined for that arm (None): inf/inf would be nan (into reports and bootstrap draws),
-    # and a finite naive sum over an overflowed candidate sum would be -inf. Checked before the
-    # division; finite results are exactly those of the previous code.
-    if not (math.isfinite(n) and math.isfinite(m)):
+    # 995g g-1: every row can be finite and the TOTAL still overflow. A non-finite candidate sum m
+    # (n finite and > 0) makes m / n non-finite (+-inf or nan), so the final finiteness guard returns
+    # None for it: a separate isfinite(m) check was provably redundant (995j g-1 survivor proof) and is
+    # removed. Only the naive sum needs its own guard: inf / inf would be nan, but an overflowed naive
+    # total over a finite m gives m / inf = 0 and a finite, misleading skill of 1.0.
+    if not math.isfinite(n):
         return None
     if n <= 0:
         return None

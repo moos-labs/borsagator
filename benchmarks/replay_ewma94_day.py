@@ -117,6 +117,17 @@ def select_captures(roots, min_cell, max_cell=None, holdout_after=None):
     return [kept[k] for k in sorted(kept)], excl
 
 
+def _unsafe_ticker(tk):
+    """995j j-1: a ticker is later used as a staging directory name, so a path separator, an absolute
+    path (POSIX or Windows) or a '..' component is refused. Ordinary symbols such as AAA.CA are safe."""
+    import ntpath
+    if "/" in tk or "\\" in tk or "\x00" in tk:
+        return True
+    if ntpath.splitdrive(tk)[0]:    # 'C:x' has no separator; a rooted path always has one, caught above
+        return True
+    return ".." in tk.replace("\\", "/").split("/") or tk in (".", "..")
+
+
 def select_ledger_sweeps(roots):
     """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
     at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
@@ -143,6 +154,9 @@ def select_ledger_sweeps(roots):
         tk = ens.get("ticker") if isinstance(ens, dict) else None
         if not isinstance(tk, str) or not tk.strip():
             excl.append((dp, "ensemble.json has no ticker"))
+            continue
+        if _unsafe_ticker(tk.strip()):
+            excl.append((dp, "ensemble.json ticker is not a safe path component (separator, absolute path or '..')"))
             continue
         missing = [n for n in LEDGER_NEEDS if not os.path.exists(os.path.join(dp, n))]
         if not any(os.path.exists(os.path.join(dp, *o)) for o in LEDGER_OHLC):
