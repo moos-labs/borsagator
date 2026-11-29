@@ -28,13 +28,17 @@ Nothing else in v2 changes: centre, sigma60, sessions, RISK_MULT, rounding. "Hor
 - Gate **(mine)**: at least 100 pooled fit rows, as in round104. Fewer: no fit, counts only.
 - The fitted `s` is written to a frozen file with the fit row count, the grid, the objective and the commit of the fit rows source. That file is committed BEFORE any cell 48 or later row is loaded by the scorer. After that, `s` is not edited, refit or tuned.
 
-Open reading for Moos (not decided by me): "fit the pooled scale against the v2 k x sigma60 widths" can mean (1) minimise the interval score on realised moves of cells 1-47, which is what this document implements, or (2) fit `s` to reproduce the v2 widths themselves (for example a width-weighted mean of the three k), which uses no realised move and is not a data fit. If Moos means (2), section 2 changes to that rule before any run; nothing else does.
+Fit reading, decided: Moos chose option (1), minimise the interval score on the realised moves of cells 1-47, as written above (dispatch 1795959175.402559, relayed by the cycle, not read by the implementing agent). Option (2), reproducing the v2 widths without a realised move, is not used.
+
+Per-horizon interval scores **(follow-up, per that dispatch)**: the fit and the describe run report, alongside the pooled objective, the mean Winkler interval score (same `bs.winkler_is`, alpha 0.2) for each horizon separately (day, week, month), for the fitted `s` and for frozen v2 (`V2_BAND_K`) on the same cells 1-47 rows, with each horizon's row count. Each row is the mean over that horizon's rows only, and the pooled objective is the mean over all rows, so the three are not averaged with equal weight.
+
+Degradation statement: because the pooled raw mean weights month about 4.6 times day (next paragraph), the fitted `s` can lower the pooled score while a single horizon fits worse than under v2. The fit output must state, per horizon, whether the P interval score is above (worse), equal to or below (better) the frozen v2 interval score on those rows, and the difference. Any horizon where P is worse is reported as a material degradation of that horizon's fit, with the size, and the pooled gain is not presented as covering it. No threshold for "material" is set here; the numbers are reported, not judged. This is a report requirement only: it does not change the objective, the grid, the tie rule or the keep rule, and `s` is still the pooled minimiser.
 
 Known weighting effect **(mine, flagged)**: raw interval scores grow with sqrt(sessions), so a pooled raw mean weights month about 4.6 times day by scale alone. This is the same pooling round104 used and is kept so the fit is comparable. A horizon-normalised objective is an alternative and is not run.
 
 ## 3. Scoring protocol on cells 48-102 (descriptive only)
 
-- Cells 48-90 (the descriptive window): per-horizon RangeSkill of P and of frozen v2 on the same rows, the P-minus-v2 difference with its CI, P coverage with its CI, row counts and cutoff-cluster counts.
+- Cells 48-90 (the descriptive window): per-horizon mean interval score of P and of frozen v2 (day, week, month) with the P-minus-v2 difference, and per-horizon RangeSkill of P and of frozen v2 on the same rows, the P-minus-v2 difference with its CI, P coverage with its CI, row counts and cutoff-cluster counts.
 - Cells 91-102: the same statistics, labelled descriptive. The 194 pre-registration states that the 91-102 run has 2 cutoff clusters per horizon, so it is COUNTS ONLY under the loop bar (fewer than 10 clusters). Nothing from 91-102 is a verdict.
 - Statistics (as 194 and round104): cutoff-clustered percentile bootstrap, 5000 reps, seed 20261125; the scorer refuses any other reps or seed.
 - Frozen v2 and P are scored on identical rows. Rows missing a realised close or `v2_sigma` are dropped from both and listed individually.
@@ -57,7 +61,7 @@ benchmarks/loop_bar.py, unchanged, on untouched cells (91 and above) only. Per h
 
 - If the clean 91+ run (when it exists, with at least 10 clusters per horizon) fails the loop bar on any horizon, the pooled scale is not kept. A descriptive 48-102 improvement does not change that.
 - A descriptive P-minus-v2 gain on 48-90 is a selection-affected number (the cells were seen by earlier rounds) and is not evidence for KEEP.
-- Because the pooled `s` has one parameter against v2's three, a worse in-sample interval score than v2 on cells 1-47 is possible and is reported as such.
+- Because the pooled `s` has one parameter against v2's three, a worse in-sample interval score than v2 on cells 1-47 is possible, pooled or on any single horizon, and is reported as such (per-horizon scores, section 2).
 
 ## 7. Not done and not measured here
 
