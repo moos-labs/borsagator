@@ -208,7 +208,26 @@ def test_1004d_build_rows_guards():
             cap_ok = mk("ok", "{}")
             H.R.build_rows = lambda caps, refs: ([dict(row)], [])
             rows, gaps = H.build_rows([cap_ok], [cap_ok])
-            check("1004d d-1: a dict ensemble.json still reaches the HAR step", len(rows) == 1 and rows[0][H.KEY] is None and len(gaps) == 1)
+            check("1004d d-1: a dict ensemble.json still reaches the HAR step", len(rows) == 1 and rows[0][H.KEY] is None
+                  and any("log-HAR under" in g for g in gaps))
+            # 1004e e-1: a dict ensemble without a usable base_date reads no bars (400 usable bars would
+            # otherwise give a HAR fit on post-cutoff history) and says why
+            for tag, ens_obj in (("no base_date", {}), ("null base_date", {"base_date": None}),
+                                 ("unreadable base_date", {"base_date": "garbage"}), ("non-ISO base_date", {"base_date": "20240201"}), ("empty base_date", {"base_date": ""})):
+                cap_e = mk("e" + str(abs(hash(tag))), json.dumps(ens_obj))
+                shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_e, "collected"))
+                H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+                rows_e, gaps_e = H.build_rows([cap_e], [cap_e])
+                check("1004e e-1: %s: no HAR fit on unrestricted history, HAR sigma None" % tag,
+                      len(rows_e) == 1 and rows_e[0][H.KEY] is None, str(rows_e))
+                check("1004e e-1: %s: the exclusion names the capture and the missing base_date" % tag,
+                      any(cap_e in g and "no usable base_date" in g for g in gaps_e), str(gaps_e))
+            cap_t = mk("withtime", json.dumps({"base_date": "2024-02-01T00:00:00"}))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_t, "collected"))
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            rows_t, gaps_t = H.build_rows([cap_t], [cap_t])
+            check("1004e e-1: a valid dated base_date (with a time suffix) keeps its HAR fit and has no base_date gap",
+                  rows_t[0][H.KEY] is not None and not any("no usable base_date" in g for g in gaps_t), str((rows_t, gaps_t)))
     finally:
         H.R.build_rows = real
 

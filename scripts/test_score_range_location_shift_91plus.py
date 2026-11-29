@@ -90,8 +90,53 @@ def test_1004b_build_mom_non_object_and_identity():
           mom == {M.AS.cap_key(caps[1]): 0.25, M.AS.cap_key(caps[2]): -0.5}, str(mom))
 
 
+def test_1004e_incomplete_captures_listed():
+    """1004e: an in-range capture with realised.json and digest/ensemble.json but no manifest.json is
+    listed in the exclusions (and counted), kept out of build, and a complete capture is unchanged."""
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    def mkcap(root, cell, ticker, files):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", ticker)
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in files:
+            open(os.path.join(pth, f), "w").write("{}")
+        return pth
+    full = ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))
+    good = mkcap("a", 91, "AAA", full)
+    bad = mkcap("a", 92, "BBB", ("realised.json", os.path.join("digest", "ensemble.json")))
+    far = mkcap("z", 103, "CCC", ("realised.json", os.path.join("digest", "ensemble.json")))   # out of range: not listed
+    seen = {}
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [], {}
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
+    M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = fake_build, (lambda: {}), (lambda cs, nb=None: {}), fake_eval
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004e: the incomplete capture stays out of build and the complete one is built", seen.get("caps") == [good], str(seen))
+    check("1004e: the incomplete capture is an exclusion naming its path and the missing file",
+          "excluded: incomplete capture %s: missing manifest.json" % bad in text, text[-700:])
+    check("1004e: it is counted (exclusions=1) and the out-of-range incomplete capture is not listed",
+          "exclusions=1" in text and far not in text, text[-700:])
+
+
 def main():
     test_1004b_build_mom_non_object_and_identity()
+    test_1004e_incomplete_captures_listed()
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
     check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)

@@ -130,6 +130,50 @@ def test_1004b_sigmas_keyed_by_capture_identity():
           and by["AAA"]["half_up"] != by["BBB"]["half_up"], str(pairs))
 
 
+def test_1004e_incomplete_captures_listed():
+    """1004e: an in-range capture with realised.json and digest/ensemble.json but no manifest.json is
+    listed in the exclusions (and counted), kept out of build, and a complete capture is unchanged."""
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    def mkcap(root, cell, ticker, files):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", ticker)
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in files:
+            open(os.path.join(pth, f), "w").write("{}")
+        return pth
+    full = ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))
+    good = mkcap("a", 91, "AAA", full)
+    bad = mkcap("a", 92, "BBB", ("realised.json", os.path.join("digest", "ensemble.json")))
+    far = mkcap("z", 103, "CCC", ("realised.json", os.path.join("digest", "ensemble.json")))   # out of range: not listed
+    seen = {}
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [], {}
+    saved = (M.build, M.S.evaluate)
+    M.build, M.S.evaluate = fake_build, fake_eval
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.build, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004e: the incomplete capture stays out of build and the complete one is built", seen.get("caps") == [good], str(seen))
+    check("1004e: the incomplete capture is an exclusion naming its path and the missing file",
+          "excluded: incomplete capture %s: missing manifest.json" % bad in text, text[-700:])
+    check("1004e: it is counted (exclusions=1) and the out-of-range incomplete capture is not listed",
+          "exclusions=1" in text and far not in text, text[-700:])
+
+
 def main():
     test_1004b_sigmas_keyed_by_capture_identity()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
@@ -201,6 +245,7 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     test_1002a_bounds_and_repairs()
+    test_1004e_incomplete_captures_listed()
     test_1003a_non_object_ensemble_isolated()
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0

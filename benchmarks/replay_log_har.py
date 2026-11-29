@@ -51,6 +51,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -161,8 +162,16 @@ def build_rows(capture_dirs, ref_dirs):
             # already in gaps (R.build_rows) and its ensemble.json is not reloaded
             continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        if isinstance(ens, dict):
-            bars = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
+        _bd = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
+        if isinstance(ens, dict) and re.match(r"^\d{4}-\d{2}-\d{2}$", _bd):
+            bars = R.read_ohlc(cap, _bd)
+        elif isinstance(ens, dict):
+            # 1004e e-1: a dict ensemble without a usable base_date has no cutoff either; read_ohlc with
+            # an empty date takes every bar (post-cutoff look-ahead). No bars, no HAR fit: each row keeps
+            # a None sigma and the usual 'log-HAR under N obs' gap, plus this explicit reason.
+            bars = []
+            gaps.append("%s: ensemble.json has no usable base_date (%r), HAR history not read"
+                        % (cap, ens.get("base_date")))
         else:
             # 1004d d-1: a non-object ensemble.json (list, null, number) has no base_date, so no
             # pre-cutoff bars can be chosen (read_ohlc with no date would take every bar, a look-ahead).
