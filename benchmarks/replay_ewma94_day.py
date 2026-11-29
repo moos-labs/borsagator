@@ -232,13 +232,20 @@ def score_rows(rows):
             continue
         ch = R.half_pct(se, HORIZON, k, r["mult"])
         v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
-        pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
-                      "horizon": HORIZON,
-                      "is_naive": R.row_is(r, r["naive_half"]),
-                      "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
-                      "in_naive": abs(r["real"]) <= r["naive_half"],
-                      "in_v2": abs(r["real"]) <= v2,
-                      "in_ch": abs(r["real"]) <= ch})
+        pair = {"ticker": r["ticker"], "as_of": r["as_of"],
+                "horizon": HORIZON,
+                "is_naive": R.row_is(r, r["naive_half"]),
+                "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
+                "in_naive": abs(r["real"]) <= r["naive_half"],
+                "in_v2": abs(r["real"]) <= v2,
+                "in_ch": abs(r["real"]) <= ch}
+        if not all(math.isfinite(pair[x]) for x in ("is_naive", "is_v2", "is_ch")):
+            # 991h h-2: a finite realised move can still overflow the Winkler score to inf
+            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                             "cell": r.get("cell"),
+                             "reason": "non-finite interval score (overflow)"})
+            continue
+        pairs.append(pair)
         if r.get("pub_lo") is not None and r.get("pub_hi") is not None:
             # 168d (c): the published band exactly (centre and width), as a
             # reference column only; not a challenger or a keep-rule input.
@@ -263,6 +270,18 @@ def counts(pairs):
     return {"rows": len(pairs),
             "clusters": len({p["as_of"] for p in pairs}),
             "tickers": len({p["ticker"] for p in pairs})}
+
+
+def finite_or_none(v):
+    """991h h-2: a copy of v with every non-finite float replaced by None (a sum of finite
+    scores can still overflow, and RangeSkill then divides inf by inf)."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: finite_or_none(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [finite_or_none(x) for x in v]
+    return v
 
 
 def conditions(res):
@@ -353,6 +372,7 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         res["naive_coverage"] = sum(p["in_naive"] for p in pairs) / len(pairs)
         res["published"] = published_column(pairs)
         res["_reps"], res["_seed"] = reps, seed
+        res = finite_or_none(res)
         if not descriptive:
             cond = conditions(res)
     info = {"found": allc, "kept": len(kept), "excluded": excl, "gaps": gaps}
@@ -411,7 +431,7 @@ def main(argv=None):
                        "counts": c, "excluded_rows": excluded,
                        "excluded_captures": info["excluded"],
                        "gaps": info["gaps"], "stats": res,
-                       "conditions": cond}, fh, indent=1)
+                       "conditions": cond}, fh, indent=1, allow_nan=False)
     return 0
 
 

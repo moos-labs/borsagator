@@ -419,12 +419,85 @@ def test_991b_cutoff_after():
           seen == [["2023-12-29"], ["2023-12-27", "2023-12-28", "2023-12-29"]], str(seen))
 
 
+def test_991h_gaps_and_nonfinite():
+    import json
+    import tempfile as _t
+    # h-1: a capture whose manifest names another ticker is rejected by the real score_capture;
+    # the real build_rows -> run chain must report the reason, not count it as kept silently
+    d = _t.mkdtemp()
+    cap = os.path.join(d, "x-cell91", "2026-01-05", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    json.dump({"ticker": "ZZZ", "cutoff": "2026-01-05"}, open(os.path.join(cap, "manifest.json"), "w"))
+    json.dump({"base_price": 10.0, "base_date": "2026-01-05"}, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+    json.dump({"sessions": []}, open(os.path.join(cap, "realised.json"), "w"))
+    c, ex, other, res, cond, info = E.run([d], "cells", 91, None, True, 50, A.DEFAULT_SEED)
+    check("991h h-1: the rejected capture is counted as kept but has a reported reason",
+          info["kept"] == 1 and any("manifest ticker/cutoff" in g and "skipped" in g for g in info["gaps"]), str(info))
+    check("991h h-1: exactly one gap for the rejected capture (no second, misleading reason)",
+          len(info["gaps"]) == 1, str(info["gaps"]))
+    out = E.render("cells", True, info, c, ex, other, res, cond)
+    check("991h h-1: the report prints it as a capture gap", "capture gap:" in out and "manifest ticker/cutoff" in out, out)
+    # h-2: realised move 1e308 passes the finite-input check but overflows the Winkler score
+    rows = []
+    for i in range(10):
+        rows.append(row("T0", "2026-01-%02d" % (i + 1), 1e308, 0.012, 0.011))
+    pairs, excluded, _o = E.score_rows(rows)
+    check("991h h-2: overflowing rows are excluded one by one with a reason",
+          pairs == [] and len(excluded) == 10 and all(e["reason"] == "non-finite interval score (overflow)" for e in excluded), str(excluded[:1]))
+    # only the challenger score overflows (naive and v2 stay finite): still excluded
+    r1 = row("T0", "2026-01-01", 2e307, 1e-9, 3e304, naive=3e307)
+    pairs, excluded, _o = E.score_rows([r1])
+    check("991h h-2: a row whose challenger score alone overflows is excluded",
+          pairs == [] and len(excluded) == 1 and excluded[0]["reason"] == "non-finite interval score (overflow)", str(excluded))
+    # finite scores whose SUM overflows: every row is kept, the statistics are sanitised
+    rows = [row("T%d" % (j), "2026-01-%02d" % (i + 1), 1e307, 0.012, 0.011, naive=1e-3)
+            for i in range(10) for j in range(2)]
+    pairs, excluded, _o = E.score_rows(rows)
+    check("991h h-2: finite per-row scores are kept", len(pairs) == 20 and not excluded, str(len(pairs)))
+    c = E.counts(pairs)
+    res = A and R.evaluate(pairs, 50, A.DEFAULT_SEED)["day"]
+    raw_nonfinite = any(isinstance(v, float) and not math.isfinite(v) for v in (res["ch"]["range_skill"], res["v2"]["range_skill"]))
+    check("fixture really overflows the aggregate (RangeSkill non-finite before sanitising)", raw_nonfinite, str(res["ch"]))
+    clean = E.finite_or_none(res)
+    check("991h h-2: finite_or_none turns non-finite statistics to None and keeps finite ones",
+          clean["ch"]["range_skill"] is None and clean["v2"]["range_skill"] is None and clean["n"] == res["n"]
+          and E.finite_or_none([1.0, float("inf"), (float("nan"), 2)]) == [1.0, None, [None, 2]])
+    # end to end: the JSON file is standard JSON
+    orig = R.build_rows
+    R.build_rows = lambda caps, refs=None: (rows, [])
+    outp = os.path.join(d, "out.json")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = E.main(["score", "--captures", d, "--descriptive", "--reps", "50", "--json", outp])
+    finally:
+        R.build_rows = orig
+    txt = open(outp).read()
+    # the writer itself refuses non-standard JSON when a statistic slips past the sanitiser
+    keep = E.finite_or_none
+    E.finite_or_none = lambda v: v
+    R.build_rows = lambda caps, refs=None: (rows, [])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                E.main(["score", "--captures", d, "--descriptive", "--reps", "50", "--json", os.path.join(d, "o2.json")])
+                refused = False
+            except ValueError:
+                refused = True
+    finally:
+        E.finite_or_none = keep
+        R.build_rows = orig
+    check("991h h-2: allow_nan=False refuses a non-finite statistic instead of writing NaN", refused)
+    check("991h h-2: the written JSON has no NaN or Infinity and parses strictly",
+          rc == 0 and "NaN" not in txt and "Infinity" not in txt
+          and json.loads(txt, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))["stats"]["ch"]["range_skill"] is None, txt[:300])
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
-              test_991b_naive_and_finite, test_991b_cutoff_after):
+              test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

@@ -283,6 +283,13 @@ def build_rows(capture_dirs, ref_dirs=None):
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        if not scored:
+            # 991h h-1: a capture score_capture rejected (mismatched manifest, no base, ...)
+            # is reported with its own reasons, never silently counted as kept
+            gaps.extend(_g)
+            if not _g:
+                gaps.append("%s: score_capture returned no rows and no reason" % cap)
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))
