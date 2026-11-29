@@ -69,6 +69,64 @@ def test_1002a_bounds_and_repairs():
     check("1002a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
 
 
+def test_1001a_one_har_exclusion_per_row():
+    import contextlib
+    import io
+    cap = "/r/cell91/2025-08-15/AAA"
+    want = {("AAA", "2025-08-15", "day"), ("AAA", "2025-08-15", "week")}
+    har_none = dict(row("day", har=None), sigma_har=None)
+    har_none[H.L.KEY] = None
+    ok_week = dict(row("week"))
+    ok_week[H.L.KEY] = 0.02
+    other_gap = cap + ": no usable pre-cutoff OHLC history"
+    saved = H.L.build_rows
+    H.L.build_rows = lambda caps, refs: ([har_none, ok_week], [other_gap, H.har_gap_text(caps[0], "day")])
+    try:
+        rows, gaps = H.build_all([cap], want)
+        p, d = H.hybrid_pairs(rows, want)
+    finally:
+        H.L.build_rows = saved
+    ex = ["excluded: %s" % g for g in gaps] + d
+    har = [e for e in ex if "log-HAR under" in e]
+    check("1001a: the missing-HAR row is excluded once, not twice", len(har) == 1 and len(p) == 1, str(ex))
+    check("1001a: the kept line names the row", "AAA 2025-08-15 day" in har[0], har[0])
+    check("1001a: an unrelated gap is kept", "excluded: " + other_gap in ex, str(ex))
+    # a HAR row that hybrid_pairs excludes for another reason keeps its HAR gap (reported once)
+    out_row = dict(har_none, ticker="ZZZ")
+    H.L.build_rows = lambda caps, refs: ([out_row], [H.har_gap_text(caps[0], "day")])
+    try:
+        rows, gaps = H.build_all([cap], want)
+        p, d = H.hybrid_pairs(rows, want)
+    finally:
+        H.L.build_rows = saved
+    ex = ["excluded: %s" % g for g in gaps] + d
+    check("1001a: outside-set row keeps one HAR gap and its outside line", sum("log-HAR under" in e for e in ex) == 1
+          and sum("outside the 179 row set" in e for e in ex) == 1, str(ex))
+    # a HAR row excluded for a zero v2 sigma keeps its HAR gap too (reported once)
+    z = dict(har_none, v2_sigma=0)
+    H.L.build_rows = lambda caps, refs: ([z], [H.har_gap_text(caps[0], "day")])
+    try:
+        rows, gaps = H.build_all([cap], want)
+        p, d = H.hybrid_pairs(rows, want)
+    finally:
+        H.L.build_rows = saved
+    ex = ["excluded: %s" % g for g in gaps] + d
+    check("1001a: zero-v2 row keeps one HAR gap and its v2 line", sum("log-HAR under" in e for e in ex) == 1
+          and sum("v2_sigma" in e for e in ex) == 1, str(ex))
+    # two captures, same horizon: each capture's own gap is matched
+    cap2 = "/r/cell92/2025-08-15/BBB"
+    r2 = dict(har_none, ticker="BBB")
+    H.L.build_rows = lambda caps, refs: (([har_none] if caps[0] == cap else [r2]), [H.har_gap_text(caps[0], "day")])
+    want2 = want | {("BBB", "2025-08-15", "day")}
+    try:
+        rows, gaps = H.build_all([cap, cap2], want2)
+        p, d = H.hybrid_pairs(rows, want2)
+    finally:
+        H.L.build_rows = saved
+    ex = ["excluded: %s" % g for g in gaps] + d
+    check("1001a: two captures give two HAR exclusions in total", sum("log-HAR under" in e for e in ex) == 2, str(ex))
+
+
 def main():
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     sess = {"day": 1, "week": 5, "month": 21}
@@ -99,6 +157,7 @@ def main():
     check("refuses other seed", H.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", H.main(["--captures", "x", "--max-cell", "103"]) == 2)
     test_1002a_bounds_and_repairs()
+    test_1001a_one_har_exclusion_per_row()
     print("test_score_hybrid_park_har_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 
