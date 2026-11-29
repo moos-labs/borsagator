@@ -87,3 +87,43 @@ def fit_pooled(rows, grid=None):
                  "status": "worse" if d > 0 else "better" if d < 0 else "equal"}
     out["per_horizon"] = ph
     return out
+
+
+def freeze_artifact(fit, cells, source_commit):
+    """The frozen-s artefact (design section 2): s, the per-horizon fit row counts, the grid, the
+    objective, the cells used, the seed and the commit of the fit-rows source."""
+    counts = {h: sum(1 for r in fit.get("_rows", []) if r["horizon"] == h) for h in HORIZONS}
+    return {"s": fit["s"], "edge": fit["edge"], "objective": fit["objective"], "rows": fit["rows"],
+            "rows_per_horizon": counts, "grid": fit["grid"], "gate_min_rows": MIN_FIT_ROWS,
+            "cells_used": cells, "seed": SEED, "reps": REPS, "fit_cells": list(FIT_CELLS),
+            "per_horizon": fit["per_horizon"], "excluded_rows": fit["excluded"],
+            "source_commit": source_commit, "reason": fit.get("reason")}
+
+
+def main_fit(argv=None):
+    import argparse, json, subprocess
+    import score_adoption_594 as A
+    ap = argparse.ArgumentParser(description="196 fit: cells 1-47 only")
+    ap.add_argument("--captures", nargs="+", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--source-commit", default="")
+    a = ap.parse_args(argv)
+    caps = A.find_captures(a.captures, min_cell=FIT_CELLS[0], max_cell=FIT_CELLS[1])
+    unnumbered = [c for c in caps if A.cell_number(c) is None]     # unnumbered captures never enter the fit; listed
+    caps = [c for c in caps if A.cell_number(c) is not None]
+    rows, gaps = R.build_rows(caps, caps)
+    gaps = list(gaps) + ["unnumbered capture not used: %s" % c for c in unnumbered]
+    check_fit_cells({r.get("cell") for r in rows})
+    fit = fit_pooled(rows)
+    fit["_rows"] = [r for r in rows if _usable(r) is None]
+    art = freeze_artifact(fit, sorted({r["cell"] for r in fit["_rows"]}), a.source_commit)
+    art["capture_gaps"] = list(gaps)
+    with open(a.out, "w", encoding="utf-8") as fh:
+        json.dump(art, fh, indent=1, allow_nan=False)
+    print("fit rows %d (per horizon %s), s=%s edge=%s objective=%s, cells %d, excluded %d, gaps %d" % (
+        art["rows"], art["rows_per_horizon"], art["s"], art["edge"], art["objective"], len(art["cells_used"]), len(art["excluded_rows"]), len(gaps)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main_fit())

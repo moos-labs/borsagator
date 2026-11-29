@@ -110,9 +110,24 @@ def test_exclusions_listed():
           f["rows"] == 120 and len(ex) == 3 and all(("NOSIG" in e or "ZERO" in e or "NANREAL" in e) for e in ex), str(ex))
 
 
+def test_freeze_artifact():
+    fit = P.fit_pooled(rows(40, real=0.5))
+    fit["_rows"] = rows(40, real=0.5)
+    art = P.freeze_artifact(fit, [1, 2], "abc")
+    check("frozen artefact carries s, per-horizon rows, grid, cells, seed, reps and the source commit",
+          art["s"] == fit["s"] and art["rows_per_horizon"] == {"day": 40, "week": 40, "month": 40} and art["grid"] == [0.5, 2.5, 201]
+          and art["cells_used"] == [1, 2] and art["seed"] == 20261125 and art["reps"] == 5000 and art["source_commit"] == "abc"
+          and art["rows"] == 120 and art["gate_min_rows"] == 100, str(art))
+    import json
+    check("the artefact serialises as strict JSON", json.dumps(art, allow_nan=False) is not None)
+    small = P.fit_pooled(rows(10))
+    small["_rows"] = []
+    check("a gated fit freezes no s", P.freeze_artifact(small, [], "abc")["s"] is None)
+
+
 def main():
     for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule, test_gate_boundary_and_flat_ties,
-              test_per_horizon_scores_and_degradation, test_exclusions_listed):
+              test_per_horizon_scores_and_degradation, test_exclusions_listed, test_freeze_artifact):
         t()
     print("test_pooled_scale_196: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
