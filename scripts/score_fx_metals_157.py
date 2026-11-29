@@ -238,7 +238,12 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
     cl = [s[1] for s in sess]
     fl = [s[2] for s in sess]
     i0 = next((k for k, d in enumerate(dates) if d >= H.HOLDOUT_START), None)
-    rows, drop = [], {"sigma_window_too_few_unflagged_returns": 0, "roll_flag_in_realised_window": 0}
+    # 990e e-3: H.Rows carries .pending, the months holding an intended cutoff with no realised close,
+    # recorded BEFORE the sigma and roll-flag filters can drop that cutoff, so H.mature_clusters does
+    # not call such a month mature.
+    rows, drop = H.Rows(), {"sigma_window_too_few_unflagged_returns": 0, "roll_flag_in_realised_window": 0}
+    pend = set()
+    rows.pending = pend
     if i0 is None:
         return rows, drop
     i = i0
@@ -252,6 +257,8 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
         else:
             rets = [math.log(cl[j] / cl[j - 1]) for j in range(max(1, i - D.SIGMA_WINDOW + 1), i + 1) if not fl[j]]
         matured = i + h < len(cl)
+        if not matured:
+            pend.add(dates[i][:7])
         if len(rets) < (D.SIGMA_WINDOW if sigma_mode == "last60_unflagged" else METAL_MIN_SIGMA_RETS):
             drop["sigma_window_too_few_unflagged_returns"] += 1
         elif matured and any(fl[i + 1:i + h + 1]):

@@ -89,6 +89,7 @@
       },
       "load_counts": {
         "holdout_rows_dropped_at_load": 236,
+        "null_close_rows_dropped_in_window": 0,
         "weekend_bars_dropped_no_monday": 0,
         "weekend_bars_merged": 212
       },
@@ -210,6 +211,7 @@
       },
       "load_counts": {
         "holdout_rows_dropped_at_load": 236,
+        "null_close_rows_dropped_in_window": 0,
         "weekend_bars_dropped_no_monday": 0,
         "weekend_bars_merged": 212
       },
@@ -304,6 +306,7 @@
       },
       "load_counts": {
         "holdout_rows_dropped_at_load": 237,
+        "null_close_rows_dropped_in_window": 0,
         "weekend_bars_dropped_no_monday": 0,
         "weekend_bars_merged": 212
       },

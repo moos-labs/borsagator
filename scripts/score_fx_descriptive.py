@@ -78,13 +78,17 @@ def load_sessions(path, holdout=HOLDOUT_START, start=TRAIN_START):
     Monday close); a weekend bar with no Monday bar is dropped and counted."""
     bars = {}
     dropped_holdout = 0
+    null_close = 0   # 990e e-2: in-window rows with an empty close, counted after the date filters
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
             d = r["date"]
             if d >= holdout:
                 dropped_holdout += 1
                 continue
-            if d < start or not r["close"]:
+            if d < start:
+                continue
+            if not r["close"]:
+                null_close += 1
                 continue
             c = parse_close(path, d, r["close"])
             if c > 0:
@@ -102,7 +106,8 @@ def load_sessions(path, holdout=HOLDOUT_START, start=TRAIN_START):
         sess[d] = bars[d]
     return sorted(sess.items()), {"weekend_bars_merged": merged,
                                    "weekend_bars_dropped_no_monday": orphan,
-                                   "holdout_rows_dropped_at_load": dropped_holdout}
+                                   "holdout_rows_dropped_at_load": dropped_holdout,
+                                   "null_close_rows_dropped_in_window": null_close}
 
 
 def jump_flags(closes):

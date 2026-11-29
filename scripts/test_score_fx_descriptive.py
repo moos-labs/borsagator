@@ -42,7 +42,13 @@ def run():
         sess, cnt = S.load_sessions(p)
         check("weekend bars merge into Monday (Monday close used), orphan weekend bar counted, null close skipped, hold-out dropped at load",
               sess == [("2023-01-06", 1.0), ("2023-01-09", 2.0), ("2025-12-31", 3.0)]
-              and cnt == {"weekend_bars_merged": 2, "weekend_bars_dropped_no_monday": 1, "holdout_rows_dropped_at_load": 2}, str((sess, cnt)))
+              and cnt == {"weekend_bars_merged": 2, "weekend_bars_dropped_no_monday": 1, "holdout_rows_dropped_at_load": 2,
+                         "null_close_rows_dropped_in_window": 1}, str((sess, cnt)))
+        # 990e e-2: a null close before the training start or on/after the hold-out is NOT counted here
+        write(p, [("2018-12-31", None), ("2019-01-02", 1.0), ("2019-01-03", None), ("2026-01-02", None)])
+        cnt2 = S.load_sessions(p)[1]
+        check("990e e-2: only the in-window null close is counted (pre-start and hold-out null rows stay outside)",
+              cnt2["null_close_rows_dropped_in_window"] == 1 and cnt2["holdout_rows_dropped_at_load"] == 1, str(cnt2))
         write(p, [("2018-12-31", 5.0), ("2019-01-01", 1.0)])
         check("rows before the training start are not loaded", S.load_sessions(p)[0] == [("2019-01-01", 1.0)])
     closes = [1.0 * (1.01 ** i) * (1 if i % 2 else 1.001) for i in range(200)]

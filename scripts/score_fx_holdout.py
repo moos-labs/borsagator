@@ -239,6 +239,11 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out = {"holdout_start": HOLDOUT_START, "asof_utc_date": asof, "reps": reps, "seed": seed,
            "v2_k": D.V2_K, "naive_k": D.NAIVE_K, "min_clusters": MIN_CLUSTERS,
            "cells": {}, "rows": [], "gate": {"zero_move": []}}
+    # 990e e-1: variant-specific cutoff identities of COUNTS-ONLY groups. They are kept out of the
+    # counts-only report (cells, rows) and published as a separate section/file, because the
+    # first/last cutoff of a one-row group joined to the all_rows record of the same cell, horizon and
+    # cutoff gives back the withheld scores and coverage. Aggregate counts stay in the report.
+    out["cutoff_identities"] = []
     prepared = []
     for name, egp in CELLS:
         sessions, counts = load_all(os.path.join(data_dir, name + ".csv"), asof)
@@ -282,15 +287,19 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
             continue
         cl = cluster_tuples(scored, mature)
         n = sum(c[0] for c in cl)
-        info.update({"n": n, "clusters": len(cl), "first_cutoff": min(r["cutoff"] for r in rows),
-                     "last_cutoff": max(r["cutoff"] for r in rows)})
+        info.update({"n": n, "clusters": len(cl)})
         if len(cl) < MIN_CLUSTERS:
+            out["cutoff_identities"].append({"cell": name, "horizon": hname, "variant": vname,
+                                             "first_cutoff": min(r["cutoff"] for r in rows),
+                                             "last_cutoff": max(r["cutoff"] for r in rows)})
             info["counts_only"] = True
             info["keep_rule"] = "COUNTS ONLY (fewer than %d mature clusters)" % MIN_CLUSTERS
             cell["horizons"][key] = info
             out["rows"] += counts_only_rows(rows, name, hname, vname, mature)
             continue
         else:
+            info["first_cutoff"] = min(r["cutoff"] for r in rows)
+            info["last_cutoff"] = max(r["cutoff"] for r in rows)
             info["counts_only"] = False
             info.update({"mean_is_v2": sum(c[1] for c in cl) / n, "mean_is_naive": sum(c[2] for c in cl) / n,
                          "range_skill_v2_vs_naive": skill(cl),
@@ -355,6 +364,9 @@ def main(argv=None):
     ap.add_argument("--asof", required=True, help="UTC date of the run; bars on or after it are partial and dropped")
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--out-md", required=True)
+    ap.add_argument("--out-cutoffs-json", default=None,
+                    help="separate file for the cutoff identities of counts-only groups (990e e-1); "
+                         "not written when omitted")
     ap.add_argument("--reps", type=int, default=D.REPS)
     a = ap.parse_args(argv)
     if not valid_asof(a.asof):
@@ -368,10 +380,15 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
+    ids = res.pop("cutoff_identities", [])      # never part of the counts-only report
     with open(a.out_json, "w") as f:
         json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
     with open(a.out_md, "w") as f:
         f.write(render(res))
+    if a.out_cutoffs_json:
+        with open(a.out_cutoffs_json, "w") as f:
+            json.dump({"asof_utc_date": a.asof, "note": "cutoff identities of counts-only groups; do not join to the all_rows records in a counts-only release",
+                       "cutoff_identities": ids}, f, indent=1, sort_keys=True, allow_nan=False)
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill on the hold-out; treat as leakage/bug")
         return 3

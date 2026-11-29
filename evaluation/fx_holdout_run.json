@@ -32,6 +32,7 @@
       0.72,
       0.8681318681318682
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "DESCRIPTIVE ONLY (derived cross-rate)",
      "keep_rule_all_met": false,
@@ -61,9 +62,8 @@
      "clusters_mature": 1,
      "clusters_total": 1,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-01-02",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
@@ -75,9 +75,8 @@
      "clusters_mature": 9,
      "clusters_total": 10,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-11-05",
      "n": 9,
      "rows_dropped_for_jump_days": 0,
      "rows_in_mature_clusters": 9,
@@ -87,6 +86,7 @@
     "month/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
@@ -108,6 +108,7 @@
       0.6153846153846154,
       0.875
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "DESCRIPTIVE ONLY (derived cross-rate)",
      "keep_rule_all_met": false,
@@ -135,6 +136,7 @@
     "week/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
@@ -143,6 +145,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -166,6 +169,7 @@
       0.6565656565656566,
       0.8563218390804598
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -195,9 +199,8 @@
      "clusters_mature": 9,
      "clusters_total": 10,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-11-05",
      "n": 9,
      "rows_dropped_for_jump_days": 0,
      "rows_in_mature_clusters": 9,
@@ -219,6 +222,7 @@
       0.5128205128205128,
       0.8333333333333334
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -245,6 +249,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -282,6 +287,7 @@
       0.7210526315789474,
       0.8248587570621468
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "DESCRIPTIVE ONLY (derived cross-rate)",
      "keep_rule_all_met": false,
@@ -311,9 +317,8 @@
      "clusters_mature": 1,
      "clusters_total": 1,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-01-02",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
@@ -325,9 +330,8 @@
      "clusters_mature": 9,
      "clusters_total": 10,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-11-05",
      "n": 9,
      "rows_dropped_for_jump_days": 0,
      "rows_in_mature_clusters": 9,
@@ -337,6 +341,7 @@
     "month/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
@@ -358,6 +363,7 @@
       0.5897435897435898,
       0.8378378378378378
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "DESCRIPTIVE ONLY (derived cross-rate)",
      "keep_rule_all_met": false,
@@ -385,6 +391,7 @@
     "week/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
@@ -393,6 +400,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -416,6 +424,7 @@
       0.72,
       0.8681318681318682
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -445,9 +454,8 @@
      "clusters_mature": 1,
      "clusters_total": 1,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-01-02",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
@@ -459,9 +467,8 @@
      "clusters_mature": 9,
      "clusters_total": 10,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-11-05",
      "n": 9,
      "rows_dropped_for_jump_days": 0,
      "rows_in_mature_clusters": 9,
@@ -471,6 +478,7 @@
     "month/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
@@ -492,6 +500,7 @@
       0.6153846153846154,
       0.875
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -519,6 +528,7 @@
     "week/jump_days_excluded": {
      "clusters_mature": 0,
      "clusters_total": 0,
+     "cutoffs_dropped_no_warmup": [],
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
@@ -527,6 +537,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -550,6 +561,7 @@
       0.7637362637362637,
       0.9114583333333334
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -579,9 +591,8 @@
      "clusters_mature": 9,
      "clusters_total": 10,
      "counts_only": true,
-     "first_cutoff": "2026-01-02",
+     "cutoffs_dropped_no_warmup": [],
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
-     "last_cutoff": "2026-11-05",
      "n": 9,
      "rows_dropped_for_jump_days": 0,
      "rows_in_mature_clusters": 9,
@@ -603,6 +614,7 @@
       0.717948717948718,
       0.9487179487179487
      ],
+     "cutoffs_dropped_no_warmup": [],
      "first_cutoff": "2026-01-02",
      "keep_rule": "NOT KEEP-ELIGIBLE",
      "keep_rule_all_met": false,
@@ -629,6 +641,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 1,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242

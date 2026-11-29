@@ -1,6 +1,7 @@
 """Fixed synthetic checks for scripts/score_fx_holdout.py. Mutation-checked."""
 import csv
 import datetime
+import json
 import math
 import os
 import sys
@@ -324,10 +325,44 @@ def test_990b():
     check("H main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
 
 
+def test_990e_e1():
+    res, d = run_dir()
+    co = [(n, k, v) for n, c in res["cells"].items() for k, v in c["horizons"].items() if v.get("counts_only")]
+    check("990e e-1: fixture has counts-only groups", len(co) > 0)
+    check("990e e-1: counts-only groups carry no first/last cutoff in the report", all("first_cutoff" not in v and "last_cutoff" not in v for _, _, v in co), str(co[:1]))
+    ids = {(i["cell"], i["horizon"] + "/" + i["variant"]): i for i in res["cutoff_identities"]}
+    check("990e e-1: every counts-only group (scored, non-empty) has its variant-specific identity in the separate section",
+          all((n, k) in ids and ids[(n, k)]["first_cutoff"] <= ids[(n, k)]["last_cutoff"] for n, k, _ in co) and len(ids) == len(co), str((len(ids), len(co))))
+    check("990e e-1: a group with several intended rows has first < last cutoff in its identity",
+          all(ids[(n, k)]["first_cutoff"] < ids[(n, k)]["last_cutoff"] for n, k, v in co if v["rows_intended"] > 1) and any(v["rows_intended"] > 1 for _, _, v in co))
+    check("990e e-1: the counts-only rows still carry no cutoff or scores",
+          all("cutoff" not in r and "real" not in r and "is_v2" not in r for r in res["rows"]) and len(res["rows"]) > 0, "")
+    # an eligible group (>= 10 clusters) keeps its first/last cutoff in the report and is not listed in the identities
+    res2, d2 = run_dir(end="2026-11-27", asof="2026-11-28")
+    el = [(n, k, v) for n, c in res2["cells"].items() for k, v in c["horizons"].items() if v.get("counts_only") is False]
+    check("990e e-1: eligible groups keep first/last cutoff in the report and are not in the identities",
+          len(el) > 0 and all("first_cutoff" in v and "last_cutoff" in v and (n, k) not in {(i["cell"], i["horizon"] + "/" + i["variant"]) for i in res2["cutoff_identities"]} for n, k, v in el))
+    # main: the counts-only JSON never holds the identities; the separate file does, only when asked
+    out = tempfile.mkdtemp()
+    argv = ["--data", d, "--asof", "2026-04-01", "--out-json", os.path.join(out, "a.json"), "--out-md", os.path.join(out, "a.md")]
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = H.main(argv)
+    j = json.load(open(os.path.join(out, "a.json")))
+    check("990e e-1: main without --out-cutoffs-json writes no identities anywhere and none in the report", rc == 0 and "cutoff_identities" not in j and not os.path.exists(os.path.join(out, "c.json")), str(rc))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = H.main(argv + ["--out-cutoffs-json", os.path.join(out, "c.json")])
+    c = json.load(open(os.path.join(out, "c.json")))
+    j = json.load(open(os.path.join(out, "a.json")))
+    check("990e e-1: with --out-cutoffs-json the identities are in the separate file only", rc == 0 and len(c["cutoff_identities"]) == len(ids) and "cutoff_identities" not in j
+          and "first_cutoff" not in json.dumps([v for cc in j["cells"].values() for k, v in cc["horizons"].items() if v.get("counts_only")]))
+
+
 if __name__ == "__main__":
     test_all()
     test_review_990a()
     test_990b()
     test_990d()
+    test_990e_e1()
     print("test_score_fx_holdout: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

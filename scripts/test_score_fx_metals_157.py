@@ -31,6 +31,28 @@ def sessions(n, flagged=()):
     return out
 
 
+def test_990e_e3_pending_survives_sigma_filter():
+    import datetime as _dt
+    sess, day = [], _dt.date(2025, 10, 1)
+    for k in range(150):
+        sess.append((day.isoformat(), 100.0 * (1 + 0.001 * (k % 7) + 0.0003 * (k % 3)), False))
+        day += _dt.timedelta(days=1)
+    last = len(sess) - 1
+    for k in range(last - 21, last):         # 21 flagged sessions right before the final cutoff
+        sess[k] = (sess[k][0], sess[k][1], True)
+    rows, drop = M.metal_rows(sess, 1, "window60_strict")
+    cut = [r["cutoff"] for r in rows]
+    check("990e e-3: the final immature cutoff is dropped by the sigma filter (precondition)",
+          sess[last][0] not in cut and drop["sigma_window_too_few_unflagged_returns"] >= 1 and any(c.startswith("2026-02") for c in cut), str((cut[-3:], drop)))
+    check("990e e-3: its month is recorded as pending before the filter", "2026-02" in rows.pending and "2026-01" not in rows.pending, str(rows.pending))
+    H.fill(rows, "day")
+    mat = H.mature_clusters(rows)
+    check("990e e-3: the partially realised month is not mature, the fully realised month is", "2026-02" not in mat and "2026-01" in mat, str(mat))
+    rows2, _ = M.metal_rows([(a, b, False) for a, b, _ in sess], 1, "window60_strict")
+    check("990e e-3: with no filter drop the pending state is the same month (the immature cutoff is kept)", rows2.pending == {"2026-02"} and rows2[-1]["matured"] is False)
+    check("990e e-3: no cutoff in the holdout gives an empty pending set", M.metal_rows(sess[:50], 1)[0].pending == set())
+
+
 def test_all():
     # fit_k: every |z| = 1.5 -> the grid minimiser is 1.5; fewer than 20 rows -> None
     rows = [{"real": (1 if i % 2 else -1) * 1.5 * 0.01 * 100, "sigma": 0.01} for i in range(30)]
@@ -237,5 +259,6 @@ def test_990b():
 if __name__ == "__main__":
     test_990b()
     test_all()
+    test_990e_e3_pending_survives_sigma_filter()
     print("test_score_fx_metals_157: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

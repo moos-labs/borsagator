@@ -135,6 +135,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -235,6 +236,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -374,6 +376,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -513,6 +516,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 0,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
@@ -613,6 +617,7 @@
     }
    },
    "load_counts": {
+    "null_close_rows_dropped_in_window": 0,
     "partial_day_sessions_dropped": 1,
     "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
