@@ -27,4 +27,4 @@ Bootstrap: 5000 reps, seed 20261125, resampling cutoff dates. Fewer than 10 clus
 The scorer prints captures, rows, cutoff clusters and tickers per source before any statistic, lists every excluded row with its reason, and uses no verdict word in its output. No scoring is part of this PR.
 
 ## Choices that are mine
-RISK_MULT applied as above; ewma history taken from the same OHLC source as v2's sigma; day horizon only; per-source separate readings.
+RISK_MULT applied as above; ewma history taken from the OHLC history in the capture's indicator CSV (R.read_ohlc, pandas-ta then talib), while v2's sigma comes from digest/ensemble.json (sigma60_daily, else sigma_daily), so the two sigmas do NOT share a source (the Sigma bullet records the approved deviation; 994m m-1); day horizon only; per-source separate readings.
