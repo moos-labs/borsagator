@@ -145,6 +145,16 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if r.get("horizon") != HORIZON:
             other += 1
             continue
+        if r.get("status") in ("invalid", "error"):
+            # 994n n-1: the ledger writes invalid (sweep data does not match the ticker) and error
+            # (scoring failed) day rows. They are not maturity skips: each is an identified row-level
+            # exclusion with its reason, whatever its date, and none is scored. Pending rows stay a
+            # maturity skip below.
+            why_ = r.get("invalid_reason") if r.get("status") == "invalid" else r.get("error")
+            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                             "reason": "ledger status=%s: %s" % (
+                                 r.get("status"), why_ if why_ else "no reason recorded")})
+            continue
         if r.get("status") != "matured":
             skipped += 1
             continue

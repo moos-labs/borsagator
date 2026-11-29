@@ -729,6 +729,53 @@ def test_994k_cutoff_fallback_chain():
 
 
 
+def test_994n_invalid_error_rows_in_exclusion_report():
+    """994n n-1: status invalid/error day rows are identified row-level exclusions with their reason;
+    pending stays the only maturity skip; nothing invalid or errored is scored."""
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    det = [_lrow("A", "sw1"),
+           _lrow("B", "sw1", status="invalid", invalid_reason="base_price 9 deviates 50.0% from close"),
+           _lrow("C", "sw1", status="error", error="boom in scorer", as_of="2026-11-11"),
+           _lrow("D", "sw1", status="invalid"),
+           _lrow("E", "sw1", status="pending"),
+           _lrow("F", "sw1", horizon="week", status="invalid", invalid_reason="other horizon"),
+           _lrow("G", "sw1", status="invalid", invalid_reason="old and invalid", as_of="2026-10-01")]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    for after in (None, "2026-11-01"):
+        rows, ex, gaps, other = E.load_ledger_rows(lp, d, after)
+        by = {e["ticker"]: e for e in ex}
+        tag = "after=%s" % after
+        check("994n n-1 (%s): only the clean row is scored" % tag, [r["ticker"] for r in rows] == ["A"], str(rows))
+        check("994n n-1 (%s): invalid row listed by identity and invalid_reason" % tag,
+              by.get("B") == {"ticker": "B", "as_of": "2026-11-10", "cell": None,
+                              "reason": "ledger status=invalid: base_price 9 deviates 50.0% from close"}, str(by.get("B")))
+        check("994n n-1 (%s): error row listed by identity and its error text" % tag,
+              by.get("C") == {"ticker": "C", "as_of": "2026-11-11", "cell": None,
+                              "reason": "ledger status=error: boom in scorer"}, str(by.get("C")))
+        check("994n n-1 (%s): an invalid row with no reason says so" % tag,
+              by.get("D", {}).get("reason") == "ledger status=invalid: no reason recorded", str(by.get("D")))
+        check("994n n-1 (%s): an invalid row dated inside the screening window keeps the ledger reason" % tag,
+              by.get("G", {}).get("reason") == "ledger status=invalid: old and invalid", str(by.get("G")))
+        check("994n n-1 (%s): pending is the only skipped count, other-horizon rows are not listed" % tag,
+              gaps == ["ledger: 1 day rows skipped (not matured)"] and "F" not in by and other == 1, str((gaps, other)))
+    # the report path: the text and the JSON both carry the identities and reasons
+    import io, contextlib
+    jp = os.path.join(d, "out.json")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only", "--json", jp])
+    txt = buf.getvalue()
+    check("994n n-1: the text report lists the invalid row by identity and reason",
+          "excluded row: B 2026-11-10 (cell None): ledger status=invalid: base_price 9 deviates 50.0% from close" in txt, txt)
+    check("994n n-1: the text report lists the error row", "excluded row: C 2026-11-11 (cell None): ledger status=error: boom in scorer" in txt, txt)
+    exj = {e["ticker"]: e["reason"] for e in json.load(open(jp))["excluded_rows"]}
+    check("994n n-1: the JSON excluded_rows carries both", exj.get("B", "").startswith("ledger status=invalid")
+          and exj.get("C", "").startswith("ledger status=error"), str(exj))
+
+
 def main():
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
@@ -739,6 +786,7 @@ def main():
     test_994k_missing_history_recorded()
     test_994k_cutoff_fallback_chain()
     test_994j_sigma_bound_at_row_as_of()
+    test_994n_invalid_error_rows_in_exclusion_report()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
