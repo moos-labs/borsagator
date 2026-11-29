@@ -93,7 +93,12 @@ def build(caps):
         if cap_key(cap) not in accepted:
             continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
+        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        if bdate is None:
+            gaps.append("%s: ensemble.json is not an object or has no valid "
+                        "base_date, capture rejected" % cap)
+            continue
+        ohlc = R.read_ohlc(cap, bdate)
         sig[cap_key(cap)] = side_sigmas(ohlc)
     return rows, gaps, sig
 

@@ -75,7 +75,7 @@ def build_mom(caps, no_base=None):
     mom = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        base = str((ens or {}).get("base_date") or "")[:10]
+        base = bs.ensemble_base_date(ens) or ""    # 1005n n-4: a non-object ensemble is "no base_date"
         key = AS.cap_key(cap)
         if not base:
             if no_base is not None:

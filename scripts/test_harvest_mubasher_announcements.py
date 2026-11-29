@@ -132,6 +132,26 @@ def test_store():
     check("year counts", H.year_counts(o) == {2023: 3})
 
 
+def test_1005n_n1_store_non_ascii_digit_ids():
+    """1005n n-1: ids that pass str.isdigit() but not int() (superscript, circled digits) do not
+    raise out of store(); ASCII-digit ids still sort numerically, the others sort last (as 0)."""
+    d = tempfile.mkdtemp()
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 4,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    ids = ["5", "\u00b2", "12", "\u2460"]
+    rows = {i: H.to_row(dict(item(5, "01-Jan-2023 09:00"), id=i)) for i in ids}
+    try:
+        o, st = H.store(d, "POUL", rows, meta, since)
+        got = [r["id"] for r in o]
+    except ValueError as e:
+        got = "ValueError %s" % e
+    check("1005n n-1: store does not raise and sorts ASCII ids first, descending",
+          isinstance(got, list) and got[:2] == ["12", "5"] and set(got[2:]) == {"\u00b2", "\u2460"}, str(got))
+    check("1005n n-1: _id_sort_key", H._id_sort_key("007") == 7 and H._id_sort_key("\u00b2") == 0
+          and H._id_sort_key("x") == 0)
+
+
 def test_table():
     d = tempfile.mkdtemp()
     since = dt.datetime(2022, 1, 1)
@@ -510,6 +530,7 @@ def main():
     test_parse_and_text()
     test_harvest()
     test_store()
+    test_1005n_n1_store_non_ascii_digit_ids()
     test_table()
     test_http_guard()
     test_981_fixes()

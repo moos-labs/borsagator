@@ -120,7 +120,10 @@ def dense_features(cb, dates, decisions, cpi):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        if i >= Q.HIST and dates[i - Q.HIST] >= Q.DATA_START:
+        # 1005n n-3: the same guard as qrf_centre.build_features (1005k k-1): every denominator
+        # window needs measured history, so the earliest window's 20 extra look-back sessions must
+        # also be on or after DATA_START.
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= Q.DATA_START:
             m = Q.mean_21_session_count(pre, i)   # 1005i i-2: same registered denominator as build_features
             if m > 0 and d21 is not None:
                 r21 = d21 / m

@@ -284,8 +284,12 @@ def build_rows(capture_dirs, ref_dirs=None):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
-                                        or "")[:10]))
+        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        if bdate is None:
+            gaps.append("%s: ensemble.json is not an object or has no valid "
+                        "base_date, capture rejected" % cap)
+            continue
+        sig = sigmas(read_ohlc(cap, bdate))
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)

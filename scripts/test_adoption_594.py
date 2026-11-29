@@ -47,7 +47,7 @@ def make_capture(root, run, cutoff, ticker, closes, sigma=0.02,
                "base_date": cutoff, "sessions": sessions,
                "index_gap": "synthetic"},
               open(os.path.join(d, "realised.json"), "w"))
-    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0,
+    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0, "base_date": cutoff,
                "sigma_daily": sigma, "sigma60_daily": sigma,
                "risk": {"level": "none", "price_mult": 1.0,
                         "conf_cap": 0.6},

@@ -76,6 +76,21 @@ def test_1005i_2_dense_r21_registered_denominator():
     check("1005i i-2: dense and build_features agree on it", ref == dense[k]["r21"], "%s %s" % (ref, dense[k]["r21"]))
 
 
+def test_1005n_n3_dense_r21_needs_lookback_history():
+    """1005n n-3: with all history on or after DATA_START, r21 is None for HIST <= i < HIST + 20
+    (the earliest denominator window looks back 20 more sessions) in dense_features, exactly as
+    in build_features, and defined from HIST + 20."""
+    dates = Q.make_sessions("2022-01-03", "2023-12-29")
+    cb = {d: 1 for d in dates}
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    for i in (Q.HIST, Q.HIST + 5, Q.HIST + 19):
+        check("1005n n-3: dense r21 None at i=HIST+%d" % (i - Q.HIST), dense[i]["r21"] is None, str(dense[i]["r21"]))
+        check("1005n n-3: build_features agrees at i=HIST+%d" % (i - Q.HIST), Q.build_features(cb, dates, i, DEC, CPI)["r21"] is None)
+    i = Q.HIST + 20
+    check("1005n n-3: dense r21 defined at i=HIST+20 and equal to build_features",
+          dense[i]["r21"] is not None and dense[i]["r21"] == Q.build_features(cb, dates, i, DEC, CPI)["r21"])
+
+
 def test_1005b_1_dense_since_non_session_day():
     sess = Q.make_sessions("2023-06-01", "2023-06-30")
     fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
@@ -270,6 +285,7 @@ def main():
     test_dense_equals_build_features()
     test_1005b_1_dense_since_non_session_day()
     test_1005i_2_dense_r21_registered_denominator()
+    test_1005n_n3_dense_r21_needs_lookback_history()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_1005a_9_dividend_windows_excluded()

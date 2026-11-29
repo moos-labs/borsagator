@@ -288,6 +288,14 @@ def load_existing(path):
     return out
 
 
+def _id_sort_key(iid):
+    """1005n n-1: numeric sort key of an id. str.isdigit() is True for superscript and circled
+    digits that int() rejects, so only ASCII digits are converted; any other id sorts as 0 (as a
+    non-numeric id already did) instead of raising ValueError out of store()."""
+    s = str(iid)
+    return int(s) if s.isascii() and s.isdigit() else 0
+
+
 def store(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
@@ -298,8 +306,7 @@ def store(out_dir, sym, new_rows, meta, since):
     # parseable date cannot be placed and is kept.
     merged = {k: r for k, r in merged.items()
               if (parse_date(r.get("date")) or since) >= since}
-    ordered = sorted(merged.values(), key=lambda r: int(r["id"])
-                     if r["id"].isdigit() else 0, reverse=True)
+    ordered = sorted(merged.values(), key=lambda r: _id_sort_key(r["id"]), reverse=True)
     # 1005a-3: the old completion marker is removed (durably) BEFORE the data
     # file is replaced, and the new state is written only after the data write
     # succeeded. An interruption in between leaves no marker, so a later run

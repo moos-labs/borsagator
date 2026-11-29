@@ -168,7 +168,31 @@ def test_1005m_m1_rejected_capture_not_enriched():
     assert ok
 
 
+def test_1005n_n2_n4_base_date_rejected():
+    caps = ["/r/cell91/2025-08-15/AAA"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    seen = []
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"}], [])
+    M.R.read_ohlc = lambda cap, base: seen.append(base) or cap
+    M.side_sigmas = lambda ohlc: ("sig",)
+    ok = True
+    try:
+        for ens in ({}, {"base_date": ""}, [1]):
+            M.bs.load_json = lambda path, e=ens: e
+            del seen[:]
+            _, gaps, sig = M.build(caps)
+            ok = ok and sig == {} and seen == [] and len(gaps) == 1 and "base_date" in gaps[0]
+        M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+        _, gaps, sig = M.build(caps)
+        ok = ok and len(sig) == 1 and seen[-1] == "2025-08-15"
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    print(("ok" if ok else "FAIL") + ": 1005n n-2/n-4: no base_date or non-object ensemble -> no sigma, no uncut read, listed")
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1005n_n2_n4_base_date_rejected()
     test_1005e_5_sig_keyed_by_capture()
     test_1005m_m1_rejected_capture_not_enriched()
     sys.exit(main())
