@@ -124,6 +124,12 @@ stop rule, merge, CASE filter) were each caught.
 
 List: `sharia/benchmark/sources/egx33.json` (blob 9c565849624552708dd813f8a9138fa3a212f0b3 on this
 branch's base, `constituent_count` 34), read with `--tickers-json`; a trailing `.CA` is stripped.
+This is a **rebuild on the committed output**, not the command of the measured run
+below: every ticker's state in the committed `ann2/` is complete for the default `--since` and `--base`,
+so on this tree the command skips all 34 tickers and only rewrites the count table. Repeating the harvest
+needs a fresh `--out` directory; it pages to `isLast`, so its page counts will differ from the historical 87
+(the 60.4 s run used the stop rule that was removed).
+
 Command (one line):
 
 ```sh

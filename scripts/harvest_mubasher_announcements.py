@@ -463,9 +463,18 @@ class SourceMismatch(OSError):
     """981j I7: the stored archive belongs to another company id or source."""
 
 
-def store(out_dir, sym, new_rows, meta, since, base=None):
+class Superseded(Exception):
+    """981q q-2: a newer fetch already published for this ticker."""
+
+
+def store(out_dir, sym, new_rows, meta, since, base=None, fetched_at=None):
+    """981q q-2: `fetched_at` (time.time_ns() taken BEFORE the fetch started)
+    orders publications. Under the ticker lock, a committed result whose fetch
+    started later than this one makes this publication refuse (Superseded), so
+    an older overlapping run cannot restore stale rows or a completion marker.
+    None keeps the unordered behaviour."""
     with ticker_lock(out_dir, sym):
-        return _store_locked(out_dir, sym, new_rows, meta, since, base)
+        return _store_locked(out_dir, sym, new_rows, meta, since, base, fetched_at)
 
 
 def _id_sort_key(r):
@@ -480,7 +489,7 @@ def _id_sort_key(r):
     return (0, 0, "")
 
 
-def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
+def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=None):
     if base is None:
         # 981o: None means the default source. It is resolved here so the
         # provenance records never carry a null that later reads as "unknown".
@@ -508,6 +517,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
         if not isinstance(_old, dict):
             continue
         known = True
+        _fs = _old.get("fetch_started")
+        if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
+                and _fs > fetched_at):
+            raise Superseded("a newer fetch of %s is already published" % sym)
         # 981o: a stored null base (written by an earlier store(base=None)) means
         # the default source; a record with no `base` key at all stays legacy.
         _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
@@ -570,10 +583,11 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
     # source stays, so a same-source retry proceeds instead of raising
     # SourceMismatch on an archive with no provenance.
     write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
-                                          "symbol": sym}, indent=1))
+                                          "symbol": sym,
+                                          "fetch_started": fetched_at}, indent=1))
     write_atomic(path, body)
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"), base=base,
-              archive_rejected=len(rejected),
+              archive_rejected=len(rejected), fetch_started=fetched_at,
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     try:
         write_atomic(state_path, json.dumps(st, indent=1))
@@ -662,6 +676,15 @@ def _count_row_read(out_dir, sym, since=None):
     if not same:
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "state changed during read (a run was publishing)"}
+    # 981q q-3: the reported fields are validated as saved state: a value that
+    # cannot be written as UTF-8 (an escaped unpaired surrogate) gives a
+    # reason-only row so it cannot break the table write for every ticker.
+    for _k in ("cid", "total_elements", "pages_read", "order_ok", "undated", "stopped"):
+        try:
+            str(st.get(_k)).encode("utf-8")
+        except UnicodeEncodeError:
+            return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                    "stop_reason": "state metadata invalid: %s is not valid text" % _k}
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
@@ -683,6 +706,26 @@ def tsv_cell(v):
         return ""
     return (str(v).replace("\\", "\\\\").replace("\t", "\\t")
             .replace("\n", "\\n").replace("\r", "\\r"))
+
+
+def table_path_conflict(out_dir, syms, table):
+    """981q q-4: a reason string when the report path would overwrite harvest
+    data (a ticker archive, state, provenance or lock file, or anything in
+    _state or a .jsonl directly in --out), else None. Paths are resolved."""
+    rt = os.path.realpath(table)
+    ro = os.path.realpath(out_dir)
+    rs = os.path.join(ro, "_state")
+    if os.path.dirname(rt) == rs or rt == rs:
+        return "inside the harvest state directory %s" % rs
+    if os.path.dirname(rt) == ro and rt.endswith(".jsonl"):
+        return "a .jsonl file directly in --out (ticker archive namespace)"
+    for s in syms:
+        for p in (os.path.join(ro, s + ".jsonl"),
+                  os.path.join(rs, s + ".json"), os.path.join(rs, s + ".source.json"),
+                  os.path.join(rs, s + ".lock")):
+            if rt == p:
+                return "the harvest file %s" % p
+    return None
 
 
 def write_table(out_dir, syms, path, failed=None, since=None):
@@ -804,6 +847,10 @@ def main(argv=None):
     # 981j I6: one canonical form for the state compare, the stale hint, the
     # banner and the stored state ("2022-1-1" is "2022-01-01").
     a.since = since.strftime("%Y-%m-%d")
+    if a.table:
+        _tc = table_path_conflict(a.out, syms, a.table)
+        if _tc:
+            ap.error("--table %r collides with %s; choose a separate report path" % (a.table, _tc))
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
@@ -841,6 +888,7 @@ def main(argv=None):
                 continue
             if skip:
                 continue
+        fetch_started = time.time_ns()   # 981q q-2: orders publications
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
                                         lambda u: http_get(u, pause=a.pause),
@@ -872,7 +920,11 @@ def main(argv=None):
             stale_hint(sym)
             continue
         try:
-            ordered, st = store(a.out, sym, rows, meta, since, a.base)
+            ordered, st = store(a.out, sym, rows, meta, since, a.base, fetch_started)
+        except Superseded as e:
+            # 981q q-2: a newer committed result stands; nothing was written.
+            print("  %s: %s; this older fetch is not published" % (sym, e))
+            continue
         except (OSError, UnicodeEncodeError) as e:
             # 981j I3: UnicodeEncodeError joins OSError here, so one bad row
             # fails its ticker and later tickers still run.

@@ -1861,6 +1861,12 @@ def test_981p_findings():
     check("981p-8: an empty-page marker is skipped", decide({"since": "2022-01-01", "base": H.BASE, "stopped": "empty page"}) == (True, True))
     check("981p-8: max_pages is not skipped", decide({"since": "2022-01-01", "base": H.BASE, "stopped": "max_pages"}) == (False, False))
     # 5: --pause is validated at parse time
+    # 981q q-5: a sentinel getter is installed BEFORE the loop: a regression of
+    # the parse-time check must fail the test, never make a live lookup.
+    _o_get5 = H.http_get
+    def _sentinel(*a_, **k_):
+        raise AssertionError("981q q-5: http_get called while --pause was invalid")
+    H.http_get = _sentinel
     for bad in ("inf", "-inf", "nan", "1e300", "9223372037"):
         err = io.StringIO()
         try:
@@ -1870,6 +1876,7 @@ def test_981p_findings():
         except SystemExit as e:
             rc = e.code
         check("981p-5: --pause %s is rejected at parse time" % bad, rc == 2 and "--pause" in err.getvalue(), "%r %s" % (rc, err.getvalue()))
+    H.http_get = _o_get5
     o_get = H.http_get
     H.http_get = lambda u, **k: {"data": {"companies": {"items": []}}}
     try:
@@ -1909,6 +1916,77 @@ def test_981p_findings():
     check("981p-7: a failing test's temporary directory is removed", made and not os.path.exists(made[0]), str(made))
 
 
+def test_981q_findings():
+    import contextlib, io
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    row = lambda i, dd: H.to_row({"id": i, "title": "t", "date": dd})
+    # q-2: an older fetch cannot replace a newer committed result
+    newer = {"2": row("2", "10-Jun-2023 09:00")}
+    older = {"1": row("1", "10-Jun-2023 09:00")}
+    H.store(d, "POUL", newer, meta, since, None, 2000)
+    try:
+        H.store(d, "POUL", older, meta, since, None, 1000); sup = False
+    except H.Superseded:
+        sup = True
+    ids = sorted(H.load_existing(os.path.join(d, "POUL.jsonl")))
+    check("981q q-2: an older fetch is refused and the newer archive is unchanged", sup and ids == ["2"], str((sup, ids)))
+    H.store(d, "POUL", {"3": row("3", "11-Jun-2023 09:00")}, meta, since, None, 3000)
+    check("981q q-2: a later fetch still publishes", sorted(H.load_existing(os.path.join(d, "POUL.jsonl"))) == ["2", "3"])
+    os.remove(os.path.join(d, "_state", "POUL.json"))
+    try:
+        H.store(d, "POUL", older, meta, since, None, 1000); sup2 = False
+    except H.Superseded:
+        sup2 = True
+    check("981q q-2: the order survives a removed completion state (provenance record)", sup2)
+    H.store(d, "POUL", {"4": row("4", "12-Jun-2023 09:00")}, meta, since, None)
+    check("981q q-2: no fetch time keeps the unordered behaviour", "4" in H.load_existing(os.path.join(d, "POUL.jsonl")))
+    # q-3: an escaped unpaired surrogate in saved state gives a reason-only row
+    d2 = tempfile.mkdtemp(); _MADE.append(d2)
+    H.store(d2, "POUL", {"1": row("1", "10-Jun-2023 09:00")}, meta, since)
+    sp = os.path.join(d2, "_state", "POUL.json")
+    st = json.load(open(sp)); st["total_elements"] = "\ud800x"
+    open(sp, "w").write(json.dumps(st))
+    r = H.count_row(d2, "POUL", None, "2022-01-01")
+    check("981q q-3: invalid metadata gives a reason-only row", r.get("api_total") is None and "invalid" in r["stop_reason"], str(r))
+    tbl = os.path.join(d2, "t.tsv")
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d2, ["POUL"], tbl, None, "2022-01-01")
+    check("981q q-3: the table write does not raise", os.path.exists(tbl))
+    st["total_elements"] = "caf\u00e9"; open(sp, "w").write(json.dumps(st, ensure_ascii=False))
+    r = H.count_row(d2, "POUL", None, "2022-01-01")
+    check("981q q-3: valid Unicode is preserved", r.get("api_total") == "caf\u00e9", str(r))
+    # q-4: --table path collisions are refused before any harvest
+    out = tempfile.mkdtemp(); _MADE.append(out)
+    calls = []
+    o_get = H.http_get
+    H.http_get = lambda *a_, **k_: calls.append(1) or {"data": {"companies": {"items": []}}}
+    try:
+        for label, rel in (("archive", "POUL.jsonl"), ("state", "_state/POUL.json"),
+                           ("provenance", "_state/POUL.source.json"), ("lock", "_state/POUL.lock")):
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    H.main(["--tickers", "POUL", "--out", out, "--pause", "0", "--table", os.path.join(out, rel)])
+                rc = None
+            except SystemExit as e:
+                rc = e.code
+            check("981q q-4: --table onto the ticker %s is refused before harvesting" % label, rc == 2 and not calls, str((rc, calls)))
+        check("981q q-4: any file inside _state is refused, also another ticker's",
+              H.table_path_conflict(out, ["POUL"], os.path.join(out, "_state", "OTHER.json")) is not None)
+        check("981q q-4: any .jsonl directly in --out is refused",
+              H.table_path_conflict(out, ["POUL"], os.path.join(out, "OTHER.jsonl")) is not None)
+        link = os.path.join(out, "lnk.tsv")
+        os.symlink(os.path.join(out, "POUL.jsonl"), link)
+        check("981q q-4: a symlink to the archive is refused", H.table_path_conflict(out, ["POUL"], link) is not None)
+        check("981q q-4: a separate report path is valid",
+              H.table_path_conflict(out, ["POUL"], os.path.join(out, "count.tsv")) is None
+              and H.table_path_conflict(out, ["POUL"], os.path.join(tempfile.gettempdir(), "x.tsv")) is None)
+    finally:
+        H.http_get = o_get
+
+
 def main():
     _guard(test_parse_and_text)
     _guard(test_harvest)
@@ -1931,6 +2009,7 @@ def main():
     _guard(test_981n_findings)
     _guard(test_981o_null_base)
     _guard(test_981p_findings)
+    _guard(test_981q_findings)
     left = [d for d in _MADE if os.path.exists(d)]
     check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
