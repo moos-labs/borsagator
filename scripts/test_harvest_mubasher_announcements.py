@@ -42,11 +42,50 @@ def _tracked_mkdtemp(*a, **k):
 
 
 
+_SYMLINK_OK = None
+
+
+def _can_symlink():
+    """981af af-9: probe once, in a temp dir, whether this process can create symlinks (Windows needs a
+    privilege or developer mode)."""
+    global _SYMLINK_OK
+    if _SYMLINK_OK is None:
+        import shutil
+        d = tempfile.mkdtemp()
+        try:
+            open(os.path.join(d, "t"), "w").close()
+            os.symlink(os.path.join(d, "t"), os.path.join(d, "l"))
+            _SYMLINK_OK = True
+        except (OSError, NotImplementedError, AttributeError):
+            _SYMLINK_OK = False
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    return _SYMLINK_OK
+
+
+class _NoSymlink(Exception):
+    pass
+
+
+def _symlink(src, dst, *a, **k):
+    if not _can_symlink():
+        raise _NoSymlink()
+    return os.symlink(src, dst, *a, **k)
+
+
+SKIPPED = []
+
+
 def _guard(fn):
     import shutil
     n = len(_MADE)
     try:
         fn()
+    except _NoSymlink:
+        # 981af af-9: only the assertions after the first symlink need symlink support; the
+        # skip is reported, never silent
+        SKIPPED.append(fn.__name__)
+        print("SKIP (no symlink support): rest of", fn.__name__)
     finally:
         for d in _MADE[n:]:
             shutil.rmtree(d, ignore_errors=True)
@@ -1999,7 +2038,7 @@ def test_981q_findings():
         check("981q q-4: any .jsonl directly in --out is refused",
               H.table_path_conflict(out, ["POUL"], os.path.join(out, "OTHER.jsonl")) is not None)
         link = os.path.join(out, "lnk.tsv")
-        os.symlink(os.path.join(out, "POUL.jsonl"), link)
+        _symlink(os.path.join(out, "POUL.jsonl"), link)
         check("981q q-4: a symlink to the archive is refused", H.table_path_conflict(out, ["POUL"], link) is not None)
         check("981q q-4: a separate report path is valid",
               H.table_path_conflict(out, ["POUL"], os.path.join(out, "count.tsv")) is None
@@ -2264,8 +2303,17 @@ def test_981s_findings():
     # s-8 / 981z z-6: behavioural check. Run the q-3 Unicode round trip in a child process whose
     # default encoding is ASCII: a fixture written without an explicit encoding fails there.
     import subprocess
-    code = ("import sys; sys.path.insert(0, %r); import test_harvest_mubasher_announcements as T; "
-            "import locale; assert locale.getpreferredencoding(False).upper().startswith(('ANSI_X3', 'ASCII', 'US-ASCII')), locale.getpreferredencoding(False); "
+    code = ("import sys; sys.path.insert(0, %r)\n"
+            "import builtins; _o = builtins.open\n"
+            "def _op(f, mode='r', buffering=-1, encoding=None, *a, **k):\n"
+            "    return _o(f, mode, buffering, 'ascii' if (encoding is None and 'b' not in mode) else encoding, *a, **k)\n"
+            "builtins.open = _op\n"
+            "import tempfile, os; _t = os.path.join(tempfile.mkdtemp(), 'x')\n"
+            "try:\n"
+            "    open(_t, 'w').write('\\u00e9'); raise SystemExit('ascii default not established')\n"
+            "except UnicodeEncodeError:\n"
+            "    pass\n"
+            "import test_harvest_mubasher_announcements as T; "
             "T._guard(T.test_981q_findings); print('FAILED=%%d' %% T.FAILED)" % os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", LC_ALL="C", LANG="C", PYTHONIOENCODING="utf-8")
     pr = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
@@ -2286,7 +2334,7 @@ def test_981t_findings():
     base = tempfile.mkdtemp()
     out = os.path.join(base, "out"); real = os.path.join(base, "real_state")
     os.makedirs(out); os.makedirs(real)
-    os.symlink(real, os.path.join(out, "_state"))
+    _symlink(real, os.path.join(out, "_state"))
     r = H.table_path_conflict(out, ["POUL"], os.path.join(real, "report.tsv"))
     check("981t t-2: a report inside the real directory behind a symlinked _state is refused", r is not None, str(r))
     check("981t t-2: a separate report path stays valid", H.table_path_conflict(out, ["POUL"], os.path.join(base, "rep.tsv")) is None)
@@ -2356,7 +2404,7 @@ def test_981x_findings():
     real = os.path.join(elsewhere, "real.jsonl")
     open(real, "w").write("")
     link = os.path.join(out_dir, "POUL.jsonl")
-    os.symlink(real, link)
+    _symlink(real, link)
     check("981x x-2: the report path that is the symlink's target collides",
           H.table_path_conflict(out_dir, ["POUL"], real) is not None)
     check("981x x-2: the symlink path itself collides", H.table_path_conflict(out_dir, ["POUL"], link) is not None)
@@ -2364,7 +2412,7 @@ def test_981x_findings():
           H.table_path_conflict(out_dir, ["POUL"], os.path.join(elsewhere, "report.tsv")) is None)
     sl = os.path.join(out_dir, "_state", "POUL.json")
     real_state = os.path.join(elsewhere, "state.json")
-    os.symlink(real_state, sl)
+    _symlink(real_state, sl)
     check("981x x-2: a symlinked state file is protected at its target",
           H.table_path_conflict(out_dir, ["POUL"], real_state) is not None)
 
@@ -2916,8 +2964,8 @@ def test_981ab_findings():
         elsewhere = os.path.join(base, "elsewhere"); os.makedirs(elsewhere)
         tgt_a = os.path.join(elsewhere, "adib_archive.jsonl"); open(tgt_a, "w").close()
         tgt_s = os.path.join(elsewhere, "adib_state.json"); open(tgt_s, "w").close()
-        os.symlink(tgt_a, os.path.join(out, "ADIB.jsonl"))
-        os.symlink(tgt_s, os.path.join(out, "_state", "ADIB.json"))
+        _symlink(tgt_a, os.path.join(out, "ADIB.jsonl"))
+        _symlink(tgt_s, os.path.join(out, "_state", "ADIB.json"))
         check("981ab ab-3: a symlinked archive of another ticker is protected at its target",
               H.table_path_conflict(out, ["POUL"], tgt_a) is not None)
         check("981ab ab-3: a symlinked state file of another ticker is protected at its target",
@@ -2973,7 +3021,7 @@ def test_981aa_findings():
         for rel in ("reports/report.tsv", "_statex/r.tsv", "report.tsv"):
             check("981aa aa-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
         link = os.path.join(out, "real_state"); os.makedirs(link)
-        os.symlink(link, os.path.join(out, "_state"))
+        _symlink(link, os.path.join(out, "_state"))
         check("981aa aa-3: a descendant of a symlinked _state is refused at its real location",
               H.table_path_conflict(out, ["POUL"], os.path.join(out, "_state", "ADIB.json", "r.tsv")) is not None)
     # aa-4: the console copy of the report survives a strict-ASCII stdout; the file keeps UTF-8
@@ -3064,7 +3112,7 @@ def test_981ac_findings():
     open(victim, "w").write("KEEP")
     with um.patch.object(H.os, "urandom", lambda n: b"\x01" * n):
         planted = os.path.join(sd, "_generation.%s.tmp" % ("01" * 6))
-        os.symlink(victim, planted)
+        _symlink(victim, planted)
         try:
             H.next_generation(d)
             raised = False
@@ -3074,13 +3122,13 @@ def test_981ac_findings():
           raised and open(victim).read() == "KEEP" and os.path.islink(planted), "raised=%s %r" % (raised, open(victim).read()))
     check("981ac ac-1: no counter was written by the refused call", not os.path.exists(os.path.join(sd, "_generation")))
     check("981ac ac-1: with the real random names a call succeeds beside a planted old-style .tmp symlink",
-          (os.symlink(victim, os.path.join(sd, "_generation.tmp")), H.next_generation(d))[1] == 1 and open(victim).read() == "KEEP")
+          (_symlink(victim, os.path.join(sd, "_generation.tmp")), H.next_generation(d))[1] == 1 and open(victim).read() == "KEEP")
     check("981ac ac-1: no staging file is left behind on success", not [n for n in os.listdir(sd) if n.endswith(".tmp") and n != "_generation.tmp" and not os.path.islink(os.path.join(sd, n))])
     # ac-1: one collision is retried under another name and then succeeds
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
     seq = iter([b"\x01" * 6, b"\x02" * 6])
-    os.symlink(victim, os.path.join(d, "_state", "_generation.%s.tmp" % ("01" * 6)))
+    _symlink(victim, os.path.join(d, "_state", "_generation.%s.tmp" % ("01" * 6)))
     with um.patch.object(H.os, "urandom", lambda n: next(seq)):
         got = H.next_generation(d)
     check("981ac ac-1: a single name collision is retried with another name", got == 1 and open(victim).read() == "KEEP")
@@ -3290,7 +3338,7 @@ def test_981ad_lock_fallback_and_marker_scan():
     open(victim, "w").write("keep")
     for target in (victim, os.path.join(dz, "missing.txt")):
         lk = os.path.join(dz, "stage.tmp")
-        os.symlink(target, lk)
+        _symlink(target, lk)
         try:
             os.open(lk, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             refused = False
@@ -3323,11 +3371,17 @@ def test_981ae_ae1_directory_fsync_platform_aware():
     d = tempfile.mkdtemp()
     real_open = os.open
     dir_opens = []
+    scratch = os.path.join(d, "scratch.bin")
+    open(scratch, "wb").close()
     def spy(path, flags, *a, **k):
         if isinstance(path, str) and os.path.isdir(path):
             dir_opens.append(path)
             if H._DIR_FSYNC is False:
                 raise PermissionError(13, "Windows cannot open a directory", path)
+            # 981af af-8: the simulated POSIX arm stubs the directory open (a scratch file stands
+            # in, so its fsync and close are real calls on a valid fd); a real directory is never
+            # opened here, which Windows would refuse
+            return real_open(scratch, os.O_RDONLY | getattr(os, "O_BINARY", 0))
         return real_open(path, flags, *a, **k)
     old = H._DIR_FSYNC
     os.open = spy
@@ -3588,7 +3642,6 @@ def test_981ae_ae6_other_drive():
     open(os.path.join(d, "POUL.jsonl"), "w").write("")
     other = tempfile.mkdtemp()
     link = os.path.join(other, "rep.tsv")
-    os.symlink(os.path.join(d, "POUL.jsonl"), link)
     plain = os.path.join(other, "plain.tsv")
     def bad_rel(*a, **k):
         raise ValueError("path is on mount 'D:', start on mount 'C:'")
@@ -3597,15 +3650,18 @@ def test_981ae_ae6_other_drive():
             r_plain = H.table_path_conflict(d, ["POUL"], plain)
         except ValueError:
             r_plain = "ValueError"
+    check("981ae ae-6: a report on another drive (relpath ValueError) is outside the namespace and allowed", r_plain is None, str(r_plain))
+    # 981af af-9: only the symlink assertions below need symlink support (skipped and reported otherwise)
+    _symlink(os.path.join(d, "POUL.jsonl"), link)
+    with um.patch.object(os.path, "relpath", bad_rel):
         try:
             r_link = H.table_path_conflict(d, ["POUL"], link)
         except ValueError:
             r_link = "ValueError"
-    check("981ae ae-6: a report on another drive (relpath ValueError) is outside the namespace and allowed", r_plain is None, str(r_plain))
     d2 = tempfile.mkdtemp()
     target = os.path.join(other, "real_archive.jsonl")
     open(target, "w").write("")
-    os.symlink(target, os.path.join(d2, "POUL.jsonl"))
+    _symlink(target, os.path.join(d2, "POUL.jsonl"))
     with um.patch.object(os.path, "relpath", bad_rel):
         try:
             r_al = H.table_path_conflict(d2, ["POUL"], target)
@@ -3624,6 +3680,243 @@ def test_981ae_ae7_readme_mktemp_guarded():
     check("981ae ae-7: every README mktemp -d assignment (found %d) stops on failure or chains the harvest with &&" % len(lines),
           len(lines) >= 3 and not bad, str(bad))
     check("981ae ae-7: no README harvest command embeds $(mktemp -d ...) in --out", '--out "$(mktemp' not in txt)
+
+
+def test_981af_findings():
+    # af-1: deeply nested archive lines do not abort the read
+    d = tempfile.mkdtemp()
+    ap_ = os.path.join(d, "POUL.jsonl")
+    ok1 = b'{"id": "1", "date": "01-Mar-2023 09:00", "headline": "ok"}\n'
+    ok2 = b'{"id": "4", "date": "02-Mar-2023 09:00", "headline": "ok too"}\n'
+    too_deep = b'{"id": "2", "x": ' + b"[" * 200000 + b"]" * 200000 + b"}\n"       # the decoder itself raises RecursionError
+    mid_deep = b'{"id": "3", "x": ' + b"[" * 400 + b"]" * 400 + b"}\n"             # decodes, _text_ok_rec exceeds the limit
+    with open(ap_, "wb") as f:
+        f.write(ok1 + too_deep + mid_deep + ok2)
+    rej = []
+    try:
+        got = H.load_existing(ap_, rej)
+        err = None
+    except RecursionError as e:
+        got, err = {}, e
+    check("981af af-1: a deeply nested line does not raise out of load_existing", err is None, repr(err))
+    check("981af af-1: valid lines before and after are kept", sorted(got) == ["1", "4"], str(sorted(got)))
+    check("981af af-1: both deep lines are rejected and recorded with their line numbers and reason",
+          rej == [(2, "nested too deeply"), (3, "nested too deeply")], str(rej))
+    check("981af af-1: _text_ok is False (not an exception) for a value nested past the limit",
+          H._text_ok(json.loads(mid_deep.decode())) is False and H._text_ok({"a": ["b"]}) is True)
+
+    # af-2: the parent of every newly created directory is synced
+    root = tempfile.mkdtemp()
+    synced = []
+    orig_sync = H._sync_directory
+    H._sync_directory = lambda path: synced.append(os.path.abspath(path))
+    try:
+        H._makedirs_synced(os.path.join(root, "ann2", "_state"))
+        first = list(synced)
+        del synced[:]
+        H._makedirs_synced(os.path.join(root, "ann2", "_state"))
+        again = list(synced)
+        del synced[:]
+        meta = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "POUL"}
+        root2 = tempfile.mkdtemp()
+        H.store(os.path.join(root2, "ann2"), "POUL", [], meta, H.parse_date("01-Jan-2022 00:00"))
+        stored = list(synced)
+    finally:
+        H._sync_directory = orig_sync
+    check("981af af-2: a fresh ann2/_state syncs ROOT (the parent of ann2) and ann2 (the parent of _state), in order",
+          first == [os.path.abspath(root), os.path.abspath(os.path.join(root, "ann2"))], str(first))
+    check("981af af-2: an existing directory is not synced again", again == [], str(again))
+    check("981af af-2: a fresh store() into ROOT/ann2 syncs ROOT",
+          os.path.abspath(root2) in stored[:2], str(stored[:4]))
+
+
+    # af-3: stale generation lock recovery; a live holder still excludes
+    import subprocess
+    import time as _t
+    import unittest.mock as um
+    def lockfile(dd):
+        sd = os.path.join(dd, "_state")
+        os.makedirs(sd, exist_ok=True)
+        return os.path.join(sd, "_generation.lock.excl")
+    with um.patch.object(H, "fcntl", None), um.patch.object(H, "LOCK_WAIT_S", 0.3):
+        done = subprocess.run([sys.executable, "-c", "import os;print(os.getpid())"], capture_output=True, text=True)
+        dead_pid = int(done.stdout.strip())
+        d1 = tempfile.mkdtemp()
+        open(lockfile(d1), "w").write("%d\n" % dead_pid)
+        t0 = _t.monotonic()
+        g1 = H.next_generation(d1)
+        check("981af af-3: a lock left by a dead owner is recovered at once (no 120 s wait), generation reserved",
+              g1 == 1 and _t.monotonic() - t0 < 0.25 and not os.path.exists(lockfile(d1)), str((g1, _t.monotonic() - t0)))
+        d2 = tempfile.mkdtemp()
+        lf = lockfile(d2)
+        open(lf, "w").write("%d\n" % os.getpid())
+        old = _t.time() - H.LOCK_STALE_S - 100
+        os.utime(lf, (old, old))
+        try:
+            H.next_generation(d2); r2 = False
+        except OSError:
+            r2 = True
+        check("981af af-3: an OLD lock whose owner pid is alive is not stolen (a live holder excludes)", r2 and os.path.exists(lf))
+        d3 = tempfile.mkdtemp()
+        lf3 = lockfile(d3)
+        open(lf3, "w").close()
+        os.utime(lf3, (old, old))
+        check("981af af-3: an old lock with no readable owner is recovered", H.next_generation(d3) == 1)
+        d4 = tempfile.mkdtemp()
+        lf4 = lockfile(d4)
+        open(lf4, "w").close()
+        try:
+            H.next_generation(d4); r4 = False
+        except OSError:
+            r4 = True
+        check("981af af-3: a young lock with no readable owner is not recovered", r4 and os.path.exists(lf4))
+        # the put-back: a recovery whose token no longer matches leaves the (newer) lock in place
+        d5 = tempfile.mkdtemp()
+        lf5 = lockfile(d5)
+        open(lf5, "w").write("%d\n" % os.getpid())
+        H._recover_stale_lock(lf5, (0, b"other"))
+        check("981af af-3: a recovery that grabbed a different lock than the one judged puts it back",
+              os.path.exists(lf5) and open(lf5).read().strip() == str(os.getpid()) and not [x for x in os.listdir(os.path.dirname(lf5)) if ".stale." in x])
+        d7 = tempfile.mkdtemp()
+        seen = []
+        orig_sd = H._sync_directory
+        def peek(path):
+            lp = os.path.join(d7, "_state", "_generation.lock.excl")
+            if os.path.exists(lp):
+                seen.append(open(lp).read().strip())
+            return orig_sd(path)
+        with um.patch.object(H, "_sync_directory", peek):
+            H.next_generation(d7)
+        check("981af af-3: while held, the exclusive lock file records the owner pid", str(os.getpid()) in seen, str(seen))
+    if H.fcntl is not None:
+        d6 = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d6, "_state"))
+        code = ("import fcntl,os,sys,time\n"
+                "fd=os.open(sys.argv[1],os.O_RDWR|os.O_CREAT,0o644)\n"
+                "fcntl.flock(fd,fcntl.LOCK_EX)\n"
+                "print('locked',flush=True)\n"
+                "time.sleep(60)\n")
+        pr = subprocess.Popen([sys.executable, "-c", code, os.path.join(d6, "_state", "_generation.lock")],
+                              stdout=subprocess.PIPE, text=True)
+        try:
+            pr.stdout.readline()
+            with um.patch.object(H, "LOCK_WAIT_S", 0.3):
+                try:
+                    H.next_generation(d6); live = False
+                except OSError:
+                    live = True
+            check("981af af-3: a live flock holder in another process excludes (OSError after the wait)", live)
+            pr.kill()
+            pr.wait()
+            t0 = _t.monotonic()
+            g6 = H.next_generation(d6)
+            check("981af af-3: after the holder is killed the OS has released the lock and the next run proceeds at once",
+                  g6 == 1 and _t.monotonic() - t0 < 1.0, str((g6, _t.monotonic() - t0)))
+        finally:
+            if pr.poll() is None:
+                pr.kill()
+                pr.wait()
+    else:
+        check("981af af-3: flock arm skipped (no fcntl on this platform)", True)
+
+    import contextlib, io
+    # af-5: --table never replaces the ticker list input
+    d5 = tempfile.mkdtemp()
+    lst = os.path.join(d5, "tick.json")
+    body5 = json.dumps({"rows": [{"ticker": "POUL.CA"}]})
+    open(lst, "w").write(body5)
+    lst2 = os.path.join(d5, "tick.txt")
+    open(lst2, "w").write("POUL\n")
+    def run5(argv):
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                return H.main(argv)
+            except SystemExit as e:
+                return "exit%s" % e.code
+    o_hv = H.harvest_ticker
+    called5 = []
+    H.harvest_ticker = lambda *x, **k: called5.append(1)
+    try:
+        r5a = run5(["--tickers-json", lst, "--table", lst, "--out", os.path.join(d5, "o"), "--pause", "0"])
+        r5b = run5(["--tickers", "@" + lst2, "--table", lst2, "--out", os.path.join(d5, "o"), "--pause", "0"])
+        alias = os.path.join(d5, ".", "tick.json")
+        r5c = run5(["--tickers-json", lst, "--table", alias, "--out", os.path.join(d5, "o"), "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_hv
+    check("981af af-5: --table naming the --tickers-json file, the @file list, or an alias of it is refused before harvesting, list intact",
+          r5a == "exit2" and r5b == "exit2" and r5c == "exit2" and not called5
+          and open(lst).read() == body5 and open(lst2).read() == "POUL\n", str((r5a, r5b, r5c, called5)))
+    hl = os.path.join(d5, "hard.json")
+    try:
+        os.link(lst, hl)
+    except (OSError, NotImplementedError, AttributeError):
+        hl = None
+    if hl is not None:
+        H.harvest_ticker = lambda *x, **k: called5.append(1)
+        try:
+            r5d = run5(["--tickers-json", lst, "--table", hl, "--out", os.path.join(d5, "o"), "--pause", "0"])
+        finally:
+            H.harvest_ticker = o_hv
+        check("981af af-5: a hard link to the list file is refused too (same file)", r5d == "exit2" and not called5 and open(lst).read() == body5, str(r5d))
+    # af-6: the final skip recheck uses the full completion rule
+    def final_rc(mut):
+        d6 = tempfile.mkdtemp()
+        mt6 = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True, "stopped": "isLast", "undated": 0}
+        H.store(d6, "POUL", {"3": H.to_row(item(3, "03-Jan-2023 09:00"))}, mt6, dt.datetime(2022, 1, 1), H.BASE, 5)
+        sp6 = os.path.join(d6, "_state", "POUL.json")
+        st6 = json.load(open(sp6))
+        calls = []
+        def fake_skip(a_, sym, sp_):
+            calls.append(1)
+            # the state changes right after the initial skip decision
+            if mut == "base": st6["base"] = "http://other.example/x"; json.dump(st6, open(sp6, "w"))
+            if mut == "stop": st6["stopped"] = "max_pages"; json.dump(st6, open(sp6, "w"))
+            if mut == "archive": os.remove(os.path.join(d6, "POUL.jsonl"))
+            if mut == "dirarch":
+                os.remove(os.path.join(d6, "POUL.jsonl")); os.mkdir(os.path.join(d6, "POUL.jsonl"))
+            return True
+        o_sd2 = H._skip_decision
+        H._skip_decision = fake_skip
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return H.main(["--tickers", "POUL", "--out", d6, "--pause", "0", "--since", "2022-01-01"])
+        finally:
+            H._skip_decision = o_sd2
+    rcs = {m: final_rc(m) for m in ("none", "base", "stop", "archive", "dirarch")}
+    check("981af af-6: the final recheck passes an unchanged publication (rc 0) and marks a changed base, non-terminal stop, missing or non-regular archive incomplete (rc 3)",
+          rcs == {"none": 0, "base": 3, "stop": 3, "archive": 3, "dirarch": 3}, str(rcs))
+    # af-4: an earlier NONLEGACY source cutoff does not lift an unordered completed marker's refusal
+    import unittest.mock as um
+    mt4 = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True, "stopped": "isLast", "undated": 0}
+    d4 = tempfile.mkdtemp()
+    sd4 = os.path.join(d4, "_state")
+    os.makedirs(sd4)
+    open(os.path.join(d4, "POUL.jsonl"), "w").write(_OLD_ROW_981AE)
+    base4 = {"cid": 62, "symbol": "POUL", "base": H.BASE, "rows": 1}
+    json.dump(dict(base4, since="2022-01-01", stopped="isLast"), open(os.path.join(sd4, "POUL.json"), "w"))        # unordered completed, 2022
+    json.dump(dict(base4, archive_since="2021-01-01", archive_legacy=False), open(os.path.join(sd4, "POUL.source.json"), "w"))
+    row4 = {"2": H.to_row(item(2, "05-Mar-2023 09:00"))}
+    real_wa = H.write_atomic
+    def failing(path, text):
+        if path.endswith(".jsonl"):
+            raise OSError("simulated archive replacement failure")
+        return real_wa(path, text)
+    with um.patch.object(H, "write_atomic", failing):
+        try:
+            H.store(d4, "POUL", row4, mt4, dt.datetime(2021, 1, 1), None, 7)
+            failed4 = False
+        except OSError:
+            failed4 = True
+    src4 = json.load(open(os.path.join(sd4, "POUL.source.json")))
+    check("981af af-4: the failed same-cutoff refresh leaves the source record legacy (the refusal persists), earliest cutoff kept",
+          failed4 and src4.get("archive_legacy") is True and src4.get("archive_since") == "2021-01-01", str((failed4, src4)))
+    try:
+        H.store(d4, "POUL", row4, mt4, dt.datetime(2023, 1, 1), None, 8)
+        narrowed4 = True
+    except H.Superseded:
+        narrowed4 = False
+    check("981af af-4: a later 2023 publication is still refused and the archive rows are kept",
+          narrowed4 is False and open(os.path.join(d4, "POUL.jsonl")).read() == _OLD_ROW_981AE)
 
 
 def main():
@@ -3672,6 +3965,7 @@ def main():
         _guard(test_981aa_findings)
         _guard(test_981ac_findings)
         _guard(test_981ab_findings)
+        _guard(test_981af_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

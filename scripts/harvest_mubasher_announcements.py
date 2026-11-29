@@ -141,7 +141,16 @@ def html_to_text(raw):
 
 def _text_ok(v):
     """981j I3: False when a string (or any string nested in a list/dict) has
-    an unpaired surrogate, which cannot be encoded as UTF-8."""
+    an unpaired surrogate, which cannot be encoded as UTF-8. 981af af-1: a value nested past
+    the interpreter's recursion limit is unusable (it could not be written back either), so it
+    is False, not an exception that aborts the batch."""
+    try:
+        return _text_ok_rec(v)
+    except RecursionError:
+        return False
+
+
+def _text_ok_rec(v):
     if isinstance(v, str):
         try:
             v.encode("utf-8")
@@ -149,9 +158,9 @@ def _text_ok(v):
             return False
         return True
     if isinstance(v, (list, tuple)):
-        return all(_text_ok(x) for x in v)
+        return all(_text_ok_rec(x) for x in v)
     if isinstance(v, dict):
-        return all(_text_ok(k) and _text_ok(x) for k, x in v.items())
+        return all(_text_ok_rec(k) and _text_ok_rec(x) for k, x in v.items())
     return True
 
 
@@ -391,6 +400,23 @@ def _fsync_dir(path):
     _sync_directory(path)
 
 
+def _makedirs_synced(path):
+    """981af af-2: os.makedirs(path, exist_ok=True), then sync the PARENT directory of every
+    directory this call newly created (file and directory syncs inside a new directory do not
+    persist the entry that names it). Same platform policy as _sync_directory (no-op where
+    directories cannot be synced). An existing directory is left alone."""
+    missing, p = [], os.path.abspath(path)
+    while not os.path.isdir(p):
+        missing.append(p)
+        up = os.path.dirname(p)
+        if up == p:
+            break
+        p = up
+    os.makedirs(path, exist_ok=True)
+    for q in reversed(missing):
+        _sync_directory(os.path.dirname(q))
+
+
 def write_atomic(path, text):
     # 981i H3: a unique staging file in the destination directory (two runs
     # on one path no longer share a name); removed again on any failure.
@@ -428,6 +454,11 @@ def load_existing(path, rejected=None):
             for n, raw in enumerate(f, 1):
                 try:
                     r = json.loads(raw.decode("utf-8"))
+                except RecursionError:
+                    # 981af af-1: a line nested past the decoder's limit is unusable, not fatal
+                    if rejected is not None:
+                        rejected.append((n, "nested too deeply"))
+                    continue
                 except ValueError:
                     if rejected is not None and raw.strip():
                         rejected.append((n, "not JSON"))
@@ -444,7 +475,14 @@ def load_existing(path, rejected=None):
                     if rejected is not None:
                         rejected.append((n, "date is not a string"))
                     continue
-                if not _text_ok(r):
+                try:
+                    text_ok = _text_ok_rec(r)
+                except RecursionError:
+                    # 981af af-1: decodable, but too deeply nested to validate or write back
+                    if rejected is not None:
+                        rejected.append((n, "nested too deeply"))
+                    continue
+                if not text_ok:
                     # 981j I3: an unpaired surrogate cannot be written back.
                     if rejected is not None:
                         rejected.append((n, "invalid Unicode"))
@@ -477,7 +515,7 @@ def ticker_lock(out_dir, sym):
         # silently unlocked. A writer that cannot take it within LOCK_WAIT_S raises OSError, so
         # its ticker is failed BEFORE publication. A crash leaves the file behind; the error
         # names it and it is removed by hand once no run is active (design choice, mine).
-        os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+        _makedirs_synced(os.path.join(out_dir, "_state"))
         lpath = os.path.join(out_dir, "_state", sym + ".lock.excl")
         deadline = time.monotonic() + LOCK_WAIT_S
         while True:
@@ -500,7 +538,7 @@ def ticker_lock(out_dir, sym):
             except FileNotFoundError:
                 pass
         return
-    os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+    _makedirs_synced(os.path.join(out_dir, "_state"))
     fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"),
                  os.O_RDWR | os.O_CREAT, 0o644)
     try:
@@ -571,13 +609,138 @@ def _utf8_ok(s):
         return False
 
 
+LOCK_STALE_S = 300   # 981af af-3: an exclusive-create lock file older than this with no live owner is stale
+
+
+def _pid_alive(pid):
+    """True/False when the process `pid` on this host can be probed, None when it cannot be
+    (no os.kill semantics, or the probe is not permitted to answer)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, ValueError, OverflowError, AttributeError):
+        return None
+    return True
+
+
+def _lock_is_stale(lpath):
+    """981af af-3: (stale, token). A lock file is stale when its recorded owner pid is not alive
+    on this host, or when it is older than LOCK_STALE_S and its owner cannot be shown alive
+    (no or unreadable pid, or no liveness probe). A live owner, or a young file, is never stale.
+    `token` is the (mtime_ns, content) read, so the recovery can verify it is removing the
+    same file it judged."""
+    try:
+        st = os.stat(lpath)
+        with open(lpath, "rb") as f:
+            body = f.read(64)
+    except OSError:
+        return False, None
+    token = (st.st_mtime_ns, body)
+    try:
+        pid = int(body.decode("ascii", "replace").split()[0])
+    except (ValueError, IndexError):
+        pid = None
+    alive = _pid_alive(pid) if pid is not None and pid > 0 else None
+    if alive is False:
+        return True, token
+    if alive is True:
+        return False, token
+    return (time.time() - st.st_mtime) > LOCK_STALE_S, token
+
+
+def _recover_stale_lock(lpath, token):
+    """Remove a lock file judged stale. The file is first renamed to a unique name (atomic, so
+    exactly one recoverer wins) and the renamed file is checked to be the one that was judged;
+    if it is a different (newer) lock it is put back with an exclusive link. Residual race
+    (design choice, mine, stated): another run can create the lock between the rename and the
+    put-back; the put-back then fails and that run keeps its lock, the recoverer retries."""
+    side = "%s.stale.%s" % (lpath, os.urandom(4).hex())
+    try:
+        os.rename(lpath, side)
+    except OSError:
+        return
+    try:
+        st = os.stat(side)
+        with open(side, "rb") as f:
+            body = f.read(64)
+        if (st.st_mtime_ns, body) != token:
+            try:
+                os.link(side, lpath)     # a live lock was taken in between: restore it
+            except OSError:
+                pass
+    except OSError:
+        pass
+    finally:
+        try:
+            os.remove(side)
+        except OSError:
+            pass
+
+
+def _acquire_generation_lock(sdir):
+    """981af af-3: take the global generation lock; returns the release function.
+    With fcntl: an OS-held flock on _state/_generation.lock (a separate file that is never
+    replaced), released by the OS when the owner exits, so a killed run leaves nothing stale; a
+    live holder excludes for up to LOCK_WAIT_S, then OSError. Without fcntl: the exclusively
+    created _generation.lock.excl (as 981ae), now recording the owner pid, with stale-lock
+    recovery (dead owner, or age over LOCK_STALE_S with no live owner); a live holder still
+    excludes and a held lock still ends in OSError after LOCK_WAIT_S."""
+    deadline = time.monotonic() + LOCK_WAIT_S
+    if fcntl is not None:
+        gpath = os.path.join(sdir, "_generation.lock")
+        gfd = os.open(gpath, os.O_RDWR | os.O_CREAT, 0o644)
+        while True:
+            try:
+                fcntl.flock(gfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    os.close(gfd)
+                    raise OSError("another run holds the generation lock (%s); not reserving a "
+                                  "generation." % gpath)
+                time.sleep(0.01)
+
+        def _release_flock():
+            os.close(gfd)       # closing the descriptor releases the flock
+        return _release_flock
+    lpath = os.path.join(sdir, "_generation.lock.excl")
+    while True:
+        try:
+            lfd = os.open(lpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            break
+        except FileExistsError:
+            stale, token = _lock_is_stale(lpath)
+            if stale:
+                _recover_stale_lock(lpath, token)
+                continue
+            if time.monotonic() >= deadline:
+                raise OSError("another run holds the generation lock (%s); not reserving a "
+                              "generation." % lpath)
+            time.sleep(0.01)
+    try:
+        os.write(lfd, ("%d\n" % os.getpid()).encode("ascii"))
+    except OSError:
+        pass
+
+    def _release_excl():
+        os.close(lfd)
+        try:
+            os.remove(lpath)
+        except FileNotFoundError:
+            pass
+    return _release_excl
+
+
 def next_generation(out_dir):
     """981s s-4: the fetch order number. A persisted counter incremented under
     an exclusive lock, so the order of fetch starts survives wall-clock resets
     (time.time_ns() does not). finished_at stays display metadata. Raises
     OSError when the counter cannot be read or written."""
     sdir = os.path.join(out_dir, "_state")
-    os.makedirs(sdir, exist_ok=True)
+    _makedirs_synced(sdir)
     cpath = os.path.join(sdir, "_generation")
     # 981w w-1: the counter is replaced atomically (temp file in the same directory,
     # fsync, os.replace, fsync of the directory), so it always holds a COMPLETE old or
@@ -585,17 +748,7 @@ def next_generation(out_dir):
     # the exclusive lock lives on a separate, never-replaced lock file.
     # 981ae ae-2: the read/increment/replace is serialised by an exclusively created lock file
     # (O_CREAT|O_EXCL, atomic on every platform), the same mechanism everywhere, not flock.
-    lpath = cpath + ".lock.excl"
-    deadline = time.monotonic() + LOCK_WAIT_S
-    while True:
-        try:
-            lfd = os.open(lpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-            break
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                raise OSError("another run holds the generation lock (%s); not reserving a "
-                              "generation. Remove the file if no run is active." % lpath)
-            time.sleep(0.01)
+    release = _acquire_generation_lock(sdir)
     try:
         try:
             with open(cpath, "rb") as _cf:
@@ -662,11 +815,7 @@ def next_generation(out_dir):
         # one platform-aware helper for every directory sync (981ae ae-1)
         _sync_directory(sdir)
     finally:
-        os.close(lfd)
-        try:
-            os.remove(lpath)
-        except FileNotFoundError:
-            pass
+        release()
     return gen
 
 
@@ -697,7 +846,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         # 981o: None means the default source. It is resolved here so the
         # provenance records never carry a null that later reads as "unknown".
         base = BASE
-    os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+    _makedirs_synced(os.path.join(out_dir, "_state"))
     path = os.path.join(out_dir, sym + ".jsonl")
     # 981j I7: rows of another company id or source are never merged into this
     # archive. The old state names the source it was built from; a legacy
@@ -760,7 +909,11 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                 # source record's narrowing guard, so the earlier of the two cutoffs stays
                 try:
                     if dt.datetime.strptime(_old["archive_since"], "%Y-%m-%d") < dt.datetime.strptime(legacy_info[0], "%Y-%m-%d"):
-                        legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
+                        # 981af af-4: the earlier cutoff is kept, but the refusal follows the STRICTEST
+                        # applicable record: if either record says the archive is unordered (legacy),
+                        # the retained tuple stays legacy, so a nonlegacy source record cannot lift the
+                        # marker's legacy narrowing refusal (and it is what the source record persists).
+                        legacy_info = (_old["archive_since"], bool(legacy_info[1] or _old.get("archive_legacy")))
                 except ValueError:
                     pass
         if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
@@ -1238,6 +1391,24 @@ def main(argv=None):
     # banner and the stored state ("2022-1-1" is "2022-01-01").
     a.since = since.strftime("%Y-%m-%d")
     if a.table:
+        # 981af af-5: the report must never replace the ticker list that was just read. Checked
+        # before any harvesting; separate report paths are unaffected.
+        _lists = []
+        if a.tickers_json:
+            _lists.append(a.tickers_json)
+        elif a.tickers and a.tickers.startswith("@"):
+            _lists.append(a.tickers[1:])
+        for _lf in _lists:
+            _same = os.path.realpath(_lf) == os.path.realpath(a.table)
+            if not _same:
+                try:
+                    _same = os.path.samefile(_lf, a.table)
+                except (OSError, ValueError):
+                    _same = False
+            if _same:
+                ap.error("--table %r is the ticker list %r; choose a separate report path"
+                         % (a.table, _lf))
+    if a.table:
         _tc = table_path_conflict(a.out, syms, a.table)
         if _tc:
             ap.error("--table %r collides with %s; choose a separate report path" % (a.table, _tc))
@@ -1249,7 +1420,7 @@ def main(argv=None):
         _tr = os.path.dirname(os.path.realpath(a.table))
         _or = os.path.realpath(a.out)
         if _tr == _or or _tr.startswith(_or + os.sep):
-            os.makedirs(_tr, exist_ok=True)
+            _makedirs_synced(_tr)
     _say("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
@@ -1429,10 +1600,17 @@ def main(argv=None):
     # by another run for a different cutoff before the table write: its row
     # would be reason-only, so it is not complete for this --since.
     for sym in skipped:
+        # 981af af-6: the recheck applies the FULL completion rule of the initial skip (cutoff,
+        # source base, a terminal stop reason and a regular archive file), under the same shared
+        # read lock. An unchanged publication still passes; anything else marks the ticker incomplete.
         try:
-            with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
-                _cur = json.load(_f)
-            _ok = isinstance(_cur, dict) and _cur.get("since") == a.since
+            with read_lock(a.out, sym):
+                with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
+                    _cur = json.load(_f)
+                _ok = (isinstance(_cur, dict) and _cur.get("since") == a.since
+                       and _stored_base(_cur) == a.base
+                       and _cur.get("stopped") in DONE_STOPS
+                       and os.path.isfile(os.path.join(a.out, sym + ".jsonl")))
         except (OSError, ValueError, RecursionError):
             _ok = False
         if not _ok:
