@@ -67,6 +67,67 @@ def test_score_counts_only_below_ten():
     check("day and month are marked not KEEP-eligible", out.count("not KEEP-eligible") == 2)
 
 
+def test_969f_n1_ten_cluster_boundary_scores_mature_only():
+    """969f N1: exactly ten mature cutoffs plus one incomplete cutoff. The wk list
+    fed to T.evaluate_pairs (no bootstrap runs) holds only week rows of the ten
+    mature cutoffs, and score prints the four-condition KEEP RULE line."""
+    bases = ["2026-%02d-01" % m for m in range(1, 12)]          # 11 cutoffs
+    mature_bases, incomplete_base = bases[:10], bases[10]
+    caps = ["/x/c/%s/%s.CA" % (b, t) for b in bases for t in ("A", "B")]
+    rows = []
+    for b in mature_bases:
+        rows += [mk(base=b, tk="A.CA"), mk(base=b, tk="B.CA"), mk(base=b, tk="A.CA", h="day")]
+    rows.append(mk(base=incomplete_base, tk="A.CA"))             # B.CA of this cutoff has no row
+    seen = []
+    res = {"n": 0, "cutoffs": 10, "crossed": 0, "cov_ch": 0.7, "rs_ch": 0.1, "cov_v2": 0.7, "rs_v2": 0.1,
+           "cov_ci_cutoff": (0.60, 0.80), "delta_ci_cutoff": (-0.05, 0.2)}
+    saved = W.load, W.T.evaluate_pairs
+    W.load = lambda roots, lo, hi, d: (caps, rows, [], [])
+
+    def fake_eval(wk, edge_pair, reps, seed):
+        seen.append(list(wk))
+        return {"week": dict(res, n=len(wk))}
+    W.T.evaluate_pairs = fake_eval
+    with tempfile.TemporaryDirectory() as d:
+        af = os.path.join(d, "a.json")
+        json.dump({"a": 0.1}, open(af, "w"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = W.main(["score", "--captures", "x", "--ohlcv-dir", d, "--a-file", af])
+        finally:
+            W.load, W.T.evaluate_pairs = saved
+    out = buf.getvalue()
+    check("969f N1: the evaluator is called exactly once", rc == 0 and len(seen) == 1, str((rc, len(seen))))
+    wk = seen[0] if seen else []
+    check("969f N1: the evaluator input holds only week rows (the day rows are left out)",
+          len(wk) == 20 and all(r["horizon"] == "week" for r in wk), str(len(wk)))
+    check("969f N1: the evaluator input holds rows of exactly the ten mature cutoffs, none of the incomplete one",
+          {r["base"] for r in wk} == set(mature_bases) and incomplete_base not in {r["base"] for r in wk}, str(sorted({r["base"] for r in wk})))
+    check("969f N1: ten mature of eleven cutoffs is scored, not counts only",
+          "week fully mature cutoff clusters=10 of 11" in out and "COUNTS ONLY" not in out and "SCORED week: n=20, 10 cutoffs" in out, out)
+    line = [l for l in out.splitlines() if l.startswith("KEEP RULE (all four)")]
+    check("969f N1: score prints the KEEP RULE (all four) line with all four conditions in order",
+          line == ["KEEP RULE (all four): RS-diff lower bound > 0: False; coverage CI overlaps [0.75, 0.85]: True; "
+                   "width <= 0.15: False; >= 10 mature clusters: True"], str(line))
+    # a coverage CI wholly above 0.85 does not overlap [0.75, 0.85] (pins "and" in the overlap test)
+    res["cov_ci_cutoff"] = (0.86, 0.95)
+    W.load, W.T.evaluate_pairs = (lambda roots, lo, hi, d: (caps, rows, [], [])), fake_eval
+    with tempfile.TemporaryDirectory() as d:
+        af = os.path.join(d, "a.json")
+        json.dump({"a": 0.1}, open(af, "w"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                W.main(["score", "--captures", "x", "--ohlcv-dir", d, "--a-file", af])
+        finally:
+            W.load, W.T.evaluate_pairs = saved
+    line2 = [l for l in buf.getvalue().splitlines() if l.startswith("KEEP RULE (all four)")]
+    check("969f N1: a coverage CI above 0.85 prints overlap False and width True",
+          line2 == ["KEEP RULE (all four): RS-diff lower bound > 0: False; coverage CI overlaps [0.75, 0.85]: False; "
+                    "width <= 0.15: True; >= 10 mature clusters: True"], str(line2))
+
+
 def test_refusals():
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -206,7 +267,7 @@ def test_969d_m2_incomplete_reason_kept():
 
 
 def run_all():
-    for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_refusals,
+    for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_969f_n1_ten_cluster_boundary_scores_mature_only, test_refusals,
                test_969b_g1_cell_bounds_before_dedup, test_969b_g3_incomplete_capture_stays_intended,
                test_969b_g4_empty_week_describe, test_969c_m1_m2, test_969d_m2_incomplete_reason_kept):
         fn()
