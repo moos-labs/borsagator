@@ -126,8 +126,8 @@ ensemble stays day-negative:
   bands do.
 - The ensemble does not move any centre or any day-k scale, so my expectation (not verified here) is
   that it does not address the day under-coverage the components show (coverage 0.400 for each arm
-  read); weights cannot fix a bias every part shares. A same-side-miss count over the component
-  rows (how often all four edges miss on the same side) would settle it if cheap; it is not run here.
+  read); weights cannot fix a bias every part shares. E1 coverage is read directly from the scored
+  averaged edges on 91-102, so no separate same-side-miss count is needed; it is not run here.
 - What the ensemble adds that the parts lack: only (a) the non-negative convexity gap, reported per
   horizon, and (b) averaging out component-specific estimation noise in the edges (the 60-bar
   sigma, the QRF centre). Both are small by design, and (b) is not measurable at 2 clusters.
