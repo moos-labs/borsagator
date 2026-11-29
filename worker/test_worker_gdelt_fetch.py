@@ -1694,6 +1694,50 @@ def test_sidecar_reports_absent_both_paths():
     data2 = json.loads((wd2 / "gdelt" / "gdelt_fetch.json").read_text())
     check("normal path sidecar reports absent_files", data2.get("absent_files") == 2)
 
+def test_959au_5_transient_counts_complete_records_only():
+    _fixtures_env()
+    # the helper itself: terminated records only, then distinct; absent file is 0
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "t.txt"
+        check("959au au-5: a missing ledger counts 0", worker._gdelt_distinct_terminated(p) == 0)
+        for raw, want, why in ((b"", 0, "empty"), (b"a\nb\na\nc", 2, "unterminated final line not counted"),
+                               (b"a\nb\na\nc\n", 3, "terminated final line counted, duplicate once"),
+                               (b"a\n\n  b  \n \n", 2, "blank lines ignored, names stripped"),
+                               (b"partial", 0, "only an unterminated fragment")):
+            p.write_bytes(raw)
+            check("959au au-5: %s" % why, worker._gdelt_distinct_terminated(p) == want, "%r -> %s" % (raw, worker._gdelt_distinct_terminated(p)))
+    # both report paths: master-download-failed (restored state) and the normal path
+    jid = "tr-side"
+    done = "".join("f%d\n" % i for i in range(2))
+    _make_archive_run("2026-11-27", "110000", "x", jid, done, matches='{"c": 1}\n', macro='{"m": 1}\n',
+                      config={"config.json": {"aliases_sha256": worker._gdelt_input_digests()["config.json"][1], "start": "20240501000000", "end": "20240501235959", "out": "/o"}},
+                      extra_state={"transient.txt": "t1\nt2\nt1\nt3"}, mode="live")
+    def boom(req, timeout=300):
+        raise OSError("down")
+    o_url = worker.urlopen; worker.urlopen = boom
+    try:
+        wd = worker.OUT / "t959au5-mdf"; wd.mkdir(parents=True, exist_ok=True)
+        worker.run_gdelt_fetch({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501235959"}, wd)
+    finally:
+        worker.urlopen = o_url
+    data = json.loads((wd / "gdelt" / "gdelt_fetch.json").read_text())
+    check("959au au-5: master-download-failed sidecar counts 2 distinct complete records, not 3",
+          data.get("transient_files") == 2, str(data))
+    job = {"id": "tr-norm", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"}
+    def runner(cmd):
+        st = Path(_tok(cmd, "--state"))
+        st.mkdir(parents=True, exist_ok=True)
+        (st / "transient.txt").write_text("n1\nn2\nn1\nn3")
+        class P:
+            returncode = 0; stdout = "gkg-filter-status unfinished=0 absent=0\n"; stderr = ""
+        return P()
+    wd2 = worker.OUT / "t959au5-norm"
+    _run_capture(job, wd2, runner)
+    data2 = json.loads((wd2 / "gdelt" / "gdelt_fetch.json").read_text())
+    check("959au au-5: normal-path sidecar counts 2 distinct complete records, not 3",
+          data2.get("transient_files") == 2, str(data2))
+
+
 class _Resp:
     """Streaming fake HTTP response; records every read size."""
     reads = []
@@ -6984,6 +7028,7 @@ def _main_tests():
     test_download_failure_reports_restored_progress()
     test_absent_counts_as_progress()
     test_sidecar_reports_absent_both_paths()
+    test_959au_5_transient_counts_complete_records_only()
     test_959r_worker_findings()
     test_959s_worker_findings()
     test_959t_worker_f5_f6()

@@ -212,15 +212,24 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
     else:
         _assert_no_denied(env)
         e = dict(env)
+    _rec = getattr(_GROUP_RECORD, "path", None)
+    if _rec is not None:
+        # 959au au-4: the spawn point is recorded BEFORE the spawn. A record with no pgid
+        # ("spawning") means a filter may have been launched by this attempt and its group is
+        # not known, so recovery (_gdelt_filter_alive) reads it as UNKNOWN, never as "never
+        # launched". When this record cannot be written, nothing is launched: the OSError is
+        # the caller's retryable setup-io-failed outcome (no filter ran).
+        _ensure_durable_dir(Path(_rec).parent)
+        _write_receipt(Path(_rec), json.dumps({"pgid": None, "spawning": True}))
     proc = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True,
                             start_new_session=True)
-    _rec = getattr(_GROUP_RECORD, "path", None)
     if _rec is not None:
         # 959as-13: the group leader (pid == pgid) is recorded durably right after the spawn,
         # so recovery can ask whether this process group is still alive after THIS worker
-        # process has exited (the group is not signalled when only the worker dies). Best effort.
+        # process has exited (the group is not signalled when only the worker dies). Best effort
+        # now: if this write fails, the pre-spawn record above stays and reads as unknown (au-4).
         try:
             _ensure_durable_dir(Path(_rec).parent)
             _write_receipt(Path(_rec), json.dumps({"pgid": proc.pid,
@@ -4611,6 +4620,17 @@ def _gdelt_terminated_markers(raw):
     return [l.strip() for l in raw[:cut + 1].decode("utf-8", "replace").split("\n") if l.strip()]
 
 
+def _gdelt_distinct_terminated(path):
+    """959au au-5: the number of DISTINCT complete records in an append ledger such as
+    transient.txt: _gdelt_terminated_markers() first (an unterminated final line is an
+    interrupted append and is not a record), then dedup; 0 when the file is absent."""
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return 0
+    return len(set(_gdelt_terminated_markers(raw)))
+
+
 def _gdelt_count_markers(path):
     """959ah-8: completed-file markers in a done ledger: only newline-TERMINATED
     non-blank lines count (see _gdelt_terminated_markers); 0 when the file is
@@ -5966,10 +5986,9 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                                 if l.strip()])
 
                 def _distinct(p):
-                    p = Path(p)
-                    if not p.exists():
-                        return 0
-                    return len({l.strip() for l in p.read_text(errors="replace").splitlines() if l.strip()})
+                    # 959au au-5: only LF-terminated records count (an unterminated final line
+                    # is an interrupted append), then the distinct names
+                    return _gdelt_distinct_terminated(p)
 
                 def _rawlines(p):
                     p = Path(p)
@@ -6165,7 +6184,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 # DISTINCT files that have failed transiently at least once: a new
                 # file's first failure is progress (the filter moved on to files not
                 # yet attempted), a repeat failure of the same file is not.
-                transient_files = len({l.strip() for l in transient_txt.read_text(errors="replace").splitlines() if l.strip()})
+                transient_files = _gdelt_distinct_terminated(transient_txt)   # 959au au-5
 
             def _lines(p):
                 p = Path(p)
@@ -8765,9 +8784,10 @@ def _gdelt_writer_path(job_id):
 def _gdelt_filter_alive(job_id):
     """959as-13: True when the filter process group recorded for this job may still be running.
     True is also returned when that cannot be ruled out (unreadable record, a live group whose
-    leader start time cannot be compared). False only when no group was ever recorded (the
-    filter was never launched by this record) or the recorded group is verified gone (no such
-    group, or its pid now belongs to a process with another start time)."""
+    leader start time cannot be compared, a record written before the spawn that never got its
+    pgid: 959au au-4). False only when NO record exists (sh_group writes it before the spawn, so
+    nothing was launched) or the recorded group is verified gone (no such group, or its pid now
+    belongs to a process with another start time)."""
     p = _gdelt_writer_path(job_id)
     try:
         rec = json.loads(p.read_text())
