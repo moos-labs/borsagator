@@ -38,14 +38,20 @@ not measured by me; everything marked "measured" was run in this task.
   2/4/8 s backoff on 5xx or network errors; 401/403/404 stop the run
   (Fatal, never retried); a failed ticker is skipped and the run
   continues; a re-run skips tickers whose state file carries the same
-  `--since`.
+  `--since`
+  and the same `--base` (981j: the state records the source, and a different
+  source or company id is refused instead of merged into the archive).
+- **Cutoff stop (981j)**: the page that first shows an item older than
+  `--since` is followed by one more dated page as a cross-page order check
+  before the run stops with 'reached before --since'. The page counts and run
+  time in sections 2 and 5 were measured before this change and were not re-run.
 - **Not in scope here**: the 34-ticker EGX33 freeze list. I did not find
   it in the repo, so `--tickers` takes it as an input. Mubasher dates
   are stored as given.
 
 ## 2. One-ticker proof: POUL (measured)
 
-Command: `harvest_mubasher_announcements.py --tickers POUL --out ann2 --force`
+Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out docs/disclosure_harvest/ann2 --force`
 
     COUNTS
       tickers requested 1, since 2022-01-01
@@ -100,7 +106,7 @@ stop rule, merge, CASE filter) were each caught.
 
 List: `sharia/benchmark/sources/egx33.json` (blob 9c565849624552708dd813f8a9138fa3a212f0b3 on this
 branch's base, `constituent_count` 34), read with `--tickers-json`; a trailing `.CA` is stripped.
-Command: `harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json
+Command: `python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json
 --out docs/disclosure_harvest/full/ann2 --table docs/disclosure_harvest/full/count_table.tsv`
 
 - Run time: **60.4 s** for 34 tickers, 87 announcement pages plus 34 id lookups, one run, no retries

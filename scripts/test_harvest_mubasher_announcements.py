@@ -71,8 +71,8 @@ def test_harvest():
              [item(5, "01-Jan-2020 09:00")]]
     rows, m = run(pages)
     check("keeps >= since, drops older", sorted(rows) == ["7", "8", "9"], str(sorted(rows)))
-    check("stops after the first page holding an older item (page 2 not read)",
-          m["pages_read"] == 2 and m["stopped"] == "reached before --since", str(m))
+    check("981j I2: the first page holding an older item is followed by one cross-page check page (page 3 not read)",
+          m["pages_read"] == 3 and m["stopped"] == "reached before --since", str(m))
     check("dedup by id within the page", len(rows) == 3)
     check("order_ok on newest-first pages", m["order_ok"] is True)
     # boundary: exactly at since is kept
@@ -309,9 +309,12 @@ def test_981c_order_and_failure():
     check("981c F1: cross-page violation also keeps paging",
           sorted(rows) == ["6", "8", "9"] and m["pages_read"] == 3 and m["order_ok"] is False, str((sorted(rows), m)))
     # ordered results still stop at the cutoff page
-    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
-    check("981c F1: ordered results still stop at the cutoff page",
-          m["pages_read"] == 1 and m["stopped"] == "reached before --since" and sorted(rows) == ["9"], str((sorted(rows), m)))
+    # 981j I8: page 1 is dated BEFORE page 0's last item, so the fixture is really ordered
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "30-Dec-2021 09:00")],
+                   [item(6, "01-Mar-2023 09:00")]])
+    check("981c F1: ordered results stop at the cutoff after the one cross-page check page",
+          m["pages_read"] == 2 and m["stopped"] == "reached before --since" and m["order_ok"] is True
+          and sorted(rows) == ["9"], str((sorted(rows), m)))
     # violation, never reaching isLast: max_pages still ends the loop (incomplete)
     pg = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "09-Mar-2023 09:00")]] + \
          [[item(6 - i, "01-Mar-2023 09:00")] for i in range(4)]
@@ -415,7 +418,7 @@ def test_981e_state_read_and_truncated_body():
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
     since = "2022-01-01"
-    for sym, body in (("AAA", json.dumps({"since": since})), ("CCC", json.dumps({"since": since})),
+    for sym, body in (("AAA", json.dumps({"since": since, "base": H.BASE})), ("CCC", json.dumps({"since": since, "base": H.BASE})),
                       ("DDD", "{not json")):
         with open(os.path.join(d, "_state", sym + ".json"), "w") as f:
             f.write(body)
@@ -627,7 +630,7 @@ def test_981f_malformed_payloads():
     d2 = tempfile.mkdtemp()
     os.makedirs(os.path.join(d2, "_state"))
     with open(os.path.join(d2, "_state", "AAA.json"), "w") as f:
-        f.write(json.dumps({"since": "2022-01-01"}))
+        f.write(json.dumps({"since": "2022-01-01", "base": H.BASE}))
     tbl = os.path.join(d2, "t.tsv")
     H.open = lambda path, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied", str(path))) \
         if str(path).endswith(os.path.join("_state", "AAA.json")) and (not a or "r" in a[0]) else open(path, *a, **k)
@@ -646,7 +649,7 @@ def test_981f_malformed_payloads():
     d3 = tempfile.mkdtemp()
     os.makedirs(os.path.join(d3, "_state"))
     for sym, body in (("AAA", "[]"), ("BBB", "null"),
-                      ("CCC", json.dumps({"since": "2022-01-01"}))):
+                      ("CCC", json.dumps({"since": "2022-01-01", "base": H.BASE}))):
         with open(os.path.join(d3, "_state", sym + ".json"), "w") as f:
             f.write(body)
     open(os.path.join(d3, "CCC.jsonl"), "w").write('{"id": "77", "date": "05-Mar-2023 09:00"}\n')   # 981h H10
@@ -924,7 +927,7 @@ def test_981h_fixes():
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
     for sym in ("AAA", "BBB"):
-        json.dump({"since": "2022-01-01", "stopped": "isLast"}, open(os.path.join(d, "_state", sym + ".json"), "w"))
+        json.dump({"since": "2022-01-01", "stopped": "isLast", "base": H.BASE}, open(os.path.join(d, "_state", sym + ".json"), "w"))
     open(os.path.join(d, "BBB.jsonl"), "w").close()
     syms = [{"id": 10 + i, "symbol": t, "market": "CASE"} for i, t in enumerate(("AAA", "BBB"))]
     H.http_get = fake([[item(1, "01-Mar-2023 09:00")]], search_items=syms)
@@ -993,6 +996,11 @@ def test_981i_fixes():
         H.http_get = o_get
     check("981i H2: a blank-string id fails the ticker (exit 3), nothing stored, table has no inflated count",
           rc == 3 and not os.path.exists(os.path.join(d, "_state", "POUL.json")), str(rc))
+    # 981j I9: no archive file, and the TSV row is reason-only with blank count fields
+    trow = [l.split("\t") for l in open(os.path.join(d, "t.tsv"), encoding="utf-8").read().split("\n") if l.startswith("POUL\t")]
+    check("981j I9: POUL.jsonl is absent after the malformed-id failure", not os.path.exists(os.path.join(d, "POUL.jsonl")))
+    check("981j I9: the TSV row is reason-only: counts blank, stop_reason names the failure",
+          len(trow) == 1 and trow[0][2:10] == [""] * 8 and trow[0][10].startswith("failed this run"), str(trow))
     # H3: unique staging file in the destination dir, removed on failure
     d = tempfile.mkdtemp()
     seen = []
@@ -1050,7 +1058,7 @@ def test_981i_fixes():
         finally:
             H.http_get = o_get
     held = []
-    o_lock, o_load = H.ticker_lock, H.load_existing
+    o_lock, o_load = H.read_lock, H.load_existing   # 981j I5: the count path takes the shared read lock
     @contextlib.contextmanager
     def spylock(out_dir, sym):
         held.append(True)
@@ -1062,11 +1070,11 @@ def test_981i_fixes():
         seen_held.append(bool(held))
         return o_load(path, rejected)
     seen_held = []
-    H.ticker_lock, H.load_existing = spylock, spyload
+    H.read_lock, H.load_existing = spylock, spyload
     try:
         r = H.count_row(d, "POUL")
     finally:
-        H.ticker_lock, H.load_existing = o_lock, o_load
+        H.read_lock, H.load_existing = o_lock, o_load
     check("981i H5: the archive is read while the ticker lock is held", seen_held == [True] and r.get("rows_since_2022") == 1, str((seen_held, r)))
     check("981i H5: a missing out dir is a reason-only row and creates nothing",
           H.count_row(os.path.join(d, "nope"), "POUL")["stop_reason"].startswith("not stored")
@@ -1148,6 +1156,188 @@ def test_981i_fixes():
     check("981i H8: no hint when no old marker exists", rc2 == 3 and "needs another --force" not in buf2.getvalue(), buf2.getvalue())
 
 
+def urllib_q(url):
+    import urllib.parse as _up
+    return _up.parse_qs(_up.urlparse(url).query)["query"][0]
+
+
+def test_981j_fixes():
+    import contextlib
+    import io
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    def main_run(argv, get):
+        o = H.http_get
+        H.http_get = get
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(argv)
+        finally:
+            H.http_get = o
+        return rc, buf.getvalue()
+    # I1: every documented harvest command runs from the repo root; POUL --out is the documented location
+    txt = open(os.path.join(here, "..", "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    cmds = [m.group(0) for m in re.finditer(r"[^`\n]*harvest_mubasher_announcements\.py --[^`\n]*", txt)]
+    check("981j I1: every harvest command starts with python3 scripts/ (found %d)" % len(cmds),
+          len(cmds) >= 3 and all("python3 scripts/harvest_mubasher_announcements.py" in c for c in cmds), str(cmds))
+    check("981j I1: the POUL proof command writes to docs/disclosure_harvest/ann2",
+          any("--tickers POUL --out docs/disclosure_harvest/ann2 --force" in c for c in cmds), str(cmds))
+    # I2/I8: a newer item on the page AFTER the first old item is still fetched
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
+    check("981j I2: a cross-page newer item after the cutoff page is fetched and kept, no early stop",
+          "7" in rows and m["order_ok"] is False and m["stopped"] == "isLast" and m["pages_read"] == 2, str((sorted(rows), m)))
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")]])
+    check("981j I2: an isLast cutoff page stops as isLast", m["stopped"] == "isLast" and m["pages_read"] == 1, str(m))
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "no date")],
+                   [item(6, "08-Mar-2023 09:00")]])
+    check("981j I2: an undated page does not establish order, paging goes on and finds the newer item",
+          "6" in rows and m["pages_read"] == 3 and m["undated"] == 1 and m["order_ok"] is False, str((sorted(rows), m)))
+    # I3: unpaired surrogates
+    for k in ("headline", "description", "date"):
+        try:
+            H.to_row(dict(item(1, "01-Mar-2023 09:00"), **{k: "x\ud800y"}))
+            ok = False
+        except H.Malformed:
+            ok = True
+        check("981j I3: to_row refuses an unpaired surrogate in %s" % k, ok)
+    d = tempfile.mkdtemp()
+    ap_ = os.path.join(d, "POUL.jsonl")
+    with open(ap_, "wb") as f:
+        f.write(b'{"id": "1", "date": "01-Mar-2023 09:00", "headline": "ok"}\n')
+        f.write(b'{"id": "2", "date": "01-Mar-2023 09:00", "headline": "bad \\ud800"}\n')
+    rej = []
+    got = H.load_existing(ap_, rej)
+    check("981j I3: load_existing rejects a row with an unpaired surrogate and reports it",
+          sorted(got) == ["1"] and rej == [(2, "invalid Unicode")], str((sorted(got), rej)))
+    # store: an unencodable row raises BEFORE the old state is removed
+    d = tempfile.mkdtemp()
+    meta = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "POUL"}
+    H.store(d, "POUL", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, meta, dt.datetime(2022, 1, 1), H.BASE)
+    sp = os.path.join(d, "_state", "POUL.json")
+    before = (open(sp).read(), open(os.path.join(d, "POUL.jsonl"), "rb").read())
+    try:
+        H.store(d, "POUL", {"2": {"id": "2", "headline": "x\ud800", "date": "02-Mar-2023 09:00", "text": "", "attachments": []}},
+                meta, dt.datetime(2022, 1, 1), H.BASE)
+        raised = False
+    except UnicodeEncodeError:
+        raised = True
+    def _snap():
+        try:
+            return (open(sp).read(), open(os.path.join(d, "POUL.jsonl"), "rb").read())
+        except FileNotFoundError:
+            return None      # the marker was removed before the failure
+    check("981j I3: an unencodable row raises and leaves the marker and archive untouched",
+          raised and _snap() == before)
+    # I4: no directory means no lock and no read
+    d = tempfile.mkdtemp()
+    called = []
+    o_rl, o_tl, o_rd = H.read_lock, H.ticker_lock, H._count_row_read
+    H.read_lock = H.ticker_lock = lambda *a, **k: called.append("lock")
+    H._count_row_read = lambda *a, **k: called.append("read")
+    try:
+        r = H.count_row(os.path.join(d, "nope"), "POUL")
+    finally:
+        H.read_lock, H.ticker_lock, H._count_row_read = o_rl, o_tl, o_rd
+    check("981j I4: a missing out dir returns the absent row with no lock and no read",
+          called == [] and r["stop_reason"].startswith("not stored") and not os.path.exists(os.path.join(d, "nope")), str((called, r)))
+    # I5: a read-only _state must not abort TSV generation
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        for label in ("unreadable lock file", "read-only _state without a lock file"):
+            d = tempfile.mkdtemp()
+            rc, _ = main_run(["--tickers", "POUL", "--out", d, "--pause", "0"], fake([[item(1, "01-Mar-2023 09:00")]]))
+            lk = os.path.join(d, "_state", "POUL.lock")
+            if label.startswith("unreadable"):
+                os.chmod(lk, 0)
+            else:
+                os.remove(lk)
+                os.chmod(os.path.join(d, "_state"), 0o555)
+            tbl = os.path.join(d, "t.tsv")
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    H.write_table(d, ["POUL"], tbl, {})
+                ok = os.path.exists(tbl) and "\t1\t" in open(tbl, encoding="utf-8").read()
+            except OSError as e:
+                ok = False
+            finally:
+                os.chmod(os.path.join(d, "_state"), 0o755)
+                if os.path.exists(lk):
+                    os.chmod(lk, 0o644)
+            check("981j I5: write_table still writes real counts with a %s" % label, ok)
+    # I6: --since is normalised once, so 2022-1-1 does not refetch on the next run
+    d = tempfile.mkdtemp()
+    calls = []
+    g = fake([[item(1, "01-Mar-2023 09:00")]], calls=calls)
+    main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-1-1"], g)
+    n1 = len(calls)
+    rc2, out2 = main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-1-1"], g)
+    check("981j I6: a non-canonical --since is skipped on the rerun (no requests)",
+          n1 > 0 and len(calls) == n1 and "skipped" in out2 and json.load(open(os.path.join(d, "_state", "POUL.json")))["since"] == "2022-01-01", out2)
+    rc3, out3 = main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-1-1", "--force"], lambda u, **k: (_ for _ in ()).throw(OSError("down")))
+    check("981j I6: the stale hint also uses the canonical form",
+          "--since 2022-01-01" in out3 and "needs another --force" in out3, out3)
+    # I7: the stale hint is shown only for a marker the SAME source would skip
+    d = tempfile.mkdtemp()
+    main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--base", "https://a.example/api"], fake([[item(1, "01-Mar-2023 09:00")]]))
+    down = lambda u, **k: (_ for _ in ()).throw(OSError("down"))
+    _, hs = main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--force", "--base", "https://a.example/api"], down)
+    _, hd = main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--force", "--base", "https://b.example/api"], down)
+    check("981j I7: the stale hint appears for the same source and not for another one",
+          "needs another --force" in hs and "needs another --force" not in hd, hs + hd)
+    # I7: the state records the source; a different source is not skipped and is not merged
+    d = tempfile.mkdtemp()
+    calls = []
+    g = fake([[item(1, "01-Mar-2023 09:00")]], calls=calls)
+    main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--base", "https://a.example/api"], g)
+    st = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("981j I7: the state records the source", st.get("base") == "https://a.example/api", str(st))
+    n1 = len(calls)
+    main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--base", "https://a.example/api"], g)
+    check("981j I7: the same source is skipped", len(calls) == n1)
+    before = open(os.path.join(d, "POUL.jsonl"), "rb").read()
+    g2 = fake([[item(2, "02-Mar-2023 09:00")]], calls=calls)
+    rc, out = main_run(["--tickers", "POUL", "--out", d, "--pause", "0", "--base", "https://b.example/api"], g2)
+    check("981j I7: another source is not skipped, is refused (exit 3) and the archive is unchanged",
+          len(calls) > n1 and rc == 3 and open(os.path.join(d, "POUL.jsonl"), "rb").read() == before, out)
+    d2 = tempfile.mkdtemp()
+    H.store(d2, "POUL", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, meta, dt.datetime(2022, 1, 1), H.BASE)
+    try:
+        H.store(d2, "POUL", {"2": H.to_row(item(2, "02-Mar-2023 09:00"))}, dict(meta, cid=99), dt.datetime(2022, 1, 1), H.BASE)
+        refused = False
+    except H.SourceMismatch:
+        refused = True
+    check("981j I7: store() refuses rows from a different company id", refused
+          and [json.loads(l)["id"] for l in open(os.path.join(d2, "POUL.jsonl"), encoding="utf-8")] == ["1"])
+    # legacy state without a base: same cid still merges, but a plain run does not skip it
+    d3 = tempfile.mkdtemp()
+    H.store(d3, "POUL", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, meta, dt.datetime(2022, 1, 1), H.BASE)
+    sp3 = os.path.join(d3, "_state", "POUL.json")
+    legacy = json.load(open(sp3)); legacy.pop("base"); json.dump(legacy, open(sp3, "w"))
+    calls = []
+    main_run(["--tickers", "POUL", "--out", d3, "--pause", "0"], fake([[item(2, "02-Mar-2023 09:00")]], calls=calls))
+    check("981j I7: a legacy state without a base is re-harvested (not skipped) and merges for the same cid",
+          len(calls) > 0 and sorted(json.loads(l)["id"] for l in open(os.path.join(d3, "POUL.jsonl"), encoding="utf-8")) == ["1", "2"])
+    # main: a UnicodeEncodeError on the store path fails that ticker, later tickers still run
+    d = tempfile.mkdtemp()
+    o_store = H.store
+    def bad_store(out, sym, *a, **k):
+        if sym == "AAA":
+            raise UnicodeEncodeError("utf-8", "x", 0, 1, "surrogates not allowed")
+        return o_store(out, sym, *a, **k)
+    H.store = bad_store
+    try:
+        def two(url, **kw):
+            if "/search/global" in url:
+                q = urllib_q(url)
+                return {"data": {"companies": {"items": [{"id": 10 if q == "AAA" else 11, "symbol": q, "market": "CASE"}]}}}
+            return {"data": {"content": [item(1, "01-Mar-2023 09:00")], "totalElements": 1, "isLast": True}}
+        rc, out = main_run(["--tickers", "AAA,BBB", "--out", d, "--pause", "0"], two)
+    finally:
+        H.store = o_store
+    check("981j I3: the bad ticker is incomplete (exit 3) and the next ticker is stored",
+          rc == 3 and os.path.exists(os.path.join(d, "BBB.jsonl")) and not os.path.exists(os.path.join(d, "AAA.jsonl")), out)
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -1163,6 +1353,7 @@ def main():
     test_981f_malformed_payloads()
     test_981h_fixes()
     test_981i_fixes()
+    test_981j_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

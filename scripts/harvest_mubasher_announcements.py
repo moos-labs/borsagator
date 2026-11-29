@@ -130,6 +130,22 @@ def html_to_text(raw):
     return "\n".join(l for l in lines if l), p.links
 
 
+def _text_ok(v):
+    """981j I3: False when a string (or any string nested in a list/dict) has
+    an unpaired surrogate, which cannot be encoded as UTF-8."""
+    if isinstance(v, str):
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(v, (list, tuple)):
+        return all(_text_ok(x) for x in v)
+    if isinstance(v, dict):
+        return all(_text_ok(k) and _text_ok(x) for k, x in v.items())
+    return True
+
+
 def to_row(item):
     """API item -> store row, or None without an id."""
     if not isinstance(item, dict):
@@ -150,9 +166,14 @@ def to_row(item):
             raise Malformed("announcement %s: field %s is %s, not text"
                             % (iid, k, type(v).__name__))
     text, links = html_to_text(item.get("description"))
-    return {"id": str(iid), "headline": (item.get("headline") or "").strip(),
-            "date": item.get("date") or item.get("dateTime") or "",
-            "text": text, "attachments": links}
+    row = {"id": str(iid), "headline": (item.get("headline") or "").strip(),
+           "date": item.get("date") or item.get("dateTime") or "",
+           "text": text, "attachments": links}
+    # 981j I3: invalid Unicode is refused here, before any state is touched.
+    if not _text_ok(row) or not _text_ok(item.get("dateTime")):
+        raise Malformed("announcement %s: invalid Unicode (unpaired surrogate)"
+                        % (row["id"].encode("ascii", "backslashreplace").decode("ascii"),))
+    return row
 
 
 class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
@@ -239,6 +260,7 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         meta["stopped"] = "no CASE company id"
         return {}, meta
     rows, prev_min = {}, None
+    cutoff_seen = False
     for p in range(max_pages):
         resp = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                    % (base, cid, size, p))
@@ -285,7 +307,18 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         # 981c F1: the date cutoff ends paging only while the pages have been
         # newest first; after an ordering violation keep going to isLast or
         # an empty page, so no qualifying item further on is skipped.
-        if old_seen and meta["order_ok"]:
+        # 981j I2/I8: order_ok only covers the pages already read, so the page
+        # that first shows an old item does not end paging. The next DATED page
+        # is read as the cross-page check; the cutoff stops only when order
+        # still holds after it (a newer item on it would clear order_ok and
+        # paging goes on to isLast or an empty page).
+        if old_seen and meta["order_ok"] and not cutoff_seen:
+            cutoff_seen = True
+            if d.get("isLast"):
+                meta["stopped"] = "isLast"
+                break
+            continue
+        if cutoff_seen and stamps and meta["order_ok"]:
             meta["stopped"] = "reached before --since"
             break
         if d.get("isLast"):
@@ -357,6 +390,11 @@ def load_existing(path, rejected=None):
                     if rejected is not None:
                         rejected.append((n, "date is not a string"))
                     continue
+                if not _text_ok(r):
+                    # 981j I3: an unpaired surrogate cannot be written back.
+                    if rejected is not None:
+                        rejected.append((n, "invalid Unicode"))
+                    continue
                 r = dict(r, id=str(r["id"]))
                 out[r["id"]] = r
     return out
@@ -380,9 +418,35 @@ def ticker_lock(out_dir, sym):
         os.close(fd)
 
 
-def store(out_dir, sym, new_rows, meta, since):
+@contextlib.contextmanager
+def read_lock(out_dir, sym):
+    """981j I5: shared lock for the count path. It never creates a directory
+    or a lock file and tolerates any failure to open or lock (a read-only
+    _state, a missing lock file): the read then goes ahead unlocked, as no
+    writer can have created a lock that does not exist."""
+    fd = None
+    if fcntl is not None:
+        try:
+            fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"), os.O_RDONLY)
+            fcntl.flock(fd, fcntl.LOCK_SH)
+        except OSError:
+            if fd is not None:
+                os.close(fd)
+            fd = None
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+class SourceMismatch(OSError):
+    """981j I7: the stored archive belongs to another company id or source."""
+
+
+def store(out_dir, sym, new_rows, meta, since, base=None):
     with ticker_lock(out_dir, sym):
-        return _store_locked(out_dir, sym, new_rows, meta, since)
+        return _store_locked(out_dir, sym, new_rows, meta, since, base)
 
 
 def _id_sort_key(r):
@@ -397,9 +461,24 @@ def _id_sort_key(r):
     return (0, 0, "")
 
 
-def _store_locked(out_dir, sym, new_rows, meta, since):
+def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
+    # 981j I7: rows of another company id or source are never merged into this
+    # archive. The old state names the source it was built from; a legacy
+    # state without a base only has its cid compared.
+    try:
+        with open(os.path.join(out_dir, "_state", sym + ".json"), encoding="utf-8") as _f:
+            _old = json.load(_f)
+    except (OSError, ValueError):
+        _old = None
+    if isinstance(_old, dict):
+        if (_old.get("cid") is not None and str(_old.get("cid")) != str(meta.get("cid"))) \
+                or (base is not None and _old.get("base") is not None and _old.get("base") != base):
+            raise SourceMismatch(
+                "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
+                "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),
+                                       meta.get("cid"), base))
     rejected = []
     merged = load_existing(path, rejected)
     merged.update(new_rows)
@@ -410,6 +489,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since):
               if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=_id_sort_key, reverse=True)
     state_path = os.path.join(out_dir, "_state", sym + ".json")
+    # 981j I3: serialise (and prove encodable) BEFORE the old state is removed,
+    # so an unencodable row cannot leave an archive without its marker.
+    body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered)
+    body.encode("utf-8")
     # 981b: the old completion state is removed (and the removal made
     # durable) BEFORE the archive is replaced. If the state write below
     # fails, no state survives, so a later run with the old --since cannot
@@ -420,9 +503,8 @@ def _store_locked(out_dir, sym, new_rows, meta, since):
     except FileNotFoundError:
         pass
     _fsync_dir(os.path.dirname(state_path))
-    write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
-                               for r in ordered))
-    st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
+    write_atomic(path, body)
+    st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"), base=base,
               archive_rejected=len(rejected),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     try:
@@ -465,10 +547,13 @@ def count_row(out_dir, sym, failed=None):
     # 981i H5: state and archive are read under the ticker lock _store_locked
     # holds, so a report never mixes two publications. No directory, no lock
     # (a read must not create one).
-    if os.path.isdir(out_dir):
-        with ticker_lock(out_dir, sym):
-            return _count_row_read(out_dir, sym)
-    return _count_row_read(out_dir, sym)
+    if not os.path.isdir(out_dir):
+        # 981j I4: no directory, nothing stored: the absent result, no read.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "not stored (no CASE id or run failed)"}
+    # 981j I5: the shared read lock tolerates a read-only _state.
+    with read_lock(out_dir, sym):
+        return _count_row_read(out_dir, sym)
 
 
 def _count_row_read(out_dir, sym):
@@ -524,7 +609,7 @@ def write_table(out_dir, syms, path, failed=None):
     print("\n".join(lines))
 
 
-def _old_marker(out_dir, sym, since_str):
+def _old_marker(out_dir, sym, since_str, base=None):
     """981i H8: True when a state for this ticker, matching `since_str`, is
     present with its archive and would make a plain run skip it."""
     try:
@@ -534,6 +619,7 @@ def _old_marker(out_dir, sym, since_str):
     except (OSError, ValueError):
         return False
     return (isinstance(st, dict) and st.get("since") == since_str
+            and st.get("base") == base
             and st.get("stopped") != "max_pages"
             and os.path.exists(os.path.join(out_dir, sym + ".jsonl")))
 
@@ -573,7 +659,13 @@ def main(argv=None):
     if bad:
         ap.error("invalid ticker(s) (empty, path separator or NUL): %s"
                  % ", ".join(repr(x) for x in bad))
-    since = dt.datetime.strptime(a.since, "%Y-%m-%d")
+    try:
+        since = dt.datetime.strptime(a.since, "%Y-%m-%d")
+    except ValueError:
+        ap.error("--since must be YYYY-MM-DD: %r" % a.since)
+    # 981j I6: one canonical form for the state compare, the stale hint, the
+    # banner and the stored state ("2022-1-1" is "2022-01-01").
+    a.since = since.strftime("%Y-%m-%d")
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
@@ -583,7 +675,7 @@ def main(argv=None):
     def stale_hint(sym):
         # 981i H8: a failed refresh leaves the last good archive and, when it
         # exists, an old state for this --since that a plain rerun will skip.
-        if _old_marker(a.out, sym, a.since):
+        if _old_marker(a.out, sym, a.since, a.base):
             print("  %s: the previous archive and its state for --since %s "
                   "are kept; a plain rerun skips this ticker, so the refresh "
                   "needs another --force" % (sym, a.since))
@@ -599,6 +691,7 @@ def main(argv=None):
                 # 981f G4: a non-object state (list, null) is corrupt state
                 # and is re-harvested, like undecodable JSON.
                 if (isinstance(_st, dict) and _st.get("since") == a.since
+                        and _st.get("base") == a.base   # 981j I7
                         and _st.get("stopped") != "max_pages"):
                     # 981h H10: skip only with the archive present; a state
                     # whose archive is gone is stale and re-harvested.
@@ -649,8 +742,10 @@ def main(argv=None):
             stale_hint(sym)
             continue
         try:
-            ordered, st = store(a.out, sym, rows, meta, since)
-        except OSError as e:
+            ordered, st = store(a.out, sym, rows, meta, since, a.base)
+        except (OSError, UnicodeEncodeError) as e:
+            # 981j I3: UnicodeEncodeError joins OSError here, so one bad row
+            # fails its ticker and later tickers still run.
             # 981d: a persistence failure (unremovable state, fsync or write
             # error) marks this ticker incomplete and the run continues. The
             # state is invalidated before the archive is replaced (981b), so
