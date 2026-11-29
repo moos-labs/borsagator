@@ -1,7 +1,9 @@
 # QRF centre scoring, cells 91-102 (INS-IMPROVE-179)
 
 The one scoring registered in docs/round175_qrf_design_prereg.md. Descriptive: counts first, no verdict.
-`score_cells_91_102.txt` / `.json` are the output of
+**Provenance of the committed outputs (986d P2).** `score_cells_91_102.txt` / `.json` were committed in af096a734 (179) and were produced by the scripts at that revision. They predate two later changes: the 986a scorer changes in 29b70e64f, and the 986c change in 06555b0 that corrected the r21 feature (the mean trailing-21 count) and separated rebuild notes from exclusions in the centre scorer. So the committed centre scores come from the earlier model, with the stored pre-correction q50 centres, and their `excluded` field predates the rebuild-note separation. The scored-once experiment was NOT rerun, and these files were not regenerated. Running the command below at the current head would give different centres; the committed files are the one registered scoring as it was run.
+
+`score_cells_91_102.txt` / `.json` are the output of (at revision af096a734)
 
     python3 scripts/score_qrf_centre_91plus.py --captures <12 capture dirs, cells 91-102, from the archive branch> \
       --store /tmp/arch/ohlcv/yahoo --harvest docs/disclosure_harvest/full/ann2 \

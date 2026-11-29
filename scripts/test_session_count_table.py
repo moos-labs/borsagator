@@ -43,7 +43,7 @@ def test_summarise():
         check("files in file order, only .jsonl", [r["ticker"] for r in summary] == ["AAA", "BBB"])
         check("items count json lines, bad json line skipped", a["items"] == 6, str(a))
         check("parsed and unparsed split", (a["parsed"], a["unparsed"]) == (5, 1), str(a))
-        check("duplicate id counted once, assigned 4", a["assigned"] == 4 and a["distinct_ids"] == 4, str(a))
+        check("duplicate id counted once for assignment (4); distinct_ids counts all five ids, the unparsed one included", a["assigned"] == 4 and a["distinct_ids"] == 5, str(a))
         check("session dates follow the rule (before close, after close, Friday)",
               sessions == [{"ticker": "AAA", "session": "2026-11-10", "n": 2},
                            {"ticker": "AAA", "session": "2026-11-11", "n": 1},

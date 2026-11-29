@@ -202,7 +202,10 @@ def load_cpi(path, skipped=None):
                     skipped.append("CPI csv line %d: published_date %r is not a valid YYYY-MM-DD date (value %s)"
                                    % (n, r.get("published_date"), r.get("value")))
                 continue
-            if not RM.valid_date(r.get("observed_date")):
+            # 1005 merge-forward (design choice, mine): the committed CPI csv stores the reference
+            # MONTH as YYYY-MM (the 986 data). A canonical YYYY-MM is a valid observation month;
+            # cpi_at reads only the year and month. Other forms (2023-5, empty, 2023-13-01) stay rejected.
+            if not (RM.valid_date(r.get("observed_date")) or re.match(r"^\d{4}-(0[1-9]|1[0-2])$", str(r.get("observed_date")))):
                 if skipped is not None:
                     skipped.append("CPI csv line %d: observed_date %r is not a valid YYYY-MM-DD date (published %s)"
                                    % (n, r.get("observed_date"), r.get("published_date")))
@@ -218,21 +221,40 @@ def print_cpi_skipped(skipped):
     print("\n".join("  " + s for s in skipped))
 
 
+def _month_shift(ym, k):
+    """'YYYY-MM' shifted back by k calendar months, or None when ym is not one."""
+    try:
+        y, m = int(ym[:4]), int(ym[5:7])
+        if len(ym) < 7 or ym[4] != "-" or not 1 <= m <= 12:
+            return None
+    except (TypeError, ValueError):
+        return None
+    n = y * 12 + (m - 1) - k
+    return "%04d-%02d" % (n // 12, n % 12 + 1)
+
+
 def cpi_at(cpi, as_of):
-    """(latest CPI YoY published <= as_of, change vs the value observed 3
-    calendar months earlier) or (None, None) when absent; the change is None
-    when that reference month has no row."""
+    """(latest CPI YoY published <= as_of, change vs the observation month 3
+    CALENDAR months earlier) or (None, None) when absent. 986k k-1: the
+    reference is looked up by observation month among the rows published
+    <= as_of, never by position, so a missing month leaves the change missing
+    (None) and does not substitute another release. The level is unchanged."""
     ok = [r for r in cpi if r["published"] <= as_of]
     if not ok:
         return None, None
-    # 1005a-5: calendar-month rule (prereg section 3): the reference is the
-    # row observed exactly 3 calendar months before the latest one; with no
-    # row for that month the change is missing (never the 4th-latest row).
-    def _ym(d):
-        return int(d[:4]) * 12 + int(d[5:7])
-    ref = [r for r in ok if _ym(r["observed"]) == _ym(ok[-1]["observed"]) - 3]
-    chg = ok[-1]["value"] - ref[-1]["value"] if ref else None
-    return ok[-1]["value"], chg
+    last = ok[-1]
+    ref_m = _month_shift(str(last["observed"])[:7], 3)
+    ref = [r for r in ok if str(r["observed"])[:7] == ref_m] if ref_m else []
+    chg = last["value"] - ref[-1]["value"] if ref else None
+    return last["value"], chg
+
+
+def effective_start(per):
+    """986i: first date with measured counts for this ticker: the later of
+    DATA_START and the harvest's stored --since (carried as per.start). With no
+    stored start (a plain dict, or no readable state) DATA_START applies."""
+    s = getattr(per, "start", None)
+    return max(DATA_START, s) if s else DATA_START
 
 
 def mean_21_session_count(pre, i):
@@ -263,9 +285,9 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
     r21 = None
     # 1005k k-1: r21 needs measured history for EVERY denominator window, not only the first
     # session: the earliest window (j = i - HIST) looks back 20 more sessions, and a session
-    # before DATA_START was never harvested (it must not count as zero). Otherwise r21 is
-    # None and the row is unusable (listed as dropped by the callers).
-    if i >= HIST + 20 and sessions[i - HIST - 20] >= DATA_START:
+    # before the ticker's effective start (986i: DATA_START, or its harvest --since) was never
+    # harvested (it must not count as zero). Otherwise r21 is None and the row is unusable.
+    if i >= HIST + 20 and sessions[i - HIST - 20] >= effective_start(counts_by_session):
         m = mean_21_session_count(pre, i)
         if m > 0 and d21 is not None:
             r21 = d21 / m

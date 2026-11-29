@@ -34,7 +34,7 @@ def summarise(directory):
             continue
         t = os.path.splitext(fn)[0].upper()
         items = parsed = 0
-        ids, per = set(), {}
+        ids, all_ids, per = set(), set(), {}
         with open(os.path.join(directory, fn), encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
@@ -46,6 +46,8 @@ def summarise(directory):
                 if not isinstance(rec, dict):   # 1005m m-2: null, [], a string
                     continue
                 items += 1
+                if isinstance(rec, dict) and rec.get("id"):
+                    all_ids.add(str(rec["id"]))   # 986b F6: distinct ids over every record, dated or not
                 sd = DC.session_date(rec.get("date"))
                 if sd is None:
                     continue
@@ -58,7 +60,7 @@ def summarise(directory):
                 per[sd] = per.get(sd, 0) + 1
         ss = sorted(per)
         summary.append({"ticker": t, "items": items, "parsed": parsed,
-                        "unparsed": items - parsed, "distinct_ids": len(ids),
+                        "unparsed": items - parsed, "distinct_ids": len(all_ids),
                         "sessions_with_items": len(per),
                         "first_session": ss[0] if ss else "",
                         "last_session": ss[-1] if ss else "",

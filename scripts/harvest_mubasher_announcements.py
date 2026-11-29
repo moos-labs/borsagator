@@ -131,6 +131,37 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _opener = urllib.request.build_opener(_HttpsOnlyRedirect)
+_URLOPEN_AT_IMPORT = urllib.request.urlopen
+
+
+def _open(req, timeout):
+    """Merge-forward seam (design choice, mine): requests go through the https-only-redirect opener
+    (1005e e-1). The 986 tests replace urllib.request.urlopen to feed responses; when it has been
+    replaced, that replacement is used, so both lineages' tests drive the same code path."""
+    if urllib.request.urlopen is not _URLOPEN_AT_IMPORT:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return _opener.open(req, timeout=timeout)
+
+
+class Throttle:
+    """986f C: ONE delay between consecutive requests, shared by lookups, page
+    requests and ticker transitions (including after a terminal page). wait()
+    sleeps `pause` before every request except the first this object sees;
+    pause <= 0 disables the delay."""
+
+    def __init__(self, pause=0.5, sleep=None):
+        self.pause, self.sleep, self.requests = pause, sleep, 0
+
+    def wait(self):
+        if self.requests and self.pause and self.pause > 0:
+            (self.sleep or time.sleep)(self.pause)
+        self.requests += 1
+
+    def wrap(self, get):
+        def throttled(url):
+            self.wait()
+            return get(url)
+        return throttled
 
 
 def http_get(url, timeout=30, retries=3, sleep=time.sleep):
@@ -140,14 +171,20 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     for a in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with _opener.open(req, timeout=timeout) as r:
+            with _open(req, timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
+            if 400 <= e.code < 500 and e.code not in (408, 429):
+                # 986h H3: any other 4xx is not transient: no retry, no sleep;
+                # OSError sends main to the per-ticker failure path.
+                raise OSError("giving up on %s: HTTP %d" % (url, e.code))
             last = e
         except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
-            last = e   # 1005e e-2: IncompleteRead (an HTTPException) is transient too
+            # 1005e e-2: IncompleteRead (an HTTPException) is transient too; 986f B: a truncated body is
+            # retried like a network error, and after the last attempt it leaves through the OSError below.
+            last = e
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))
 
@@ -189,10 +226,15 @@ def lookup_cid(sym, base, get):
     return _id
 
 
-def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
-                   size=100, max_pages=400):
+def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
+                   size=100, max_pages=400, throttle=None):
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
-    or the first page holding an item older than `since`."""
+    or the first page holding an item older than `since`. 986f C: every request
+    (the lookup and each page) goes through one Throttle; the caller passes a
+    shared one so the delay also spans ticker transitions."""
+    if throttle is None:
+        throttle = Throttle(pause, sleep)
+    get = throttle.wrap(get)
     cid = lookup_cid(sym, base, get)
     meta = {"symbol": sym, "cid": cid, "pages_read": 0, "total_elements": None,
             "order_ok": True, "stopped": None, "undated": 0}
@@ -256,7 +298,6 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if _last:
             meta["stopped"] = "isLast"
             break
-        sleep(pause)
     else:
         meta["stopped"] = "max_pages"
     return rows, meta
@@ -300,11 +341,36 @@ def _id_sort_key(iid):
     non-numeric id already did) instead of raising ValueError out of store()."""
     s = str(iid)
     return int(s) if s.isascii() and s.isdigit() else 0
+DATA_START_DEFAULT = dt.datetime(2022, 1, 1)
 
 
 def store(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
+    # 986a G3 / 986j J1: the JSONL and the state are two atomic writes, so the
+    # order must be safe at EVERY interruption point for the direction of the
+    # change. A reader starts measuring at the state's `since`; it must never
+    # see a start EARLIER than what the JSONL covers.
+    #  - narrowing (new since later than the old state's since, or than the
+    #    reader's fallback DATA_START when no state is readable): write the new
+    #    state FIRST, marked store-pending (never treated as done, so a rerun
+    #    refetches), then the JSONL, then the final state. A crash leaves the
+    #    old wider JSONL with the later start, which errs on the safe side.
+    #  - widening or equal: JSONL first, then the state. A crash leaves the
+    #    wider JSONL under the old later start, also safe.
+    # The old state is never removed. DATA_START_DEFAULT mirrors the reader's
+    # fallback (qrf_centre.DATA_START) for a ticker with no readable state.
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            old_since = dt.datetime.strptime(json.load(f)["since"], "%Y-%m-%d")
+    except (OSError, ValueError, TypeError, KeyError):
+        old_since = DATA_START_DEFAULT
+    narrowing = since > old_since
+    if narrowing:
+        pre = dict(meta, since=since.strftime("%Y-%m-%d"), stopped="store-pending",
+                   finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+        write_atomic(state_path, json.dumps(pre, indent=1))
     merged = load_existing(path)
     merged.update(new_rows)
     # 981 F3: state records `since`, so the stored rows must honour it: rows
@@ -313,22 +379,16 @@ def store(out_dir, sym, new_rows, meta, since):
     merged = {k: r for k, r in merged.items()
               if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=lambda r: _id_sort_key(r["id"]), reverse=True)
-    # 1005a-3: the old completion marker is removed (durably) BEFORE the data
-    # file is replaced, and the new state is written only after the data write
-    # succeeded. An interruption in between leaves no marker, so a later run
-    # with the old --since refetches instead of skipping a narrowed archive.
-    state_path = os.path.join(out_dir, "_state", sym + ".json")
-    try:
-        os.remove(state_path)
-    except FileNotFoundError:
-        pass
-    _fsync_dir(os.path.dirname(state_path))
+    # 1005a-3 / 986j J1 (merge-forward, design choice mine): the old state is NOT removed. A narrowing
+    # store writes a store-pending state first (never a completion marker, so a rerun refetches), which
+    # covers the 1005a-3 case (an interruption between the writes must not leave a marker that skips a
+    # narrowed archive); a widening or equal store writes the JSONL first, so a crash leaves a wider
+    # JSONL under the old, later start.
     write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
                                for r in ordered))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
-    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
-                 json.dumps(st, indent=1))
+    write_atomic(state_path, json.dumps(st, indent=1))
     return ordered, st
 
 
@@ -441,15 +501,17 @@ def main(argv=None):
     since = dt.datetime.strptime(a.since, "%Y-%m-%d")
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
+    os.makedirs(a.out, exist_ok=True)   # 986b F2: --out exists before any ticker, so --table works with nothing stored
     t0 = time.time()
-    incomplete = []
+    incomplete, failed = [], []
+    throttle = Throttle(a.pause)   # 986f C: one throttle for the whole run
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
             _st, _why = read_state(sp)    # 1005u u-1: unreadable, invalid or non-object state = no marker
             # 981 F2: a state that stopped at max_pages is incomplete
-            # history and never counts as done.
-            if (_st is not None and _st.get("since") == a.since and _st.get("stopped") != "max_pages"
+            # history and never counts as done; 986 "store-pending" likewise.
+            if (_st is not None and _st.get("since") == a.since and _st.get("stopped") not in ("max_pages", "store-pending")
                     and os.path.isfile(os.path.join(a.out, sym + ".jsonl"))):   # 1005p p-2
                 print("  %s: skipped (state exists for this --since)" % sym)
                 continue
@@ -457,13 +519,15 @@ def main(argv=None):
                 print("  %s: %s; treated as no completion marker, fetching again" % (sym, _why))
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u), pause=a.pause)
+                                        lambda u: http_get(u), pause=a.pause,
+                                        throttle=throttle)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)   # 1005a-4: a failed ticker makes the run exit nonzero
+            failed.append(sym)   # 986a G4: remembered, reported, nonzero exit
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
@@ -494,8 +558,13 @@ def main(argv=None):
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         write_table(a.out, syms, a.table)
+    if failed:
+        print("FAILED tickers (%d): %s" % (len(failed), ", ".join(failed)))
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
+    if failed:
+        return 4   # 986a G4: a requested ticker failed (completed files stay, re-run resumes)
+    if incomplete:
         return 3
     return 0
 
