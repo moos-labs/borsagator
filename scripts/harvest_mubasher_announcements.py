@@ -41,6 +41,7 @@ import html.parser
 import contextlib
 import http.client
 import json
+import math
 import os
 import sys
 import tempfile
@@ -55,6 +56,7 @@ except ImportError:          # non-POSIX: no per-ticker lock (981h H7)
     fcntl = None
 
 sys.dont_write_bytecode = True
+MAX_PAUSE = 9223372036.0   # 981p-5: the largest timeout time.sleep accepts (threading.TIMEOUT_MAX)
 BASE = "https://english.mubasher.info/api/v1/tadawuly"
 UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"
 ALIASES = {"FAITA": "FAIT"}          # listed under FAIT (Moos, relayed)
@@ -306,8 +308,10 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
             if stamps and t > stamps[-1]:
                 meta["order_ok"] = False
             stamps.append(t)
-            if t < since:
-                continue
+            # 981p-2: no pre-merge cutoff test. A corrected announcement that
+            # moved before --since must reach the merge so it replaces (and
+            # then, through the post-merge filter in _store_locked, removes)
+            # the stale archived copy.
             rows[r["id"]] = r
         if stamps:
             if prev_min is not None and max(stamps) > prev_min:
@@ -324,6 +328,21 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
     else:
         meta["stopped"] = "max_pages"
     return rows, meta
+
+
+# 981p-8: only a stop that ends the CURRENT paging rule is a completed
+# harvest: isLast or an empty page. An old-rule marker ("reached before
+# --since", when paging ended at the cutoff) and max_pages are not.
+DONE_STOPS = ("isLast", "empty page")
+_NO_BASE = object()
+
+
+def _stored_base(st):
+    """981p-4: the source a stored record names. A present null means the
+    default source (as store() resolves it); a missing key matches nothing."""
+    if "base" not in st:
+        return _NO_BASE
+    return BASE if st["base"] is None else st["base"]
 
 
 def _fsync_dir(path):
@@ -492,8 +511,12 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
         # 981o: a stored null base (written by an earlier store(base=None)) means
         # the default source; a record with no `base` key at all stays legacy.
         _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
-        if (_old.get("cid") is not None and str(_old.get("cid")) != str(meta.get("cid"))) \
-                or (_ob is not None and _ob != base):
+        # 981p-3: with no archive there is nothing to protect from a merge, so a
+        # source record left by a failed archive write must not refuse a rerun
+        # for another cid or base (the legacy check below has the same gate).
+        if os.path.exists(path) and (
+                (_old.get("cid") is not None and str(_old.get("cid")) != str(meta.get("cid")))
+                or (_ob is not None and _ob != base)):
             raise SourceMismatch(
                 "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
                 "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),
@@ -581,7 +604,7 @@ TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
               "stop_reason"]
 
 
-def count_row(out_dir, sym, failed=None):
+def count_row(out_dir, sym, failed=None, since=None):
     """One count-table row from the stored state and JSONL, or a row with
     only the reason when the ticker was not stored (never a zero).
     981h H11: a ticker in `failed` (sym -> reason, this run) gets a
@@ -599,10 +622,10 @@ def count_row(out_dir, sym, failed=None):
                 "stop_reason": "not stored (no CASE id or run failed)"}
     # 981j I5: the shared read lock tolerates a read-only _state.
     with read_lock(out_dir, sym):
-        return _count_row_read(out_dir, sym)
+        return _count_row_read(out_dir, sym, since)
 
 
-def _count_row_read(out_dir, sym):
+def _count_row_read(out_dir, sym, since=None):
     sp = os.path.join(out_dir, "_state", sym + ".json")
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
@@ -618,6 +641,12 @@ def _count_row_read(out_dir, sym):
     if not isinstance(st, dict):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "state unreadable: not an object"}
+    if since is not None and st.get("since") != since:
+        # 981p-6: the archive was produced for another cutoff (a concurrent
+        # run with a different --since): its counts are not this run's.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "stored since %s differs from this run's %s (not counted)"
+                               % (st.get("since"), since)}
     ap_ = os.path.join(out_dir, sym + ".jsonl")
     if not os.path.exists(ap_):
         # 981h H10: a missing archive is not an empty one: no counts.
@@ -656,10 +685,10 @@ def tsv_cell(v):
             .replace("\n", "\\n").replace("\r", "\\r"))
 
 
-def write_table(out_dir, syms, path, failed=None):
+def write_table(out_dir, syms, path, failed=None, since=None):
     lines = ["\t".join(TABLE_COLS)]
     for sym in syms:
-        r = count_row(out_dir, sym, failed)
+        r = count_row(out_dir, sym, failed, since)
         lines.append("\t".join(tsv_cell(r.get(c)) for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
@@ -675,8 +704,8 @@ def _old_marker(out_dir, sym, since_str, base=None):
     except (OSError, ValueError):
         return False
     return (isinstance(st, dict) and st.get("since") == since_str
-            and st.get("base") == base
-            and st.get("stopped") != "max_pages"
+            and _stored_base(st) == (BASE if base is None else base)
+            and st.get("stopped") in DONE_STOPS
             and os.path.exists(os.path.join(out_dir, sym + ".jsonl")))
 
 
@@ -692,14 +721,12 @@ def _skip_decision(a, sym, sp):
 
     def _matches(st):
         return (isinstance(st, dict) and st.get("since") == a.since
-                and st.get("base") == a.base
-                and st.get("stopped") != "max_pages")
+                and _stored_base(st) == a.base
+                and st.get("stopped") in DONE_STOPS)
     # 981 F2: a state that stopped at max_pages is incomplete history and
     # never counts as done. 981f G4: a non-object state is corrupt and is
     # re-harvested. 981j I7: the state must name the same source.
-    if (isinstance(_st, dict) and _st.get("since") == a.since
-            and _st.get("base") == a.base
-            and _st.get("stopped") != "max_pages"):
+    if _matches(_st):
         # 981h H10: skip only with the archive present; a state whose archive
         # is gone is stale and re-harvested.
         if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
@@ -747,6 +774,11 @@ def main(argv=None):
     ap.add_argument("--pause", type=float, default=0.5)
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
+    # 981p-5: --pause goes to time.sleep: it must be finite and within the
+    # range sleep accepts (zero stays valid and disables the spacing).
+    if not (math.isfinite(a.pause) and a.pause <= MAX_PAUSE):
+        ap.error("--pause must be a finite number of seconds no larger than %g: %r"
+                 % (MAX_PAUSE, a.pause))
     if a.tickers_json:
         with open(a.tickers_json, encoding="utf-8") as f:
             # 981i H7: .CA is stripped only as a suffix (AAA.CAX stays)
@@ -861,7 +893,7 @@ def main(argv=None):
                 st["undated"], yc))
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
-        write_table(a.out, syms, a.table, failed)
+        write_table(a.out, syms, a.table, failed, a.since)
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
         return 3

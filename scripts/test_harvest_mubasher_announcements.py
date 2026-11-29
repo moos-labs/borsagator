@@ -12,6 +12,30 @@ import harvest_mubasher_announcements as H  # noqa: E402
 
 PASSED = FAILED = 0
 
+# 981p-7: every temporary directory a test makes is recorded and removed when
+# that test ends, also when it fails (see _guard and main).
+_MADE = []
+_real_mkdtemp = tempfile.mkdtemp
+
+
+def _tracked_mkdtemp(*a, **k):
+    d = _real_mkdtemp(*a, **k)
+    _MADE.append(d)
+    return d
+
+
+tempfile.mkdtemp = _tracked_mkdtemp
+
+
+def _guard(fn):
+    import shutil
+    n = len(_MADE)
+    try:
+        fn()
+    finally:
+        for d in _MADE[n:]:
+            shutil.rmtree(d, ignore_errors=True)
+
 
 def check(name, cond, detail=""):
     global PASSED, FAILED
@@ -70,10 +94,10 @@ def test_harvest():
              [item(7, "02-Jan-2022 09:00"), item(6, "31-Dec-2021 23:59")],
              [item(5, "01-Jan-2020 09:00")]]
     rows, m = run(pages)
-    check("keeps >= since, drops older", sorted(rows) == ["7", "8", "9"], str(sorted(rows)))
+    check("981p-2: harvest_ticker keeps every fetched row; the cutoff is applied after the merge", sorted(rows) == ["5", "6", "7", "8", "9"], str(sorted(rows)))
     check("981k K1: the cutoff does not stop paging: all 3 pages are read, the run ends at isLast",
           m["pages_read"] == 3 and m["stopped"] == "isLast", str(m))
-    check("dedup by id within the page", len(rows) == 3)
+    check("dedup by id within the page", len(rows) == 5)
     check("order_ok on newest-first pages", m["order_ok"] is True)
     # boundary: exactly at since is kept
     rows, _ = run([[item(1, "01-Jan-2022 00:00")]])
@@ -301,19 +325,19 @@ def test_981c_order_and_failure():
              [item(6, "08-Mar-2023 09:00")]]
     rows, m = run(pages)
     check("981c F1: after an order violation paging continues past the cutoff page",
-          sorted(rows) == ["6", "7", "9"] and m["pages_read"] == 2 and m["order_ok"] is False, str((sorted(rows), m)))
+          sorted(rows) == ["6", "7", "8", "9"] and m["pages_read"] == 2 and m["order_ok"] is False, str((sorted(rows), m)))
     check("981c F1: the run ends at isLast, not at the cutoff", m["stopped"] == "isLast", str(m))
     # a violation across pages (page 1 newer than page 0) with the old item on page 0
     rows, m = run([[item(9, "10-Mar-2023 09:00")], [item(8, "11-Mar-2023 09:00"), item(7, "31-Dec-2021 09:00")],
                    [item(6, "08-Mar-2023 09:00")]])
     check("981c F1: cross-page violation also keeps paging",
-          sorted(rows) == ["6", "8", "9"] and m["pages_read"] == 3 and m["order_ok"] is False, str((sorted(rows), m)))
+          sorted(rows) == ["6", "7", "8", "9"] and m["pages_read"] == 3 and m["order_ok"] is False, str((sorted(rows), m)))
     # ordered results still stop at the cutoff page
     # 981j I8 / 981k K1: an ordered fixture (page 1 before page 0's last item, page 2 before page 1's), every page read
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "30-Dec-2021 09:00")],
                    [item(6, "29-Dec-2021 09:00")]])
     check("981c F1: ordered results: all pages are read to isLast, only the in-range item is kept",
-          m["pages_read"] == 3 and m["stopped"] == "isLast" and m["order_ok"] is True and sorted(rows) == ["9"], str((sorted(rows), m)))
+          m["pages_read"] == 3 and m["stopped"] == "isLast" and m["order_ok"] is True and sorted(rows) == ["6", "7", "8", "9"], str((sorted(rows), m)))
     # violation, never reaching isLast: max_pages still ends the loop (incomplete)
     pg = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "09-Mar-2023 09:00")]] + \
          [[item(6 - i, "01-Mar-2023 09:00")] for i in range(4)]
@@ -417,7 +441,7 @@ def test_981e_state_read_and_truncated_body():
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
     since = "2022-01-01"
-    for sym, body in (("AAA", json.dumps({"since": since, "base": H.BASE})), ("CCC", json.dumps({"since": since, "base": H.BASE})),
+    for sym, body in (("AAA", json.dumps({"since": since, "base": H.BASE})), ("CCC", json.dumps({"since": since, "base": H.BASE, "stopped": "isLast"})),
                       ("DDD", "{not json")):
         with open(os.path.join(d, "_state", sym + ".json"), "w") as f:
             f.write(body)
@@ -648,7 +672,7 @@ def test_981f_malformed_payloads():
     d3 = tempfile.mkdtemp()
     os.makedirs(os.path.join(d3, "_state"))
     for sym, body in (("AAA", "[]"), ("BBB", "null"),
-                      ("CCC", json.dumps({"since": "2022-01-01", "base": H.BASE}))):
+                      ("CCC", json.dumps({"since": "2022-01-01", "base": H.BASE, "stopped": "isLast"}))):
         with open(os.path.join(d3, "_state", sym + ".json"), "w") as f:
             f.write(body)
     open(os.path.join(d3, "CCC.jsonl"), "w").write('{"id": "77", "date": "05-Mar-2023 09:00"}\n')   # 981h H10
@@ -1201,7 +1225,7 @@ def test_981j_fixes():
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "30-Dec-2021 09:00")],
                    [item(6, "08-Mar-2023 09:00")]])
     check("981k K1: p0/p1/p2: page 2 is fetched and its qualifying item 6 is included, order_ok False",
-          m["pages_read"] == 3 and sorted(rows) == ["6", "9"] and m["order_ok"] is False and m["stopped"] == "isLast", str((sorted(rows), m)))
+          m["pages_read"] == 3 and sorted(rows) == ["6", "7", "8", "9"] and m["order_ok"] is False and m["stopped"] == "isLast", str((sorted(rows), m)))
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")]])
     check("981j I2: an isLast cutoff page stops as isLast", m["stopped"] == "isLast" and m["pages_read"] == 1, str(m))
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "no date")],
@@ -1780,27 +1804,135 @@ def test_981o_null_base():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_981p_findings():
+    import contextlib
+    import io
+    import shutil
+    import types
+    since = dt.datetime(2022, 1, 1)
+    meta = {"cid": "62", "symbol": "POUL"}
+    # 2: a correction that moved before --since replaces and removes the archived copy
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"5": H.to_row(item(5, "10-Jun-2023 09:00")), "6": H.to_row(item(6, "11-Jun-2023 09:00"))}, meta, since)
+    rows, m = run([[item(5, "31-Dec-2021 09:00"), item(6, "12-Jun-2023 09:00")]])
+    H.store(d, "POUL", rows, meta, since)
+    kept = {json.loads(l)["id"]: json.loads(l) for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}
+    check("981p-2: the stale archived copy of a row corrected to before --since is removed",
+          sorted(kept) == ["6"] and kept["6"]["date"] == "12-Jun-2023 09:00", str(kept))
+    # 3: no archive, a leftover source record for another source: a rerun proceeds
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    json.dump({"cid": "999", "base": "https://other.example/api", "symbol": "POUL"},
+              open(os.path.join(d, "_state", "POUL.source.json"), "w"))
+    err = None
+    try:
+        H.store(d, "POUL", {"1": H.to_row(item(1, "10-Jun-2023 09:00"))}, meta, since)
+    except H.SourceMismatch as e:
+        err = e
+    check("981p-3: a source record with no archive does not refuse a rerun", err is None, str(err))
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "10-Jun-2023 09:00"))}, meta, since)
+    err = None
+    try:
+        H.store(d, "POUL", {"2": H.to_row(item(2, "10-Jun-2023 09:00"))}, {"cid": "1", "symbol": "POUL"}, since)
+    except H.SourceMismatch as e:
+        err = e
+    check("981p-3: with an archive present another cid is still refused", err is not None)
+    # 4 and 8: skip, retry hint and recheck use the normalised base and current stop reasons
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    open(os.path.join(d, "POUL.jsonl"), "w").write('{"id": "1", "date": "05-Mar-2023 09:00"}\n')
+    sp = os.path.join(d, "_state", "POUL.json")
+    a = types.SimpleNamespace(since="2022-01-01", base=H.BASE, out=d)
+
+    def decide(st):
+        json.dump(st, open(sp, "w"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return H._skip_decision(a, "POUL", sp), H._old_marker(d, "POUL", "2022-01-01", H.BASE)
+    check("981p-4: a stored null base skips and hints as the default source",
+          decide({"since": "2022-01-01", "base": None, "stopped": "isLast"}) == (True, True))
+    check("981p-4: a missing base key still does not match",
+          decide({"since": "2022-01-01", "stopped": "isLast"}) == (False, False))
+    check("981p-4: another base does not match",
+          decide({"since": "2022-01-01", "base": "https://other.example/api", "stopped": "isLast"}) == (False, False))
+    check("981p-8: an old-rule marker (reached before --since) is not skipped and gives no skip hint",
+          decide({"since": "2022-01-01", "base": H.BASE, "stopped": "reached before --since"}) == (False, False))
+    check("981p-8: an isLast marker is skipped", decide({"since": "2022-01-01", "base": H.BASE, "stopped": "isLast"}) == (True, True))
+    check("981p-8: an empty-page marker is skipped", decide({"since": "2022-01-01", "base": H.BASE, "stopped": "empty page"}) == (True, True))
+    check("981p-8: max_pages is not skipped", decide({"since": "2022-01-01", "base": H.BASE, "stopped": "max_pages"}) == (False, False))
+    # 5: --pause is validated at parse time
+    for bad in ("inf", "-inf", "nan", "1e300", "9223372037"):
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", tempfile.mkdtemp(), "--pause", bad])
+            rc = None
+        except SystemExit as e:
+            rc = e.code
+        check("981p-5: --pause %s is rejected at parse time" % bad, rc == 2 and "--pause" in err.getvalue(), "%r %s" % (rc, err.getvalue()))
+    o_get = H.http_get
+    H.http_get = lambda u, **k: {"data": {"companies": {"items": []}}}
+    try:
+        for good in ("0", "0.5"):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                    H.main(["--tickers", "POUL", "--out", tempfile.mkdtemp(), "--pause", good])
+                ok = True
+            except SystemExit as e:
+                ok = False
+            check("981p-5: --pause %s stays valid" % good, ok)
+    finally:
+        H.http_get = o_get
+    # 6: a stored cutoff that differs from this run's gives a reason-only row
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "10-Jun-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981p-6: a different stored since gives a reason-only row, no counts",
+          r.get("api_total") is None and r.get("rows_since_2022") is None and "since" in r["stop_reason"], str(r))
+    r = H.count_row(d, "POUL", None, "2023-01-01")
+    check("981p-6: the matching cutoff reports counts", r.get("rows_since_2022") == 1, str(r))
+    tbl = os.path.join(d, "t.tsv")
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["POUL"], tbl, None, "2022-01-01")
+    check("981p-6: write_table passes the run's cutoff", "differs" in open(tbl).read())
+    # 7: a test's temporary directories are removed, also when it fails
+    made = []
+
+    def boom():
+        made.append(tempfile.mkdtemp())
+        os.makedirs(os.path.join(made[0], "x"))
+        raise RuntimeError("fails")
+    try:
+        _guard(boom)
+    except RuntimeError:
+        pass
+    check("981p-7: a failing test's temporary directory is removed", made and not os.path.exists(made[0]), str(made))
+
+
 def main():
-    test_parse_and_text()
-    test_harvest()
-    test_store()
-    test_table()
-    test_http_guard()
-    test_981_fixes()
-    test_981g_fixes()
-    test_981b_state_before_archive()
-    test_981c_order_and_failure()
-    test_981d_store_failure_continues()
-    test_981e_state_read_and_truncated_body()
-    test_981f_malformed_payloads()
-    test_981h_fixes()
-    test_981i_fixes()
-    test_981j_fixes()
-    test_981k_fixes()
-    test_981l_fixes()
-    test_981m_findings()
-    test_981n_findings()
-    test_981o_null_base()
+    _guard(test_parse_and_text)
+    _guard(test_harvest)
+    _guard(test_store)
+    _guard(test_table)
+    _guard(test_http_guard)
+    _guard(test_981_fixes)
+    _guard(test_981g_fixes)
+    _guard(test_981b_state_before_archive)
+    _guard(test_981c_order_and_failure)
+    _guard(test_981d_store_failure_continues)
+    _guard(test_981e_state_read_and_truncated_body)
+    _guard(test_981f_malformed_payloads)
+    _guard(test_981h_fixes)
+    _guard(test_981i_fixes)
+    _guard(test_981j_fixes)
+    _guard(test_981k_fixes)
+    _guard(test_981l_fixes)
+    _guard(test_981m_findings)
+    _guard(test_981n_findings)
+    _guard(test_981o_null_base)
+    _guard(test_981p_findings)
+    left = [d for d in _MADE if os.path.exists(d)]
+    check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
