@@ -255,6 +255,62 @@ def test_986a_g5_needs_fit():
     check("986a G5: no cache entry at all needs a fit", S.needs_fit("2025-08-15", "day", need, pool, {}) is True)
 
 
+def _two_cell_tree(root):
+    """Same (cutoff, ticker) twice: run-a-cell91 (in range) and run-z-cell103 (out of range, lexically later)."""
+    out = {}
+    for run, cell in (("run-a", 91), ("run-z", 103)):
+        d = os.path.join(root, "%s-cell%d" % (run, cell), "2026-01-01", "AAA.CA")
+        os.makedirs(os.path.join(d, "digest"))
+        for fn in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(d, fn), "w").write("{}")
+        out[cell] = d
+    return out
+
+
+def test_986d_p3_cell_bounds_before_dedup():
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as root:
+        d = _two_cell_tree(root)
+        got = S.A.find_captures([root], 91, 102)
+        check("986d P3: find_captures with both bounds keeps the in-range cell91 capture", got == [d[91]], str(got))
+        check("986d P3: with no upper bound the lexically later cell103 still wins (ranking unchanged)",
+              S.A.find_captures([root], 91) == [d[103]])
+        check("986d P3: among in-range captures the lexically latest path still wins",
+              S.A.find_captures([root], 91, 103) == [d[103]])
+    with _tf.TemporaryDirectory() as root2:
+        got2 = {}
+        for run, cell in (("run-a", 95), ("run-b", 91)):
+            p = os.path.join(root2, "%s-cell%d" % (run, cell), "2026-01-01", "AAA.CA")
+            os.makedirs(os.path.join(p, "digest"))
+            for fn in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+                open(os.path.join(p, fn), "w").write("{}")
+            got2[cell] = p
+        check("986d P3: inside the range the lexically latest path wins (run-b-cell91 over run-a-cell95)",
+              S.A.find_captures([root2], 91, 102) == [got2[91]], str(S.A.find_captures([root2], 91, 102)))
+    with _tf.TemporaryDirectory() as root:
+        d = _two_cell_tree(root)
+        seen = []
+        class Stop(Exception):
+            pass
+        def fake_build(caps, *a, **k):
+            seen.append(list(caps))
+            raise Stop()
+        saved = (S.R.build_rows, S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts)
+        S.R.build_rows = fake_build
+        S.RM.load_decisions = lambda p: ([], 0)
+        S.Q.load_cpi = lambda p: []
+        S.DC.load_counts = lambda p: {}
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    S.main(["--captures", root, "--store", "/x", "--harvest", "/x", "--decisions", "/x", "--cpi", "/x"])
+            except Stop:
+                pass
+        finally:
+            S.R.build_rows, S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts = saved
+        check("986d P3: the centre scorer scores the cell91 capture, not nothing", seen == [[d[91]]], str(seen))
+
+
 def test_986c_p3_rebuild_notes_not_exclusions():
     note = S.R.RebuildNote("/c/1: realised window rebuilt to 21 sessions from price.csv")
     same_words = "/c/2: realised window rebuilt to 21 sessions from price.csv"
@@ -291,6 +347,7 @@ def test_986c_p3_rebuild_notes_not_exclusions():
 
 
 def main():
+    test_986d_p3_cell_bounds_before_dedup()
     test_dense_equals_build_features()
     test_986c_p2_dense_matches_at_the_data_start_boundary()
     test_counts_roll()

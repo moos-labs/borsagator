@@ -163,6 +163,38 @@ def test_986a_g8_cache_identity():
         W.S.scored_vector, W.Q.QRF, W.quantiles = orig_sv, orig_q, orig_quant
 
 
+def test_986d_p4_cell_bounds_before_dedup():
+    import tempfile
+    seen = []
+    class Stop(Exception):
+        pass
+    def fake_build(caps, *a, **k):
+        seen.append(list(caps))
+        raise Stop()
+    with tempfile.TemporaryDirectory() as root:
+        d = {}
+        for run, cell in (("run-a", 91), ("run-z", 103)):
+            p = os.path.join(root, "%s-cell%d" % (run, cell), "2026-01-01", "AAA.CA")
+            os.makedirs(os.path.join(p, "digest"))
+            for fn in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+                open(os.path.join(p, fn), "w").write("{}")
+            d[cell] = p
+        saved = (W.R.build_rows, W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts)
+        W.R.build_rows = fake_build
+        W.S.RM.load_decisions = lambda p: ([], 0)
+        W.Q.load_cpi = lambda p: []
+        W.S.DC.load_counts = lambda p: {}
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    W.main(["--captures", root, "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+            except Stop:
+                pass
+        finally:
+            W.R.build_rows, W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts = saved
+        check("986d P4: the width scorer scores the cell91 capture, not nothing", seen == [[d[91]]], str(seen))
+
+
 def test_guards():
     for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"]):
         buf = io.StringIO()
@@ -193,6 +225,7 @@ if __name__ == "__main__":
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()
     test_986a_g8_cache_identity()
+    test_986d_p4_cell_bounds_before_dedup()
     test_guards()
     test_986b_f5_split_gaps()
     print("passed %d failed %d" % (PASSED, FAILED))
