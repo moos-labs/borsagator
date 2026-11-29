@@ -12,6 +12,8 @@ import tempfile
 import time
 import tracemalloc
 import zipfile
+import urllib.error
+import urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2650,7 +2652,10 @@ def test_959aj_filter():
     def moved_transport(req, host, timeout):
         newurl = "https://%s/moved/%s" % (G.ALLOWED_HOST, req.full_url.rsplit("/", 1)[-1])
         try:
-            G._ApprovedRedirects(host).redirect_request(req, None, 301, "Moved", {}, newurl)
+            _nr = G._ApprovedRedirects(host).redirect_request(req, None, 301, "Moved", {}, newurl)
+            # 959ax ax-7: an approved hop must yield a real follow-up Request for the new URL
+            if not isinstance(_nr, urllib.request.Request) or _nr.full_url != newurl:
+                raise AssertionError("approved redirect did not return a Request for %s: %r" % (newurl, _nr))
             approved.append(newurl)
         except urllib.error.HTTPError as e:
             raise urllib.error.HTTPError(newurl, 599, "relocation was refused: %s" % e.msg, None, None)
@@ -2672,6 +2677,32 @@ def test_959aj_filter():
                   open(os.path.join(st, "transient.txt")).read().split() == ["a.gkg.csv.zip"])
     finally:
         G._urlopen_approved = o_ua
+    # 959ax ax-5: A -> B -> A then 404 at A: the final URL equals the listed URL but a redirect was
+    # followed, so it is a retryable attempt, never a permanent absence.
+    class _LoopOpener:
+        def __init__(self, handler):
+            self.h = handler
+        def open(self, req, timeout=None):
+            a_ = req.full_url
+            b_ = "https://%s/moved/%s" % (G.ALLOWED_HOST, a_.rsplit("/", 1)[-1])
+            r1 = self.h.redirect_request(req, None, 301, "Moved", {}, b_)
+            self.h.redirect_request(r1, None, 301, "Moved", {}, a_)
+            raise urllib.error.HTTPError(a_, 404, "Not Found", None, None)
+    o_bo = G.build_opener
+    G.build_opener = lambda *hs: _LoopOpener(hs[0])
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            ufmt = "https://" + G.ALLOWED_HOST + "/gdeltv2/%s.gkg.csv.zip"
+            stdout, _ = _run_fetch_with(st, out, ["a"], None, url_fmt=ufmt, real_fetch=True)
+            check("959ax ax-5: a 404 after an A-to-B-to-A redirect chain is one unfinished archive, no absence",
+                  "gkg-filter-status unfinished=1 absent=0" in stdout and open(os.path.join(st, "absent.txt")).read() == "", stdout)
+            check("959ax ax-5: no absence binding is written and the attempt is recorded transient",
+                  open(os.path.join(st, "absent_urls.txt")).read() == ""
+                  and open(os.path.join(st, "transient.txt")).read().split() == ["a.gkg.csv.zip"])
+    finally:
+        G.build_opener = o_bo
     # a DIRECT 404 (answered at the listed URL) stays a permanent absence binding
     def direct(url):
         raise urllib.error.HTTPError(url, 404, "Not Found", None, None)

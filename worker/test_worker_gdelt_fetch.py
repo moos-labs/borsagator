@@ -1870,6 +1870,103 @@ def test_959au_7_failed_publication_counts_one_stall():
          worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe) = o_pub, o_run, o_md, o_po, o_pr
 
 
+def test_959ax_worker_durability_and_probe():
+    """959ax ax-10 (matching last_pub fsyncs the progress dir), ax-11 (a malformed or null done_sha256 is
+    unknown, a well-formed non-matching one stays absent), ax-12 (a failed progress write keeps intent and
+    candidate in both admission branches)."""
+    _fixtures_env()
+    _ensure_remote()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    # ax-10
+    jid = "ax10"
+    worker._gdelt_progress_clear(jid)
+    rec = worker._gdelt_note_incomplete(jid, 124, pub_id="P10")
+    syncs = []
+    o_fd = worker._fsync_dir
+    worker._fsync_dir = lambda d: syncs.append(str(d))
+    try:
+        rep = worker._gdelt_note_incomplete(jid, 124, pub_id="P10")
+    finally:
+        worker._fsync_dir = o_fd
+    check("959ax ax-10: a matching last_pub returns the stored record after syncing the progress directory",
+          rep == rec and syncs == [str(worker._gdelt_progress_path(jid).parent)], str((rep, syncs)))
+    def bad_sync(d):
+        raise OSError("EIO")
+    worker._fsync_dir = bad_sync
+    try:
+        rep2 = worker._gdelt_note_incomplete(jid, 124, pub_id="P10")
+    finally:
+        worker._fsync_dir = o_fd
+    check("959ax ax-10: a failed directory sync in the matching branch returns None", rep2 is None, str(rep2))
+    worker._gdelt_progress_clear(jid)
+    # ax-11
+    W = ("20240501000000", "20240501000000")
+    jid = "ax11"
+    _make_archive_run("2026-11-28", "100100", "x", jid, "f1\n", matches="", window=W,
+                      manifest={"publication_id": "pid-ax11", "tools": {"gdelt-fetch": "ok"}})
+    cp = worker._gdelt_candidate_path(jid)
+    cp.parent.mkdir(parents=True, exist_ok=True)
+    good = worker._gdelt_done_digest(b"f1\n")
+    def probe_with(digest, **kw):
+        d = {"done_sha256": digest, "status": "ok", "mode": "fixtures", "publication_id": "pid-ax11"}
+        d.update(kw)
+        cp.write_text(json.dumps(d))
+        return worker._gdelt_candidate_probe(jid)
+    try:
+        r_ok = probe_with(good)
+        check("959ax ax-11 control: a well-formed matching digest is landed", r_ok[0] == "landed", str(r_ok))
+        for label, dg in (("null", None), ("short", "x"), ("63 hex", "0" * 63), ("uppercase", good.upper()), ("non-hex", "g" * 64), ("number", 7)):
+            r_ = probe_with(dg)
+            check("959ax ax-11: a %s done_sha256 is unknown, not absent" % label, r_ == ("unknown",), str(r_))
+        d_ = json.loads(cp.read_text()); d_.pop("done_sha256"); cp.write_text(json.dumps(d_))
+        r_ = worker._gdelt_candidate_probe(jid)
+        check("959ax ax-11: a record with no done_sha256 key is unknown", r_ == ("unknown",), str(r_))
+        r_ = probe_with("0" * 64)
+        check("959ax ax-11: a well-formed digest that does not match stays absent", r_ == ("absent",), str(r_))
+    finally:
+        cp.unlink(missing_ok=True)
+    # ax-12: admission, both branches, with the progress write failing then succeeding
+    o_pub, o_run, o_md, o_po, o_pr, o_note = (worker.publish, worker.run_gdelt_fetch, worker._mark_done,
+                                              worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe,
+                                              worker._gdelt_note_incomplete)
+    def run_stub(job, wd):
+        st = Path(wd) / "gdelt-state"; st.mkdir(parents=True, exist_ok=True)
+        (st / "done.txt").write_text("f1\n")
+        return {"gdelt-fetch": "ok"}
+    worker.publish = lambda job, wd, m: None
+    worker.run_gdelt_fetch = run_stub
+    worker._mark_done = lambda job, sha, extra=None: True
+    try:
+        for branch, probe in (("verified-absent", ("absent",)),
+                              ("landed-incomplete", ("landed", "unfinished", "t" * 40, 124, "pid-ax12"))):
+            jid = "ax12" + branch[:3]
+            worker._gdelt_progress_clear(jid)
+            worker._gdelt_persist_claim_obligation = lambda j, c: False     # the push fails, intent and candidate stay
+            worker._execute({"id": jid, "job": fix})
+            worker._gdelt_persist_claim_obligation = o_po
+            check("959ax ax-12 setup (%s): intent and candidate are on disk" % branch,
+                  worker._intent_path(jid).exists() and worker._gdelt_candidate_path(jid).exists())
+            worker._gdelt_candidate_probe = lambda j, _p=probe: _p
+            worker._gdelt_note_incomplete = lambda *a, **k: None            # the progress write fails
+            try:
+                r_ = worker._gdelt_reconcile_at_admission(jid)
+            finally:
+                worker._gdelt_note_incomplete = o_note
+            check("959ax ax-12: %s: a failed progress write returns unknown" % branch, r_ == ("unknown",), str(r_))
+            check("959ax ax-12: %s: the intent and the candidate are kept" % branch,
+                  worker._intent_path(jid).exists() and worker._gdelt_candidate_path(jid).exists())
+            r2_ = worker._gdelt_reconcile_at_admission(jid)
+            check("959ax ax-12: %s: once the write works the same reconciliation completes and cleans up" % branch,
+                  r2_ == probe and not worker._gdelt_candidate_path(jid).exists(), str(r2_))
+            check("959ax ax-12: %s: the progress is recorded" % branch, (worker._gdelt_progress_read(jid) or {}).get("stalls") is not None
+                  or (worker._gdelt_progress_read(jid) or {}).get("total") == 124, str(worker._gdelt_progress_read(jid)))
+            worker._intent_path(jid).unlink(missing_ok=True)
+            worker._gdelt_progress_clear(jid)
+    finally:
+        (worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_persist_claim_obligation,
+         worker._gdelt_candidate_probe, worker._gdelt_note_incomplete) = o_pub, o_run, o_md, o_po, o_pr, o_note
+
+
 def test_959au_4_spawn_point_receipt():
     marker = Path(_test_tmp.mkdtemp()) / "ran.txt"
     cmd = "echo x > %s" % marker
@@ -5099,13 +5196,20 @@ def test_959y_worker():
             worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5); b = "ok"
         except _ue.HTTPError:
             b = "refused"
-        worker.urlopen = lambda req, timeout=None: _R("https://data.gdeltproject.org/y")
+        worker.urlopen = lambda req, timeout=None: _R("https://data.gdeltproject.org/other/x")
         c = worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5).geturl()
+        # 959ax ax-9: the seam path also refuses a different file name on the approved host
+        worker.urlopen = lambda req, timeout=None: _R("https://data.gdeltproject.org/y")
+        try:
+            worker._urlopen_approved(Request("https://data.gdeltproject.org/x"), "data.gdeltproject.org", 5); c2 = "ok"
+        except _ue.HTTPError as e_:
+            c2 = "refused:" + str(e_.reason)
     finally:
         worker.urlopen = o_uo
     check("959y F12: a redirect to http on the approved host is refused", a == "refused", a)
     check("959y F12: a redirect to another host is refused", b == "refused", b)
-    check("959y F12: https on the approved host is accepted", c == "https://data.gdeltproject.org/y", c)
+    check("959y F12: https on the approved host with the same file name is accepted", c == "https://data.gdeltproject.org/other/x", c)
+    check("959ax ax-9: a seam-path redirect to another file name on the approved host is refused", c2 == "refused:redirected to a different file", c2)
     h = worker._ApprovedRedirects("data.gdeltproject.org")
     rq = Request("https://data.gdeltproject.org/a")
     def hop(u):
@@ -5115,7 +5219,20 @@ def test_959y_worker():
             return "refused"
     check("959y F12: the real redirect handler refuses a foreign or http hop and follows an approved one",
           hop("https://evil.example/") == "refused" and hop("http://data.gdeltproject.org/") == "refused"
-          and hop("https://data.gdeltproject.org/b") == "followed")
+          and hop("https://data.gdeltproject.org/sub/a") == "followed")
+    check("959ax ax-9: the real handler refuses a redirect to another listing name on the approved host, accepts the same name",
+          hop("https://data.gdeltproject.org/b") == "refused" and hop("https://data.gdeltproject.org/masterfilelist.txt") == "refused"
+          and hop("https://data.gdeltproject.org/a?x=1") == "followed" and hop("https://data.gdeltproject.org/") == "refused")
+    # an English master may not redirect to the translation master on the same host (the review's case)
+    rq_m = Request("https://data.gdeltproject.org/gdeltv2/masterfilelist.txt")
+    def hop_m(u):
+        try:
+            h.redirect_request(rq_m, _io.BytesIO(b""), 302, "Found", {}, u); return "followed"
+        except _ue.HTTPError:
+            return "refused"
+    check("959ax ax-9: masterfilelist.txt does not redirect to masterfilelist-translation.txt but may relocate under the same name",
+          hop_m("https://data.gdeltproject.org/gdeltv2/masterfilelist-translation.txt") == "refused"
+          and hop_m("https://data.gdeltproject.org/mirror/masterfilelist.txt") == "followed")
     # F10: a bounds-omitting config is not restored
     _make_archive_run("2026-11-27", "120000", "x", "y-f10", "A\n", matches='{"file": "f1"}\n', macro='{"file": "f1"}\n',
                       config={"config.json": {"start": "20240501000000", "end": "20240501000000"}, "macro_config.json": {}})
@@ -6727,7 +6844,7 @@ def test_959ar_5_probe_after_clone_reports_absent():
             _sh.move(str(root), str(root) + ".ar5bak")
             moved = True
         cpath.parent.mkdir(parents=True, exist_ok=True)
-        cpath.write_text(json.dumps({"done_sha256": "x", "publication_id": "pub-none", "status": "ok"}))
+        cpath.write_text(json.dumps({"done_sha256": "0" * 64, "publication_id": "pub-none", "status": "ok"}))
         worker._archive_url = lambda: str(bare)
         out["cloned_absent"] = worker._gdelt_candidate_probe("ar5")
         out["checkout"] = root.exists()
@@ -6870,7 +6987,7 @@ def test_959ao_11_archive_checkout_before_candidate():
         _sh.rmtree(root, ignore_errors=True)
         cand_id = "ao11"
         worker._gdelt_candidate_path(cand_id).parent.mkdir(parents=True, exist_ok=True)
-        worker._gdelt_candidate_path(cand_id).write_text(json.dumps({"done_sha256": "x", "publication_id": "p"}))
+        worker._gdelt_candidate_path(cand_id).write_text(json.dumps({"done_sha256": "0" * 64, "publication_id": "p"}))
         worker._gdelt_candidate_probe(cand_id)
         probe_cloned = any(c.startswith("git clone") for c in calls[-4:]) and root.exists()
     finally:
@@ -7172,12 +7289,12 @@ def test_959as_12_unreadable_candidate_is_unknown_not_absent():
     try:
         for label, body in (("invalid JSON", "{not json"), ("a non-object record", "[1]"),
                             ("a record missing its fields", "{}"),
-                            ("a record with no publication id", json.dumps({"done_sha256": "x"})),
-                            ("a record with an empty publication id", json.dumps({"done_sha256": "x", "publication_id": ""}))):
+                            ("a record with no publication id", json.dumps({"done_sha256": "0" * 64})),
+                            ("a record with an empty publication id", json.dumps({"done_sha256": "0" * 64, "publication_id": ""}))):
             cp.write_text(body)
             check("959as-12: %s is unknown (retained evidence), not none" % label,
                   worker._gdelt_candidate_probe(jid) == ("unknown",), str(worker._gdelt_candidate_probe(jid)))
-        cp.write_text(json.dumps({"done_sha256": "x", "publication_id": "p"}))
+        cp.write_text(json.dumps({"done_sha256": "0" * 64, "publication_id": "p"}))
         real_rt = Path.read_text
         hits = []
         def rt(self, *a_, **k_):
@@ -7309,7 +7426,7 @@ def test_959as_14_earlier_attempts_candidate_does_not_block_prepub_recovery():
     jobs = ("as14a", "as14b", "as14c", "as14d")
     try:
         setup("as14a")
-        cand("as14a", json.dumps({"intent": "0" * 64, "done_sha256": "x", "publication_id": "p"}))
+        cand("as14a", json.dumps({"intent": "0" * 64, "done_sha256": "0" * 64, "publication_id": "p"}))
         r = worker._gdelt_reconcile_at_admission("as14a")
         check("959as-14: B's pre-publication stop is recovered although A's candidate (another intent identity) is present",
               r == ("recovered",) and not worker._intent_path("as14a").exists(), str(r))
@@ -7319,12 +7436,12 @@ def test_959as_14_earlier_attempts_candidate_does_not_block_prepub_recovery():
         check("959as-14: an UNREADABLE candidate is not permission to recover; the intent stays",
               r != ("recovered",) and worker._intent_path("as14b").exists(), str(r))
         setup("as14c")
-        cand("as14c", json.dumps({"done_sha256": "x", "publication_id": "p"}))
+        cand("as14c", json.dumps({"done_sha256": "0" * 64, "publication_id": "p"}))
         r = worker._gdelt_reconcile_at_admission("as14c")
         check("959as-14: a candidate with NO recorded intent identity is not permission to recover",
               r != ("recovered",) and worker._intent_path("as14c").exists(), str(r))
         setup("as14d")
-        cand("as14d", json.dumps({"intent": worker._gdelt_intent_identity("as14d"), "done_sha256": "x", "publication_id": "p"}))
+        cand("as14d", json.dumps({"intent": worker._gdelt_intent_identity("as14d"), "done_sha256": "0" * 64, "publication_id": "p"}))
         check("959as-14: a candidate of the CURRENT intent is not an earlier attempt's",
               worker._gdelt_candidate_is_earlier_attempt("as14d") is False)
     finally:
@@ -7505,6 +7622,7 @@ def _main_tests():
     test_959av_13_pgid_null_receipt_resolves()
     test_959av_12_progress_recorded_before_release()
     test_959au_7_failed_publication_counts_one_stall()
+    test_959ax_worker_durability_and_probe()
     test_959au_6_landed_cleanup_keeps_a_recovery_record()
     test_959aw_recovery_claim_total_and_durable_progress()
     test_959au_5_transient_counts_complete_records_only()

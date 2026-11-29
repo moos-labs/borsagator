@@ -451,6 +451,7 @@ class _ApprovedRedirects(HTTPRedirectHandler):
     """959y F12: follow a redirect only to HTTPS on the approved host."""
     def __init__(self, host):
         self.host = host
+        self.hops = 0   # 959ax ax-5: redirects actually followed on this opener
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         p = urlsplit(newurl)
@@ -464,6 +465,7 @@ class _ApprovedRedirects(HTTPRedirectHandler):
             # transient failure to work(): never absent, never done.
             raise HTTPError(req.full_url, code,
                             "redirect to a different archive refused", headers, fp)
+        self.hops += 1
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -472,7 +474,14 @@ def _urlopen_approved(req, host, timeout):
     module-level urlopen name has been replaced (tests, the call seam), that
     function is called as before and the final URL it reports is checked."""
     if urlopen is _STD_URLOPEN:
-        return build_opener(_ApprovedRedirects(host)).open(req, timeout=timeout)
+        _h = _ApprovedRedirects(host)
+        try:
+            return build_opener(_h).open(req, timeout=timeout)
+        except HTTPError as _e:
+            # 959ax ax-5: an A -> B -> A chain ends on the listed URL, so the final
+            # URL alone cannot show that a redirect happened: record it on the error.
+            _e.redirected = _h.hops > 0
+            raise
     r = urlopen(req, timeout=timeout)
     final = getattr(r, "geturl", None)
     if callable(final):
@@ -1165,6 +1174,7 @@ def run_fetch(a):
     print(f"todo={len(files)} done_prev={len(done)} macro_done_prev={len(macro_done)} "
           f"absent_prev={len(absent)} prefilter={prefilter.engine}", flush=True)
 
+    redirected_404 = set()   # 959ax ax-5: listed urls whose 404 came after a followed redirect
     final_404 = {}   # 959aj-1: listed url -> the URL that actually answered 404
 
     def work(item):
@@ -1184,6 +1194,8 @@ def run_fetch(a):
                     final_404[url] = eff_url(e.geturl() or url)
                 except Exception:
                     final_404[url] = eff_url(url)
+                if getattr(e, "redirected", False):
+                    redirected_404.add(url)   # 959ax ax-5
             return name, stream, 0, None, None, 0, need_c, need_m, f"{tag}{type(e).__name__}: {e}"
         rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
                                         require_map, prefilter, macro=macro,
@@ -1243,7 +1255,9 @@ def run_fetch(a):
                         _eff = None
                         if err.startswith("absent: "):
                             _eff = final_404.pop(_it[0], None) or eff_url(_it[0])
-                            if _eff != eff_url(_it[0]):
+                            _rd = _it[0] in redirected_404
+                            redirected_404.discard(_it[0])
+                            if _eff != eff_url(_it[0]) or _rd:
                                 # 959am-9: a 404 reached through a redirect is a
                                 # retryable ATTEMPT (unfinished, transient record
                                 # for scheduling), never a permanent absence: the

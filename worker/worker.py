@@ -3330,8 +3330,19 @@ def _publish_clean_residue(arch):
 _STD_URLOPEN = urlopen   # 959y F12: the real urlopen; tests replace the module name
 
 
+def _gdelt_url_name(url):
+    """959ax ax-9: the file name a URL identifies, from its parsed PATH (the filter's url_name rule);
+    None when the URL cannot be parsed."""
+    try:
+        return urlsplit(url).path.rsplit("/", 1)[-1]
+    except ValueError:
+        return None
+
+
 class _ApprovedRedirects(HTTPRedirectHandler):
-    """959y F12: follow a redirect only to HTTPS on the approved host."""
+    """959y F12: follow a redirect only to HTTPS on the approved host. 959ax ax-9: and only to the
+    SAME file name as the requested URL on every hop (as the filter's handler does), so a master
+    listing cannot be replaced by another listing on the same host."""
     def __init__(self, host):
         self.host = host
 
@@ -3339,6 +3350,10 @@ class _ApprovedRedirects(HTTPRedirectHandler):
         p = urlsplit(newurl)
         if p.scheme != "https" or p.netloc != self.host:
             raise HTTPError(req.full_url, code, "redirect to a disallowed URL refused",
+                            headers, fp)
+        _nn = _gdelt_url_name(newurl)
+        if _nn != _gdelt_url_name(req.full_url):
+            raise HTTPError(req.full_url, code, "redirect to a different file refused",
                             headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -3361,6 +3376,10 @@ def _urlopen_approved(req, host, timeout):
             if p.scheme != "https" or p.netloc != host:
                 r.close()
                 raise HTTPError(req.full_url, 0, "redirected to a disallowed URL", None, None)
+            _fn = _gdelt_url_name(fu)
+            if _fn != _gdelt_url_name(req.full_url):   # 959ax ax-9: same file name only
+                r.close()
+                raise HTTPError(req.full_url, 0, "redirected to a different file", None, None)
     return r
 
 
@@ -8263,6 +8282,10 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
     try:
         prev = _gdelt_progress_read(job_id) or {}
         if pub_id and prev.get("last_pub") == pub_id:
+            # 959ax ax-10: an earlier call may have replaced the progress file and failed its directory
+            # sync; the replay must make that rename durable before it reports success (a failure
+            # raises into the except below and returns None, so the callers keep the intent)
+            _fsync_dir(_gdelt_progress_path(job_id).parent)
             return prev
         prev_total = prev.get("total")
         progressed = (total > 0) if prev_total is None else (total > prev_total)
@@ -8750,6 +8773,10 @@ def _gdelt_candidate_probe(job_id):
     try:
         rec = json.loads(_gdelt_candidate_path(job_id).read_text())
         want = rec["done_sha256"]
+        if not isinstance(want, str) or not re.fullmatch(r"[0-9a-f]{64}", want):
+            # 959ax ax-11: a missing, null or malformed digest can never match, so "absent" would
+            # discard evidence of a publication that may have landed: kept on the unknown path
+            return ("unknown",)
         want_pub = rec["publication_id"]
         if not isinstance(want_pub, str) or not want_pub:
             return ("unknown",)   # 959as-12: kept as evidence of a push that may have landed
@@ -9131,7 +9158,8 @@ def _gdelt_reconcile_at_admission(job_id):
     if r[0] == "landed":
         _st, tip, total = r[1], r[2], r[3]
         if _st in GDELT_INCOMPLETE:
-            _gdelt_note_incomplete(job_id, total, pub_id=r[4])
+            if _gdelt_note_incomplete(job_id, total, pub_id=r[4]) is None:
+                return ("unknown",)   # 959ax ax-12: the progress is not durable: keep intent and candidate
             if not _gdelt_persist_claim_obligation(job_id, rec_claim):
                 return ("unknown",)
             if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
@@ -9160,7 +9188,8 @@ def _gdelt_reconcile_at_admission(job_id):
             _apid = json.loads(_gdelt_candidate_path(job_id).read_text()).get("publication_id")
         except (OSError, ValueError, AttributeError):
             _apid = None
-        _gdelt_note_incomplete(job_id, 0, pub_id=_apid if isinstance(_apid, str) and _apid else None)
+        if _gdelt_note_incomplete(job_id, 0, pub_id=_apid if isinstance(_apid, str) and _apid else None) is None:
+            return ("unknown",)   # 959ax ax-12: the stall is not recorded: keep intent and candidate
         if not _gdelt_persist_claim_obligation(job_id, rec_claim):
             return ("unknown",)
         if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
