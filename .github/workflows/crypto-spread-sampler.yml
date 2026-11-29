@@ -16,15 +16,22 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: crypto-spread-sampler
   cancel-in-progress: false
 
+# 989c c-1 (Moos): rows never go to the default branch by a direct push. Each run commits its rows
+# to a staging branch (staging/crypto-spread-<UTC stamp>-<run id>), opens a PR, and tries to merge
+# it through the PR. On ANY failure (push rejected, PR not opened, merge blocked) the rows stay on
+# the staging branch (and in the run artifact), the job fails, and nothing is dropped or forced.
 jobs:
   sample:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Snapshot
@@ -34,14 +41,27 @@ jobs:
           after=$(wc -l < evaluation/crypto_spread_samples.jsonl)
           echo "rows before=$before after=$after"
           test "$after" -gt "$before"
-      - name: Commit appended rows
+          tail -n "$((after - before))" evaluation/crypto_spread_samples.jsonl > "$RUNNER_TEMP/new_rows.jsonl"
+      - name: Keep the new rows as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crypto-spread-rows
+          path: ${{ runner.temp }}/new_rows.jsonl
+      - name: Stage rows on a branch and open a PR
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="staging/crypto-spread-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}"
+          git checkout -b "$branch"
           git add evaluation/crypto_spread_samples.jsonl
-          git commit -m "crypto spread sampler: hourly snapshot"
-          for i in 1 2 3; do
-            git push && exit 0
-            git pull --rebase
-          done
-          exit 1
+          git commit -m "crypto spread sampler: hourly snapshot (staged)"
+          git push origin "$branch" || { echo "::error::staging push rejected; rows are in the crypto-spread-rows artifact"; exit 1; }
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+            --title "crypto spread sampler: hourly snapshot ${GITHUB_RUN_ID}" \
+            --body "Rows staged by the sampler run ${GITHUB_RUN_ID}. Rows only (evaluation/crypto_spread_samples.jsonl)." \
+            || { echo "::error::PR not opened; rows are on branch $branch and in the artifact"; exit 1; }
+          echo "STAGING_BRANCH=$branch" >> "$GITHUB_ENV"
+      - name: Merge the PR (best effort, rows stay on the branch if blocked)
+        run: |
+          gh pr merge "$STAGING_BRANCH" --squash --delete-branch \
+            || { echo "::error::PR merge blocked; rows stay on branch $STAGING_BRANCH (PR open) and in the artifact"; exit 1; }
