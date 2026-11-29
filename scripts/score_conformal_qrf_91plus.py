@@ -48,6 +48,33 @@ def key3(r):
     return (r["ticker"], str(r["as_of"])[:10], r["horizon"])
 
 
+def select_rows(trows_all, hrows, want):
+    """(targets, hist). 1005f f-2: rows are NOT filtered on v2_sigma here, so a
+    row with no sigma reaches S.centres, which reports it in its exclusion
+    drops; band_pairs and residual_rows skip rows that have no centre."""
+    return [r for r in trows_all if key3(r) in want], list(hrows)
+
+
+def usable_history(targets, hist):
+    """(kept, pruned) history rows. 1005 f-5: a history row of horizon h can only
+    reach q for a target of horizon h whose cutoff T has row cutoff <= T - 35 days
+    (RA.MATURITY_DAYS, the same test RA._eligible and RA._feedback apply). A row
+    later than the latest target cutoff of its horizon minus 35 days can reach no
+    target, so it is not fitted. A horizon with no target keeps no history."""
+    import datetime as _dt
+    last = {}
+    for r in targets:
+        d = RA._date(r["as_of"])
+        if r["horizon"] not in last or d > last[r["horizon"]]:
+            last[r["horizon"]] = d
+    gap = _dt.timedelta(days=RA.MATURITY_DAYS)
+    kept, pruned = [], []
+    for r in hist:
+        t = last.get(r["horizon"])
+        (kept if t is not None and RA._date(r["as_of"]) <= t - gap else pruned).append(r)
+    return kept, pruned
+
+
 def residual_rows(hist_rows, centre_by_key):
     """History rows whose 'real' is the residual real - centre (a row with no
     centre is skipped). The ACI code then scores |residual| / half_v2."""
@@ -65,7 +92,12 @@ def residual_rows(hist_rows, centre_by_key):
 def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     """(pairs arm a, pairs arm r, q info). hist_* are the history rows of all
     horizons; q is looked up per (horizon, cutoff) from rows of that horizon."""
-    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h] for h in HORIZONS}
+    # 1005a-7: the reference arm calibrates on the same row keys as arm (a):
+    # raw history rows whose key has no centre (so no residual row) are left
+    # out, each kept row keeping its original `real`.
+    _keys = {key3(r) for r in hist_res}
+    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h and key3(r) in _keys]
+                for h in HORIZONS}
     by_h_res = {h: [r for r in hist_res if r["horizon"] == h] for h in HORIZONS}
     qc, pa, pr = {}, [], []
     for r in targets:
@@ -94,6 +126,41 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     return pa, pr, info
 
 
+def group_resumable(cache, ad, h, fit_tickers, fp):
+    """1005a-6: a (cutoff, horizon) group may be skipped by the budget guard
+    when every row S.centres can fit is cached. Rows it cannot fit (no
+    disclosure file, no v2_sigma) never get a cache entry and must not block
+    the resume; a group with nothing fittable has nothing left to fit."""
+    if not fit_tickers:
+        return True
+    ent = cache.get("%s %s" % (ad, h))
+    # 1005b-3: the same validity test S.centres applies; a stale-fingerprint
+    # entry would be invalidated and refitted, so it is not resumable.
+    return (ent is not None and ent.get("fp") == fp and ent.get("n") is not None
+            and all(t in ent["c"] for t in fit_tickers))
+
+
+def _group_resumable_now(cache, ad, h, sub, pool, store, counts, decisions, cpi):
+    """The budget guard's check for one group, built from the same inputs
+    S.centres fingerprints (training rows up to the cutoff, model size, the
+    prediction vectors of the fittable tickers)."""
+    need = {}
+    for r in sub:
+        if r.get("v2_sigma"):
+            x = S.scored_vector(store, r["ticker"], ad, counts, decisions, cpi)[0]
+            if x is not None:
+                need[r["ticker"]] = x
+    tr = [(v, y) for (m, v, y) in pool[h] if m <= ad]
+    return group_resumable(cache, ad, h, list(need), S.fingerprint(tr, 100, need))
+
+
+def split_gaps(gaps):
+    """1005b-5: a "realised window rebuilt" gap is a repair the row survives
+    (it is still scored); every other gap is an exclusion."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+
+
 def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
@@ -120,21 +187,28 @@ def main(argv=None):
     if a.reps != REPS or a.seed != SEED:
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
+    if a.budget is not None and not a.cache:
+        # 1005d F7: the budget stop saves fits only into --cache; without it every
+        # fit is lost while the stop message says the cache was saved.
+        print("refusing: --budget needs --cache (the budget stop saves its fits only there)")
+        return 2
     t0 = time.time()
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, _rej = S.RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
-    tcaps = [c for c in A.find_captures(a.captures, a.min_cell)
+    tcaps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
              if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    hcaps = [c for c in A.find_captures(a.hist_captures, 1)
+    hcaps = [c for c in A.find_captures(a.hist_captures, 1, HIST_MAX_CELL)
              if A.cell_number(c) is not None and A.cell_number(c) <= HIST_MAX_CELL]
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
-    targets = [r for r in trows_all if key3(r) in want and r.get("v2_sigma")]
-    hist = [r for r in hrows if r.get("v2_sigma")]
-    pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi)
+    targets, hist = select_rows(trows_all, hrows, want)
+    hist, hist_pruned = usable_history(targets, hist)
+    rejected = []
+    pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi, rejected)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -151,9 +225,7 @@ def main(argv=None):
     for i, (ad, h) in enumerate(keys):
         sub = [r for r in allrows if str(r["as_of"])[:10] == ad and r["horizon"] == h]
         if a.budget is not None and time.time() - t0 > a.budget and \
-                not all("%s %s" % (ad, h) in cache and
-                        all(r["ticker"] in cache["%s %s" % (ad, h)]["c"] for r in sub)
-                        for _ in [0]):
+                not _group_resumable_now(cache, ad, h, sub, pool, a.store, counts, decisions, cpi):
             print("INCOMPLETE: stopped before fit %d of %d; cache saved, re-run resumes"
                   % (i + 1, len(keys)))
             return 3
@@ -164,7 +236,9 @@ def main(argv=None):
             centre[(p["ticker"], p["as_of"], p["horizon"])] = p["centre"]
     hres = residual_rows(hist, centre)
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
-    ex = ["excluded: %s" % g for g in tgaps + hgaps] + drops
+    repairs, excl = split_gaps(tgaps + hgaps)
+    not_scored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})   # 1005r-review r-4
+    ex = ["excluded: %s" % g for g in excl] + drops
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
     print("target rows=%d scored=%d of %d in the 179 set; history rows built=%d with a centre=%d; "
@@ -175,13 +249,23 @@ def main(argv=None):
               "history rows with a centre=%d"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}),
                  len([r for r in hres if r["horizon"] == h])))
+    print("history rows not fitted (no target cutoff can use them, 35-day maturity): %d"
+          % len(hist_pruned))
+    Q.print_cpi_skipped(cpi_skipped)
+    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
+    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
+    print("TARGET KEYS NOT SCORED (registered, no scored row; every one listed): %d" % len(not_scored))
+    print("\n".join("not scored from the 179 set: %s %s %s" % u for u in not_scored))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)")
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "q": qinfo, "arms": {}}
+    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo, "not_scored": [list(u) for u in not_scored], "cpi_skipped": cpi_skipped,
+           "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):
         res = S.evaluate(pairs, a.reps, a.seed)

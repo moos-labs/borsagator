@@ -37,7 +37,77 @@ def sig(r):
     return math.sqrt(r * r / LN4)
 
 
+def test_1005g_3_repairs_reported_apart():
+    import io, contextlib
+    saved = (M.A.find_captures, M.build, M.asym_pairs, M.S.evaluate)
+    M.A.find_captures = lambda *a, **k: []
+    M.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
+    M.asym_pairs = lambda rows, want, sig: ([], ["excluded row z: missing or zero v2_sigma"])
+    def stop(*a, **k):
+        raise StopIteration
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", "x"])
+            except StopIteration:
+                pass
+    finally:
+        M.A.find_captures, M.build, M.asym_pairs, M.S.evaluate = saved
+    out = buf.getvalue()
+    ok = ("exclusions=2" in out and "REPAIRS" in out and "repaired: x: realised window rebuilt (n)" in out
+          and "excluded: x: realised window rebuilt" not in out and "excluded: y: no price file" in out)
+    check("1005g g-3: a rebuilt-window gap is a repair, not an exclusion", ok, "" if ok else out[-600:])   # 1005i i-5: a failure fails the command
+
+
+def _v1_tree(root):
+    """A cell91 tree: AAA complete, BBB incomplete (no realised.json), plus an incomplete capture
+    in cell103 (out of range). Returns (bad in-range dir, out-of-range dir)."""
+    def cap(cell, ticker, files):
+        dp = os.path.join(root, "cell%d" % cell, "2025-08-15", ticker)
+        os.makedirs(os.path.join(dp, "digest"))
+        for n in files:
+            open(os.path.join(dp, n), "w").write("{}")
+        return dp
+    cap(91, "AAA", ["manifest.json", "realised.json", "digest/ensemble.json"])
+    bad = cap(91, "BBB", ["manifest.json", "digest/ensemble.json"])
+    out = cap(103, "CCC", ["manifest.json", "digest/ensemble.json"])
+    return bad, out
+
+
+def test_1005v_v1_incomplete_capture_listed():
+    import contextlib, io, tempfile
+    with tempfile.TemporaryDirectory() as root:
+        bad, far = _v1_tree(root)
+        class _Stop(Exception):
+            pass
+        def stop(*a, **k):
+            raise _Stop()
+        saved = (M.build, M.asym_pairs, M.S.evaluate)
+        M.build = lambda caps: ([], [], {})
+        M.asym_pairs = lambda rows, want, sig: ([], [])
+        M.S.evaluate = stop
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                try:
+                    M.main(["--captures", root])
+                except _Stop:
+                    pass
+        finally:
+            M.build, M.asym_pairs, M.S.evaluate = saved
+        out = buf.getvalue()
+    check("1005v v-1: an incomplete in-range capture appears in the exclusion report with its reason",
+          "excluded: incomplete capture %s: missing realised.json" % bad in out, out[-700:])
+    check("1005v v-1: it is counted in exclusions and the complete capture is the one scored",
+          "captures=1 " in out and "exclusions=1" in out, out[-700:])
+    check("1005v v-1: an out-of-range incomplete capture is not listed", far not in out, out[-700:])
+
+
 def main():
+    test_1005v_v1_incomplete_capture_listed()
+    test_1005g_3_repairs_reported_apart()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))
@@ -72,7 +142,7 @@ def main():
     s6 = M.side_sigmas(bars(["d"] * 60))
     check("no prior bar: first window bar has no direction", s6[3] + s6[4] == 59, str(s6))
     # pairs
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     row = lambda real, h="day": {"cell": 1, "ticker": "AAA", "as_of": "2025-08-15", "horizon": h,
                                  "real": real, "mult": 1.0, "v2_sigma": 0.02, "naive_half": 3.0}
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
@@ -97,7 +167,7 @@ def main():
           and ps[3]["is_ch"] > up + dn)
     check("v2 column uses v2_sigma", abs(ps[0]["half_v2"] - 1.15 * 0.02 * 100) < 1e-9)
     check("above_v2/below_v2 are symmetric v2 tests", ps[1]["above_v2"] and ps[3]["below_v2"] is False)
-    p, d = M.asym_pairs([row(0.0)], want, {1: None})
+    p, d = M.asym_pairs([row(0.0)], want, {(1, "2025-08-15", "AAA"): None})
     check("under 60 bars row listed", p == [] and "valid bars" in d[0])
     p, d = M.asym_pairs([dict(row(0.0), v2_sigma=0)], want, sg)
     check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])
@@ -110,5 +180,64 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1005e_5_sig_keyed_by_capture():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]    # one cell number, two captures
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"},
+                                    {"cell": 91, "as_of": "2025-08-22", "ticker": "BBB"}], [])   # 1005m: the accepted captures
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        _, _, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    ok = sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",), (91, "2025-08-22", "BBB"): ("sig-BBB",)}
+    print(("ok" if ok else "FAIL") + ": 1005e e-5: both captures of a shared cell keep their own side sigmas", "" if ok else sig)
+    assert ok
+
+
+def test_1005m_m1_rejected_capture_not_enriched():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BAD"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"}], ["BAD: scoring failed: x"])
+    M.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        rows, gaps, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    ok = sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",)} and gaps == ["BAD: scoring failed: x"]
+    print(("ok" if ok else "FAIL") + ": 1005m m-1: a rejected capture is not reloaded, its sibling keeps its sigmas", "" if ok else (sig, gaps))
+    assert ok
+
+
+def test_1005n_n2_n4_base_date_rejected():
+    caps = ["/r/cell91/2025-08-15/AAA"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    seen = []
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"}], [])
+    M.R.read_ohlc = lambda cap, base: seen.append(base) or cap
+    M.side_sigmas = lambda ohlc: ("sig",)
+    ok = True
+    try:
+        for ens in ({}, {"base_date": ""}, [1]):
+            M.bs.load_json = lambda path, e=ens: e
+            del seen[:]
+            _, gaps, sig = M.build(caps)
+            ok = ok and sig == {} and seen == [] and len(gaps) == 1 and "base_date" in gaps[0]
+        M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+        _, gaps, sig = M.build(caps)
+        ok = ok and len(sig) == 1 and seen[-1] == "2025-08-15"
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    print(("ok" if ok else "FAIL") + ": 1005n n-2/n-4: no base_date or non-object ensemble -> no sigma, no uncut read, listed")
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1005n_n2_n4_base_date_rejected()
+    test_1005e_5_sig_keyed_by_capture()
+    test_1005m_m1_rejected_capture_not_enriched()
     sys.exit(main())

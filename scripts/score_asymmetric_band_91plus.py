@@ -70,14 +70,36 @@ def side_sigmas(ohlc):
     return s_all, s_up, s_dn, len(up), len(dn), fb
 
 
+def cap_key(cap):
+    """1005e e-5: capture identity (cell, cutoff, TICKER). Several accepted
+    captures can share a cell number, so per-capture values are keyed by this,
+    never by the cell number alone."""
+    return (A.cell_number(cap), os.path.basename(os.path.dirname(cap)),
+            os.path.basename(cap).upper())
+
+
+def row_key(r):
+    """The cap_key of the capture a build_rows row came from."""
+    return (r["cell"], str(r["as_of"])[:10], str(r["ticker"]).upper())
+
+
 def build(caps):
-    """Rows from R.build_rows plus the side sigmas of each capture."""
+    """Rows from R.build_rows plus the side sigmas of each capture
+    (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
+    accepted = {row_key(r) for r in rows}   # 1005m m-1: only captures R.build_rows accepted
     for cap in caps:
+        if cap_key(cap) not in accepted:
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
-        sig[A.cell_number(cap)] = side_sigmas(ohlc)
+        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        if bdate is None:
+            gaps.append("%s: ensemble.json is not an object or has no valid "
+                        "base_date, capture rejected" % cap)
+            continue
+        ohlc = R.read_ohlc(cap, bdate)
+        sig[cap_key(cap)] = side_sigmas(ohlc)
     return rows, gaps, sig
 
 
@@ -92,7 +114,7 @@ def asym_pairs(rows, want, sig):
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
-        s = sig.get(r["cell"])
+        s = sig.get(row_key(r))
         if s is None:
             dropped.append("excluded row %s: under %d valid bars" % (tag, WINDOW))
             continue
@@ -138,11 +160,13 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    rejects = []   # 1005v v-1: incomplete in-range captures, listed with their reason
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)   # 1005g g-3: repairs reported apart from exclusions
+    ex = ["excluded: %s" % r for r in rejects] + ex   # 1005v v-1: counted and listed with the other exclusions
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -158,6 +182,8 @@ def main(argv=None):
         if p["horizon"] == "day":
             print("  %s %s: up %d down %d fallback %s" % (p["ticker"], p["as_of"], p["n_up"],
                                                            p["n_down"], p["fallback"] or "none"))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     res = S.evaluate(pairs, a.reps, a.seed)
@@ -178,7 +204,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
