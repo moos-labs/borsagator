@@ -83,6 +83,18 @@ def fnum(v):
     return x if math.isfinite(x) else None
 
 
+def _finite_only(o):
+    """958t F1: non-finite floats are written as null, never as the
+    nonstandard NaN/Infinity JSON literals. Finite values are unchanged."""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _finite_only(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite_only(v) for v in o]
+    return o
+
+
 def load_json(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -605,8 +617,20 @@ def score_capture(capture_dir):
                           else series)
             use_prov = (index_prov if entrant == "index-baseline"
                         else provenance)
-            rows.append(ledger.score_forecast(
-                fc, use_series, use_prov, "__backtest__"))
+            scored = ledger.score_forecast(
+                fc, use_series, use_prov, "__backtest__")
+            # 958t F1: a matured row whose realised move is not a finite
+            # number (a "NaN"/inf close parsed by float()) is excluded as
+            # invalid BEFORE any scoring arm sees it, like the split rows.
+            if scored.get("status") == "matured" and fnum(
+                    scored.get("realized_move_pct")) is None:
+                scored = dict(fc)
+                scored.update(
+                    status="invalid",
+                    invalid_reason="non-finite realised move (a realised "
+                                   "close at maturity is not a finite "
+                                   "number)")
+            rows.append(scored)
     return rows, gaps
 
 
@@ -974,7 +998,8 @@ def main(argv=None):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "backtest.json"), "w",
               encoding="utf-8") as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
+        json.dump(_finite_only(doc), f, indent=1, ensure_ascii=False,
+                  allow_nan=False)
     with open(os.path.join(out_dir, "backtest.md"), "w",
               encoding="utf-8") as f:
         f.write(md)

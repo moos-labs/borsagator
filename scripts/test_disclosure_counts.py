@@ -69,6 +69,13 @@ def test_load_and_dedup():
               c["POUL.CA"] == {"2026-11-12": 2, "2026-11-15": 1}, c)
         check("empty file is measured with no items", c["EMPT.CA"] == {})
         check("non-jsonl ignored", len(c) == 2)
+        check("986i: no state file -> no stored start", c["POUL.CA"].start is None)
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2025-01-01"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        open(os.path.join(d, "_state", "EMPT.json"), "w").write("not json")
+        c = DC.load_counts(d)
+        check("986i: the stored --since is carried as the ticker's start", c["POUL.CA"].start == "2025-01-01")
+        check("986i: an unreadable state gives no start", c["EMPT.CA"].start is None)
         check("unset dir adds nothing", DC.load_counts(None) == {}
               and DC.load_counts("/nonexistent") == {})
 
@@ -110,9 +117,112 @@ def test_ledger_hook_is_env_gated():
           k < src.index('"tool": "calibration-ledger"'))
 
 
+def test_986l_snapshot_pair():
+    def write(d, since, items):
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        sp = os.path.join(d, "_state", "POUL.json")
+        with open(sp + ".tmp", "w") as f:
+            json.dump({"since": since}, f)
+        os.replace(sp + ".tmp", sp)
+        jp = os.path.join(d, "POUL.jsonl")
+        with open(jp + ".tmp", "w") as f:
+            for r in items:
+                f.write(json.dumps(r) + "\n")
+        os.replace(jp + ".tmp", jp)
+    d = tempfile.mkdtemp()
+    write(d, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
+    orig = DC._read_state_raw
+    calls = {"n": 0}
+    def racing(directory, name):
+        calls["n"] += 1
+        if calls["n"] == 2:      # a store() publishes between the two reads
+            write(d, "2023-06-01", [rec(2, "11-Nov-2026 09:00"), rec(3, "12-Nov-2026 09:00")])
+        return orig(directory, name)
+    DC._read_state_raw = racing
+    try:
+        out = DC.load_counts(d)
+    finally:
+        DC._read_state_raw = orig
+    per = out.get("POUL.CA")
+    check("986l: a publication between the reads is retried, start and rows come from the same side",
+          per is not None and per.start == "2023-06-01" and sum(per.values()) == 2, str(per and (per.start, dict(per))))
+    # a JSONL-only publication (state bytes unchanged) is detected by the file identity
+    d4 = tempfile.mkdtemp()
+    write(d4, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
+    k = {"n": 0}
+    def jsonl_only(directory, name):
+        k["n"] += 1
+        if k["n"] == 2:
+            jp = os.path.join(d4, "POUL.jsonl")
+            with open(jp + ".tmp", "w") as f:
+                f.write(json.dumps(rec(5, "11-Nov-2026 09:00")) + "\n" + json.dumps(rec(6, "12-Nov-2026 09:00")) + "\n")
+            os.replace(jp + ".tmp", jp)
+        return orig(directory, name)
+    DC._read_state_raw = jsonl_only
+    try:
+        per = DC.load_counts(d4)["POUL.CA"]
+    finally:
+        DC._read_state_raw = orig
+    check("986l: a JSONL replaced with the state bytes unchanged is retried (file identity)", sum(per.values()) == 2, str(dict(per)))
+    # never stable: the ticker is skipped like an unreadable file
+    n = {"i": 0}
+    def flapping(directory, name):
+        n["i"] += 1
+        return b"a" if n["i"] % 2 else b"b"
+    DC._read_state_raw = flapping
+    try:
+        out = DC.load_counts(d)
+    finally:
+        DC._read_state_raw = orig
+    check("986l: a pair that never stabilises is skipped, not mixed", "POUL.CA" not in out, str(out))
+    # plain behaviour: no state -> start None; read-only dir -> nothing created
+    d2 = tempfile.mkdtemp()
+    with open(os.path.join(d2, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    per = DC.load_counts(d2)["POUL.CA"]
+    check("986l: no state keeps start None and the plain counts", per.start is None and sum(per.values()) == 1)
+    d3 = tempfile.mkdtemp()
+    write(d3, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
+    before = sorted(os.listdir(d3)) + sorted(os.listdir(os.path.join(d3, "_state")))
+    os.chmod(os.path.join(d3, "_state"), 0o555)
+    os.chmod(d3, 0o555)
+    try:
+        per = DC.load_counts(d3)["POUL.CA"]
+    finally:
+        os.chmod(d3, 0o755)
+        os.chmod(os.path.join(d3, "_state"), 0o755)
+    after = sorted(os.listdir(d3)) + sorted(os.listdir(os.path.join(d3, "_state")))
+    check("986l: a read-only harvest dir loads and no file or directory is created",
+          per.start == "2022-01-01" and before == after, str((before, after)))
+
+
+def test_986m_rows_before_start_unannotated():
+    per = DC.TickerCounts({"2025-03-02": 2})
+    per.start = "2025-03-01"
+    rows = [{"ticker": "POUL.CA", "as_of": "2025-02-27"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-01"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-02"},
+            {"ticker": "POUL.CA", "as_of": "2025-03-03"}]
+    n = DC.annotate_rows(rows, {"POUL.CA": per})
+    check("986m m-1: a row before per.start stays unannotated",
+          "news_count" not in rows[0] and "has_disclosure" not in rows[0], str(rows[0]))
+    check("986m m-1: the row on the start date annotates as before (zero within coverage)",
+          rows[1]["news_count"] == 0 and rows[1]["has_disclosure"] is False, str(rows[1]))
+    check("986m m-1: rows within coverage annotate as before",
+          rows[2]["news_count"] == 2 and rows[2]["has_disclosure"] is True
+          and rows[3]["news_count"] == 0, str(rows[2:]))
+    check("986m m-1: the annotated count excludes the unmeasured row", n == 3, n)
+    per2 = DC.TickerCounts({"2025-03-02": 2})
+    rows2 = [{"ticker": "POUL.CA", "as_of": "2020-01-01"}]
+    DC.annotate_rows(rows2, {"POUL.CA": per2})
+    check("986m m-1: no start available keeps the zero default",
+          rows2[0]["news_count"] == 0, str(rows2[0]))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
-               test_annotate_rows_additive, test_ledger_hook_is_env_gated):
+               test_annotate_rows_additive, test_ledger_hook_is_env_gated,
+               test_986l_snapshot_pair, test_986m_rows_before_start_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

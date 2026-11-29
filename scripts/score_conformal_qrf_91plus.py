@@ -65,7 +65,11 @@ def residual_rows(hist_rows, centre_by_key):
 def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     """(pairs arm a, pairs arm r, q info). hist_* are the history rows of all
     horizons; q is looked up per (horizon, cutoff) from rows of that horizon."""
-    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h] for h in HORIZONS}
+    # 986a G6: the reference arm calibrates on the SAME centred history rows
+    # as arm (a): history rows with no QRF centre are left out of both.
+    by_h_raw = {h: [r for r in hist_raw
+                    if r["horizon"] == h and key3(r) in centre_by_key]
+                for h in HORIZONS}
     by_h_res = {h: [r for r in hist_res if r["horizon"] == h] for h in HORIZONS}
     qc, pa, pr = {}, [], []
     for r in targets:
@@ -94,6 +98,32 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     return pa, pr, info
 
 
+def unscored_keys(want, pairs):
+    """986b F4: requested (ticker, as_of, horizon) keys with no scored row."""
+    return sorted(want - {(p["ticker"], str(p["as_of"])[:10], p["horizon"]) for p in pairs})
+
+
+def split_gaps(gaps):
+    """(rebuild notes, removed gap notes). 986a G1: a rebuilt capture is a
+    completed rebuild whose rows remain subject to the eligibility checks (it
+    is not a calibration inclusion), and the rebuild itself is not an
+    exclusion. Told apart by record type (R.RebuildNote), not by the note's
+    wording."""
+    notes = [g for g in gaps if isinstance(g, R.RebuildNote)]
+    removed = [g for g in gaps if not isinstance(g, R.RebuildNote)]
+    return notes, removed
+
+
+def budget_blocks(sub, ad, h, pool, store, counts, decisions, cpi, cache):
+    """986a G5: with the budget spent, stop (exit 3) only when a usable fit
+    still remains for this (cutoff, horizon). Rows no centre is ever cached
+    for (unscorable rows, NVDA, a key with no scorable row, no training
+    rows) do not count as missing."""
+    usable, _ = S.usable_rows(sub, store, counts, decisions, cpi)
+    need = {r["ticker"]: x for r, _a, _h, x in usable}
+    return S.needs_fit(ad, h, need, pool, cache)
+
+
 def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
@@ -120,15 +150,21 @@ def main(argv=None):
     if a.reps != REPS or a.seed != SEED:
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
+    if a.budget is not None and not a.cache:
+        # 986b F3: a budget stop saves its fits to the cache; without one the stop would discard them
+        print("refusing: --budget needs --cache (a stopped run must save its fits)")
+        return 2
     t0 = time.time()
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, _rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    tcaps = [c for c in A.find_captures(a.captures, a.min_cell)
+    # 986e C: both cell bounds go into find_captures, so they apply BEFORE its
+    # (cutoff, ticker) dedup; the post-filter below stays as a second check.
+    tcaps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
              if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    hcaps = [c for c in A.find_captures(a.hist_captures, 1)
+    hcaps = [c for c in A.find_captures(a.hist_captures, 1, HIST_MAX_CELL)
              if A.cell_number(c) is not None and A.cell_number(c) <= HIST_MAX_CELL]
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
@@ -151,9 +187,7 @@ def main(argv=None):
     for i, (ad, h) in enumerate(keys):
         sub = [r for r in allrows if str(r["as_of"])[:10] == ad and r["horizon"] == h]
         if a.budget is not None and time.time() - t0 > a.budget and \
-                not all("%s %s" % (ad, h) in cache and
-                        all(r["ticker"] in cache["%s %s" % (ad, h)]["c"] for r in sub)
-                        for _ in [0]):
+                budget_blocks(sub, ad, h, pool, a.store, counts, decisions, cpi, cache):
             print("INCOMPLETE: stopped before fit %d of %d; cache saved, re-run resumes"
                   % (i + 1, len(keys)))
             return 3
@@ -164,7 +198,11 @@ def main(argv=None):
             centre[(p["ticker"], p["as_of"], p["horizon"])] = p["centre"]
     hres = residual_rows(hist, centre)
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
-    ex = ["excluded: %s" % g for g in tgaps + hgaps] + drops
+    rebuilt, removed = split_gaps(tgaps + hgaps)
+    ex = ["excluded: %s" % g for g in removed] + drops
+    # 986b F4: requested target keys against the rows actually scored. A key that
+    # never produced a scored row is a SCOPE gap, listed apart from the row removals above.
+    unscored = unscored_keys(want, pa)
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
     print("target rows=%d scored=%d of %d in the 179 set; history rows built=%d with a centre=%d; "
@@ -175,13 +213,20 @@ def main(argv=None):
               "history rows with a centre=%d"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}),
                  len([r for r in hres if r["horizon"] == h])))
-    print("EXCLUSIONS (every one listed, before any statistic)")
+    print("EXCLUSIONS (rows or captures actually removed; every one listed, before any statistic)")
     print("\n".join(ex))
+    print("NOT SCORED from the 179 set (scope, not row removals): %d" % len(unscored))
+    for u in unscored:
+        print("not scored from the 179 set: %s %s %s" % u)
+    print("REBUILT CAPTURES (realised window rebuilt to 21 sessions; completed rebuilds whose rows "
+          "remain subject to eligibility checks, not calibration inclusions and not exclusions): %d" % len(rebuilt))
+    print("\n".join("rebuilt: %s" % g for g in rebuilt))
     print("ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)")
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "q": qinfo, "arms": {}}
+    out = {"descriptive": True, "excluded": ex, "not_scored": [list(u) for u in unscored], "rebuilt_captures": [str(g) for g in rebuilt],
+           "q": qinfo, "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):
         res = S.evaluate(pairs, a.reps, a.seed)
