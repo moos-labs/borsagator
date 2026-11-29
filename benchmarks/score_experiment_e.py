@@ -61,6 +61,33 @@ def guard_reason(capture):
     return None
 
 
+def scoped_captures(roots):
+    """997b b-1: (eligible, refused[(path, reason)], superseded[(path, winner)]). Scope (guard_reason)
+    is applied to EVERY candidate capture BEFORE the one-observation-per-(cutoff, ticker) choice, so
+    an out-of-scope rerun (e.g. cell 91) that sorts later cannot displace the eligible capture
+    (cell 48) of the same cutoff and ticker. A candidate is a directory that A.find_captures accepts
+    on its own. Among eligible candidates the rule is A.find_captures' (the lexically latest path
+    wins); the losers are listed, not dropped silently. Every refused candidate is listed."""
+    cands = set()
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp or "manifest.json" not in fn:
+                continue
+            if A.find_captures([dp], None) == [dp]:
+                cands.add(dp)
+    refused, best, superseded = [], {}, []
+    for dp in sorted(cands):
+        why = guard_reason(dp)
+        if why:
+            refused.append((dp, why))
+            continue
+        key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
+        if key in best:
+            superseded.append((best[key], dp))
+        best[key] = dp
+    return [best[k] for k in sorted(best)], refused, superseded
+
+
 def row_id(r):
     return "%s %s %s" % (r["ticker"], str(r["as_of"])[:10], r["horizon"])
 
@@ -78,6 +105,9 @@ def band_reason(qd, horizon):
     """(low, high, None) or (None, None, reason)."""
     if qd is None:
         return None, None, "no quantile file"
+    if not isinstance(qd, dict):
+        # 997b b-3: a decoded record that is not an object (e.g. []) is an explicit excluded row
+        return None, None, "quantile file is not a JSON object"
     cs = qd.get("context_sessions")
     if not isinstance(cs, int) or cs < CONTEXT:
         return None, None, "context under %d" % CONTEXT
@@ -102,13 +132,12 @@ def build(captures, qroot, models):
     allc = A.find_captures(captures, None)
     report = {"refused": [], "gaps": [], "excluded_rows": [],
               "captures_found": len(allc)}
-    eligible = []
-    for c in sorted(allc):
-        why = guard_reason(c)
-        if why:
-            report["refused"].append("refused: capture %s: %s" % (c, why))
-        else:
-            eligible.append(c)
+    eligible, refused, superseded = scoped_captures(captures)    # 997b b-1: scope before dedup
+    for c, why in refused:
+        report["refused"].append("refused: capture %s: %s" % (c, why))
+    for loser, winner in superseded:
+        report["refused"].append("superseded: capture %s: same cutoff and ticker as the later in-scope %s"
+                                 % (loser, winner))
     report["captures_eligible"] = len(eligible)
     base_rows, gaps = R.build_rows(eligible, allc) if eligible else ([], [])
     report["gaps"] = ["note: %s" % g for g in gaps]

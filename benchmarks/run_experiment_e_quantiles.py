@@ -81,6 +81,33 @@ def guard_reason(capture):
     return None
 
 
+def scoped_captures(roots):
+    """997b b-1: (eligible, refused[(path, reason)], superseded[(path, winner)]). Scope (guard_reason)
+    is applied to EVERY candidate capture BEFORE the one-observation-per-(cutoff, ticker) choice, so
+    an out-of-scope rerun (e.g. cell 91) that sorts later cannot displace the eligible capture
+    (cell 48) of the same cutoff and ticker. A candidate is a directory that A.find_captures accepts
+    on its own. Among eligible candidates the rule is A.find_captures' (the lexically latest path
+    wins); the losers are listed, not dropped silently. Every refused candidate is listed."""
+    cands = set()
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp or "manifest.json" not in fn:
+                continue
+            if A.find_captures([dp], None) == [dp]:
+                cands.add(dp)
+    refused, best, superseded = [], {}, []
+    for dp in sorted(cands):
+        why = guard_reason(dp)
+        if why:
+            refused.append((dp, why))
+            continue
+        key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
+        if key in best:
+            superseded.append((best[key], dp))
+        best[key] = dp
+    return [best[k] for k in sorted(best)], refused, superseded
+
+
 def read_closes(capture, base):
     """Ascending [(date, close)] with date <= base, or None when the
     file is unreadable. Blank closes are skipped."""
@@ -207,13 +234,13 @@ def run(captures, out_root, models, forecasters=None, force=False,
         revisions=None, packages=None):
     """Returns (written, lines). `forecasters` {model: forecast(ctx)}
     replaces the real models (tests)."""
-    allc = A.find_captures(captures, None)
     lines, todo = [], []
-    for cap in sorted(allc):
-        why = guard_reason(cap)
-        if why:
-            lines.append("refused: %s: %s" % (cap, why))
-            continue
+    eligible, refused, superseded = scoped_captures(captures)
+    for cap, why in refused:
+        lines.append("refused: %s: %s" % (cap, why))
+    for loser, winner in superseded:
+        lines.append("superseded: %s: same cutoff and ticker as the later in-scope %s" % (loser, winner))
+    for cap in eligible:
         base = base_date_of(cap)
         closes = read_closes(cap, base)
         if closes is None:
@@ -261,11 +288,18 @@ def run(captures, out_root, models, forecasters=None, force=False,
                 lines.append("failed: %s %s: %s: %s" % (
                     cap, model, type(e).__name__, str(e)[:200]))
                 continue
-            write_json(dst, {
-                "model": model, "base_date": base,
-                "last_close_date": ctx[-1][0], "last_close": last,
-                "context_sessions": len(ctx), "weights_revision": rev,
-                "packages": pk, "horizons": hz})
+            try:
+                write_json(dst, {
+                    "model": model, "base_date": base,
+                    "last_close_date": ctx[-1][0], "last_close": last,
+                    "context_sessions": len(ctx), "weights_revision": rev,
+                    "packages": pk, "horizons": hz})
+            except Exception as e:
+                # 997b b-2: a publication failure (unwritable directory, non-serialisable value)
+                # is one capture's failure: listed, never counted as written, the run continues.
+                lines.append("failed: %s %s: write %s: %s: %s" % (
+                    cap, model, dst, type(e).__name__, str(e)[:200]))
+                continue
             written.append(dst)
     return written, lines
 

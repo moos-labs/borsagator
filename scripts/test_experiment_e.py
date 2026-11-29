@@ -265,11 +265,95 @@ def test_997a():
     check("997a-3: the later model still runs on both captures, loaded once", len(w) == 2 and all(x.endswith("timesfm-2.5.json") for x in w) and len(made) == 1, str((w, made)))
 
 
+def test_997b():
+    import replay_band_candidates as R
+    # b-1: scope before dedup. Cells 48 and 91 hold the same (cutoff, ticker); cell 91 sorts later.
+    root = tempfile.mkdtemp(); out = tempfile.mkdtemp()
+    make_capture(root, 48, "2025-09-30", "AAA.CA", 600)
+    make_capture(root, 91, "2025-09-30", "AAA.CA", 600)
+    written, lines = RUN.run([root], out, ["chronos-2"], forecasters={"chronos-2": stub(-1.0, 1.0)},
+                             revisions={"chronos-2": "r"}, packages={"chronos-2": {}})
+    txt = "\n".join(lines)
+    check("997b b-1 runner: the eligible cell-48 capture is run, not displaced by cell 91",
+          len(written) == 1 and written[0].endswith("2025-09-30/AAA.CA/chronos-2.json"), str((written, lines)))
+    check("997b b-1 runner: the cell-91 duplicate is listed as refused with its reason",
+          "refused: " in txt and "w-cell91" in txt and "cell 91 outside 48-90" in txt, txt)
+    el, ref, sup = RUN.scoped_captures([root])
+    check("997b b-1: scoped_captures keeps cell 48 and refuses cell 91",
+          [os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(c)))) for c in el] == ["w-cell48"]
+          and len(ref) == 1 and "w-cell91" in ref[0][0] and sup == [], str((el, ref, sup)))
+    # two eligible reruns: the latest wins and the loser is listed
+    root2 = tempfile.mkdtemp()
+    make_capture(root2, 48, "2025-09-30", "AAA.CA", 600)
+    make_capture(root2, 50, "2025-09-30", "AAA.CA", 600)
+    el2, ref2, sup2 = RUN.scoped_captures([root2])
+    check("997b b-1: among eligible reruns the lexically latest wins and the loser is listed",
+          len(el2) == 1 and "w-cell50" in el2[0] and ref2 == [] and len(sup2) == 1 and "w-cell48" in sup2[0][0], str((el2, sup2)))
+    # scorer, same ordering
+    q = tempfile.mkdtemp()
+    seen = {}
+    def fake(caps, ref_):
+        seen["caps"] = list(caps)
+        return [], []
+    o = R.build_rows
+    R.build_rows = fake
+    try:
+        rows, rep = SC.build([root], q, ["chronos-2"])
+    finally:
+        R.build_rows = o
+    check("997b b-1 scorer: cell 48 reaches the row builder and the cell-91 duplicate is refused",
+          len(seen.get("caps", [])) == 1 and "w-cell48" in seen["caps"][0]
+          and len(rep["refused"]) == 1 and "w-cell91" in rep["refused"][0] and rep["captures_eligible"] == 1, str((seen, rep)))
+    # b-2: a publication failure is one capture's failure
+    root3 = tempfile.mkdtemp(); out3 = tempfile.mkdtemp()
+    make_capture(root3, 48, "2025-09-30", "AAA.CA", 600)
+    make_capture(root3, 49, "2025-09-30", "BBB.CA", 600)
+    real_w = RUN.write_json
+    def flaky(path, obj):
+        if "AAA.CA" in path:
+            raise PermissionError(13, "Permission denied")
+        return real_w(path, obj)
+    RUN.write_json = flaky
+    try:
+        w3, l3 = RUN.run([root3], out3, ["chronos-2", "timesfm-2.5"],
+                         forecasters={"chronos-2": stub(-1.0, 1.0), "timesfm-2.5": stub(-1.0, 1.0)},
+                         revisions={"chronos-2": "r", "timesfm-2.5": "r"}, packages={"chronos-2": {}, "timesfm-2.5": {}})
+    finally:
+        RUN.write_json = real_w
+    t3 = "\n".join(l3)
+    check("997b b-2: the unwritable capture is a failed: entry for each model and is not in written",
+          not any("AAA.CA" in w for w in w3) and t3.count("failed: ") == 2 and "PermissionError" in t3
+          and "AAA.CA chronos-2" in t3 and "AAA.CA timesfm-2.5" in t3, str((w3, l3)))
+    check("997b b-2: the later capture and the second model are still written",
+          sorted(os.path.basename(w) for w in w3 if "BBB.CA" in w) == ["chronos-2.json", "timesfm-2.5.json"] and len(w3) == 2, str(w3))
+    # b-3: a model file holding [] is an excluded row, not a crash
+    root4 = tempfile.mkdtemp(); q4 = tempfile.mkdtemp()
+    make_capture(root4, 48, "2025-09-30", "AAA.CA", 10)
+    make_capture(root4, 49, "2025-09-30", "BBB.CA", 10)
+    for tk, content in (("AAA.CA", []), ("BBB.CA", {"context_sessions": 512, "horizons": {h: {"range_low_pct": -2.0, "range_high_pct": 3.0} for h in ("day", "week", "month")}})):
+        p = os.path.join(q4, "2025-09-30", tk); os.makedirs(p)
+        json.dump(content, open(os.path.join(p, "chronos-2.json"), "w"))
+    def fake2(caps, ref_):
+        return [{"ticker": os.path.basename(c), "as_of": "2025-09-30", "horizon": h, "real": 0.5, "mult": 1.0,
+                 "v2_sigma": 0.01} for c in caps for h in ("day", "week", "month")], []
+    R.build_rows = fake2
+    try:
+        rows4, rep4 = SC.build([root4], q4, ["chronos-2"])
+    finally:
+        R.build_rows = o
+    check("997b b-3: the [] file gives 3 excluded rows with an explicit reason; the valid capture is scored",
+          sorted({r["ticker"] for r in rows4}) == ["BBB.CA"] and len(rows4) == 3 and len(rep4["excluded_rows"]) == 3
+          and all("AAA.CA" in e and "chronos-2: quantile file is not a JSON object" in e for e in rep4["excluded_rows"]), str(rep4))
+    check("997b b-3: band_reason on a list and on a string", SC.band_reason([], "day")[2] == "quantile file is not a JSON object"
+          and SC.band_reason("x", "day")[2] == "quantile file is not a JSON object")
+
+
 def main():
     test_runner()
     test_997a()
     test_scorer_pieces()
     test_scorer_build()
+    test_997b()
     print("test_experiment_e: %d passed, %d failed" % (PASSED[0], len(FAILS)))
     return 1 if FAILS else 0
 
