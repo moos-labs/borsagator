@@ -1031,8 +1031,10 @@ def run_fetch(a):
                     # (the themes-enabled path truncates the same fragment before reading).
                     # 959av av-1: split on physical LF only (newline=""), so a final "N\r" with no LF
                     # is an interrupted append, not a mark; "N\r\n" stays a valid record "N".
-                    macro_done_saved = {_r[:-1] if _r.endswith("\r") else _r
-                                        for _r in _f.read().split("\n")[:-1]}
+                    # 959aw aw-4: surrounding whitespace is stripped from each complete record (the
+                    # themes-enabled reader uses set(read().split()), so a space-padded basename is a
+                    # mark there too); this also covers the "N\r\n" CRLF case.
+                    macro_done_saved = {_r.strip() for _r in _f.read().split("\n")[:-1]}
             except FileNotFoundError:
                 pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
@@ -1047,10 +1049,14 @@ def run_fetch(a):
             _b = stream_bind.get(name)
             if _b is not None and _b != s:
                 stream_conflicts.append(f"{name} (saved stream {_b}, listed {s})")
-            elif _b is None and not _absent_hit:
+            elif _b is None:
                 # legacy basename-only mark (no saved stream). 959au au-2: it is NOT bound to
                 # whichever stream lists it now; the stream is established below from the
                 # committed rows, and refused when no channel can establish it.
+                # 959aw aw-2: this runs BEFORE the absence hint is applied (the hint no longer keeps a
+                # completed archive out of legacy_cands): with done_streams.txt lost, an absence record
+                # of a later attempt must not hide a conflicting or unestablished stream. An archive
+                # whose committed rows establish the listed stream is still skipped by the hint below.
                 legacy_cands.append((name, s))
         if _absent_hit:
             continue

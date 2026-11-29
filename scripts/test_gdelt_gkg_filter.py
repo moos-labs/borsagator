@@ -2832,6 +2832,18 @@ def test_959au_2_legacy_stream_from_committed_rows():
     code, _ = run(st, out, "translation")
     check("959av av-1: macro_done.txt 'N<CR><LF>' is a valid mark and its macro row establishes english",
           isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # 959aw aw-4: a space-padded basename followed by LF is a mark with or without --themes
+    for nm, raw in (("leading and trailing spaces", ("  " + name + "  \n").encode()), ("tab padding", ("\t" + name + "\t\n").encode())):
+        d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=raw)
+        os.remove(os.path.join(st, "done.txt"))
+        code, _ = run(st, out, "translation")
+        check("959aw aw-4: macro_done.txt with %s is a mark: its macro row establishes english" % nm,
+              isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=("  " + name + "  ").encode())
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959aw aw-4: a padded record WITHOUT its LF is still an interrupted append, not a mark",
+          not (isinstance(code, str) and "stream english from committed rows" in code), str(code))
     # translation rows + translation listing resumes under translation
     d, st, out = legacy([(name, "translation")])
     code, fetched = run(st, out, "translation")
@@ -2900,6 +2912,24 @@ def test_959aq_2_macro_ledger_guards_the_stream_without_themes():
               fetched == ["n1.gkg.csv.zip"], str(fetched))
 
 
+def _company_line(out, rows, corrupt):
+    """959aw aw-5: rows= and corrupt_lines_skipped= on the SAME company status line, anchored at the start
+    of the line at rows= (the macro line begins macro_rows=, so it cannot satisfy this)."""
+    import re
+    return re.search(r"(?m)^rows=%d alias_rows=\d+ eg_domain_only=\d+ corrupt_lines_skipped=%d ->" % (rows, corrupt), out) is not None
+
+
+def test_959aw_5_company_line_anchor():
+    good = "rows=1 alias_rows=1 eg_domain_only=0 corrupt_lines_skipped=3 -> matches.csv + alias_hit_summary.csv\nmacro_rows=1 corrupt_lines_skipped=1 -> m.csv"
+    dropped = "rows=0 alias_rows=0 eg_domain_only=0 corrupt_lines_skipped=3 -> matches.csv + alias_hit_summary.csv\nmacro_rows=1 corrupt_lines_skipped=1 -> m.csv"
+    split = "rows=0 alias_rows=0 eg_domain_only=0 corrupt_lines_skipped=1 -> a\nmacro_rows=1 corrupt_lines_skipped=3 -> m.csv"
+    check("959aw aw-5: the company line with rows=1 and the count passes", _company_line(good, 1, 3))
+    check("959aw aw-5: a finalizer that dropped its only valid row (rows=0) fails although macro_rows=1 and the count 3 appear",
+          not _company_line(dropped, 1, 3) and not _company_line(split, 1, 3))
+    check("959aw aw-5: rows=1 from the macro line plus a count from the company line do not combine",
+          not _company_line("rows=0 alias_rows=0 eg_domain_only=0 corrupt_lines_skipped=3 -> a\nmacro_rows=1 x rows=1 ", 1, 3))
+
+
 def test_959as_2_stream_binding_precedes_absence_hint():
     """as-2: a completed english archive that also has an absence record for the same URL
     is still a stream conflict for a translation-only listing (not silently skipped)."""
@@ -2930,6 +2960,44 @@ def test_959as_2_stream_binding_precedes_absence_hint():
         _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
         check("959as-2: the same-stream listing of the absent+done archive is still skipped without a fetch",
               fetched == [], str(fetched))
+    # 959aw aw-2: the same completed archive with done_streams.txt LOST and an absence hint for the same URL
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        url = "http://x/n1.gkg.csv.zip"
+
+        def lost_state(row=True):
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+            with open(os.path.join(out, "matches.jsonl"), "w") as f_:   # the committed english company row
+                if row:
+                    f_.write(json.dumps({"file": "n1.gkg.csv.zip", "stream": "english", "gkg_record_id": "x"}) + "\n")
+            with open(os.path.join(st, "absent.txt"), "a") as f_:
+                f_.write("n1.gkg.csv.zip\n")
+            with open(os.path.join(st, "absent_urls.txt"), "a") as f_:
+                f_.write("n1.gkg.csv.zip %s\n" % G.eff_url(url))
+            os.remove(os.path.join(st, "done_streams.txt"))
+
+        def go(stream):
+            try:
+                return None, _run_fetch_with(st, out, ["n1"], lambda u: good, stream=stream)[1]
+            except SystemExit as e:
+                return e.code, None
+        lost_state()
+        code, _ = go("translation")
+        check("959aw aw-2: lost done_streams.txt + absence hint: a translation-only listing is validated against the committed english row and refused, not skipped",
+              isinstance(code, str) and "stream english from committed rows" in code, str(code))
+        check("959aw aw-2: the same-stream (english) listing is still skipped without a fetch and the binding is restored",
+              go("english") == (None, []) and "n1.gkg.csv.zip english" in open(os.path.join(st, "done_streams.txt")).read())
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        url = "http://x/n1.gkg.csv.zip"
+        lost_state(row=False)
+        code, _ = go("english")
+        check("959aw aw-2: lost done_streams.txt + absence hint + no committed row that establishes the stream requires migration",
+              isinstance(code, str) and "explicit migration" in code, str(code))
     # as-3: the refusal tells the operator to use a fresh --state AND a fresh --out
     with tempfile.TemporaryDirectory() as d:
         d = os.path.realpath(d)
@@ -3014,7 +3082,7 @@ def test_959aq_finalize_parts_and_records():
         open(os.path.join(bad, "macro_matches.jsonl"), "wb").write(b"null\n" + (json.dumps(mrec) + "\n").encode())
         out = finalize(bad)
         check("959aq-4: null / list / empty-object lines are counted corrupt (3 company, 1 macro) and the export continues",
-              "rows=1 " in out and "corrupt_lines_skipped=3" in out, out[:300])
+              _company_line(out, 1, 3), out[:300])
         # 959at at-5: the macro status line carries its own count; the company line alone
         # must not satisfy this check
         check("959at at-5: the macro status line reports macro_rows=1 corrupt_lines_skipped=1",
@@ -3211,7 +3279,7 @@ def test_959at_filter():
         except Exception as e:   # the defect: TypeError from a list inside a dedup key
             out = "RAISED %r" % (e,)
         check("959at at-3: company rows with a wrong field type are counted corrupt (8) and the valid row exports",
-              "rows=1 " in out and "corrupt_lines_skipped=8" in out, out[:300])
+              _company_line(out, 1, 8), out[:300])
         check("959at at-3: macro rows with a wrong field type are counted corrupt (7) and the valid row exports",
               "macro_rows=1 corrupt_lines_skipped=7" in out, out[:400])
 
@@ -3294,7 +3362,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
