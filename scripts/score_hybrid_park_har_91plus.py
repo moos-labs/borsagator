@@ -93,7 +93,7 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)

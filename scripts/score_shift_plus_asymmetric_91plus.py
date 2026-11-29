@@ -48,7 +48,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell)
+    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
     mom = SH.build_mom(caps)

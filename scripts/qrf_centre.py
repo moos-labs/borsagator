@@ -234,7 +234,9 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
           and d["published_date"] < as_of]
     if ok:
         last = max(d["published_date"] for d in ok)
-        since = i - bisect.bisect_left(sessions, last)
+        # 1005b-1: sessions strictly after last; a non-session `last` (Friday)
+        # must not undercount by one.
+        since = i + 1 - bisect.bisect_right(sessions, last)
     cv, cc = cpi_at(cpi, as_of)
     return {"d5": d5, "d21": d21, "r21": r21,
             "regime": None if reg is None else REGIMES[reg],

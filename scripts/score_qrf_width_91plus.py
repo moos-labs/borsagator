@@ -120,7 +120,8 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         pb.append(dict(base, centre=0.0,
                        is_ch=bs.winkler_is(r["real"], -half, half),
                        in_ch=abs(r["real"]) <= half))
-    return pa, pb, dropped, {k: v["n"] for k, v in cache.items()}
+    # 1005b-7: this run's (cutoff, horizon) keys only, not other runs' cache entries
+    return pa, pb, dropped, {"%s %s" % k: cache["%s %s" % k]["n"] for k in keys}
 
 
 def mean_ratio(pairs, h):
@@ -159,7 +160,7 @@ def main(argv=None):
     decisions, rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
     pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)

@@ -147,6 +147,26 @@ def test_1005a_14_cache_miss_fit():
         W.S.scored_vector, W.quantiles, W.Q.QRF = orig, oq, oqf
 
 
+def test_1005b_7_fit_info_is_this_runs_keys():
+    orig, oq, oqf = W.S.scored_vector, W.quantiles, W.Q.QRF
+    W.S.scored_vector = lambda store, t, a, c, d, p: ([1.0], None)
+    W.quantiles = lambda model, x, qs: [0.0, 0.5, 1.0]
+    W.Q.QRF = FakeQRF
+    FakeQRF.fits.clear()
+    try:
+        pool = {"day": [("2025-08-14", [1.0], 1.0)]}
+        rows = [row("AAA", "2025-08-15", "day", 0.01)]
+        want = {("AAA", "2025-08-15", "day")}
+        # a --cache file can hold other runs' entries
+        cache = {"2020-01-01 week": {"n": 99, "q": {}, "fp": "old"}}
+        _, _, _, info = W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+    finally:
+        W.S.scored_vector, W.quantiles, W.Q.QRF = orig, oq, oqf
+    check("1005b-7: fit info reports this run's key only, not another run's cache entry",
+          info == {"2025-08-15 day": 1}, str(info))
+    check("1005b-7: the other run's entry stays in the cache object", "2020-01-01 week" in cache)
+
+
 def test_guards():
     for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"]):
         buf = io.StringIO()
@@ -165,6 +185,7 @@ if __name__ == "__main__":
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()
     test_1005a_14_cache_miss_fit()
+    test_1005b_7_fit_info_is_this_runs_keys()
     test_guards()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

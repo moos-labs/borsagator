@@ -92,13 +92,45 @@ def test_1005a_7_same_calibration_rows():
 
 
 def test_1005a_6_resumable():
-    cache = {"2025-08-15 day": {"n": 12, "c": {"A": 0.1}}}
+    cache = {"2025-08-15 day": {"n": 12, "c": {"A": 0.1}, "fp": "F1"}}
     check("1005a-6: a cached fit plus an un-fittable row does not block the resume",
-          C.group_resumable(cache, "2025-08-15", "day", ["A"]) is True)
+          C.group_resumable(cache, "2025-08-15", "day", ["A"], "F1") is True)
     check("1005a-6: a fittable ticker with no cached centre still blocks",
-          C.group_resumable(cache, "2025-08-15", "day", ["A", "B"]) is False)
-    check("1005a-6: no cache entry for a fittable group blocks", C.group_resumable({}, "2025-08-15", "day", ["A"]) is False)
-    check("1005a-6: a group with nothing fittable has nothing to fit", C.group_resumable({}, "2025-08-15", "day", []) is True)
+          C.group_resumable(cache, "2025-08-15", "day", ["A", "B"], "F1") is False)
+    check("1005a-6: no cache entry for a fittable group blocks", C.group_resumable({}, "2025-08-15", "day", ["A"], "F1") is False)
+    check("1005a-6: a group with nothing fittable has nothing to fit", C.group_resumable({}, "2025-08-15", "day", [], "F1") is True)
+
+
+def test_1005b_3_resumable_checks_fingerprint():
+    cache = {"2025-08-15 day": {"n": 12, "c": {"A": 0.1}, "fp": "OLD"}}
+    check("1005b-3: a stale-fingerprint entry is not resumable (S.centres would refit it)",
+          C.group_resumable(cache, "2025-08-15", "day", ["A"], "NEW") is False)
+    check("1005b-3: an entry with no fingerprint is not resumable",
+          C.group_resumable({"2025-08-15 day": {"n": 12, "c": {"A": 0.1}}}, "2025-08-15", "day", ["A"], "NEW") is False)
+    # the budget guard's fingerprint is the one S.centres stores
+    orig = C.S.scored_vector
+    C.S.scored_vector = lambda store, t, a, c, d, p: ([1.0, 2.0], None) if t != "BAD" else (None, "no vector")
+    try:
+        pool = {"day": [("2025-08-14", [1.0], 1.0), ("2025-08-16", [1.0], 9.0)]}
+        sub = [{"ticker": "A", "v2_sigma": 0.02}, {"ticker": "BAD", "v2_sigma": 0.02}, {"ticker": "Z", "v2_sigma": 0}]
+        fp = C.S.fingerprint([([1.0], 1.0)], 100, {"A": [1.0, 2.0]})
+        ok_cache = {"2025-08-15 day": {"n": 1, "c": {"A": 0.1}, "fp": fp}}
+        check("1005b-3: the guard recomputes the same fingerprint S.centres uses (training rows up to the cutoff, fittable tickers only)",
+              C._group_resumable_now(ok_cache, "2025-08-15", "day", sub, pool, "s", {}, [], []) is True)
+        pool2 = {"day": [("2025-08-14", [1.0], 2.0), ("2025-08-16", [1.0], 9.0)]}
+        check("1005b-3: changed training labels make the same entry non-resumable",
+              C._group_resumable_now(ok_cache, "2025-08-15", "day", sub, pool2, "s", {}, [], []) is False)
+    finally:
+        C.S.scored_vector = orig
+
+
+def test_1005b_5_repairs_are_not_exclusions():
+    gaps = ["/c/A: realised window rebuilt to 21 sessions from price.csv", "/c/B: scoring failed: boom",
+            "/c/C: no usable pre-cutoff OHLC history"]
+    rep, excl = C.split_gaps(gaps)
+    check("1005b-5: the rebuilt-window gap is a repair, the other two are exclusions",
+          rep == [gaps[0]] and excl == gaps[1:], str((rep, excl)))
+    check("1005b-5: no gaps gives no repairs and no exclusions", C.split_gaps([]) == ([], []))
 
 
 def test_guards():
@@ -117,6 +149,8 @@ if __name__ == "__main__":
     test_band_pairs_with_fixed_q()
     test_1005a_7_same_calibration_rows()
     test_1005a_6_resumable()
+    test_1005b_3_resumable_checks_fingerprint()
+    test_1005b_5_repairs_are_not_exclusions()
     test_guards()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

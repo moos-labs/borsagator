@@ -39,7 +39,7 @@ def main():
     saved = (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
              M.SH.shifted_centres, M.HA.hybrid_pairs)
     M.HA.load_centres = lambda: {}
-    M.SH.A.find_captures = lambda roots, lo: []
+    M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: ([], [], {})
     M.SH.build_mom = lambda caps: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)

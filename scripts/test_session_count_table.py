@@ -60,8 +60,23 @@ def test_summarise():
               and ls[1].split("\t")[0] == "AAA")
 
 
+def test_1005b_11_id_less_records():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            for r in ({"date": "10-Nov-2026 09:00"}, {"id": "", "date": "10-Nov-2026 09:30"},
+                      {"id": "7", "date": "10-Nov-2026 10:00"}):
+                f.write(json.dumps(r) + "\n")
+        summary, sessions = S.summarise(d)
+        a = summary[0]
+        check("1005b-11: ID-less records add no id (distinct_ids 1, from the one real id)", a["distinct_ids"] == 1, str(a))
+        check("1005b-11: both ID-less records and the real one still count in their session",
+              a["assigned"] == 3 and sessions == [{"ticker": "AAA", "session": "2026-11-10", "n": 3}], str((a, sessions)))
+
+
 def main():
     test_summarise()
+    test_1005b_11_id_less_records()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

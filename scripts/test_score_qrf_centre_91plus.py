@@ -65,6 +65,16 @@ def test_dense_equals_build_features():
           dense[100]["r21"] is None and dense[400]["r21"] is not None)
 
 
+def test_1005b_1_dense_since_non_session_day():
+    sess = Q.make_sessions("2023-06-01", "2023-06-30")
+    fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    i = sess.index("2023-06-18")
+    dense = S.dense_features({}, sess, fri, [])
+    check("1005b-1: dense since_dec for a Friday decision at the Sunday session is 1", dense[i]["since_dec"] == 1, str(dense[i]["since_dec"]))
+    check("1005b-1: dense equals build_features at the Sunday and Monday sessions",
+          all(dense[k]["since_dec"] == Q.build_features({}, sess, k, fri, [])["since_dec"] for k in (i, i + 1)))
+
+
 def test_counts_roll():
     dates = ["2022-01-02", "2022-01-04", "2022-01-05"]
     out = S.counts_by_bar({"2022-01-02": 1, "2022-01-03": 2, "2022-01-06": 5}, dates)
@@ -240,6 +250,7 @@ def test_boot_and_refusals():
 
 def main():
     test_dense_equals_build_features()
+    test_1005b_1_dense_since_non_session_day()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_1005a_9_dividend_windows_excluded()

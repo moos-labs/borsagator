@@ -93,5 +93,33 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1005b_10_none_rangeskill_difference():
+    import contextlib
+    import io
+    import tempfile
+    saved = (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+             M.HA.hybrid_pairs)
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda roots, lo, hi=None: []
+    M.AS.build = lambda caps: ([], [], {})
+    M.build_mom = lambda caps: {}
+    M.shifted_centres = lambda *a, **k: ({}, {})
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
+    err, rc, buf = None, None, io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = M.main(["--captures", "x", "--json", os.path.join(d, "o.json")])
+            except Exception as e:
+                err = e
+    finally:
+        (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+         M.HA.hybrid_pairs) = saved
+    check("1005b-10: an empty selection (RangeSkill None) does not raise on the difference", err is None, repr(err))
+    check("1005b-10: the point-difference line prints n/a", "A minus 186 RangeSkill: n/a" in buf.getvalue(), buf.getvalue()[-300:])
+
+
 if __name__ == "__main__":
+    test_1005b_10_none_rangeskill_difference()
     sys.exit(main())

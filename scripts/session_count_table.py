@@ -51,7 +51,8 @@ def summarise(directory):
                 rid = str(rec.get("id") or "")
                 if rid and rid in ids:
                     continue
-                ids.add(rid)
+                if rid:
+                    ids.add(rid)   # 1005b-11: an ID-less record is not an id
                 per[sd] = per.get(sd, 0) + 1
         ss = sorted(per)
         summary.append({"ticker": t, "items": items, "parsed": parsed,

@@ -99,7 +99,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
     mom = build_mom(caps)
@@ -148,7 +148,7 @@ def main(argv=None):
             f3(c["cov_v2"]), f3(c["rs_v2"]), f3(c["above_v2"]), f3(c["below_v2"])))
         print("  A minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
-        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(c["rs_qrf"] - c0r["rs_qrf"]))
+        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(None if c["rs_qrf"] is None or c0r["rs_qrf"] is None else c["rs_qrf"] - c0r["rs_qrf"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,

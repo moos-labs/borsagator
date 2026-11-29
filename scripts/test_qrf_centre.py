@@ -96,6 +96,17 @@ def test_features():
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])
+    # 1005b-1: a decision published on a non-session day (Friday 2023-06-16) is
+    # one session behind the next session (Sunday 2023-06-18), not zero.
+    fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    s18 = sessions.index("2023-06-18")
+    check("1005b-1: Friday decision, Sunday session: since_dec is 1", Q.build_features(counts, sessions, s18, fri, cpi)["since_dec"] == 1,
+          Q.build_features(counts, sessions, s18, fri, cpi)["since_dec"])
+    check("1005b-1: Friday decision, next Sunday session +1: since_dec is 2",
+          Q.build_features(counts, sessions, s18 + 1, fri, cpi)["since_dec"] == 2)
+    thu = [{"published_date": "2023-06-15", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    check("1005b-1: a session-day (Thursday) decision keeps its count (1 at Sunday)",
+          Q.build_features(counts, sessions, s18, thu, cpi)["since_dec"] == 1)
 
 
 def test_vector():
