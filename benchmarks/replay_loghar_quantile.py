@@ -114,6 +114,7 @@ class _Near:
     def __init__(self):
         self.lmin = None
         self.cands = []
+        self._seen = set()   # 1037b: exact (loss, db, a, b) tuples already retained
 
     @staticmethod
     def _ok(loss, lmin):
@@ -123,8 +124,15 @@ class _Near:
         if self.lmin is None or loss < self.lmin:
             self.lmin = loss
             self.cands = [c for c in self.cands if self._ok(c[0], loss)]
+            self._seen = set(self.cands)
         if self._ok(loss, self.lmin):
-            self.cands.append((loss, db, a, b))
+            # 1037b: an exact duplicate of a retained tuple adds nothing (result() ranks by
+            # (db, a, b), so the winner and the tie-break are unchanged); exact-line inputs give
+            # the same zero-loss tuple for every pair and would otherwise keep all C(n, 2)
+            t = (loss, db, a, b)
+            if t not in self._seen:
+                self._seen.add(t)
+                self.cands.append(t)
 
     def result(self):
         if self.lmin is None:

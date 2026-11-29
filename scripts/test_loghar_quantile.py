@@ -477,6 +477,42 @@ def test_944h_exact_unrounded_pinball_ranking():
           g["b"] == 1.0 and abs(g["a"] - (7.0 * sc - 1.0)) < 1e-18, str(g))
 
 
+def test_1037b_exact_line_retains_a_bounded_candidate_set():
+    # exact line y = 2 + 0.5 x on 60 integer x (all float-exact): every one of the C(60,2) = 1770 pairs
+    # yields the same zero-loss (a, b)
+    pts = [(float(x), 2.0 + 0.5 * x) for x in range(60)]
+    made = []
+    orig = Q._Near
+    class Spy(orig):
+        def __init__(self):
+            super().__init__()
+            made.append(self)
+    Q._Near = Spy
+    try:
+        f = Q.fit_quantile(pts)
+    finally:
+        Q._Near = orig
+    check("1037b: the fit still recovers the exact line", f is not None and f["a"] == 2.0 and f["b"] == 0.5 and f["loss"] == 0.0, str(f))
+    check("1037b: exact-line pairs keep ONE candidate, not C(n,2)", len(made) >= 1 and len(made[0].cands) == 1, str([len(m.cands) for m in made]))
+    n = orig()
+    for _ in range(1000):
+        n.add(0.0, 0.5, 2.0, 0.5)
+    check("1037b: 1000 identical tuples retain one", len(n.cands) == 1 and n.result() == (0.0, 0.5, 2.0, 0.5), str(len(n.cands)))
+    # distinct tuples and the tie-break are unchanged: equal loss, db 1.0 vs 0.5 -> smaller db; equal db -> smaller a
+    n = orig()
+    for t in ((1.0, 1.0, 5.0, 2.0), (1.0, 0.5, 3.0, 1.5), (1.0, 0.5, 3.0, 1.5), (1.0, 0.5, 2.0, 1.5), (2.0, 0.0, 0.0, 1.0)):
+        n.add(*t)
+    check("1037b: distinct tied tuples are all kept, the winner is the smaller |b-1| then a", len(n.cands) == 3 and n.result() == (1.0, 0.5, 2.0, 1.5), str((n.cands, n.result())))
+    # a lower loss prunes the kept set and a later duplicate of a pruned tuple is not resurrected wrongly
+    n = orig()
+    n.add(1.0, 0.5, 3.0, 1.5)
+    n.add(0.5, 0.9, 4.0, 1.9)
+    n.add(1.0, 0.5, 3.0, 1.5)
+    check("1037b: a duplicate of a pruned tuple is judged against the new minimum (stays out)", n.cands == [(0.5, 0.9, 4.0, 1.9)], str(n.cands))
+    check("1037b: the dedup set is re-seeded on pruning, so it stays the size of the kept set (bounded memory)",
+          n._seen == set(n.cands), str(n._seen))
+
+
 def test_944h_tie_rule_order():
     # tie = losses within TIE_REL; then smaller |b - 1| first, then smaller a
     check("944h: tied loss, closer-to-1 slope wins even with larger a",
@@ -551,7 +587,7 @@ def run_all():
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
                test_944b_fit_excludes_cell0, test_944c_counts_only_output, test_944f_empty_fitted_keys_refuse,
-               test_944h_exact_unrounded_pinball_ranking, test_944h_tie_rule_order,
+               test_944h_exact_unrounded_pinball_ranking, test_944h_tie_rule_order, test_1037b_exact_line_retains_a_bounded_candidate_set,
                test_944d_window_before_dedup_real_order, test_944e_fitted_keys_excluded_from_clean_scoring):
         fn()
 
