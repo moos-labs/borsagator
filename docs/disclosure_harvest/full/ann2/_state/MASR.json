@@ -1,0 +1,12 @@
+{
+ "symbol": "MASR",
+ "cid": 46,
+ "pages_read": 4,
+ "total_elements": 1391,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 373,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:13.842126+00:00"
+}

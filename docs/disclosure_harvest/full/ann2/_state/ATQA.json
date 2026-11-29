@@ -1,0 +1,12 @@
+{
+ "symbol": "ATQA",
+ "cid": 629,
+ "pages_read": 2,
+ "total_elements": 613,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 129,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:14.978199+00:00"
+}

@@ -1,0 +1,12 @@
+{
+ "symbol": "EGAS",
+ "cid": 1407,
+ "pages_read": 2,
+ "total_elements": 789,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 143,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:08.352157+00:00"
+}

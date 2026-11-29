@@ -1,0 +1,12 @@
+{
+ "symbol": "ORWE",
+ "cid": 323,
+ "pages_read": 2,
+ "total_elements": 750,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 130,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:05:43.451282+00:00"
+}

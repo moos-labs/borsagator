@@ -1,0 +1,12 @@
+{
+ "symbol": "POUL",
+ "cid": 62,
+ "pages_read": 2,
+ "total_elements": 813,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 158,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T16:43:05.320777+00:00"
+}
