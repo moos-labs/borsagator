@@ -42,9 +42,18 @@ def run():
           and not any(s in ("GC=F", "SI=F") for s in F.FX_SYMBOLS.values()) and len(set(syms)) == 15)
     egp_r = [("2024-03-04", 1, 1, 30.0, 0, 30.0), ("2024-03-05", 1, 1, 45.0, 0, 45.0), ("2024-03-06", 1, 1, 60.0, 0, 60.0), ("2024-03-07", 1, 1, 0.0, 0, 0.0)]
     sar_r = [("2024-03-05", 1, 1, 3.0, 0, 3.0), ("2024-03-06", 1, 1, 4.0, 0, 4.0), ("2024-03-07", 1, 1, 3.0, 0, 3.0), ("2024-03-08", 1, 1, 3.0, 0, 3.0)]
-    dr, ne, de = F.derive_cross(egp_r, sar_r)
+    dr, ne, de, nb = F.derive_cross(egp_r, sar_r)
     check("derive_cross: ratio on common dates only, zero close dropped, one-side dates counted, close only",
-          dr == [("2024-03-05", "", "", 15.0, "", ""), ("2024-03-06", "", "", 15.0, "", "")] and ne == 1 and de == 2, str((dr, ne, de)))
+          dr == [("2024-03-05", "", "", 15.0, "", ""), ("2024-03-06", "", "", 15.0, "", "")] and ne == 1 and de == 1 and nb == 1, str((dr, ne, de, nb)))
+    # 990f f-1: both series hold the date with a zero close: counted as invalid, not as (0, 0) and not as one-side-only
+    dz, nz, dz2, nbz = F.derive_cross([("d1", 1, 1, 0.0, 0, 0), ("d2", 1, 1, 6.0, 0, 0)], [("d1", 1, 1, 0.0, 0, 0), ("d2", 1, 1, 3.0, 0, 0)])
+    check("990f f-1: a date with a zero close in both series is counted as invalid, apart from one-side-only dates",
+          dz == [("d2", "", "", 2.0, "", "")] and (nz, dz2, nbz) == (0, 0, 1), str((dz, nz, dz2, nbz)))
+    dz, nz, dz2, nbz = F.derive_cross([("d1", 1, 1, 5.0, 0, 0), ("d3", 1, 1, 5.0, 0, 0)], [("d1", 1, 1, -1.0, 0, 0), ("d2", 1, 1, 3.0, 0, 0)])
+    check("990f f-1: invalid in one series only (negative denominator) is counted invalid; one-side-only dates stay one-side",
+          dz == [] and (nz, dz2, nbz) == (1, 1, 1), str((dz, nz, dz2, nbz)))
+    dz, nz, dz2, nbz = F.derive_cross([("d1", 1, 1, "", 0, 0)], [("d1", 1, 1, 3.0, 0, 0)])
+    check("990f f-1: an empty close is absent (one-side-only), not invalid", (nz, dz2, nbz) == (0, 1, 0), str((nz, dz2, nbz)))
     check("derive_cross is numerator over denominator (not inverted)", F.derive_cross([("d", 1, 1, 50.0, 0, 0)], [("d", 1, 1, 4.0, 0, 0)])[0][0][3] == 12.5)
     check("derived spec: SAR/EGP = USDEGP/USDSAR, AED/EGP = USDEGP/USDAED",
           F.DERIVED_CROSS == {"SAREGP_DERIVED": ("USDEGP", "USDSAR"), "AEDEGP_DERIVED": ("USDEGP", "USDAED")})

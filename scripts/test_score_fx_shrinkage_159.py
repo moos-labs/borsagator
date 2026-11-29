@@ -46,6 +46,31 @@ def test_quantile_and_baseline():
     check("flag at 100, week step: exactly 5 moves removed", a == 136 and b == 131, str((a, b)))
 
 
+def test_990f_f3_candidate_window_first():
+    g = math.log(1.001)
+    closes = [100.0 * math.exp(g * k) for k in range(401)]
+    fl = [k == 300 for k in range(401)]
+    bl = Z.baseline(closes, fl, 400, 5, True)
+    check("990f f-3: candidates are starts 146..395; the flag at 300 removes starts 295..299; no backfill (245 moves, not 250)",
+          bl is not None and bl[2] == 245, str(bl))
+    check("990f f-3: without drop_flagged all 250 candidate starts are used", Z.baseline(closes, fl, 400, 5, False)[2] == 250)
+    # starts 141..145 are outside the 250 candidates and must not enter the quantiles
+    b_ref = Z.baseline(closes, fl, 400, 5, True)
+    # starts 141..145 have windows ending at 146..150; they are outside the 250 candidates
+    mv = sorted(math.log(closes[t + 5] / closes[t]) * 100 for t in range(146, 396) if not (295 <= t <= 299))
+    check("990f f-3: the 10th/90th percentiles equal the ones of exactly the 245 registered moves",
+          close(b_ref[0], Z.quantile(mv, 0.10), 1e-9) and close(b_ref[1], Z.quantile(mv, 0.90), 1e-9) and len(mv) == 245)
+    # the minimum applies to the filtered set: flags every 5th index from 200 leave 49 usable moves among the 250 candidates
+    flm = [k >= 200 and k % 5 == 0 for k in range(401)]
+    check("990f f-3: under 125 usable moves among the candidates -> None, even with plenty of older unflagged history",
+          Z.baseline(closes, flm, 400, 5, True) is None and Z.baseline(closes, flm, 400, 5, False)[2] == 250)
+    fl125 = [151 <= k < 276 for k in range(401)]    # day step: 125 flags remove 125 of the 250 candidate starts
+    fl126 = [151 <= k < 277 for k in range(401)]
+    r125, r126 = Z.baseline(closes, fl125, 400, 1, True), Z.baseline(closes, fl126, 400, 1, True)
+    check("990f f-3: exactly 125 usable moves of the candidates is enough, 124 is not (boundary)",
+          r125 is not None and r125[2] == 125 and r126 is None, str((r125, r126)))
+
+
 def test_baseline_quantiles_and_flag_edges():
     # day moves 100 x log(c[t+1]/c[t]) = (t % 50) x 0.1 exactly by construction
     closes = [100.0]
@@ -254,6 +279,7 @@ def main():
     test_990b()
     test_no_fit_gate_status()
     test_quantile_and_baseline()
+    test_990f_f3_candidate_window_first()
     test_baseline_quantiles_and_flag_edges()
     test_challenger_and_fit()
     test_fit_is_training_only_and_end_to_end()

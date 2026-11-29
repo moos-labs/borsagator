@@ -118,14 +118,17 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
 
 
 def triangle_resid(series, direct, legs):
-    dates = set(dict(series[direct]))
-    for n, _ in legs:
-        dates &= set(dict(series[n]))
+    # 990f f-4: each close mapping is built once per triangle, not once per common date
+    dmap = dict(series[direct])
+    lmaps = [(dict(series[n]), s) for n, s in legs]
+    dates = set(dmap)
+    for m, _ in lmaps:
+        dates &= set(m)
     out = []
     for d in sorted(dates):
-        v = math.log(dict(series[direct])[d])
-        for n, s in legs:
-            v -= s * math.log(dict(series[n])[d])
+        v = math.log(dmap[d])
+        for m, s in lmaps:
+            v -= s * math.log(m[d])
         out.append((d, v * 100))
     return out
 

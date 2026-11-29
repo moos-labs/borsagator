@@ -166,25 +166,31 @@ def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
         for hname, h in D.HORIZONS.items():
             tr = train_rows(sessions, h, egp)
             k = fit_k(tr, h)
-            rows, _ = H.build_rows(sessions, h, egp, False)
-            fill_k(rows, hname, k if k is not None else D.V2_K[hname])
-            mature = H.mature_clusters(rows)
-            prepared.append((name, hname, rows, mature, k, len(tr), cell))
+            # 990f f-2: EGP cells run both row variants (all_rows, jump_days_excluded), as the 159 run does;
+            # the fitted k is the same for both (it comes from the training rows only).
+            for vname, dj in ([("all_rows", False), ("jump_days_excluded", True)] if egp else [("all_rows", False)]):
+                rows, _ = H.build_rows(sessions, h, egp, dj)
+                fill_k(rows, hname, k if k is not None else D.V2_K[hname])
+                mature = H.mature_clusters(rows)
+                prepared.append((name, hname, vname, rows, mature, k, len(tr), cell))
     failed = False
-    for name, hname, rows, mature, k, ntr, cell in prepared:
+    for name, hname, vname, rows, mature, k, ntr, cell in prepared:
         scored = [r for r in rows if r["cluster"] in mature]
         if not scored:
             continue
         z, fires = H.zero_move_check(tuples(scored, mature_clusters_dummy(mature)))
         failed = failed or fires
-        out["gate"]["zero_move"].append({"cell": name, "horizon": hname, "n": len(scored),
+        out["gate"]["zero_move"].append({"cell": name, "horizon": hname, "rows": vname, "n": len(scored),
                                          "range_skill_zero_move_vs_naive": z, "positive_skill": fires})
     out["gate"]["stop_positive_skill"] = failed
     if failed:
         return out
-    for name, hname, rows, mature, k, ntr, cell in prepared:
-        info = cell["horizons"][hname] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
-        out["rows"] += serialise_rows(rows, name, hname, None, mature, info)
+    for name, hname, vname, rows, mature, k, ntr, cell in prepared:
+        # all_rows keeps the plain horizon key (the earlier result, unchanged); the variant adds "<horizon>/<variant>"
+        key = hname if vname == "all_rows" else "%s/%s" % (hname, vname)
+        info = cell["horizons"][key] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
+        info["rows_variant"] = vname
+        out["rows"] += serialise_rows(rows, name, hname, vname, mature, info)
     return out
 
 

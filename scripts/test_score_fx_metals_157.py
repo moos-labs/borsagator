@@ -205,6 +205,33 @@ def test_990b():
           flagged and any(not i.get("counts_only") for cell in out["cells"].values() for i in cell["horizons"].values())
           and all(not (sc & set(r)) and r["cutoff"] for r in out["rows"] if (r["cell"], r["horizon"]) in flagged)
           and any("is_ch" in r for r in out["rows"] if (r["cell"], r["horizon"]) not in flagged))
+    # 990f f-2: EGP cells carry both row variants; non-EGP cells only all_rows; rows are tagged
+    egp_cells = [n for n, e in M.H.CELLS if e]
+    oth_cells = [n for n, e in M.H.CELLS if not e]
+    hz = out["cells"][egp_cells[0]]["horizons"]
+    check("990f f-2: EGP cell has 'day' (all_rows) and 'day/jump_days_excluded' summaries, others have no variant key",
+          "day" in hz and "day/jump_days_excluded" in hz and hz["day"]["rows_variant"] == "all_rows"
+          and hz["day/jump_days_excluded"]["rows_variant"] == "jump_days_excluded"
+          and not any("/" in k_ for k_ in out["cells"][oth_cells[0]]["horizons"]), str(list(hz)))
+    vs = {(r["cell"], r["horizon"], r["variant"]) for r in out["rows"]}
+    check("990f f-2: every audit row carries its variant; both variants are present for the EGP cell",
+          all("variant" in r for r in out["rows"]) and (egp_cells[0], "day", "all_rows") in vs
+          and (egp_cells[0], "day", "jump_days_excluded") in vs
+          and not any(v == "jump_days_excluded" for c, _, v in vs if c in oth_cells), str(sorted(vs)[:4]))
+    check("990f f-2: the gate lists a zero-move check per variant",
+          {z.get("rows") for z in out["gate"]["zero_move"] if z["cell"] == egp_cells[0]} >= {"all_rows", "jump_days_excluded"})
+    # 990f f-2: the jump variant really drops rows near a jump (kills a variant that ignores its flag)
+    base_j = T.series("2026-03-31")
+    kj = next(i_ for i_, x in enumerate(base_j) if x[0] >= "2026-02-10")
+    jser = base_j[:kj] + [(base_j[kj][0], base_j[kj][1] * 1.3)] + base_j[kj + 1:]      # one-session spike
+    dj_dir = tempfile.mkdtemp()
+    for n_, e_ in M.H.CELLS:
+        T.write(os.path.join(dj_dir, n_ + ".csv"), jser if e_ else base_j)
+    oj = M.run_fx(dj_dir, "2026-04-01", reps=100)
+    cnt = lambda v: sum(1 for r_ in oj["rows"] if r_["cell"] == egp_cells[0] and r_["horizon"] == "day" and r_["variant"] == v)
+    gz = {(z["cell"], z["horizon"], z["rows"]): z["positive_skill"] for z in oj["gate"]["zero_move"]}
+    check("990f f-2: the gate is per variant: the spike trips week/all_rows but not week/jump_days_excluded",
+          gz.get((egp_cells[0], "week", "all_rows")) is True and gz.get((egp_cells[0], "week", "jump_days_excluded")) is False, str(gz))
     # metals: counts-only groups too
     sess = sessions(260)
     dm = tempfile.mkdtemp()

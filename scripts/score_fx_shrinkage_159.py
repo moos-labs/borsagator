@@ -30,14 +30,15 @@ def quantile(sorted_v, p):
 
 
 def baseline(closes, flags, i, step, drop_flagged):
-    """(q10, q90, n_moves) of the last BASE_WINDOW matured moves at cutoff index i, or
-    None when under MIN_MOVES usable moves."""
+    """(q10, q90, n_moves) of the moves from the BASE_WINDOW most recent matured candidate starts at
+    cutoff index i, or None when under MIN_MOVES usable moves. 990f f-3 (pre-reg section 13): the
+    candidate window is fixed FIRST (starts i-step down to i-step-BASE_WINDOW+1, never below 0);
+    flagged moves are then dropped from that set and the minimum applies to what remains. No
+    backfill from older starts."""
     moves = []
-    t = i - step
-    while t >= 0 and len(moves) < BASE_WINDOW:
+    for t in range(i - step, max(i - step - BASE_WINDOW, -1), -1):
         if not (drop_flagged and any(flags[t + 1:t + step + 1])):
             moves.append(math.log(closes[t + step] / closes[t]) * 100)
-        t -= 1
     if len(moves) < MIN_MOVES:
         return None
     moves.sort()

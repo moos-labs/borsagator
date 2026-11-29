@@ -326,11 +326,16 @@ def derive_cross(num_rows, den_rows):
     a bar with a positive close on that same session date; every other date is
     dropped and counted. Close only: high/low of a ratio cannot be built from
     two series' highs and lows, so those columns stay empty. Returns
-    (rows, n_dropped_numerator_only, n_dropped_denominator_only)."""
-    num = {r[0]: float(r[3]) for r in num_rows if r[3] not in ("", None) and float(r[3]) > 0}
-    den = {r[0]: float(r[3]) for r in den_rows if r[3] not in ("", None) and float(r[3]) > 0}
-    out = [(d, "", "", num[d] / den[d], "", "") for d in sorted(num) if d in den]
-    return out, len(set(num) - set(den)), len(set(den) - set(num))
+    (rows, n_dropped_numerator_only, n_dropped_denominator_only, n_dropped_invalid_close_both_present).
+    990f f-1: a date present in BOTH series (non-empty close) whose close is not positive in either is
+    counted apart from the single-series-only dates; the single-series counts are taken on the dates
+    present before the validity filter, so an invalid close no longer hides in them or in (0, 0)."""
+    num = {r[0]: float(r[3]) for r in num_rows if r[3] not in ("", None)}
+    den = {r[0]: float(r[3]) for r in den_rows if r[3] not in ("", None)}
+    both = set(num) & set(den)
+    ok = sorted(d for d in both if num[d] > 0 and den[d] > 0)
+    out = [(d, "", "", num[d] / den[d], "", "") for d in ok]
+    return out, len(set(num) - set(den)), len(set(den) - set(num)), len(both) - len(ok)
 
 
 def write_derived_csv(path, rows, formula):
@@ -400,11 +405,11 @@ def main(argv=None):
         print("XAUEGP_FUTURES_PROXY   derived %d rows [%s]" % (len(rows), PROXY_LABEL))
     for dname, (nn, dd) in DERIVED_CROSS.items():
         if nn in store and dd in store:
-            rows, n_only, d_only = derive_cross(store[nn], store[dd])
+            rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd])
             write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
-            print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d" % (
+            print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
                 dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
-                DERIVED_LABEL, nn, n_only, dd, d_only))
+                DERIVED_LABEL, nn, n_only, dd, d_only, bad_both))
     man = dict(FROZEN_DEFINITIONS)
     man["derived_cross_rates"] = {k: {"formula": "%s / %s" % v, "label": DERIVED_LABEL,
         "common_date_rule": "kept only on session dates where both series have a positive close; close only, no high/low",
