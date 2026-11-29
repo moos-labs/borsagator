@@ -99,6 +99,16 @@ def to_row(item):
     iid = item.get("id")
     if iid is None or str(iid) == "":
         return None
+    # 1005g g-1: validate field TYPES before normalisation. A missing or null field keeps
+    # its default; a present field of the wrong type is a malformed response, raised as
+    # OSError so it is a per-ticker failure (no archive, no completion state).
+    for _k in ("headline", "date", "dateTime", "description"):
+        _v = item.get(_k)
+        if _v is not None and not isinstance(_v, str):
+            raise OSError("malformed announcement field %s: %s, expected text"
+                          % (_k, type(_v).__name__))
+    if isinstance(iid, (dict, list, bool)):
+        raise OSError("malformed announcement field id: %s" % type(iid).__name__)
     text, links = html_to_text(item.get("description"))
     return {"id": str(iid), "headline": (item.get("headline") or "").strip(),
             "date": item.get("date") or item.get("dateTime") or "",
@@ -139,7 +149,22 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
 def lookup_cid(sym, base, get):
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
-    items = (((d.get("data") or {}).get("companies") or {}).get("items")) or []
+    # 1005g g-2: validate the response structure before selecting CASE matches. Missing or
+    # null levels keep the default (no match); a wrong-typed level, or items that is not a
+    # list, is malformed: OSError, a per-ticker failure. A valid items: [] is a no-match.
+    items = d
+    for _lvl in (None, "data", "companies", "items"):
+        if _lvl is not None:
+            items = items.get(_lvl) if isinstance(items, dict) else None
+        if items is None:
+            items = []
+            break
+        if _lvl != "items" and not isinstance(items, dict):
+            raise OSError("malformed search response at %s: %s" % (_lvl or "top", type(items).__name__))
+    if not isinstance(items, list):
+        raise OSError("malformed search response: items is %s, expected a list" % type(items).__name__)
+    if any(not isinstance(i, dict) for i in items):
+        raise OSError("malformed search response: a non-object company entry")
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if i.get("symbol") == want
             and i.get("market") == "CASE"]

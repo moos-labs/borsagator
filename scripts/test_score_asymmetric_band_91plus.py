@@ -37,7 +37,32 @@ def sig(r):
     return math.sqrt(r * r / LN4)
 
 
+def test_1005g_3_repairs_reported_apart():
+    import io, contextlib
+    saved = (M.A.find_captures, M.build, M.asym_pairs, M.S.evaluate)
+    M.A.find_captures = lambda *a, **k: []
+    M.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
+    M.asym_pairs = lambda rows, want, sig: ([], ["excluded row z: missing or zero v2_sigma"])
+    def stop(*a, **k):
+        raise StopIteration
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", "x"])
+            except StopIteration:
+                pass
+    finally:
+        M.A.find_captures, M.build, M.asym_pairs, M.S.evaluate = saved
+    out = buf.getvalue()
+    ok = ("exclusions=2" in out and "REPAIRS" in out and "repaired: x: realised window rebuilt (n)" in out
+          and "excluded: x: realised window rebuilt" not in out and "excluded: y: no price file" in out)
+    print(("ok" if ok else "FAIL") + ": 1005g g-3: a rebuilt-window gap is a repair, not an exclusion", "" if ok else out[-600:])
+
+
 def main():
+    test_1005g_3_repairs_reported_apart()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))

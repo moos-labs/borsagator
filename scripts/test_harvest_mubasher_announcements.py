@@ -401,7 +401,41 @@ def test_1005f_f1():
     check("1005f f-1: the next ticker was stored", os.path.exists(os.path.join(d, "TMGH.jsonl")), str(os.listdir(d)))
 
 
+def test_1005g_types_and_search_structure():
+    # g-1: a wrong-typed field is a malformed response (OSError); missing or null keeps its default
+    for bad in ({"id": "1", "headline": 42}, {"id": "1", "description": ["x"]},
+                {"id": "1", "date": 20230101}, {"id": "1", "dateTime": {}}, {"id": {"a": 1}}):
+        try:
+            H.to_row(bad); raised = False
+        except OSError:
+            raised = True
+        check("1005g g-1: malformed field raises OSError: %s" % bad, raised)
+    r = H.to_row({"id": "1", "headline": None, "date": None})
+    check("1005g g-1: missing or null fields keep their defaults",
+          r["headline"] == "" and r["date"] == "" and H.to_row({"id": 5})["id"] == "5")
+    # g-2: lookup_cid validates the search response before selecting matches
+    def sr(items=None, raw=None):
+        return lambda url: raw if raw is not None else {"data": {"companies": {"items": items}}}
+    for label, raw in (("items a dict", {"data": {"companies": {"items": {"a": 1}}}}),
+                       ("items a string", {"data": {"companies": {"items": "x"}}}),
+                       ("companies a list", {"data": {"companies": []}}),
+                       ("data a string", {"data": "x"}),
+                       ("an entry that is not an object", {"data": {"companies": {"items": ["x"]}}})):
+        try:
+            H.lookup_cid("POUL", H.BASE, sr(raw=raw)); raised = False
+        except OSError:
+            raised = True
+        check("1005g g-2: malformed search response (%s) raises OSError" % label, raised)
+    check("1005g g-2: a valid empty items list is an accepted no-match",
+          H.lookup_cid("POUL", H.BASE, sr(items=[])) is None)
+    check("1005g g-2: missing data or null items is a no-match",
+          H.lookup_cid("POUL", H.BASE, sr(raw={})) is None and H.lookup_cid("POUL", H.BASE, sr(items=None)) is None)
+    check("1005g g-2: a valid CASE match is still selected",
+          H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
+
+
 def main():
+    test_1005g_types_and_search_structure()
     test_1005e()
     test_1005f_f1()
     test_1005d_f6_table_in_fresh_out()
