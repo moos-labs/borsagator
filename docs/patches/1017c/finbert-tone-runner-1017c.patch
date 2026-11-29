@@ -1,0 +1,63 @@
+From 3c531866704add4ebb837752ea2ce31938db6ff1 Mon Sep 17 00:00:00 2001
+From: ins-sherbeeny <ins-sherbeeny@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 20:53:05 +0200
+Subject: [PATCH] Skip English headlines that match an already scored text
+ (1017c)
+
+---
+ scripts/fetch_headlines.py      |  4 ++++
+ scripts/test_fetch_headlines.py | 24 ++++++++++++++++++++++++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/scripts/fetch_headlines.py b/scripts/fetch_headlines.py
+index 48b1c10..e5b5bc2 100644
+--- a/scripts/fetch_headlines.py
++++ b/scripts/fetch_headlines.py
+@@ -207,6 +207,10 @@ def build_scored(items, max_n, tr):
+             break
+         title = i["title"]
+         if not is_arabic(title):
++            # 1017c: an English headline whose text matches an already scored one (for example the
++            # translation of a newer Arabic headline) is the same text counted twice: skipped.
++            if title.strip().lower() in scored_keys:
++                continue
+             scored.append(title)
+             scored_keys.add(title.strip().lower())
+             provenance.append({"title": title, "lang": "en",
+diff --git a/scripts/test_fetch_headlines.py b/scripts/test_fetch_headlines.py
+index e23657d..03b738c 100644
+--- a/scripts/test_fetch_headlines.py
++++ b/scripts/test_fetch_headlines.py
+@@ -115,5 +115,29 @@ scored, days_seen = run_days("POUL.CA", {30: three_ar}, lambda t: "EN:" + t)
+ check("1017b F2: 3 translatable Arabic headlines do NOT widen", 90 not in days_seen and len(scored) == 3, str((days_seen, scored)))
+ scored, days_seen = run_days("POUL.CA", {30: three_ar[:2], 90: ["x one", "x two"]}, lambda t: "EN:" + t)
+ check("1017b F2: fewer than 3 scorable at 30d widens", 90 in days_seen, str(days_seen))
++# 1017c: the scored_keys dedup applies to English headlines as well, in both orders.
++def bs(items, translations):
++    og = F.translate_ar_en
++    F.translate_ar_en = lambda t: translations.get(t)
++    try:
++        return F.build_scored([{"title": t} for t in items], 40, {"cache": {}, "left": 10})
++    finally:
++        F.translate_ar_en = og
++
++
++AR = "خبر عن الشركة"
++sc, pv, n_en, n_tr, n_skip = bs([AR, "Steel output up"], {AR: "steel output up "})
++check("1017c: newer Arabic translating to the same text as an older English headline: one copy scored",
++      sc == ["steel output up "] and n_en == 0 and n_tr == 1, str((sc, n_en, n_tr, n_skip)))
++check("1017c: that one copy is the translation, recorded as translated",
++      [(p["lang"], p["translated"]) for p in pv] == [("ar", True)], str(pv))
++sc, pv, n_en, n_tr, n_skip = bs(["Steel output up", AR], {AR: "steel output up "})
++check("1017c: newer English headline then the Arabic translation of the same text: one copy scored",
++      sc == ["Steel output up"] and n_en == 1 and n_tr == 0 and n_skip == 1, str((sc, n_en, n_tr, n_skip)))
++sc, _pv, n_en, _t, _s = bs(["Same headline", " same HEADLINE", "Other headline"], {})
++check("1017c: two English headlines differing only in case and spaces count once; a different one is kept",
++      sc == ["Same headline", "Other headline"] and n_en == 2, str((sc, n_en)))
++sc, _pv, n_en, n_tr, _s = bs(["One", AR, "Two"], {AR: "Three"})
++check("1017c: distinct headlines are all kept in recency order", sc == ["One", "Three", "Two"] and n_en == 2 and n_tr == 1, str(sc))
+ print("test_fetch_headlines: %d passed, %d failed" % (N["pass"], N["fail"]))
+ sys.exit(1 if N["fail"] else 0)
+-- 
+2.34.1
+
