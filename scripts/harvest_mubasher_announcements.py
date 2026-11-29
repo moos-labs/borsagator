@@ -370,12 +370,25 @@ def _stored_base(st):
     return BASE if st["base"] is None else st["base"]
 
 
-def _fsync_dir(path):
+# 981ae ae-1: Windows cannot open a directory with os.open, so the directory fsync is POSIX only.
+# File fsync and atomic os.replace stay on every platform; on Windows the rename itself is not
+# followed by a directory sync, so a power loss can lose the most recent rename (documented in the
+# README durability note). POSIX behaviour is unchanged.
+_DIR_FSYNC = os.name != "nt"
+
+
+def _sync_directory(path):
+    if not _DIR_FSYNC:
+        return
     fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _fsync_dir(path):
+    _sync_directory(path)
 
 
 def write_atomic(path, text):
@@ -636,13 +649,8 @@ def next_generation(out_dir):
             except OSError:
                 pass
             raise
-        # the directory fsync is inline (not _fsync_dir) so the store path's fsync
-        # sequence, which existing tests count, is unchanged
-        dfd = os.open(sdir, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        # one platform-aware helper for every directory sync (981ae ae-1)
+        _sync_directory(sdir)
     finally:
         os.close(lfd)
     return gen

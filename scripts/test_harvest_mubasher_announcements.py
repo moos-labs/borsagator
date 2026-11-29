@@ -3307,12 +3307,51 @@ def test_981ad_lock_fallback_and_marker_scan():
     check("981ad ad-2: an undecodable (too deeply nested) marker is skipped; the valid marker still sets the floor (42)", g == 42, str(g))
 
 
+def test_981ae_ae1_directory_fsync_platform_aware():
+    d = tempfile.mkdtemp()
+    real_open = os.open
+    dir_opens = []
+    def spy(path, flags, *a, **k):
+        if isinstance(path, str) and os.path.isdir(path):
+            dir_opens.append(path)
+            if H._DIR_FSYNC is False:
+                raise PermissionError(13, "Windows cannot open a directory", path)
+        return real_open(path, flags, *a, **k)
+    old = H._DIR_FSYNC
+    os.open = spy
+    try:
+        H._DIR_FSYNC = False
+        H._fsync_dir(d)
+        gen_no = H.next_generation(d)
+        n_no = len(dir_opens)
+        H._DIR_FSYNC = True
+        H._fsync_dir(d)
+        gen_yes = H.next_generation(d)
+        n_yes = len(dir_opens)
+    finally:
+        os.open = real_open
+        H._DIR_FSYNC = old
+    check("981ae ae-1: with the Windows policy no directory is opened, next_generation still returns", n_no == 0 and isinstance(gen_no, int), str((n_no, gen_no)))
+    check("981ae ae-1: with the POSIX policy the directory is synced (opened) by both paths", n_yes >= 2 and gen_yes == gen_no + 1, str((n_yes, gen_yes, gen_no)))
+    import importlib.util
+    import unittest.mock as _um2
+    def load_as(name):
+        spec = importlib.util.spec_from_file_location("h_ae1_" + name, os.path.join(os.path.dirname(os.path.abspath(__file__)), "harvest_mubasher_announcements.py"))
+        m = importlib.util.module_from_spec(spec)
+        with _um2.patch.object(os, "name", name):
+            spec.loader.exec_module(m)
+        return m
+    check("981ae ae-1: the default policy is off for os.name nt and on for posix",
+          load_as("nt")._DIR_FSYNC is False and load_as("posix")._DIR_FSYNC is True)
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
     # this module leaves tempfile.mkdtemp untouched.
     with _um.patch.object(tempfile, "mkdtemp", _tracked_mkdtemp):
         _guard(test_parse_and_text)
+        _guard(test_981ae_ae1_directory_fsync_platform_aware)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)
