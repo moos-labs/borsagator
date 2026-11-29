@@ -37,6 +37,7 @@ read as Cairo local, UNVERIFIED).
 import argparse
 import datetime as dt
 import html.parser
+import contextlib
 import http.client
 import json
 import os
@@ -45,6 +46,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+try:
+    import fcntl
+except ImportError:          # non-POSIX: no per-ticker lock (981h H7)
+    fcntl = None
 
 sys.dont_write_bytecode = True
 BASE = "https://english.mubasher.info/api/v1/tadawuly"
@@ -143,14 +149,29 @@ def to_row(item):
             "text": text, "attachments": links}
 
 
-def http_get(url, timeout=30, retries=3, sleep=time.sleep):
+class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """981h H2: a redirect target must be https too (the initial URL check
+    alone let a 3xx to http:// be followed)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise Fatal("redirect to non-https refused: %s" % newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(HttpsOnlyRedirect)
+
+
+def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
+    """981h H3: between attempts sleep max(backoff, pause), so --pause also
+    spaces retries; with pause 0 the sleep is the plain backoff."""
     if not url.startswith("https://"):
         raise Fatal("https required: %s" % url)
     last = None
     for a in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _OPENER.open(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
@@ -159,7 +180,7 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
         except (urllib.error.URLError, OSError, ValueError,
                 http.client.IncompleteRead) as e:
             last = e
-        sleep(2 ** a * 2)
+        sleep(max(2 ** a * 2, pause or 0))
     raise OSError("giving up on %s: %s" % (url, last))
 
 
@@ -185,7 +206,15 @@ def lookup_cid(sym, base, get):
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if i.get("symbol") == want
             and i.get("market") == "CASE"]
-    return hits[0]["id"] if hits else None
+    if not hits:
+        return None
+    # 981h H4: a matching CASE result must carry a usable id; a missing or
+    # wrong-typed one is a malformed payload (failed ticker), not a KeyError.
+    cid = hits[0].get("id")
+    if isinstance(cid, bool) or not (isinstance(cid, int)
+                                     or (isinstance(cid, str) and cid.strip())):
+        raise Malformed("search match for %s has no valid id" % want)
+    return cid
 
 
 def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
@@ -215,6 +244,11 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
             raise Malformed("announcements page %d: no data.content list" % p)
         d = resp["data"]
         content = d["content"]
+        # 981h H5: isLast, when present, must be a JSON boolean ("false" is
+        # a truthy string and would end paging early).
+        if "isLast" in d and not isinstance(d["isLast"], bool):
+            raise Malformed("announcements page %d: isLast is %s, not a boolean"
+                            % (p, type(d["isLast"]).__name__))
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:
@@ -274,24 +308,71 @@ def write_atomic(path, text):
     _fsync_dir(os.path.dirname(path) or ".")
 
 
-def load_existing(path):
+def _valid_id(v):
+    return not isinstance(v, bool) and (isinstance(v, int)
+                                        or (isinstance(v, str) and v.strip() != ""))
+
+
+def load_existing(path, rejected=None):
+    """Archive rows by id. 981h H6: a row is kept only with a valid id (int
+    or non-empty string, stored as a string) and a date that is absent or a
+    string; an absent date is an undated row, kept. Every other line is
+    skipped and its reason appended to `rejected` when a list is given."""
     out = {}
     if os.path.exists(path):
         with open(path, "rb") as f:
-            for raw in f:
+            for n, raw in enumerate(f, 1):
                 try:
                     r = json.loads(raw.decode("utf-8"))
                 except ValueError:
+                    if rejected is not None and raw.strip():
+                        rejected.append((n, "not JSON"))
                     continue
-                if isinstance(r, dict) and r.get("id") is not None:
-                    out[str(r["id"])] = r
+                if not isinstance(r, dict):
+                    if rejected is not None:
+                        rejected.append((n, "not an object"))
+                    continue
+                if not _valid_id(r.get("id")):
+                    if rejected is not None:
+                        rejected.append((n, "no valid id"))
+                    continue
+                if "date" in r and not isinstance(r["date"], str):
+                    if rejected is not None:
+                        rejected.append((n, "date is not a string"))
+                    continue
+                r = dict(r, id=str(r["id"]))
+                out[r["id"]] = r
     return out
 
 
+@contextlib.contextmanager
+def ticker_lock(out_dir, sym):
+    """981h H7: exclusive per-ticker lock (flock on _state/<sym>.lock,
+    released when the process ends, so a crash leaves nothing stale). It
+    serialises the archive-plus-state rewrite of two concurrent runs."""
+    if fcntl is None:
+        yield
+        return
+    os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+    fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"),
+                 os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def store(out_dir, sym, new_rows, meta, since):
+    with ticker_lock(out_dir, sym):
+        return _store_locked(out_dir, sym, new_rows, meta, since)
+
+
+def _store_locked(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
-    merged = load_existing(path)
+    rejected = []
+    merged = load_existing(path, rejected)
     merged.update(new_rows)
     # 981 F3: state records `since`, so the stored rows must honour it: rows
     # dated before it are dropped, rows exactly on it stay. A row with no
@@ -314,15 +395,27 @@ def store(out_dir, sym, new_rows, meta, since):
     write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
                                for r in ordered))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
+              archive_rejected=len(rejected),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
-    write_atomic(state_path, json.dumps(st, indent=1))
+    try:
+        write_atomic(state_path, json.dumps(st, indent=1))
+    except OSError:
+        # 981h H8: write_atomic renames before it syncs the directory, so a
+        # failure after the rename leaves the new state visible while the
+        # caller reports the ticker incomplete. Remove it so a rerun cannot
+        # skip the ticker.
+        try:
+            os.remove(state_path)
+        except FileNotFoundError:
+            pass
+        raise
     return ordered, st
 
 
 def year_counts(rows):
     c = {}
     for r in rows:
-        t = parse_date(r["date"])
+        t = parse_date(r.get("date"))     # 981h H6: absent date = undated
         if t is not None:
             c[t.year] = c.get(t.year, 0) + 1
     return dict(sorted(c.items()))
@@ -333,9 +426,14 @@ TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
               "stop_reason"]
 
 
-def count_row(out_dir, sym):
+def count_row(out_dir, sym, failed=None):
     """One count-table row from the stored state and JSONL, or a row with
-    only the reason when the ticker was not stored (never a zero)."""
+    only the reason when the ticker was not stored (never a zero).
+    981h H11: a ticker in `failed` (sym -> reason, this run) gets a
+    reason-only row even when an older state exists."""
+    if failed and sym in failed:
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "failed this run: %s" % failed[sym]}
     sp = os.path.join(out_dir, "_state", sym + ".json")
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
@@ -350,7 +448,12 @@ def count_row(out_dir, sym):
     if not isinstance(st, dict):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "state unreadable: not an object"}
-    rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
+    ap_ = os.path.join(out_dir, sym + ".jsonl")
+    if not os.path.exists(ap_):
+        # 981h H10: a missing archive is not an empty one: no counts.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "archive missing (state present)"}
+    rows = load_existing(ap_).values()
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
@@ -364,10 +467,10 @@ def count_row(out_dir, sym):
             "stop_reason": st.get("stopped")}
 
 
-def write_table(out_dir, syms, path):
+def write_table(out_dir, syms, path, failed=None):
     lines = ["\t".join(TABLE_COLS)]
     for sym in syms:
-        r = count_row(out_dir, sym)
+        r = count_row(out_dir, sym, failed)
         lines.append("\t".join("" if r.get(c) is None else str(r.get(c))
                                for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
@@ -402,11 +505,18 @@ def main(argv=None):
             syms = [l.strip().upper() for l in f if l.strip()]
     else:
         syms = [s.strip().upper() for s in a.tickers.split(",") if s.strip()]
+    # 981h H9: a ticker becomes a file name under --out, so path separators
+    # and NUL are refused through the parser error path.
+    bad = [x for x in syms if "/" in x or "\\" in x or "\x00" in x or not x]
+    if bad:
+        ap.error("invalid ticker(s) (empty, path separator or NUL): %s"
+                 % ", ".join(repr(x) for x in bad))
     since = dt.datetime.strptime(a.since, "%Y-%m-%d")
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
     incomplete = []
+    failed = {}                    # 981h H11: sym -> reason, this run
     throttle = Throttle(a.pause)   # 981g H2: one throttle for the whole run
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
@@ -420,8 +530,14 @@ def main(argv=None):
                 # and is re-harvested, like undecodable JSON.
                 if (isinstance(_st, dict) and _st.get("since") == a.since
                         and _st.get("stopped") != "max_pages"):
-                    print("  %s: skipped (state exists for this --since)" % sym)
-                    continue
+                    # 981h H10: skip only with the archive present; a state
+                    # whose archive is gone is stale and re-harvested.
+                    if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
+                        print("  %s: skipped (state exists for this --since)"
+                              % sym)
+                        continue
+                    print("  %s: state exists but archive is missing; "
+                          "re-harvesting" % sym)
             except ValueError:
                 pass
             except OSError as e:
@@ -430,10 +546,12 @@ def main(argv=None):
                 print("  %s: failed state read %s; continuing (re-run resumes)"
                       % (sym, e))
                 incomplete.append(sym)
+                failed[sym] = "state read: %s" % e
                 continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u), pause=a.pause,
+                                        lambda u: http_get(u, pause=a.pause),
+                                        pause=a.pause,
                                         throttle=throttle)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
@@ -441,9 +559,11 @@ def main(argv=None):
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
+            failed[sym] = str(e)
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
+            failed[sym] = "no CASE company id"
             continue
         if meta["stopped"] == "max_pages":
             # 981 F2: the remaining history was never fetched. Fail visibly,
@@ -452,6 +572,7 @@ def main(argv=None):
                   "not stored, no completion state written"
                   % (sym, meta["pages_read"]))
             incomplete.append(sym)
+            failed[sym] = "max_pages reached"
             continue
         try:
             ordered, st = store(a.out, sym, rows, meta, since)
@@ -462,6 +583,7 @@ def main(argv=None):
             # a failure leaves no state that could skip the ticker.
             print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)
+            failed[sym] = "store failed: %s" % e
             continue
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
@@ -471,7 +593,7 @@ def main(argv=None):
                  st["undated"], yc))
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
-        write_table(a.out, syms, a.table)
+        write_table(a.out, syms, a.table, failed)
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
         return 3
