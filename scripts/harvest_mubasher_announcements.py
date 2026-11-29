@@ -138,6 +138,10 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
+            if 400 <= e.code < 500 and e.code not in (408, 429):
+                # 986h H3: any other 4xx is not transient: no retry, no sleep;
+                # OSError sends main to the per-ticker failure path.
+                raise OSError("giving up on %s: HTTP %d" % (url, e.code))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
                 http.client.IncompleteRead) as e:

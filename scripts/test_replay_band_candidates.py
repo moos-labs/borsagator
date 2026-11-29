@@ -161,26 +161,85 @@ def test_refuses_seen_cells():
     check("refuses cells below 73", rc == 2)
 
 
-def test_986_1_identity_skip_gaps_kept():
-    ident = ("c/2024-01-01/AAA: manifest ticker/cutoff 'BBB'/'2024-01-01' != cell path "
-             "2024-01-01/AAA — skipped")
-    other = "c/2024-01-01/CCC: no ensemble.json / no base — skipped"
-    saved = (R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised)
-    R.bs.score_capture = lambda staged: ([], [ident, other, "index baseline note"])
+def _stubbed(score, fn):
+    saved = (R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised,
+             R.read_ohlc, R.sigmas, R.bs.load_json)
+    R.bs.score_capture = score
     R.A._stage = lambda cap, v, tmp: tmp
     R.price_reference = lambda d: {}
     R._extend_realised = lambda staged, p: False
     try:
-        rows, gaps = R.build_rows(["/cap/2024-01-01/AAA"], [])
+        return fn()
     finally:
-        R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised = saved
+        (R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised,
+         R.read_ohlc, R.sigmas, R.bs.load_json) = saved
+
+
+def test_986_1_identity_skip_gaps_kept():
+    ident = ("c/2024-01-01/AAA: manifest ticker/cutoff 'BBB'/'2024-01-01' != cell path "
+             "2024-01-01/AAA — skipped")
+    other = "c/2024-01-01/CCC: no ensemble.json / no base — skipped"
+    rows, gaps = _stubbed(lambda staged: ([], [ident, other, "index baseline note"]),
+                          lambda: R.build_rows(["/cap/2024-01-01/AAA"], []))
     check("986-1: an identity-skip gap reaches the returned gaps", ident in gaps, str(gaps))
-    check("986-1: no other score_capture gap kind is propagated", other not in gaps and "index baseline note" not in gaps, str(gaps))
+    # 986h H1 (changed): this used to assert the other rejections were dropped,
+    # which encoded the bug; with no rows scored every capture-level gap stays.
+    check("986h H1: with no rows scored every score_capture gap is propagated",
+          other in gaps and "index baseline note" in gaps, str(gaps))
     check("986-1: an identity-skipped capture yields no rows", rows == [])
+
+
+def test_986h_h1_capture_level_gaps():
+    import json
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="h1-")
+    try:
+        cap = os.path.join(d, "2024-01-01", "AAA")
+        os.makedirs(os.path.join(cap, "digest"))
+        os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+        with open(os.path.join(cap, "manifest.json"), "w") as f:
+            f.write("[]")
+        with open(os.path.join(cap, "realised.json"), "w") as f:
+            json.dump({"ticker": "AAA", "cutoff": "2024-01-01", "sessions": []}, f)
+        with open(os.path.join(cap, "digest", "ensemble.json"), "w") as f:
+            json.dump({"ticker": "AAA", "date": "2024-01-01", "base_price": 100.0,
+                       "base_date": "2024-01-01", "horizons": {}}, f)
+        with open(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), "w") as f:
+            f.write("date,open,high,low,close\n")
+            for i in range(70):
+                f.write("2023-%02d-%02d,100,101,99,100\n" % (1 + i // 28, 1 + i % 28))
+        # real score_capture, real staging: an unreadable manifest is a gap
+        saved = (R.price_reference, R._extend_realised)
+        R.price_reference = lambda x: {}
+        R._extend_realised = lambda staged, p: False
+        try:
+            rows, gaps = R.build_rows([cap], [])
+        finally:
+            R.price_reference, R._extend_realised = saved
+        check("986h H1: a manifest.json of [] with usable OHLC gives no rows", rows == [], str(rows))
+        check("986h H1: the unreadable-manifest reason is in gaps",
+              any("manifest.json unreadable" in g for g in gaps), str(gaps))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    # a capture that scores keeps non-removal notes out of the exclusions
+    row = {"entrant": "naive-range", "status": "matured", "dividend_gap": False,
+           "ticker": "AAA", "as_of": "2024-01-01", "horizon": "day",
+           "realized_move_pct": 1.0, "range_high_pct": 2.0, "range_low_pct": -2.0}
+    def go():
+        R.read_ohlc = lambda cap, base: [(100.0, 101.0, 99.0, 100.0)] * 70
+        R.sigmas = lambda bars: {"s60": 0.01}
+        R.bs.load_json = lambda path: {"base_date": "2024-01-01", "risk": {}}
+        return R.build_rows(["/cap/2024-01-01/AAA"], [])
+    rows, gaps = _stubbed(lambda staged: ([row], ["index baseline note",
+                                                   "x: no realised.json — not scored"]), go)
+    check("986h H1: a scoring capture yields its row", len(rows) == 1, str(rows))
+    check("986h H1: a scoring capture keeps non-removal notes out of gaps", gaps == [], str(gaps))
 
 
 if __name__ == "__main__":
     test_986_1_identity_skip_gaps_kept()
+    test_986h_h1_capture_level_gaps()
     test_estimators()
     test_fit_k()
     test_keep_rule()

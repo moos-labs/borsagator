@@ -421,6 +421,48 @@ def test_986f_b_c():
           ev2 == ["get", "sleep", "get", "sleep", "get"], str(ev2))
 
 
+def test_986h_findings():
+    import io
+    import urllib.error
+    import re
+    def run_with(code):
+        n, sl = [], []
+        def urlopen(req, timeout=30):
+            n.append(1)
+            raise urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(b""))
+        o = H.urllib.request.urlopen
+        H.urllib.request.urlopen = urlopen
+        err = None
+        try:
+            H.http_get("https://x/y", sleep=sl.append)
+        except Exception as e:
+            err = e
+        finally:
+            H.urllib.request.urlopen = o
+        return err, len(n), sl
+    for code in (400, 422, 410, 499):
+        err, n, sl = run_with(code)
+        check("986h H3: HTTP %d is tried once, no sleep, leaves as OSError" % code,
+              isinstance(err, OSError) and not isinstance(err, H.Fatal) and n == 1 and sl == [], str((err, n, sl)))
+    for code in (401, 403, 404):
+        err, n, sl = run_with(code)
+        check("986h H3: HTTP %d is still Fatal, one attempt" % code,
+              isinstance(err, H.Fatal) and n == 1 and sl == [], str((err, n, sl)))
+    for code in (500, 503, 408, 429):
+        err, n, sl = run_with(code)
+        check("986h H3: HTTP %d (5xx, 408, 429 are retryable: my choice) retries 3 times" % code,
+              isinstance(err, OSError) and n == 3 and sl == [2, 4, 8], str((err, n, sl)))
+    # main: a 400 for one ticker is recorded as failed (exit 3) and the run continues
+    # H2: README full-history command carries an explicit earlier --since and a separate --out
+    here = os.path.dirname(os.path.abspath(__file__))
+    txt = open(os.path.join(here, "..", "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    m = re.search(r"harvest_mubasher_announcements\.py --tickers POUL --since (\S+) --out (\S+) --force", txt)
+    check("986h H2: README shows a full-history POUL command with an explicit early --since and a separate --out",
+          bool(m) and m.group(1) < "2022-01-01" and "ann2" not in m.group(2), str(m and m.groups()))
+    check("986h H2: README no longer says a pull with no --since read 813 rows",
+          "full pull of POUL with no" not in txt, "")
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -431,6 +473,7 @@ def main():
     test_986a_fixes()
     test_986b_f2_out_created_first()
     test_986f_b_c()
+    test_986h_findings()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
