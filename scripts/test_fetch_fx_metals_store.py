@@ -216,6 +216,64 @@ def run():
               len(eu) == 3 and eu[2][1] == "" and eu[2][2] == "" and eu[2][3] == "1.6" and eu[1][1] == "2.0", str(eu))
         check("990l l-1 main(): the FX status line reports rows 2 skipped 1",
               any(l.startswith("EURUSD") and "rows 2 skipped 1" in l for l in buf.getvalue().splitlines()), buf.getvalue()[:400])
+    # 990o f-2: a run is published as a unit from a run-unique staging directory
+    F.Y.fetch = lambda sym, s_, e_: fut_payload() if sym in ("GC=F", "SI=F") else fx
+    base = tempfile.mkdtemp()
+    out = os.path.join(base, "store")
+    os.makedirs(out)
+    open(os.path.join(out, "STALE.csv"), "w").write("old run\n")
+    seen = []
+    real_fetch = F.Y.fetch
+    def spy(sym, s_, e_):
+        seen.append(sorted(os.listdir(out)))      # what a reader of the final directory sees mid-run
+        return real_fetch(sym, s_, e_)
+    F.Y.fetch = spy
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = F.main(["--out", out, "--today", "2026-11-28"])
+    left = sorted(os.listdir(base))
+    check("990o f-2: mid-run the final directory still shows only the previous complete state",
+          code == 0 and seen and all(x == ["STALE.csv"] for x in seen), str(seen[:2]))
+    check("990o f-2: after the run the directory holds the complete new run (stale file gone), and no stage, old or tmp leftovers",
+          left == ["store"] and "STALE.csv" not in os.listdir(out) and "FROZEN_DEFINITIONS.json" in os.listdir(out)
+          and not any(".tmp-" in n for n in os.listdir(out)) and len([n for n in os.listdir(out) if n.endswith(".csv")]) == 18, str((left, sorted(os.listdir(out))[:5])))
+    # a failed fetch publishes nothing and leaves the previous directory exactly as it was
+    open(os.path.join(out, "MARK.txt"), "w").write("keep\n")
+    before = {n: open(os.path.join(out, n), "rb").read() for n in os.listdir(out)}
+    def failing(sym, s_, e_):
+        if sym == "EURGBP=X":
+            raise RuntimeError("boom")
+        return real_fetch(sym, s_, e_)
+    F.Y.fetch = failing
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code2 = F.main(["--out", out, "--today", "2026-11-28"])
+    after = {n: open(os.path.join(out, n), "rb").read() for n in os.listdir(out)}
+    check("990o f-2: a run with a failed fetch returns 1, publishes nothing, leaves the old directory byte-identical, no leftovers",
+          code2 == 1 and after == before and sorted(os.listdir(base)) == ["store"] and "nothing published" in buf.getvalue(), str((code2, sorted(os.listdir(base)))))
+    # run-unique temp names
+    n1, n2 = F._tmp_name("/x/a.csv"), F._tmp_name("/x/a.csv")
+    check("990o f-2: temp file names are run-unique (two calls differ, both carry the pid)", n1 != n2 and str(os.getpid()) in n1 and n1 != "/x/a.csv.tmp", str((n1, n2)))
+    # publish_dir puts the previous directory back when the swap-in fails
+    d3 = tempfile.mkdtemp(); fin = os.path.join(d3, "f"); stg = os.path.join(d3, "s")
+    os.makedirs(fin); open(os.path.join(fin, "old"), "w").write("1"); os.makedirs(stg); open(os.path.join(stg, "new"), "w").write("2")
+    real_rename, calls = os.rename, []
+    def bad_rename(a_, b_):
+        calls.append((a_, b_))
+        if a_ == stg:
+            raise OSError("no")
+        return real_rename(a_, b_)
+    os.rename = bad_rename
+    try:
+        try:
+            F.publish_dir(stg, fin)
+            raised = False
+        except OSError:
+            raised = True
+    finally:
+        os.rename = real_rename
+    check("990o f-2: when the swap-in fails the previous directory is restored intact", raised and os.listdir(fin) == ["old"] and os.path.exists(os.path.join(stg, "new")), str(os.listdir(d3)))
     F.Y.fetch = o
     # 990k k-1: the registered roll rule is the implemented business-day rule
     import re

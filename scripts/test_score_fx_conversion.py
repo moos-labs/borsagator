@@ -306,6 +306,19 @@ def test_990l_grid_and_artifacts():
               and all((not c["lower_gt_grid"][g]) for g in c["grid_abstentions"])
               and all((g in c["grid_abstentions"]) == (abs(c["train_mean_pct"]) <= float(g)) for g in c["lower_gt_grid"])
               for c in cells if "conservative_edge_pct" in c))
+    # 990o: every default-cost abstention past the 30-row floor carries the hold-out counts, and the grid
+    # results where it meets the maturity gates (the earlier snapshot held the pre-990n early-return output)
+    ab = [c for c in cells if c.get("abstain") == "training_mean_not_above_cost" and c.get("train_n", 0) >= C.MIN_TRAIN]
+    mat = [c for c in ab if c.get("n", 0) >= C.MIN_N and c.get("clusters", 0) >= C.MIN_CLUSTERS]
+    check("990o: the committed run has default-cost abstentions past the floor, and some meet the maturity gates", len(ab) > 0 and len(mat) > 0, str((len(ab), len(mat))))
+    check("990o: every such abstention carries direction, n, unmatured and clusters",
+          all(k in c for c in ab for k in ("direction", "n", "unmatured", "clusters")),
+          str([c for c in ab if not all(k in c for k in ("direction", "n", "unmatured", "clusters"))][:1]))
+    check("990o: every one meeting the maturity gates carries lower_gt_grid (all four values) and grid_abstentions",
+          all(set(c.get("lower_gt_grid", {})) == {"0.1", "0.5", "1", "2"} and "grid_abstentions" in c and "grid_edge_pct" in c for c in mat),
+          str([c for c in mat if "lower_gt_grid" not in c][:1]))
+    check("990o: the artifact check itself bites: a record without the counts is detected",
+          not all(k in {"abstain": "training_mean_not_above_cost", "train_n": 95} for k in ("direction", "n", "unmatured", "clusters")))
     sys.path.insert(0, here)
     import render_fx_conversion_md as R
     with open(os.path.join(ev, "fx_conversion_run.md")) as f:

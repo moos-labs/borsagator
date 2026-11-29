@@ -31,8 +31,10 @@ import csv
 import datetime
 import json
 import os
+import shutil
 import sys
 import time
+import uuid
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -330,8 +332,31 @@ def roll_window_dates(first_year, last_year, days=ROLL_WINDOW_DAYS):
     return out
 
 
+def _tmp_name(path):
+    """990o f-2: a run-unique temp name, so two runs writing one path never share a temp file."""
+    return "%s.tmp-%d-%s" % (path, os.getpid(), uuid.uuid4().hex[:8])
+
+
+def publish_dir(stage, final):
+    """990o f-2: swap a completely written staging directory in as `final`, as a unit. An existing
+    `final` is moved aside first and removed only after the new directory is in place; if the second
+    rename fails the old directory is put back."""
+    final = os.path.abspath(final)
+    if not os.path.lexists(final):
+        os.rename(stage, final)
+        return
+    old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+    os.rename(final, old)
+    try:
+        os.rename(stage, final)
+    except OSError:
+        os.rename(old, final)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def write_proxy_csv(path, rows):
-    tmp = path + ".tmp"
+    tmp = _tmp_name(path)
     if rows:
         win = roll_window_dates(int(rows[0][0][:4]) - 1, int(rows[-1][0][:4]) + 1)
     else:
@@ -380,7 +405,7 @@ def derive_cross(num_rows, den_rows):
 
 
 def write_derived_csv(path, rows, formula):
-    tmp = path + ".tmp"
+    tmp = _tmp_name(path)
     with open(tmp, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["date", "high", "low", "close", "volume", "adjclose",
@@ -405,7 +430,12 @@ def main(argv=None):
     if a.fx_years < 5 or a.metal_years < 5:
         print("refused: minimum history is 5 years")
         return 2
-    os.makedirs(a.out, exist_ok=True)
+    # 990o f-2: a run writes into its own fresh staging directory and publishes it as a unit only when
+    # every fetch succeeded; a failed run leaves the existing output directory untouched.
+    final_out = os.path.abspath(a.out)
+    stage = "%s.stage-%d-%s" % (final_out, os.getpid(), uuid.uuid4().hex[:8])
+    os.makedirs(stage)
+    a.out = stage
     end = int(time.time()) + 86400
     fx_start = years_back(a.today, a.fx_years)
     m_start = years_back(a.today, a.metal_years)
@@ -462,7 +492,12 @@ def main(argv=None):
     man["score_run_drops_final_bar_dated_on_or_after_today"] = True
     with open(os.path.join(a.out, "FROZEN_DEFINITIONS.json"), "w") as f:
         json.dump(man, f, indent=2, sort_keys=True)
-    return 1 if fails else 0
+    if fails:
+        shutil.rmtree(stage, ignore_errors=True)
+        print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
+        return 1
+    publish_dir(stage, final_out)
+    return 0
 
 
 if __name__ == "__main__":

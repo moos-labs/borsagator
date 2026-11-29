@@ -4,7 +4,7 @@ Numbers only. Rule: evaluation/pre_registration_fx_metals.md section 12 (written
 
 Cells: 247 total, 2 scored (n>=30 and >=10 clusters), 5 counts only, 240 abstain (train_n_under_30 161, training_mean_not_above_cost 79).
 Scored cells with conservative edge > registered cost: 0. By grid value: 0.1: 0, 0.5: 0, 1: 0, 2: 0.
-Scored cells where the grid value abstains (|training mean| not above it): 0.1: 0, 0.5: 2, 1: 2, 2: 2.
+Scored cells where the grid value abstains (|training mean| not above it): 0.1: 63, 0.5: 65, 1: 65, 2: 65.
 
 ## Highest conservative edges (%, gain after direction fitted on training; cost in last column)
 
