@@ -131,6 +131,42 @@ class TestFetch(unittest.TestCase):
             with open(p) as f2:
                 self.assertEqual(next(csv.reader(f2)), F.COLUMNS)
 
+    def test_stored_blank_replaced_by_number_is_refused(self):
+        """989c item 2: a first fetch with volume None stores a blank; a re-fetch that
+        now has a number is a historical change and refuses, like any other mutation."""
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "BTC-USD.csv")
+        def blank(res):
+            res["indicators"]["quote"][0]["volume"][1] = None
+        first, _ = F.parse_validate(payload(self.DAYS, mutate=blank), D(2026, 1, 10))
+        F.write_csv(p, first)
+        with open(p, newline="") as f:
+            stored = list(csv.DictReader(f))
+        self.assertEqual(stored[1]["volume"], "")
+        before = open(p).read()
+        full, _ = F.parse_validate(payload(self.DAYS), D(2026, 1, 10))
+        with self.assertRaises(F.Refusal) as c:
+            F.merge_existing(p, full)
+        self.assertIn("2026-01-02 volume stored blank != fetched", str(c.exception))
+        self.assertEqual(open(p).read(), before)   # untouched
+        self.assertEqual(len(F.merge_existing(p, first)), len(first))   # blank -> blank stays accepted
+        # two stored blanks on one date (volume and adjclose): ONE listing per date, like the numeric rule
+        def blank2(res):
+            res["indicators"]["quote"][0]["volume"][1] = None
+            res["indicators"]["adjclose"][0]["adjclose"][1] = None
+        p2 = os.path.join(d, "ETH-USD.csv")
+        two, _ = F.parse_validate(payload(self.DAYS, mutate=blank2), D(2026, 1, 10))
+        F.write_csv(p2, two)
+        with self.assertRaises(F.Refusal) as c3:
+            F.merge_existing(p2, full)
+        self.assertEqual(str(c3.exception).count("2026-01-02"), 1)
+        # a stored blank in one column and a changed number in another: one listing per date
+        both = copy.deepcopy(full)
+        both[1]["close"] = both[1]["close"] + 1.0
+        with self.assertRaises(F.Refusal) as c2:
+            F.merge_existing(p, both)
+        self.assertEqual(str(c2.exception).count("2026-01-02"), 1)
+
 
 def alt_series(start, end):
     """close = 100*exp(0.01*(i % 2)): the 60 log returns alternate

@@ -121,6 +121,9 @@ def merge_existing(path, rows):
             continue
         for k in COLUMNS[1:]:
             if o[k] in ("", None):
+                if n[k] is not None:   # 989c item 2: a stored blank replaced by a number is a listed change
+                    changed.append("%s %s stored blank != fetched %s" % (d, k, n[k]))
+                    break
                 continue
             if n[k] is None:   # 989b item 3: a missing replacement is a listed change
                 try:
