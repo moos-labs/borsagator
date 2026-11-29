@@ -506,16 +506,34 @@ def fetch(url, timeout=90):
     url = eff_url(url)
     req = Request(url, headers={"User-Agent": "gdelt-gkg-filter/1.0 (research index)"})
     deadline = time.monotonic() + ARCHIVE_DEADLINE_S
+
+    def _remaining():
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError(f"archive download exceeded the {ARCHIVE_DEADLINE_S}s deadline")
+        return rem
     chunks, total = [], 0
-    with _urlopen_approved(req, ALLOWED_HOST, timeout) as r:
+    # 959ai-1: ONE deadline over connection setup (the open is bounded by the
+    # time left), the redirects the approved opener follows (inside that open)
+    # and every body read. Each read is a SINGLE bounded socket read (read1,
+    # at most 64 KiB, not a buffered read(1 MiB) that can loop on the socket
+    # while data keeps arriving), its socket timeout is cut to the time left,
+    # and the deadline is checked after EVERY read including the final empty
+    # one, so an EOF that arrives after the deadline is not accepted.
+    with _urlopen_approved(req, ALLOWED_HOST, min(timeout, _remaining())) as r:
+        _one_read = getattr(r, "read1", None) or r.read
         while total <= MAX_FILE_BYTES:
-            c = r.read(min(1 << 20, MAX_FILE_BYTES + 1 - total))
+            rem = _remaining()
+            try:
+                r.fp.raw._sock.settimeout(min(timeout, rem))   # best effort
+            except AttributeError:
+                pass
+            c = _one_read(min(1 << 16, MAX_FILE_BYTES + 1 - total))
+            _remaining()
             if not c:
                 break
             chunks.append(c)
             total += len(c)
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"archive download exceeded the {ARCHIVE_DEADLINE_S}s deadline")
     data = b"".join(chunks)
     if len(data) > MAX_FILE_BYTES:
         raise ValueError(f"file over {MAX_FILE_BYTES} bytes")
@@ -772,10 +790,18 @@ def run_fetch(a):
     config = {"aliases_sha256": aliases_sha, "start": a.start, "end": a.end,
               "out": a.out}
     config_path = os.path.join(a.state, "config.json")
-    if os.path.exists(config_path):
-        with ck_setup():          # a read OSError is retryable (75), not a refusal
+    # 959ai-2: the config is OPENED, not stat-guarded: only FileNotFoundError is
+    # "no config" (the fresh-bind branch); any other error is a retryable I/O
+    # failure (ck_setup, exit 75). A stat error can no longer read as "no config"
+    # and overwrite the saved binding while done.txt keeps the old marks.
+    _raw = None
+    with ck_setup():          # a read OSError is retryable (75), not a refusal
+        try:
             with open(config_path, "rb") as _f:
                 _raw = _f.read()
+        except FileNotFoundError:
+            _raw = None
+    if _raw is not None:
         try:
             old = json.loads(_raw.decode("utf-8"))   # UnicodeDecodeError is a ValueError: refusal, not a traceback
         except ValueError as e:
@@ -864,10 +890,14 @@ def run_fetch(a):
         mcfg = {"themes_sha256": tsha, "start": a.start, "end": a.end,
                 "out": a.out}
         mcfg_path = os.path.join(a.state, "macro_config.json")
-        if os.path.exists(mcfg_path):
-            with ck_setup():
+        _raw = None
+        with ck_setup():   # 959ai-2: only FileNotFoundError is "no macro config"
+            try:
                 with open(mcfg_path, "rb") as _f:
                     _raw = _f.read()
+            except FileNotFoundError:
+                _raw = None
+        if _raw is not None:
             try:
                 oldm = json.loads(_raw.decode("utf-8"))   # UnicodeDecodeError is a ValueError: refusal, not a traceback
             except ValueError as e:

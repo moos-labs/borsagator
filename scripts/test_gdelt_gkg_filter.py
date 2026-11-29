@@ -2269,6 +2269,7 @@ def test_959ah_stat_failures_and_offline_refusal():
     names = ["20240515000000"]
     for chan in ("company", "macro"):
         with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)   # 959ai-3: the stub must compare the RESOLVED state path run_fetch uses
             st, out = os.path.join(d, "st"), os.path.join(d, "out")
             os.makedirs(out)
             _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
@@ -2280,11 +2281,18 @@ def test_959ah_stat_failures_and_offline_refusal():
             donep = os.path.join(st, dfile)
             check("959ah-2 setup (%s): the ledger lists the file" % chan, nm in open(donep).read().split())
             real_exists = os.path.exists
-            os.path.exists = lambda p_, _r=real_exists, _d=donep: False if p_ == _d else _r(p_)
+            fired = []
+            def _lying(p_, _r=real_exists, _d=donep):
+                if p_ == _d:
+                    fired.append(p_)
+                    return False
+                return _r(p_)
+            os.path.exists = _lying
             try:
                 _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
             finally:
                 os.path.exists = real_exists
+            check("959ai-3 (%s): the fault stub actually fired (not vacuous through a symlinked temp dir)" % chan, bool(fired), str(donep))
             check("959ah-2 (%s): rows of a file whose marker is on disk survive a stat failure" % chan,
                   json.loads(open(os.path.join(out, mfile)).read().strip())["k"] == 1, open(os.path.join(out, mfile)).read())
     # ah-3
@@ -2308,8 +2316,95 @@ def test_959ah_stat_failures_and_offline_refusal():
     check("959ah-3: live mode without a master keeps the argparse error (exit 2)", code2 == 2, str(code2))
 
 
+def test_959ai_filter():
+    # ---- ai-1: one deadline over every read, EOF included ----
+    class _Resp:
+        def __init__(self, script): self.script = list(script)
+        def read1(self, k=-1): return self.script.pop(0)()
+        read = read1
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    clock = [0.0]
+    o_ua, o_mono, o_dl = G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S
+    G.time.monotonic = lambda: clock[0]
+    G.ARCHIVE_DEADLINE_S = 10
+    url = "http://" + G.ALLOWED_HOST + "/gdeltv2/20240515000000.gkg.csv.zip"
+    def run(script, open_cost=0):
+        def opener(req, host, timeout):
+            clock[0] += open_cost
+            return _Resp(script)
+        G._urlopen_approved = opener
+        clock[0] = 0.0
+        try:
+            return G.fetch(url), None
+        except TimeoutError as e:
+            return None, str(e)
+    try:
+        def adv(n, data):
+            def f():
+                clock[0] += n
+                return data
+            return f
+        data, err = run([adv(1, b"abc"), adv(1, b"")])
+        check("959ai-1: a download inside the deadline succeeds", data == b"abc" and err is None, str((data, err)))
+        data, err = run([adv(1, b"abc"), adv(20, b"")])
+        check("959ai-1: an EOF read that arrives after the deadline is a TimeoutError, not accepted data",
+              data is None and err and "deadline" in err, str((data, err)))
+        data, err = run([adv(1, b"abc")] + [adv(1, b"x")] * 30)
+        check("959ai-1: data that keeps arriving past the deadline is cut", data is None and err and "deadline" in err, str((data, err)))
+        data, err = run([adv(1, b"abc"), adv(0, b"")], open_cost=11)
+        check("959ai-1: connection setup that used the whole deadline fails before any read", data is None and err and "deadline" in err, str((data, err)))
+        seen_to = []
+        G._urlopen_approved = lambda req, host, timeout: seen_to.append(timeout) or _Resp([adv(0, b"")])
+        clock[0] = 0.0
+        G.fetch(url, timeout=90)
+        check("959ai-1: the open is bounded by the time left, not the per-read timeout", seen_to == [10], str(seen_to))
+    finally:
+        G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S = o_ua, o_mono, o_dl
+    # ---- ai-2: only FileNotFoundError is "no config" ----
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zbuf.getvalue()
+    names = ["20240515000000"]
+    for chan, cfgname in (("company", "config.json"), ("macro", "macro_config.json")):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+            cp = os.path.join(st, cfgname)
+            saved = open(cp).read()
+            bad = json.loads(saved); bad["start"] = "19990101000000"
+            open(cp, "w").write(json.dumps(bad))
+            tampered = open(cp).read()
+            real_exists = os.path.exists
+            fired = []
+            def _lying(p_, _r=real_exists, _c=cp):
+                if p_ == _c:
+                    fired.append(1)
+                    return False     # what os.path.exists returns when stat fails
+                return _r(p_)
+            os.path.exists = _lying
+            try:
+                code = None
+                try:
+                    _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+                except SystemExit as e:
+                    code = e.code
+            finally:
+                os.path.exists = real_exists
+            check("959ai-2 (%s): a config whose stat fails is still read and its mismatch refused, never taken as a fresh bind" % chan,
+                  open(cp).read() == tampered and isinstance(code, str) and "mismatch" in code
+                  and open(os.path.join(st, "done.txt")).read().split() == ["%s.gkg.csv.zip" % names[0]], str(code))
+            os.remove(cp)
+            _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+            check("959ai-2 (%s): a really missing config (FileNotFoundError) still binds fresh" % chan,
+                  os.path.exists(cp), cfgname)
+
+
 def main():
-    for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ai_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
