@@ -9,14 +9,14 @@ Scored cells with conservative edge > registered cost: 0. By grid value: 0.1: 0,
 
 | cell | n | clusters | mean gain | conservative edge | cost |
 |---|---|---|---|---|---|
-| GBPEGP|day|dow0 | 47 | 11 | 0.338 | 0.058 | 0.20 |
-| EURJPY|day|dow0 | 47 | 11 | 0.092 | 0.008 | 0.07 |
-| USDCHF|day|dow3 | 47 | 11 | 0.081 | -0.050 | 0.07 |
-| EURGBP|day|dow2 | 47 | 11 | -0.004 | -0.057 | 0.07 |
-| USDCAD|day|dow2 | 47 | 11 | 0.019 | -0.058 | 0.07 |
-| EURGBP|day|dow1 | 47 | 11 | 0.002 | -0.062 | 0.07 |
-| USDJPY|day|dow0 | 47 | 11 | 0.028 | -0.064 | 0.07 |
-| USDCAD|day|dow0 | 47 | 11 | -0.011 | -0.087 | 0.07 |
+| GBPEGP\|day\|dow0 | 47 | 11 | 0.338 | 0.058 | 0.20 |
+| EURJPY\|day\|dow0 | 47 | 11 | 0.092 | 0.008 | 0.07 |
+| USDCHF\|day\|dow3 | 47 | 11 | 0.081 | -0.050 | 0.07 |
+| EURGBP\|day\|dow2 | 47 | 11 | -0.004 | -0.057 | 0.07 |
+| USDCAD\|day\|dow2 | 47 | 11 | 0.019 | -0.058 | 0.07 |
+| EURGBP\|day\|dow1 | 47 | 11 | 0.002 | -0.062 | 0.07 |
+| USDJPY\|day\|dow0 | 47 | 11 | 0.028 | -0.064 | 0.07 |
+| USDCAD\|day\|dow0 | 47 | 11 | -0.011 | -0.087 | 0.07 |
 
 ## Triangular cycles (identity residual, hold-out, direction fitted on training)
 

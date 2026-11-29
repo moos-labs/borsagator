@@ -130,6 +130,8 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     fitted = fit_pair(fit_rows)
     if fitted is None:
         out["fit"]["result"] = "NO FIT (fewer than %d pooled covered rows), counts only" % MIN_FIT_ROWS
+        out["gate"].update({"stop_positive_skill": False, "evaluated": False,
+                            "note": "not evaluated: no fitted band, so no zero-move check ran"})
         return out
     pair = fitted[:2]
     out["fit"].update({"a": pair[0], "b": pair[1], "mean_is_train": fitted[2],
@@ -204,6 +206,9 @@ def main(argv=None):
     res = run(a.data, a.asof, a.reps)
     with open(a.out_json, "w") as f:
         json.dump(res, f, indent=1, sort_keys=True)
+    if res["gate"].get("evaluated") is False:
+        print("NO FIT: zero-move gate not evaluated; counts only")
+        return 0
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill on the hold-out; treat as leakage/bug")
         return 3

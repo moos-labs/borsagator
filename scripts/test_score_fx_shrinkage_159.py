@@ -138,7 +138,28 @@ def test_fit_is_training_only_and_end_to_end():
     check("non-registered reps refused", rc == 2)
 
 
+def test_no_fit_gate_status():
+    names = [c[0] for c in Z.H.CELLS]
+    with tempfile.TemporaryDirectory() as d:
+        for i, n in enumerate(names):
+            write_series(d, n, 7 + i, False)
+        for extra in ("USDSAR", "USDAED"):
+            write_series(d, extra, 99, False)
+        saved = Z.fit_pair
+        Z.fit_pair = lambda rows: None          # force the NO FIT path
+        try:
+            res = Z.run(d, "2026-07-01", reps=50)
+            out = os.path.join(d, "o.json")
+            rc = Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", out])
+        finally:
+            Z.fit_pair = saved
+        check("NO FIT returns a complete gate status (not evaluated), no KeyError (item 14)",
+              "NO FIT" in res["fit"]["result"] and res["gate"]["stop_positive_skill"] is False and res["gate"]["evaluated"] is False, str(res["gate"]))
+        check("main writes the NO FIT json and exits 0 (a fitted run that fails the gate still exits 3)", rc == 0 and os.path.exists(out))
+
+
 def main():
+    test_no_fit_gate_status()
     test_quantile_and_baseline()
     test_baseline_quantiles_and_flag_edges()
     test_challenger_and_fit()

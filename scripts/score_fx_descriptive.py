@@ -27,6 +27,7 @@ NAIVE_K = 1.2816
 ALPHA = 0.2
 REPS = 5000
 SEED = 20261125
+MIN_CLUSTERS = 10     # pre-reg section 8: under this, counts only
 CELLS = [("EURUSD", False), ("USDJPY", False), ("USDEGP", True)]
 
 
@@ -126,6 +127,11 @@ def score(rows, hname):
     return list(clusters.values())
 
 
+def counts_only(n_clusters):
+    """Pre-reg section 8: under MIN_CLUSTERS mature clusters, output is counts only."""
+    return n_clusters < MIN_CLUSTERS
+
+
 def stats(cl):
     n = sum(c[0] for c in cl)
     isv = sum(c[1] for c in cl) / n
@@ -169,6 +175,13 @@ def run(data_dir, reps=REPS):
                     cell["horizons"]["%s/%s" % (hname, vname)] = {"n": 0}
                     continue
                 cl = score(rows, hname)
+                if counts_only(len(cl)):
+                    # pre-reg section 8: under 10 mature clusters, counts only
+                    cell["horizons"]["%s/%s" % (hname, vname)] = {
+                        "n": len(rows), "clusters": len(cl), "counts_only": True,
+                        "rows_dropped_for_jump_days": exj,
+                        "first_cutoff": rows[0]["cutoff"], "last_cutoff": rows[-1]["cutoff"]}
+                    continue
                 s = stats(cl)
                 s.update(boot(cl, reps))
                 s["rows_dropped_for_jump_days"] = exj
@@ -192,6 +205,10 @@ def render(res):
         for hk, s in cell["horizons"].items():
             if not s.get("n"):
                 L.append("| %s | %s | 0 | | | | | | | | |" % (cn, hk))
+                continue
+            if s.get("counts_only"):
+                L.append("| %s | %s | %d | %d | counts only: under %d mature clusters, no statistic | | | | | | |"
+                         % (cn, hk, s["n"], s["clusters"], MIN_CLUSTERS))
                 continue
             L.append("| %s | %s | %d | %d | %.4f | %.4f | %.4f [%.4f, %.4f] | %.3f [%.3f, %.3f] | %.3f [%.3f, %.3f] | %.4f | %.3f |" % (
                 cn, hk, s["n"], s["clusters"], s["mean_is_v2"], s["mean_is_naive"],

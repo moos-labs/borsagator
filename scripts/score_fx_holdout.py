@@ -42,6 +42,8 @@ def zero_move_check(cl):
     """(RangeSkill of the [0,0] band vs naive, gate fires). Single call site
     for the falsification threshold: a positive value stops the run."""
     z = skill(cl, col=5)
+    if z is None:          # zero naive loss: the gate is undefined, reported as such
+        return None, False
     return z, gate_positive(z)
 
 
@@ -53,12 +55,11 @@ def load_all(path, asof):
     """Sessions for the whole history (training bars are only the point-in-time
     sigma warm-up). Bars dated on or after asof (UTC date of the run) are the
     partial day and are dropped (pre-reg section 3)."""
-    s, counts = D.load_sessions(path, holdout="9999-12-31")
-    n0 = len(s)
-    s = [x for x in s if x[0] < asof]
+    # asof is the loader's exclusive upper bound, so a weekend bar is merged (or
+    # counted as an orphan) only against Mondays that are inside the window
+    s, counts = D.load_sessions(path, holdout=asof)
     counts = dict(counts)
-    counts["partial_day_sessions_dropped"] = n0 - len(s)
-    counts.pop("holdout_rows_dropped_at_load", None)
+    counts["partial_day_sessions_dropped"] = counts.pop("holdout_rows_dropped_at_load", 0)
     return s, counts
 
 
@@ -129,29 +130,39 @@ def cluster_tuples(rows, mature):
 
 
 def skill(cl, col=1):
-    return 1 - sum(c[col] for c in cl) / sum(c[2] for c in cl)
+    """RangeSkill, or None when the naive loss is zero (undefined, not a pass)."""
+    den = sum(c[2] for c in cl)
+    if den == 0:
+        return None
+    return 1 - sum(c[col] for c in cl) / den
 
 
 def boot(cl, reps, seed):
     rng = random.Random(seed)
     k = len(cl)
-    rs, cv, cn = [], [], []
+    rs, cv, cn, undefined = [], [], [], 0
     for _ in range(reps):
         s = [cl[rng.randrange(k)] for _ in range(k)]
         n = sum(c[0] for c in s)
-        rs.append(skill(s))
+        r = skill(s)
+        if r is None:      # resample with zero naive loss: skill undefined, replicate not used
+            undefined += 1
+        else:
+            rs.append(r)
         cv.append(sum(c[3] for c in s) / n)
         cn.append(sum(c[4] for c in s) / n)
-    out = {}
+    out = {"skill_undefined_replicates": undefined}
     for name, v in (("range_skill_ci95", rs), ("coverage_v2_ci95", cv), ("coverage_naive_ci95", cn)):
         v.sort()
-        out[name] = [v[int(0.025 * reps)], v[min(reps - 1, int(0.975 * reps))]]
+        m = len(v)
+        out[name] = [v[int(0.025 * m)], v[min(m - 1, int(0.975 * m))]] if m else None
     return out
 
 
 def keep_block(s):
     lo, hi = s["coverage_v2_ci95"]
-    conds = {"range_skill_ge_0.10": s["range_skill_v2_vs_naive"] >= KEEP_SKILL,
+    rsk = s["range_skill_v2_vs_naive"]
+    conds = {"range_skill_ge_0.10": rsk is not None and rsk >= KEEP_SKILL,
              "coverage_ci_overlaps_0.75_0.85": lo <= COV_BAND[1] and hi >= COV_BAND[0],
              "n_ge_30": s["n"] >= MIN_N,
              "clusters_ge_10": s["clusters"] >= MIN_CLUSTERS}
@@ -178,6 +189,17 @@ def cross_counts(data_dir, name, asof):
             "dropped_%s_only" % other.lower(): len(o - e), "dropped_total": len(union - common),
             "overlap_rate_common_over_union": len(common) / len(union) if union else None,
             "overlap_rate_common_over_usdegp": len(common) / len(e) if e else None}
+
+
+ROW_ID_KEYS = ("cutoff", "cluster", "matured")
+
+
+def counts_only_rows(rows, name, hname, vname, mature):
+    """Audit rows of a counts-only group: identifiers and maturity flags only.
+    realised move, sigma, band halves, interval scores and coverage flags would let
+    a reader rebuild the withheld metrics, so none of them is serialised."""
+    return [dict({k: r[k] for k in ROW_ID_KEYS}, cell=name, horizon=hname, variant=vname,
+                 in_mature_cluster=r["cluster"] in mature) for r in rows]
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
@@ -209,7 +231,8 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         ok = not fires
         failed = failed or not ok
         out["gate"]["zero_move"].append({"cell": name, "horizon": hname, "rows": vname, "n": len(scored),
-                                         "range_skill_zero_move_vs_naive": z, "positive_skill": not ok})
+                                         "range_skill_zero_move_vs_naive": z, "positive_skill": not ok,
+                                         "undefined_zero_naive_loss": z is None})
     out["gate"]["stop_positive_skill"] = failed
     if failed:
         return out
@@ -221,6 +244,7 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         if not scored:
             info["n"] = 0
             cell["horizons"][key] = info
+            out["rows"] += counts_only_rows(rows, name, hname, vname, mature)
             continue
         cl = cluster_tuples(scored, mature)
         n = sum(c[0] for c in cl)
@@ -229,6 +253,9 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         if len(cl) < MIN_CLUSTERS:
             info["counts_only"] = True
             info["keep_rule"] = "COUNTS ONLY (fewer than %d mature clusters)" % MIN_CLUSTERS
+            cell["horizons"][key] = info
+            out["rows"] += counts_only_rows(rows, name, hname, vname, mature)
+            continue
         else:
             info["counts_only"] = False
             info.update({"mean_is_v2": sum(c[1] for c in cl) / n, "mean_is_naive": sum(c[2] for c in cl) / n,
@@ -242,6 +269,9 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
                 info["keep_rule"] = "DESCRIPTIVE ONLY (derived cross-rate)"
             else:
                 info["keep_rule"] = "KEEP-ELIGIBLE" if kb["all_met"] else "NOT KEEP-ELIGIBLE"
+        if info["range_skill_v2_vs_naive"] is None:
+            info["range_skill_note"] = "undefined: zero naive loss in the mature clusters; not a pass"
+            info["keep_rule"] = "NOT KEEP-ELIGIBLE (RangeSkill undefined)" if name not in CROSS else info["keep_rule"]
         cell["horizons"][key] = info
         for r in rows:
             out["rows"].append(dict(r, cell=name, horizon=hname, variant=vname,
@@ -256,6 +286,9 @@ def render(res):
              res["holdout_start"], res["asof_utc_date"], res["v2_k"], res["naive_k"], res["reps"], res["seed"]), "",
          "Zero-move gate (RangeSkill of a [0,0] band vs naive; positive = stop):", ""]
     for g in res["gate"]["zero_move"]:
+        if g["range_skill_zero_move_vs_naive"] is None:
+            L.append("- %s %s %s n=%d: undefined (zero naive loss), not a pass" % (g["cell"], g["horizon"], g["rows"], g["n"]))
+            continue
         L.append("- %s %s %s n=%d: %.4f" % (g["cell"], g["horizon"], g["rows"], g["n"], g["range_skill_zero_move_vs_naive"]))
     if res["gate"]["stop_positive_skill"]:
         L += ["", "STOPPED: positive zero-move skill; no v2 numbers produced."]
@@ -263,7 +296,10 @@ def render(res):
     L += ["", "| Cell | Horizon/rows | n | mature clusters | RangeSkill [CI] | cov v2 [CI] | rule |", "|---|---|---|---|---|---|---|"]
     for cn, cell in res["cells"].items():
         for hk, s in cell["horizons"].items():
-            if s.get("counts_only") is False:
+            if s.get("counts_only") is False and s["range_skill_v2_vs_naive"] is None:
+                L.append("| %s | %s | %d | %d | undefined (zero naive loss) | %.3f [%.3f, %.3f] | %s |" % (
+                    cn, hk, s["n"], s["clusters"], s["coverage_v2"], *s["coverage_v2_ci95"], s["keep_rule"]))
+            elif s.get("counts_only") is False:
                 L.append("| %s | %s | %d | %d | %.4f [%.4f, %.4f] | %.3f [%.3f, %.3f] | %s |" % (
                     cn, hk, s["n"], s["clusters"], s["range_skill_v2_vs_naive"], *s["range_skill_ci95"],
                     s["coverage_v2"], *s["coverage_v2_ci95"], s["keep_rule"]))
@@ -276,6 +312,14 @@ def render(res):
     return "\n".join(L) + "\n"
 
 
+def valid_asof(text):
+    """Strict YYYY-MM-DD (zero padded, real calendar date)."""
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%d").date().isoformat() == text
+    except ValueError:
+        return False
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -284,6 +328,9 @@ def main(argv=None):
     ap.add_argument("--out-md", required=True)
     ap.add_argument("--reps", type=int, default=D.REPS)
     a = ap.parse_args(argv)
+    if not valid_asof(a.asof):
+        print("refusing: --asof must be a calendar date written YYYY-MM-DD, got %r" % a.asof)
+        return 2
     if a.reps != D.REPS:
         print("refusing: --reps must be the registered %d" % D.REPS)
         return 2

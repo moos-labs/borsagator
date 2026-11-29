@@ -84,6 +84,15 @@ def test_all():
     rows_s, drop_s = M.metal_rows(sess, 1, "window60_strict")
     check("strict window: 40% flagged leaves < 40 unflagged returns, every row dropped and counted",
           rows_s == [] and drop_s["sigma_window_too_few_unflagged_returns"] > 0, str(drop_s))
+    # item 13: strict window never reads negative indices (future closes from the end of the series)
+    short = [(d, c, False) for d, c, _ in sessions(120)][:]
+    short = [x for x in sessions(200) if x[0] >= "2025-12-15"][:100]
+    dts = [x[0] for x in short]
+    j0 = dts.index("2026-01-01")
+    rows_neg, drop_neg = M.metal_rows(short, 1, "window60_strict")
+    first = rows_neg[0]["cutoff"] if rows_neg else None
+    check("strict window: cutoffs before 40 returns exist are dropped, not filled from the end of the series (item 13)",
+          j0 < 40 and first == dts[40] and drop_neg["sigma_window_too_few_unflagged_returns"] == 40 - j0, str((j0, first, drop_neg)))
     flagged_all = {s[0] for s in sess}
     rows_f, drop_f = M.metal_rows([(a, b, True) for a, b, _ in sess], 1)
     check("everything flagged: no rows", rows_f == [])

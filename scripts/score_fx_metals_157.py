@@ -209,7 +209,7 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
                     rets.append(math.log(cl[j] / cl[j - 1]))
                 j -= 1
         else:
-            rets = [math.log(cl[j] / cl[j - 1]) for j in range(i - D.SIGMA_WINDOW + 1, i + 1) if not fl[j]]
+            rets = [math.log(cl[j] / cl[j - 1]) for j in range(max(1, i - D.SIGMA_WINDOW + 1), i + 1) if not fl[j]]
         matured = i + h < len(cl)
         if len(rets) < (D.SIGMA_WINDOW if sigma_mode == "last60_unflagged" else METAL_MIN_SIGMA_RETS):
             drop["sigma_window_too_few_unflagged_returns"] += 1

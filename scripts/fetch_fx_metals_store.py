@@ -58,7 +58,9 @@ REJECTED_YAHOO = {
     "XAUUSD=X": "Not Found", "XAGUSD=X": "Not Found", "XAU=X": "Not Found",
     "XAG=X": "Not Found",
     "XAU-USD": "crypto-token listing, not spot gold"}
-EGP_FLOAT_DATE = "2024-03-06"
+EGP_FLOAT_DATE = "2024-03-06"        # the float EVENT (CBE, 2024-03-06)
+EGP_FLOAT_FIRST_CLOSE = "2024-03-07"  # first close that prints the floated level; the
+# 2024-03-06 bar carries a stale pre-float close (pre-reg section 3), so it is pre-float here
 WEEK_SESSIONS, MONTH_SESSIONS = 5, 21
 
 FROZEN_DEFINITIONS = {
@@ -129,8 +131,9 @@ FROZEN_DEFINITIONS = {
                                        "store.",
     "gold_egp_proxy": "derived: XAUUSD_FUTURES_PROXY close x USDEGP close, "
                       "same date; also a futures proxy.",
-    "egp_regime_split": EGP_FLOAT_DATE + " (float; first close on or after "
-                        "this date is the floating regime)",
+    "egp_regime_split": "float event " + EGP_FLOAT_DATE + "; first floating "
+                        "close " + EGP_FLOAT_FIRST_CLOSE + " (the " + EGP_FLOAT_DATE
+                        + " bar has a stale pre-float close and is classed pre-float)",
     "week_sessions": WEEK_SESSIONS, "month_sessions": MONTH_SESSIONS,
 }
 
@@ -187,11 +190,64 @@ def drop_final_partial(rows, today):
 # drops MORE, not less.
 
 
-def _weekdays_of(year, month):
+def _nth_weekday(year, month, weekday, n):
+    d = datetime.date(year, month, 1)
+    d += datetime.timedelta(days=(weekday - d.weekday()) % 7 + 7 * (n - 1))
+    return d
+
+
+def _last_weekday(year, month, weekday):
+    d = datetime.date(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)
+    return d - datetime.timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def _easter(year):
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    return datetime.date(year, month, (h + l - 7 * m + 114) % 31 + 1)
+
+
+def _observed(d):
+    """Saturday holiday is observed on the Friday, Sunday on the Monday."""
+    if d.weekday() == 5:
+        return d - datetime.timedelta(days=1)
+    if d.weekday() == 6:
+        return d + datetime.timedelta(days=1)
+    return d
+
+
+def exchange_holidays(year):
+    """US exchange holidays on which COMEX metals have no business day:
+    New Year, MLK, Presidents, Good Friday, Memorial, Juneteenth (from 2022),
+    Independence, Labor, Thanksgiving, Christmas. RULE-BASED, not read from the
+    CME holiday calendar: only the 2025-11-27 Thanksgiving closure is tied to a
+    CME notice (25-328). A wrong entry shifts a roll event by one business
+    day; the +/-ROLL_WINDOW_DAYS window absorbs most of that, not all."""
+    h = {_observed(datetime.date(year, 1, 1)),
+         _nth_weekday(year, 1, 0, 3), _nth_weekday(year, 2, 0, 3),
+         _easter(year) - datetime.timedelta(days=2),
+         _last_weekday(year, 5, 0),
+         _observed(datetime.date(year, 7, 4)),
+         _nth_weekday(year, 9, 0, 1), _nth_weekday(year, 11, 3, 4),
+         _observed(datetime.date(year, 12, 25))}
+    if year >= 2022:
+        h.add(_observed(datetime.date(year, 6, 19)))
+    return h
+
+
+def _business_days_of(year, month):
+    hol = exchange_holidays(year) | exchange_holidays(year + 1)
     d = datetime.date(year, month, 1)
     out = []
     while d.month == month:
-        if d.weekday() < 5:
+        if d.weekday() < 5 and d not in hol:
             out.append(d)
         d += datetime.timedelta(days=1)
     return out
@@ -199,17 +255,17 @@ def _weekdays_of(year, month):
 
 def last_trade_date(year, month):
     """CME rule (COMEX rulebook ch.113 gold / ch.112 silver, Termination of
-    Trading): third last business day of the delivery month. Business day =
-    weekday here (the CME holiday list is not sourced; see ROLL_WINDOW_DAYS)."""
-    return _weekdays_of(year, month)[-3]
+    Trading): third last business day of the delivery month, business day =
+    weekday that is not an exchange holiday (see exchange_holidays)."""
+    return _business_days_of(year, month)[-3]
 
 
 def first_notice_date(year, month):
     """Last business day of the month preceding the delivery month (rule
     stated by third-party sources only; consistent with the observed
-    GC=F splice on 2025-11-28). Weekday approximation as above."""
+    GC=F splice on 2025-11-28). Same business-day definition as above."""
     y, m = (year - 1, 12) if month == 1 else (year, month - 1)
-    return _weekdays_of(y, m)[-1]
+    return _business_days_of(y, m)[-1]
 
 
 def roll_event_dates(first_year, last_year):
@@ -285,7 +341,7 @@ def write_derived_csv(path, rows, formula):
 
 
 def egp_regime(date):
-    return "float" if date >= EGP_FLOAT_DATE else "pre-float"
+    return "float" if date >= EGP_FLOAT_FIRST_CLOSE else "pre-float"
 
 
 def main(argv=None):

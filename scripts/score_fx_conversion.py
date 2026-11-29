@@ -62,8 +62,16 @@ def slot_rows(sessions, slot):
         if slot == "month" and not first_of_month:
             continue
         r = math.log(sessions[i + h][1] / c) * 100 if i + h < len(sessions) else None
-        rows.append((d, dt.weekday(), dt.month, r))
+        end = sessions[i + h][0] if i + h < len(sessions) else None
+        rows.append((d, dt.weekday(), dt.month, r, end))
     return rows
+
+
+def training_rows(rows):
+    """Rows that START before the hold-out; a return whose end session is in the
+    hold-out is not a training return (its return is set to None)."""
+    return [r if (r[4] is None or r[4] < HOLDOUT_START) else r[:3] + (None, r[4])
+            for r in rows if r[0] < HOLDOUT_START]
 
 
 def buckets(rows, slot):
@@ -90,7 +98,9 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
         rec["abstain"] = "zero_training_mean"
         return rec
     mature = [r for r in hold if r[3] is not None]
-    clusters = {r[0][:7] for r in mature}
+    # a month cluster is mature only when EVERY intended row in it has a realised close
+    pending = {r[0][:7] for r in hold if r[3] is None}
+    clusters = {r[0][:7] for r in mature} - pending
     unmatured = len(hold) - len(mature)
     rec.update({"direction": d, "n": len(mature), "unmatured": unmatured, "clusters": len(clusters)})
     if len(mature) < MIN_N or len(clusters) < MIN_CLUSTERS:
@@ -156,7 +166,9 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         cls = "egp" if n in EGP else "major"
         for slot in SLOTS:
             rows = slot_rows(s, slot)
-            tr = [r for r in rows if r[0] < HOLDOUT_START]
+            # training returns must END before the hold-out: a row that starts in
+            # December but closes in January has no training return (pre-reg: training only)
+            tr = training_rows(rows)
             ho = [r for r in rows if r[0] >= HOLDOUT_START]
             for b, brows in buckets(tr, slot).items():
                 hb = buckets(ho, slot).get(b, [])

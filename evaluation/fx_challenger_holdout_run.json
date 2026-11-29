@@ -498,8 +498,8 @@
     }
    },
    "load_counts": {
-    "partial_day_sessions_dropped": 0,
-    "weekend_bars_dropped_no_monday": 1,
+    "partial_day_sessions_dropped": 1,
+    "weekend_bars_dropped_no_monday": 0,
     "weekend_bars_merged": 242
    }
   }

@@ -86,6 +86,28 @@ def run():
         b = S.run(d, reps=50)
         check("hold-out rows (2026 dates) do not change any number", a["cells"]["EURUSD"]["horizons"] == b["cells"]["EURUSD"]["horizons"]
               and b["cells"]["EURUSD"]["load_counts"]["holdout_rows_dropped_at_load"] == 2)
+        import datetime as _dt
+        long_ = []
+        day = _dt.date(2023, 1, 2)
+        while day <= _dt.date(2025, 12, 31):
+            if day.weekday() < 5:
+                k = len(long_)
+                long_.append((day.isoformat(), 1.1 + 0.0004 * k + 0.003 * ((k * 7) % 5)))
+            day += _dt.timedelta(days=1)
+        write(os.path.join(d, "EURUSD.csv"), long_)
+        a = S.run(d, reps=50)
+        write(os.path.join(d, "EURUSD.csv"), base)
+        check("counts-only boundary: 9 clusters yes, 10 no", S.counts_only(9) and not S.counts_only(10) and S.MIN_CLUSTERS == 10)
+        hz = [h for c in a["cells"].values() for h in c["horizons"].values() if h.get("n")]
+        co = [h for h in hz if h.get("counts_only")]
+        full = [h for h in hz if not h.get("counts_only")]
+        check("both kinds exist on this fixture (test is not vacuous)", len(co) > 0 and len(full) > 0, str([(h["clusters"], h.get("counts_only")) for h in hz]))
+        check("under 10 mature clusters: counts only, no estimate and no bootstrap interval (item 6)",
+              all(h["clusters"] < 10 and "range_skill_v2_vs_naive" not in h and "range_skill_ci95" not in h
+                  and "coverage_v2" not in h and h["n"] > 0 and "first_cutoff" in h and "rows_dropped_for_jump_days" in h for h in co), str(co))
+        check("10 or more clusters keep the statistics", all(h["clusters"] >= 10 and "range_skill_ci95" in h for h in full))
+        check("render marks counts-only rows and prints no statistic for them", "counts only: under 10 mature clusters" in S.render(a))
+        a = S.run(d, reps=50)
         md = S.render(a).lower()
         check("rendered output carries no verdict word", not any(w in md for w in ("pass", "fail", "keep", "adopt", "reject")))
     return 0 if FAIL == 0 else 1

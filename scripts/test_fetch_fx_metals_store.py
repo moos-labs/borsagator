@@ -63,8 +63,11 @@ def run():
     egp = [("2024-03-05", 1, 1, 50.0, "", ""), ("2024-03-06", 1, 1, 49.0, "", "")]
     check("gold in EGP = proxy close x USDEGP on common dates only",
           F.derive_gold_egp(gold, egp) == [("2024-03-05", "", "", 105000.0, "", "")])
-    check("EGP regime split at 2024-03-06",
-          F.egp_regime("2024-03-05") == "pre-float" and F.egp_regime("2024-03-06") == "float")
+    check("EGP regime: float event 2024-03-06, first floating CLOSE 2024-03-07 (the 03-06 bar has a stale pre-float close)",
+          F.egp_regime("2024-03-05") == "pre-float" and F.egp_regime("2024-03-06") == "pre-float"
+          and F.egp_regime("2024-03-07") == "float" and F.EGP_FLOAT_DATE == "2024-03-06"
+          and F.EGP_FLOAT_FIRST_CLOSE == "2024-03-07"
+          and "first floating close 2024-03-07" in F.FROZEN_DEFINITIONS["egp_regime_split"])
     check("years_back incl. 29 Feb", F.years_back("2024-02-29", 10) == "2014-02-28"
           and F.years_back("2026-11-28", 20) == "2006-11-28")
     d = F.FROZEN_DEFINITIONS
@@ -85,9 +88,19 @@ def run():
           "MONTHLY" in d["metals_roll_silver_evidence"] and "SIX26" in d["metals_roll_silver_evidence"]
           and "12-month" in d["metals_roll_silver_evidence"])
     w26 = F.roll_window_dates(2026, 2026, days=1)
-    check("observed silver splice days are covered by the window rule: 2026-10-29 (Oct last trade 10-28 +1) and 2026-11-27",
+    check("observed silver splice days are covered by the window rule: 2026-10-29 (Oct last trade 10-28 +1) and 2026-11-26 (Nov last trade 11-25 +1)",
           F.last_trade_date(2026, 10) == D(2026, 10, 28) and "2026-10-29" in w26
-          and F.last_trade_date(2026, 11) == D(2026, 11, 26) and "2026-11-27" in w26)
+          and F.last_trade_date(2026, 11) == D(2026, 11, 25) and "2026-11-26" in w26)
+    check("Thanksgiving is not a business day: Nov-2025 last trade is 2025-11-25 (not the weekday 11-26), and 2025-11-20 sits exactly 5 days before it, so the +-5 window flags it; Nov-2026 last trade is 11-25",
+          D(2025, 11, 27) in F.exchange_holidays(2025) and F.last_trade_date(2025, 11) == D(2025, 11, 25)
+          and "2025-11-20" in F.roll_window_dates(2025, 2025) and "2025-11-19" not in F.roll_window_dates(2025, 2025, days=0)
+          and D(2026, 11, 26) in F.exchange_holidays(2026))
+    check("holiday observance: Sat 2026-07-04 observed Fri 07-03; Sun 2022-06-19 Juneteenth observed Mon 06-20, none in 2021",
+          D(2026, 7, 3) in F.exchange_holidays(2026) and D(2022, 6, 20) in F.exchange_holidays(2022)
+          and not any(x.month == 6 for x in F.exchange_holidays(2021)))
+    check("ordinary month unchanged: Mar-2026 last trade 03-27; Good Friday 2026-04-03 and Juneteenth 2026-06-19 are holidays",
+          F.last_trade_date(2026, 3) == D(2026, 3, 27) and D(2026, 4, 3) in F.exchange_holidays(2026)
+          and D(2026, 6, 19) in F.exchange_holidays(2026) and D(2021, 6, 18) not in F.exchange_holidays(2021))
     ev0 = F.roll_window_dates(2026, 2026, days=0)
     check("days=0 flags exactly event dates (2026-04-28 last trade, 2026-04-30 first notice) and not the day between",
           "2026-04-28" in ev0 and "2026-04-30" in ev0 and "2026-04-29" not in ev0 and "2026-05-01" not in ev0)

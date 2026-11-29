@@ -55,7 +55,7 @@
    "mean_gain_pct": -0.14627342722288655,
    "n": 47,
    "short_base_mean_pct": -0.14627342722288655,
-   "train_n": 94,
+   "train_n": 93,
    "unmatured": 0
   },
   "AEDEGP_DERIVED|day|dow3": {
@@ -78,7 +78,7 @@
    "unmatured": 0
   },
   "AEDEGP_DERIVED|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -138,7 +138,7 @@
    "train_n": 2
   },
   "AEDEGP_DERIVED|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.8676376534113147,
    "cost_rt_pct": 0.2,
    "direction": -1,
@@ -153,7 +153,7 @@
    "mean_gain_pct": -0.28052178999274846,
    "n": 46,
    "short_base_mean_pct": -0.28052178999274846,
-   "train_n": 95,
+   "train_n": 94,
    "unmatured": 1
   },
   "AUDUSD|day|dow0": {
@@ -210,7 +210,7 @@
    "mean_gain_pct": -0.0014768327289825165,
    "n": 47,
    "short_base_mean_pct": 0.0014768327289825165,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "AUDUSD|day|dow3": {
@@ -233,7 +233,7 @@
    "unmatured": 0
   },
   "AUDUSD|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": 1,
    "n": 17,
@@ -297,7 +297,7 @@
    "train_n": 7
   },
   "AUDUSD|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.40130154149460595,
    "cost_rt_pct": 0.07,
    "direction": -1,
@@ -312,7 +312,7 @@
    "mean_gain_pct": -0.01931504624050435,
    "n": 46,
    "short_base_mean_pct": -0.01931504624050435,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "EUREGP|day|dow0": {
@@ -369,7 +369,7 @@
    "mean_gain_pct": 0.07102287274317112,
    "n": 47,
    "short_base_mean_pct": -0.07102287274317112,
-   "train_n": 94,
+   "train_n": 93,
    "unmatured": 0
   },
   "EUREGP|day|dow3": {
@@ -392,7 +392,7 @@
    "unmatured": 0
   },
   "EUREGP|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -452,7 +452,7 @@
    "train_n": 2
   },
   "EUREGP|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.6662607129286774,
    "cost_rt_pct": 0.2,
    "direction": -1,
@@ -467,7 +467,7 @@
    "mean_gain_pct": -0.09128837391062102,
    "n": 46,
    "short_base_mean_pct": -0.09128837391062102,
-   "train_n": 95,
+   "train_n": 94,
    "unmatured": 1
   },
   "EURGBP|day|dow0": {
@@ -524,7 +524,7 @@
    "mean_gain_pct": -0.003909880356480756,
    "n": 47,
    "short_base_mean_pct": -0.003909880356480756,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "EURGBP|day|dow3": {
@@ -547,7 +547,7 @@
    "unmatured": 0
   },
   "EURGBP|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -611,7 +611,7 @@
    "train_n": 7
   },
   "EURGBP|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.20848785027097327,
    "cost_rt_pct": 0.07,
    "direction": 1,
@@ -626,7 +626,7 @@
    "mean_gain_pct": -0.08852718927709899,
    "n": 46,
    "short_base_mean_pct": 0.08852718927709899,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "EURJPY|day|dow0": {
@@ -683,7 +683,7 @@
    "mean_gain_pct": -0.08231478582950008,
    "n": 47,
    "short_base_mean_pct": 0.08231478582950008,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "EURJPY|day|dow3": {
@@ -706,7 +706,7 @@
    "unmatured": 0
   },
   "EURJPY|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -770,7 +770,7 @@
    "train_n": 7
   },
   "EURJPY|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.3448094620425722,
    "cost_rt_pct": 0.07,
    "direction": 1,
@@ -785,7 +785,7 @@
    "mean_gain_pct": -0.03837400515319899,
    "n": 46,
    "short_base_mean_pct": 0.03837400515319899,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "EURUSD|day|dow0": {
@@ -842,7 +842,7 @@
    "mean_gain_pct": -0.07720052719344833,
    "n": 47,
    "short_base_mean_pct": 0.07720052719344833,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "EURUSD|day|dow3": {
@@ -865,7 +865,7 @@
    "unmatured": 0
   },
   "EURUSD|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -929,7 +929,7 @@
    "train_n": 7
   },
   "EURUSD|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.12933255465445895,
    "cost_rt_pct": 0.07,
    "direction": -1,
@@ -944,7 +944,7 @@
    "mean_gain_pct": 0.13851602391104714,
    "n": 46,
    "short_base_mean_pct": 0.13851602391104714,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "GBPEGP|day|dow0": {
@@ -1001,7 +1001,7 @@
    "mean_gain_pct": 0.06821216461265248,
    "n": 47,
    "short_base_mean_pct": -0.06821216461265248,
-   "train_n": 94,
+   "train_n": 93,
    "unmatured": 0
   },
   "GBPEGP|day|dow3": {
@@ -1024,7 +1024,7 @@
    "unmatured": 0
   },
   "GBPEGP|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -1084,7 +1084,7 @@
    "train_n": 2
   },
   "GBPEGP|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.8287583556151448,
    "cost_rt_pct": 0.2,
    "direction": -1,
@@ -1099,7 +1099,7 @@
    "mean_gain_pct": -0.23520944483264633,
    "n": 46,
    "short_base_mean_pct": -0.23520944483264633,
-   "train_n": 95,
+   "train_n": 94,
    "unmatured": 1
   },
   "GBPUSD|day|dow0": {
@@ -1156,7 +1156,7 @@
    "mean_gain_pct": -0.080458756193611,
    "n": 47,
    "short_base_mean_pct": 0.080458756193611,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "GBPUSD|day|dow3": {
@@ -1179,7 +1179,7 @@
    "unmatured": 0
   },
   "GBPUSD|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": 1,
    "n": 17,
@@ -1243,7 +1243,7 @@
    "train_n": 7
   },
   "GBPUSD|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.2112611919768798,
    "cost_rt_pct": 0.07,
    "direction": -1,
@@ -1258,7 +1258,7 @@
    "mean_gain_pct": 0.046977204446587165,
    "n": 46,
    "short_base_mean_pct": 0.046977204446587165,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "SAREGP_DERIVED|day|dow0": {
@@ -1315,7 +1315,7 @@
    "mean_gain_pct": -0.24234357614229152,
    "n": 47,
    "short_base_mean_pct": -0.24234357614229152,
-   "train_n": 94,
+   "train_n": 93,
    "unmatured": 0
   },
   "SAREGP_DERIVED|day|dow3": {
@@ -1338,7 +1338,7 @@
    "unmatured": 0
   },
   "SAREGP_DERIVED|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -1398,7 +1398,7 @@
    "train_n": 2
   },
   "SAREGP_DERIVED|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.9139334878741409,
    "cost_rt_pct": 0.2,
    "direction": -1,
@@ -1413,7 +1413,7 @@
    "mean_gain_pct": -0.28696687009828004,
    "n": 46,
    "short_base_mean_pct": -0.28696687009828004,
-   "train_n": 95,
+   "train_n": 94,
    "unmatured": 1
   },
   "USDCAD|day|dow0": {
@@ -1470,7 +1470,7 @@
    "mean_gain_pct": 0.01885743658401256,
    "n": 47,
    "short_base_mean_pct": 0.01885743658401256,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "USDCAD|day|dow3": {
@@ -1493,7 +1493,7 @@
    "unmatured": 0
   },
   "USDCAD|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": 1,
    "n": 17,
@@ -1557,7 +1557,7 @@
    "train_n": 7
   },
   "USDCAD|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.13304317827588175,
    "cost_rt_pct": 0.07,
    "direction": 1,
@@ -1572,7 +1572,7 @@
    "mean_gain_pct": 0.08076597374280725,
    "n": 46,
    "short_base_mean_pct": -0.08076597374280725,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "USDCHF|day|dow0": {
@@ -1629,7 +1629,7 @@
    "mean_gain_pct": -0.0219765527962133,
    "n": 47,
    "short_base_mean_pct": -0.0219765527962133,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "USDCHF|day|dow3": {
@@ -1652,7 +1652,7 @@
    "unmatured": 0
   },
   "USDCHF|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -1716,7 +1716,7 @@
    "train_n": 7
   },
   "USDCHF|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.4750009360621593,
    "cost_rt_pct": 0.07,
    "direction": -1,
@@ -1731,7 +1731,7 @@
    "mean_gain_pct": -0.17462252579401394,
    "n": 46,
    "short_base_mean_pct": -0.17462252579401394,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   },
   "USDEGP|day|dow0": {
@@ -1788,7 +1788,7 @@
    "mean_gain_pct": -0.14789573019271726,
    "n": 47,
    "short_base_mean_pct": -0.14789573019271726,
-   "train_n": 94,
+   "train_n": 93,
    "unmatured": 0
   },
   "USDEGP|day|dow3": {
@@ -1811,7 +1811,7 @@
    "unmatured": 0
   },
   "USDEGP|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -1871,7 +1871,7 @@
    "train_n": 2
   },
   "USDEGP|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.8667496007085699,
    "cost_rt_pct": 0.2,
    "direction": -1,
@@ -1886,7 +1886,7 @@
    "mean_gain_pct": -0.27963373729000407,
    "n": 46,
    "short_base_mean_pct": -0.27963373729000407,
-   "train_n": 95,
+   "train_n": 94,
    "unmatured": 1
   },
   "USDJPY|day|dow0": {
@@ -1943,7 +1943,7 @@
    "mean_gain_pct": -0.004621218080654803,
    "n": 47,
    "short_base_mean_pct": 0.004621218080654803,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 0
   },
   "USDJPY|day|dow3": {
@@ -1966,7 +1966,7 @@
    "unmatured": 0
   },
   "USDJPY|day|dow4": {
-   "clusters": 5,
+   "clusters": 4,
    "counts_only": true,
    "direction": -1,
    "n": 17,
@@ -2030,7 +2030,7 @@
    "train_n": 7
   },
   "USDJPY|week|all": {
-   "clusters": 11,
+   "clusters": 10,
    "conservative_edge_pct": -0.26311197732504843,
    "cost_rt_pct": 0.07,
    "direction": 1,
@@ -2045,7 +2045,7 @@
    "mean_gain_pct": 0.09830539574581612,
    "n": 46,
    "short_base_mean_pct": -0.09830539574581612,
-   "train_n": 365,
+   "train_n": 364,
    "unmatured": 1
   }
  },

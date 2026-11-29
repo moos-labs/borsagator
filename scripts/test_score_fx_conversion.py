@@ -114,7 +114,31 @@ def test_constants():
     check("non-registered reps refused", rc == 2)
 
 
+def test_review_990a():
+    # item 4: nine complete months and an October with one mature and one unrealised row = 9 clusters, counts only
+    hold = hold_rows(0.3, months=9, per=4) + [("2026-10-01", 0, 10, 0.3), ("2026-10-02", 0, 10, None)]
+    r = C.score_bucket(train_rows(0.5), hold, 0.07, reps=50)
+    check("an October with an unrealised row is not a mature cluster: 9 clusters, counts only (item 4)",
+          r["clusters"] == 9 and r["counts_only"] is True and "mean_gain_pct" not in r and r["unmatured"] == 1, str(r))
+    hold10 = hold_rows(0.3, months=10, per=4) + [("2026-11-01", 0, 11, 0.3), ("2026-11-02", 0, 11, None)]
+    r10 = C.score_bucket(train_rows(0.5), hold10, 0.07, reps=50)
+    check("ten complete months plus a pending November: 10 clusters, scored (boundary, item 4)",
+          r10["clusters"] == 10 and "mean_gain_pct" in r10 and r10["n"] == 41, str(r10))
+    holdp = hold_rows(0.3, months=10, per=4) + [("2026-11-01", 0, 11, None)]
+    check("a month with only unrealised rows is not counted", C.score_bucket(train_rows(0.5), holdp, 0.07, reps=50)["clusters"] == 10)
+    # item 5: a training row that starts in December but ends in the hold-out has no training return
+    sess = [("2025-12-29", 100.0), ("2025-12-30", 101.0), ("2025-12-31", 102.0), ("2026-01-01", 110.0), ("2026-01-02", 111.0), ("2026-01-05", 112.0)]
+    rows = C.slot_rows(sess, "day")
+    tr = C.training_rows(rows)
+    by = {x[0]: x[3] for x in tr}
+    check("returns ending on/after 2026-01-01 are not training returns; earlier ones are kept (item 5)",
+          set(by) == {"2025-12-29", "2025-12-30", "2025-12-31"} and by["2025-12-31"] is None
+          and abs(by["2025-12-29"] - math.log(101 / 100) * 100) < 1e-9 and abs(by["2025-12-30"] - math.log(102 / 101) * 100) < 1e-9, str(by))
+    check("slot rows carry their end session", rows[0][4] == "2025-12-30" and rows[-1][4] is None)
+
+
 def main():
+    test_review_990a()
     test_slots()
     test_score_bucket()
     test_triangles()

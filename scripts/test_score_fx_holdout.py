@@ -136,7 +136,89 @@ def test_all():
     check("coverage CI below the band edge: overlap at 0.75 is inclusive", H.keep_block(dict(s, coverage_v2_ci95=[0.6, 0.75]))["conditions"]["coverage_ci_overlaps_0.75_0.85"])
 
 
+def test_review_990a():
+    # item 7: asof is applied BEFORE the weekend merge. Sunday + Monday(asof): Sunday is an orphan
+    # of the window, not merged into a Monday that is dropped
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "w.csv")
+    write(p, [("2026-03-26", 1.0), ("2026-03-27", 1.1), ("2026-03-29", 1.15), ("2026-03-30", 1.2)])
+    s, c = H.load_all(p, "2026-03-30")
+    check("Sunday before the asof Monday is not counted as merged (item 7)",
+          c["weekend_bars_merged"] == 0 and c["weekend_bars_dropped_no_monday"] == 1
+          and c["partial_day_sessions_dropped"] == 1 and [x[0] for x in s] == ["2026-03-26", "2026-03-27"], str((s, c)))
+    s2, c2 = H.load_all(p, "2026-03-31")
+    check("with asof after Monday the same Sunday merges", c2["weekend_bars_merged"] == 1 and len(s2) == 3, str(c2))
+    # items 8, 9: zero naive loss is undefined, never a ZeroDivisionError and never a pass
+    cl0 = [[5, 0.0, 0.0, 5, 5, 0.0]]
+    check("skill undefined (None) on zero naive loss; gate does not fire, value None (item 8)",
+          H.skill(cl0) is None and H.zero_move_check(cl0) == (None, False))
+    mixed = [[5, 0.0, 0.0, 5, 5, 0.0]] * 9 + [[5, 4.0, 10.0, 4, 4, 12.0]]
+    b = H.boot(mixed, 300, 1)
+    check("bootstrap: zero-loss resamples are counted, not fatal, and CI uses the defined replicates (item 9)",
+          b["skill_undefined_replicates"] > 0 and b["range_skill_ci95"] is not None and b["coverage_v2_ci95"] is not None, str(b))
+    import random
+    rng, kk, exp = random.Random(1), len(mixed), []
+    for _ in range(300):
+        sm = [mixed[rng.randrange(kk)] for _ in range(kk)]
+        sk = H.skill(sm)
+        if sk is not None:
+            exp.append(sk)
+    exp.sort()
+    mm = len(exp)
+    check("CI percentiles use the number of DEFINED replicates", b["range_skill_ci95"] == [exp[int(0.025 * mm)], exp[min(mm - 1, int(0.975 * mm))]]
+          and mm < 300 and int(0.025 * mm) != int(0.025 * 300), str((mm, b)))
+    ks = {"range_skill_v2_vs_naive": None, "coverage_v2_ci95": [0.8, 0.8], "n": 99, "clusters": 99}
+    check("an undefined RangeSkill never meets the keep condition", not H.keep_block(ks)["conditions"]["range_skill_ge_0.10"])
+    allzero = H.boot([[5, 0.0, 0.0, 5, 5, 0.0]] * 3, 50, 1)
+    check("all resamples undefined: CI is None and the count is reps", allzero["skill_undefined_replicates"] == 50 and allzero["range_skill_ci95"] is None)
+    ok = H.boot([[5, 4.0, 10.0, 4, 4, 12.0], [5, 3.0, 9.0, 4, 4, 11.0]], 100, 1)
+    check("no undefined replicates on a positive-loss history", ok["skill_undefined_replicates"] == 0)
+    # constant series: a mature cluster with zero volatility runs end to end
+    d2 = tempfile.mkdtemp()
+    flat = [(x, 1.0) for x in weekdays("2025-08-01", "2026-11-27")]
+    for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED", "SAREGP_DERIVED", "AEDEGP_DERIVED"):
+        write(os.path.join(d2, n + ".csv"), flat)
+    rflat = H.run(d2, "2026-11-28", reps=50)
+    g = rflat["gate"]["zero_move"]
+    check("constant series: run returns, gate rows flagged undefined, stop False (item 8)",
+          rflat["gate"]["stop_positive_skill"] is False and g and all(x["undefined_zero_naive_loss"] for x in g))
+    md = H.render(rflat)
+    check("render reports undefined, no crash", "undefined (zero naive loss)" in md)
+    # items 10, 11: counts-only groups keep audit identifiers and maturity flags, no scores
+    res, d3 = run_dir(end="2026-01-02", asof="2026-01-03")
+    e = res["cells"]["EURUSD"]["horizons"]["day/all_rows"]
+    rows = [x for x in res["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day"]
+    check("no mature cluster: the intended rows are still listed, flagged not mature (item 10)",
+          e["n"] == 0 and len(rows) == 2 and sum(x["matured"] for x in rows) == 1 and not any(x["in_mature_cluster"] for x in rows), str((e, rows)))
+    scoring = {"real", "sigma", "half_v2", "half_naive", "is_v2", "is_naive", "is_zero", "in_v2", "in_naive"}
+    check("counts-only rows carry no score or coverage field (items 10, 11)", all(not (scoring & set(x)) for x in rows))
+    res5, _ = run_dir()
+    co = [x for x in res5["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day"]
+    check("9-cluster style counts-only group: rows present with ids and flags, scores withheld (item 11)",
+          len(co) > 10 and all(not (scoring & set(x)) and "in_mature_cluster" in x and "cluster" in x and "cutoff" in x for x in co))
+    full, _ = run_dir(end="2026-11-27", asof="2026-11-28")
+    fr = [x for x in full["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day" and x["matured"]]
+    check("group with 10 mature clusters keeps its row scores", fr and all("is_v2" in x and "in_naive" in x for x in fr))
+    # item 12: --asof must be a real zero-padded date
+    out_json, out_md = os.path.join(tempfile.mkdtemp(), "o.json"), os.path.join(tempfile.mkdtemp(), "o.md")
+    check("valid_asof accepts 2026-02-01 and refuses 2026-2-01, 20260201, 2026-02-30, empty",
+          H.valid_asof("2026-02-01") and not H.valid_asof("2026-2-01") and not H.valid_asof("20260201")
+          and not H.valid_asof("2026-02-30") and not H.valid_asof(""))
+    check("main refuses a malformed --asof before any run and writes nothing",
+          H.main(["--data", d3, "--asof", "2026-2-01", "--out-json", out_json, "--out-md", out_md]) == 2 and not os.path.exists(out_json))
+    # item 15: a realisation exactly on the final session is matured; one session earlier it is pending
+    for end, want in (("2026-03-26", True), ("2026-03-25", False)):
+        sess = series(end)
+        dates = [x[0] for x in sess]
+        i0 = dates.index("2026-01-01")
+        rws, _ = H.build_rows(sess, 5, False, False)
+        c55 = [r for r in rws if r["cutoff"] == dates[i0 + 55]]
+        check("cutoff at relative 55 (realises at 60) with %s as the final session: matured=%s (item 15)" % (end, want),
+              len(dates) - 1 - i0 == (60 if want else 59) and len(c55) == 1 and c55[0]["matured"] is want, str((len(dates) - 1 - i0, c55)))
+
+
 if __name__ == "__main__":
     test_all()
+    test_review_990a()
     print("test_score_fx_holdout: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)
