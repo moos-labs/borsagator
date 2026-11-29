@@ -842,18 +842,27 @@ def test_994p_findings():
         sd = put("zero")
         with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
             _c.writer(f).writerow(["2026-11-09", 0, 0, 0, 0.0, 1])      # non-positive close: not an input
-            _c.writer(f).writerow(["not-a-date", 1, 1, 1, 9.0, 1])      # undated: not an input
+        sd = put("undated")
+        with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
+            _c.writer(f).writerow(["not-a-date", 1, 1, 1, 9.0, 1])      # 994q q-1: a positive close with an unreadable date
+        sd = put("undatednp")
+        with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
+            _c.writer(f).writerow(["not-a-date", 0, 0, 0, 0.0, 1])      # unreadable date but a non-positive close: ignored
+            _c.writer(f).writerow(["also-bad", -1, -1, -1, -2.0, 1])    # negative close, unreadable date: ignored
         sd = put("plusone")
         with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
             _c.writer(f).writerow(["2026-11-06", 10, 10, 10, 10.0, 1])  # a valid close one day after as_of
-        names = ["ok", "nulbd", "nobd_date_only", "reset", "nosrc", "badsrc", "missingfile", "default", "case", "zero", "plusone"]
+        names = ["ok", "nulbd", "nobd_date_only", "reset", "nosrc", "badsrc", "missingfile", "default", "case", "zero", "undated", "undatednp", "plusone"]
         lp = os.path.join(d, "led.json")
         _j.dump({"forecasts_detail": [_lrow(n.upper(), n, as_of="2026-11-05") for n in names]}, open(lp, "w"))
         rows, ex, gaps, other = E.load_ledger_rows(lp, d)
         kept = sorted(r["ticker"] for r in rows)
         why = {e["ticker"]: e["reason"] for e in ex}
         check("994p: kept rows are exactly those with a verified sigma history ending on or before as_of",
-              kept == ["CASE", "DEFAULT", "OK", "ZERO"], str((kept, why)))
+              kept == ["CASE", "DEFAULT", "OK", "UNDATEDNP", "ZERO"], str((kept, why)))
+        check("994q q-1: a positive close with an unreadable date rejects the source, naming it; a non-positive one is still ignored",
+              "positive close with an unreadable date" in why.get("UNDATED", "") and "unverified" in why.get("UNDATED", "")
+              and "UNDATEDNP" not in why and "ZERO" not in why, str(why.get("UNDATED")))
         check("994p p-1: a null base_date with date == as_of is excluded as unreadable, same for an empty one",
               all("base_date missing is unreadable against as_of 2026-11-05" in why.get(t, "") for t in ("NULBD", "NOBD_DATE_ONLY")), str(why))
         check("994p p-2: a reset base_date with a longer sigma series is excluded, naming the source end date",

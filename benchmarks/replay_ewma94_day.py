@@ -160,7 +160,13 @@ def sigma_last_input_date(sdir, ens):
     for r in rows:
         c = R.bs.fnum(r.get(col))
         d = str(r.get(dcol) or "")[:10]
-        if c and c > 0 and _DATE_RE.match(d) and d > last:
+        if not (c and c > 0):
+            continue                      # a non-positive or missing close is not a sigma input
+        if not _DATE_RE.match(d):
+            # 994q q-1: ensemble.realized_sigma keeps a positive close whatever its date, so a contributing
+            # close with an unreadable date makes the stored sigma history unverifiable: reject the source.
+            return None, "sigma_source file %s/%s has a positive close with an unreadable date" % (tool, name)
+        if d > last:
             last = d
     if not last:
         return None, "sigma_source file %s/%s has no dated positive close" % (tool, name)
