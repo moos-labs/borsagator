@@ -1,5 +1,7 @@
 # QRF width on cells 91-102 (INS-IMPROVE-181, descriptive only)
 
+**Status of the output files in this directory:** kept as committed. They were produced under the old leaf rule and were not regenerated at the current head. Moos decision (relayed, not read): labels only, because cells 91-102 are outside the decided 1-90 window. No number in them was re-measured, and a regeneration at the current head may give different numbers for captures that have no base_date.
+
 Source: Moos dispatch INS-IMPROVE-181 (relayed, not read). Output: `score_width_91_102.txt` / `.json`, script `scripts/score_qrf_width_91plus.py`, tests `scripts/test_score_qrf_width_91plus.py`.
 
 Two arms on the 179 row set (30 rows, NVDA dropped), scored once, cells 91-102, against frozen v2 on the same rows:

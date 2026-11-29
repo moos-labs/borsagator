@@ -1,5 +1,7 @@
 # Conformal-QRF (ACI on the QRF centre), cells 91-102, descriptive only
 
+**Status of the output files in this directory:** kept as committed. They were produced under the old leaf rule and were not regenerated at the current head. Moos decision (relayed, not read): labels only, because cells 91-102 are outside the decided 1-90 window. No number in them was re-measured, and a regeneration at the current head may give different numbers for captures that have no base_date.
+
 Source: Moos dispatch (relayed, not read). Status of the output files: kept as committed, produced by an earlier scorer version, not regenerated at the current head; no number in them was re-measured. Output `score_conformal_91_102.txt` / `.json`; script `scripts/score_conformal_qrf_91plus.py`; tests `scripts/test_score_conformal_qrf_91plus.py`.
 
 Arm (a): band = QRF q50 centre c +/- q x half_v2, q from the existing ACI code (benchmarks/replay_aci_conformal.py: ALPHA 0.20, GAMMA 0.05, clip 0.02-0.50, 35-day guard, MIN_HIST 12, pooled tickers) run on the QRF residual score |real - c_P| / half_v2.
