@@ -16,6 +16,9 @@ Source: the long-history screen of benchmarks/screen_band_models.py on ohlcv/yah
 - Cells 91+ when they land (cutoffs after 2023-12-28 by the screening exclusion rule), and the forward ledger. Cells 1-90 are not used for this challenger's verdict.
 - Rows: the same (capture, day) rows R.build_rows returns for v2; a row without a usable ewma94 sigma is dropped for v2 and the challenger together and listed.
 
+## Ledger rows: information known at as_of (994o o-1)
+For ledger rows the v2 and naive sigma60 come from the sweep's ensemble.json, which is computed over the closes up to that ensemble's base_date, while the ewma94 sigma is cut at the row's as_of. Choice (mine; the review left it open and I did not cut the v2 source): a ledger row whose ensemble base_date is LATER than its as_of is EXCLUDED, for the challenger and both baselines together, and listed with its identity (ticker, as_of) and the reason. A row whose base_date cannot be read is excluded the same way, since the cutoff cannot be verified. A base_date equal to or earlier than as_of is kept. The registered v2 sigma source is unchanged; no sigma is recomputed. The cost is rows: how many are excluded is printed in the exclusion list, not assumed here.
+
 ## Keep rule (Moos's wording, 167 dispatch)
 On the day horizon, scored separately on the 91+ cells and on the forward ledger (never pooled):
 1. RangeSkill (1 - mean Winkler(model) / mean Winkler(naive), bs.winkler_is default alpha) cutoff-clustered bootstrap CI lower bound > 0, AND

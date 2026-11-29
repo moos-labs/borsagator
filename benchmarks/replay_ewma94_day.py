@@ -208,6 +208,19 @@ def load_ledger_rows(ledger_path, archive, after=None):
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))
             continue
+        # 994o o-1: the v2 sigma and the naive half come from the sweep's ensemble.json (sigma60_daily,
+        # computed over the closes up to the ensemble's base_date). A row whose as_of is EARLIER than that
+        # base_date would score its v2 and naive bands with closes after its as_of, while the ewma94 sigma
+        # is cut at as_of. Design choice, mine (the review leaves it open): such a row is EXCLUDED, with
+        # its identity and reason, for the challenger and both baselines together, so all three use only
+        # information known at as_of and the registered v2 sigma source is unchanged. A row whose
+        # base_date cannot be read is excluded the same way (the cutoff cannot be verified).
+        _bd = str((ens or {}).get("base_date") or (ens or {}).get("date") or "")[:10]
+        if cut and (not _DATE_RE.match(_bd) or _bd > cut):
+            excluded.append(dict(who, reason=(
+                "v2/naive sigma not known at as_of: ensemble base_date %s is %s as_of %s" % (
+                    _bd or "missing", "unreadable against" if not _DATE_RE.match(_bd) else "later than", cut))))
+            continue
         # 994b item 2: the registered naive baseline of the existing scorers (backtest_score
         # naive-range): centre 0, half = V2_NAIVE_K x sigma60 x sqrt(V2_SESSIONS[day]) x 100,
         # no risk multiplier, sigma60 = sigma60_daily else sigma_daily (A._sigma60). It is the

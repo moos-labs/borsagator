@@ -97,17 +97,17 @@ def _fake_rows(n_clusters, per=2):
 def _run_with(rows, descriptive, reps=200):
     orig = R.build_rows
     R.build_rows = lambda caps, refs=None, excluded=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
-    d = tempfile.mkdtemp()
-    for n in (91, 92):
-        p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
-        os.makedirs(os.path.join(p, "digest"))
-        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
-            open(os.path.join(p, f), "w").write("{}")
-    try:
-        c, ex, other, res, cond, info = E.run([d], "cells", 91 if not descriptive else 91, 92 if descriptive else None, descriptive, reps, A.DEFAULT_SEED)
-    finally:
-        R.build_rows = orig
-    return c, ex, other, res, cond, info
+    with tempfile.TemporaryDirectory() as d:
+        for n in (91, 92):
+            p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
+            os.makedirs(os.path.join(p, "digest"))
+            for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+                open(os.path.join(p, f), "w").write("{}")
+        try:
+            c, ex, other, res, cond, info = E.run([d], "cells", 91 if not descriptive else 91, 92 if descriptive else None, descriptive, reps, A.DEFAULT_SEED)
+        finally:
+            R.build_rows = orig
+        return c, ex, other, res, cond, info
 
 
 def test_cluster_gate():
@@ -136,43 +136,43 @@ def test_output_order_and_words():
 
 
 def test_capture_selection_and_guards():
-    d = tempfile.mkdtemp()
-    for name in ("x-cell47", "x-cell48", "x-cell90", "x-cell91", "x-nocell"):
-        p = os.path.join(d, name, "2026-01-05", "T" + name[-2:])   # distinct (cutoff, ticker) keys: find_captures dedups on them
-        os.makedirs(os.path.join(p, "digest"))
-        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
-            open(os.path.join(p, f), "w").write("{}")
-    kept, excl = E.select_captures([d], 48, 90)
-    cells = sorted(A.cell_number(k) for k in kept)
-    check("cell filter keeps 48..90 only", cells == [48, 90], str(cells))
-    check("excluded captures carry reasons", sorted(w.split(" ")[0] + w.split(" ")[1] for _, w in excl) == sorted(["cell47", "cell91", "unnumbered" + "capture"]), str(excl))
-    kept2, _ = E.select_captures([d], 91)
-    check("clean selection keeps 91+", [A.cell_number(k) for k in kept2] == [91])
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc1 = E.main(["score", "--captures", d, "--min-cell", "48"])
-        rc2 = E.main(["score", "--captures", d, "--descriptive", "--max-cell", "91"])
-        rc3 = E.main(["score", "--captures", d, "--descriptive", "--source", "ledger"])
-    check("scoring below cell 91 refused", rc1 == 2)
-    check("descriptive above cell 90 refused", rc2 == 2)
-    check("descriptive on the ledger source refused", rc3 == 2)
-    # the refusals read nothing: build_rows must not have been called
-    orig, called = R.build_rows, []
-    R.build_rows = lambda *a, **k: called.append(a) or ([], [])
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            E.main(["score", "--captures", d, "--min-cell", "48"])
-    finally:
-        R.build_rows = orig
-    check("a refused run loads no capture", called == [])
-    R.build_rows = lambda *a, **k: ([], [])
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            r90 = E.main(["score", "--captures", d, "--min-cell", "90"])
-            r91 = E.main(["score", "--captures", d, "--min-cell", "91"])
-    finally:
-        R.build_rows = orig
-    check("boundary: --min-cell 90 refused, 91 accepted", r90 == 2 and r91 == 0, str((r90, r91)))
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("x-cell47", "x-cell48", "x-cell90", "x-cell91", "x-nocell"):
+            p = os.path.join(d, name, "2026-01-05", "T" + name[-2:])   # distinct (cutoff, ticker) keys: find_captures dedups on them
+            os.makedirs(os.path.join(p, "digest"))
+            for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+                open(os.path.join(p, f), "w").write("{}")
+        kept, excl = E.select_captures([d], 48, 90)
+        cells = sorted(A.cell_number(k) for k in kept)
+        check("cell filter keeps 48..90 only", cells == [48, 90], str(cells))
+        check("excluded captures carry reasons", sorted(w.split(" ")[0] + w.split(" ")[1] for _, w in excl) == sorted(["cell47", "cell91", "unnumbered" + "capture"]), str(excl))
+        kept2, _ = E.select_captures([d], 91)
+        check("clean selection keeps 91+", [A.cell_number(k) for k in kept2] == [91])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc1 = E.main(["score", "--captures", d, "--min-cell", "48"])
+            rc2 = E.main(["score", "--captures", d, "--descriptive", "--max-cell", "91"])
+            rc3 = E.main(["score", "--captures", d, "--descriptive", "--source", "ledger"])
+        check("scoring below cell 91 refused", rc1 == 2)
+        check("descriptive above cell 90 refused", rc2 == 2)
+        check("descriptive on the ledger source refused", rc3 == 2)
+        # the refusals read nothing: build_rows must not have been called
+        orig, called = R.build_rows, []
+        R.build_rows = lambda *a, **k: called.append(a) or ([], [])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                E.main(["score", "--captures", d, "--min-cell", "48"])
+        finally:
+            R.build_rows = orig
+        check("a refused run loads no capture", called == [])
+        R.build_rows = lambda *a, **k: ([], [])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                r90 = E.main(["score", "--captures", d, "--min-cell", "90"])
+                r91 = E.main(["score", "--captures", d, "--min-cell", "91"])
+        finally:
+            R.build_rows = orig
+        check("boundary: --min-cell 90 refused, 91 accepted", r90 == 2 and r91 == 0, str((r90, r91)))
 
 
 def _mk_capture(d, root, cell, cutoff, ticker):
@@ -186,68 +186,68 @@ def _mk_capture(d, root, cell, cutoff, ticker):
 def test_995a_bounds_before_dedup():
     """995a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
     capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
-    d = tempfile.mkdtemp()
-    p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
-    p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
-    kept, excl = E.select_captures([d], 91)
-    check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
-    check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
-    d2 = tempfile.mkdtemp()
-    p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
-    p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
-    kept2, excl2 = E.select_captures([d2], 48, 90)
-    check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
-    check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
-    # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
-    d3 = tempfile.mkdtemp()
-    q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
-    q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
-    kept3, excl3 = E.select_captures([d3], 48, 90)
-    check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
-    check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
-    # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
-    d4 = tempfile.mkdtemp()
-    k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
-    k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
-    _mk_capture(d4, "a", 62, "not-a-date", "DDD")
-    os.makedirs(os.path.join(d4, "x-cell63.tmp-1", "2026-01-05", "EEE", "digest"))
-    kept4, excl4 = E.select_captures([d4], 48, 90)
-    check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
+    with tempfile.TemporaryDirectory() as d:
+        p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
+        p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
+        kept, excl = E.select_captures([d], 91)
+        check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
+        check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
+        with tempfile.TemporaryDirectory() as d2:
+            p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
+            p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
+            kept2, excl2 = E.select_captures([d2], 48, 90)
+            check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
+            check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
+            # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
+            with tempfile.TemporaryDirectory() as d3:
+                q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
+                q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
+                kept3, excl3 = E.select_captures([d3], 48, 90)
+                check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
+                check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
+                # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
+                with tempfile.TemporaryDirectory() as d4:
+                    k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
+                    k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
+                    _mk_capture(d4, "a", 62, "not-a-date", "DDD")
+                    os.makedirs(os.path.join(d4, "x-cell63.tmp-1", "2026-01-05", "EEE", "digest"))
+                    kept4, excl4 = E.select_captures([d4], 48, 90)
+                    check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
 
 
 def test_994d_scoring_cutoff_scope():
-    d = tempfile.mkdtemp()
-    ks = {c: _mk_capture(d, "a", 91, c, "NVDA") for c in ("2023-12-27", "2023-12-28", "2023-12-29", "2024-01-05")}
-    kept, excl = E.select_captures([d], 91, None, E.SCREEN_END)
-    check("994d d-1: cutoffs on or before 2023-12-28 are excluded, after it kept",
-          kept == [ks["2023-12-29"], ks["2024-01-05"]], str(kept))
-    check("994d d-1: each excluded capture is listed with the cutoff reason",
-          sorted(p for p, _ in excl) == sorted([ks["2023-12-27"], ks["2023-12-28"]])
-          and all("on or before 2023-12-28" in w for _, w in excl), str(excl))
-    kd, ed = E.select_captures([d], 91)
-    check("994d d-1: without the restriction (descriptive) all four are kept", len(kd) == 4 and ed == [], str((kd, ed)))
-    # the cutoff filter runs before the dedup: an excluded old-cutoff capture never supersedes
-    d2 = tempfile.mkdtemp()
-    a = _mk_capture(d2, "a", 91, "2023-12-28", "ZZZ")
-    b = _mk_capture(d2, "b", 92, "2023-12-28", "ZZZ")
-    k2, e2 = E.select_captures([d2], 91, None, E.SCREEN_END)
-    check("994d d-1: boundary day excluded for both reruns, no 'superseded' entry",
-          k2 == [] and len(e2) == 2 and all("superseded" not in w for _, w in e2), str(e2))
-    # run(): scoring passes SCREEN_END, descriptive passes None
-    seen = []
-    orig = E.select_captures
-    E.select_captures = lambda roots, mn, mx, after=None: (seen.append(after), ([], []))[1]
-    try:
-        E.run([d], "cells", 91, None, False, 10, 1)
-        E.run([d], "cells", 48, 90, True, 10, 1)
-    finally:
-        E.select_captures = orig
-    check("994d d-1: run() passes the cutoff only for non-descriptive runs", seen == ["2023-12-28", None], str(seen))
-    # d-2: the text report names ticker and date of a dividend-gap row
-    ex = [{"ticker": "C", "as_of": "2026-11-10", "cell": None, "reason": "dividend_gap"}]
-    txt = E.render("ledger", False, {"found": 0, "kept": 0, "excluded": [], "gaps": []},
-                   {"rows": 0, "clusters": 0, "tickers": 0}, ex, 0, None, None, True)
-    check("994d d-2: report names the dividend-gap row", "excluded row: C 2026-11-10 (cell None): dividend_gap" in txt, txt[-300:])
+    with tempfile.TemporaryDirectory() as d:
+        ks = {c: _mk_capture(d, "a", 91, c, "NVDA") for c in ("2023-12-27", "2023-12-28", "2023-12-29", "2024-01-05")}
+        kept, excl = E.select_captures([d], 91, None, E.SCREEN_END)
+        check("994d d-1: cutoffs on or before 2023-12-28 are excluded, after it kept",
+              kept == [ks["2023-12-29"], ks["2024-01-05"]], str(kept))
+        check("994d d-1: each excluded capture is listed with the cutoff reason",
+              sorted(p for p, _ in excl) == sorted([ks["2023-12-27"], ks["2023-12-28"]])
+              and all("on or before 2023-12-28" in w for _, w in excl), str(excl))
+        kd, ed = E.select_captures([d], 91)
+        check("994d d-1: without the restriction (descriptive) all four are kept", len(kd) == 4 and ed == [], str((kd, ed)))
+        # the cutoff filter runs before the dedup: an excluded old-cutoff capture never supersedes
+        with tempfile.TemporaryDirectory() as d2:
+            a = _mk_capture(d2, "a", 91, "2023-12-28", "ZZZ")
+            b = _mk_capture(d2, "b", 92, "2023-12-28", "ZZZ")
+            k2, e2 = E.select_captures([d2], 91, None, E.SCREEN_END)
+            check("994d d-1: boundary day excluded for both reruns, no 'superseded' entry",
+                  k2 == [] and len(e2) == 2 and all("superseded" not in w for _, w in e2), str(e2))
+            # run(): scoring passes SCREEN_END, descriptive passes None
+            seen = []
+            orig = E.select_captures
+            E.select_captures = lambda roots, mn, mx, after=None: (seen.append(after), ([], []))[1]
+            try:
+                E.run([d], "cells", 91, None, False, 10, 1)
+                E.run([d], "cells", 48, 90, True, 10, 1)
+            finally:
+                E.select_captures = orig
+            check("994d d-1: run() passes the cutoff only for non-descriptive runs", seen == ["2023-12-28", None], str(seen))
+            # d-2: the text report names ticker and date of a dividend-gap row
+            ex = [{"ticker": "C", "as_of": "2026-11-10", "cell": None, "reason": "dividend_gap"}]
+            txt = E.render("ledger", False, {"found": 0, "kept": 0, "excluded": [], "gaps": []},
+                           {"rows": 0, "clusters": 0, "tickers": 0}, ex, 0, None, None, True)
+            check("994d d-2: report names the dividend-gap row", "excluded row: C 2026-11-10 (cell None): dividend_gap" in txt, txt[-300:])
 
 
 def test_995a_overlap_only_coverage():
@@ -261,27 +261,27 @@ def test_995a_overlap_only_coverage():
 
 
 def test_out_of_range_cells_not_read():
-    d = tempfile.mkdtemp()
-    p = os.path.join(d, "x-cell95", "2026-01-05", "T0")
-    os.makedirs(os.path.join(p, "digest"))
-    for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
-        open(os.path.join(p, f), "w").write("{}")
-    seen = []
-    orig = R.build_rows
-    R.build_rows = lambda caps, refs=None, excluded=None: seen.append(list(caps)) or ([], [])
-    try:
-        E.run([d], "cells", 48, 90, True, 10, 1)
-    finally:
-        R.build_rows = orig
-    check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "x-cell95", "2026-01-05", "T0")
+        os.makedirs(os.path.join(p, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(p, f), "w").write("{}")
+        seen = []
+        orig = R.build_rows
+        R.build_rows = lambda caps, refs=None, excluded=None: seen.append(list(caps)) or ([], [])
+        try:
+            E.run([d], "cells", 48, 90, True, 10, 1)
+        finally:
+            R.build_rows = orig
+        check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
 
 
-def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40):
+def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40, base_date="2026-11-10"):
     import csv
     import json
     sd = os.path.join(d, sweep)
     os.makedirs(os.path.join(sd, "collected", "pandas-ta"))
-    json.dump({"base_date": "2026-11-10", "sigma60_daily": sigma60,
+    json.dump({"base_date": base_date, "sigma60_daily": sigma60,
                "risk": {"level": level}}, open(os.path.join(sd, "ensemble.json"), "w"))
     with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
         w = csv.writer(f)
@@ -310,58 +310,58 @@ def cap_half(sigma60):
 
 def test_ledger_loader():
     import json
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw1")
-    det = [_lrow("A", "sw1"), _lrow("B", "sw1", status="pending"),
-           _lrow("C", "sw1", dividend_gap=True), _lrow("D", "sw1", horizon="week"),
-           _lrow("E", "sw1", range_low_pct=None), _lrow("F", "missing-sweep"),
-           _lrow("G", "sw1", realized_move_pct=None)]
-    lp = os.path.join(d, "ledger.json")
-    json.dump({"forecasts_detail": det}, open(lp, "w"))
-    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
-    check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
-    r = rows[0]
-    nk = cap_half(0.02)
-    check("994b/994g: naive_half is the registered naive band rounded like the capture scorer (2.56), not half the published band",
-          abs(r["naive_half"] - nk) < 1e-12 and nk == 2.56 and r["naive_half"] != 4.0, str(r["naive_half"]))
-    check("real comes from realized_move_pct", r["real"] == 1.0)
-    check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
-    check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
-    check("ewma94 sigma computed from the sweep OHLC", r["sig"]["ewma94"] and r["sig"]["ewma94"] > 0)
-    check("other-horizon rows counted", other == 1, str(other))
-    check("excluded rows listed with reasons", sorted(e["ticker"] for e in ex) == ["C", "E", "F", "G"]
-          and all(e["reason"] for e in ex)
-          and [(e["ticker"], e["as_of"]) for e in ex if e["reason"] == "dividend_gap"] == [("C", "2026-11-10")], str(ex))
-    check("994d d-2: only the pending row is a skipped count; the dividend_gap row is an identified exclusion", gaps == ["ledger: 1 day rows skipped (not matured)"], str(gaps))
-    pairs, ex2, _ = E.score_rows(rows)
-    ch = K * r["sig"]["ewma94"] * r["mult"] * 100
-    check("pair challenger coverage follows the loader row", pairs[0]["in_ch"] is (1.0 <= ch))
-    # 168d (c): published band exactly, second column
-    check("pair carries the published-band IS and hit", "is_pub" in pairs[0] and "in_pub" in pairs[0])
-    lo, hi = r["pub_lo"], r["pub_hi"]
-    check("in_pub is the exact lo/hi test", pairs[0]["in_pub"] is (lo <= r["real"] <= hi))
-    check("is_pub is the Winkler score of the published lo/hi", abs(pairs[0]["is_pub"] - E.R.bs.winkler_is(r["real"], lo, hi)) < 1e-12)
-    pcol = E.published_column([dict(pairs[0]), dict(pairs[0], in_pub=not pairs[0]["in_pub"]), {"is_naive": 1.0}])
-    check("published column counts only pairs carrying it", pcol["rows"] == 2 and pcol["coverage"] == 0.5, str(pcol))
-    check("published column is None without published pairs", E.published_column([{"is_naive": 1.0}]) is None)
-    # asymmetric published band is not folded into a symmetric half-width
-    rr = dict(r, pub_lo=-1.0, pub_hi=5.0, real=-2.0)
-    pa, _, _ = E.score_rows([rr])
-    check("asymmetric band: -2.0 is outside [-1, 5] although inside +-half", pa[0]["in_pub"] is False)
-    # v2 primary column stays the recomputed centre-0 sigma
-    check("v2 column unchanged: half from the recomputed sigma", abs(pairs[0]["is_v2"] - E.R.row_is(r, E.R.half_pct(r["v2_sigma"], E.HORIZON, K, r["mult"]))) < 1e-12)
-    # run() end to end, counts-only: no statistics, counts first
-    c, excluded, oth, res, cond, info = E.run([], "ledger", 91, None, False, 10, 1, lp, d, True)
-    check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 4, str((c, res)))
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
-    out = buf.getvalue()
-    check("main ledger path runs and prints counts first", rc == 0 and out.index("COUNTS") < out.index("STATISTICS"), out)
-    with contextlib.redirect_stdout(io.StringIO()):
-        rc2 = E.main(["score", "--source", "ledger", "--ledger", lp])
-    check("--ledger without --archive refused", rc2 == 2)
-    check("loader output has no verdict word", not re.search(r"\b(keep|pass|fail|adopt|reject)\b", out, re.I), out)
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw1")
+        det = [_lrow("A", "sw1"), _lrow("B", "sw1", status="pending"),
+               _lrow("C", "sw1", dividend_gap=True), _lrow("D", "sw1", horizon="week"),
+               _lrow("E", "sw1", range_low_pct=None), _lrow("F", "missing-sweep"),
+               _lrow("G", "sw1", realized_move_pct=None)]
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+        check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
+        r = rows[0]
+        nk = cap_half(0.02)
+        check("994b/994g: naive_half is the registered naive band rounded like the capture scorer (2.56), not half the published band",
+              abs(r["naive_half"] - nk) < 1e-12 and nk == 2.56 and r["naive_half"] != 4.0, str(r["naive_half"]))
+        check("real comes from realized_move_pct", r["real"] == 1.0)
+        check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
+        check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
+        check("ewma94 sigma computed from the sweep OHLC", r["sig"]["ewma94"] and r["sig"]["ewma94"] > 0)
+        check("other-horizon rows counted", other == 1, str(other))
+        check("excluded rows listed with reasons", sorted(e["ticker"] for e in ex) == ["C", "E", "F", "G"]
+              and all(e["reason"] for e in ex)
+              and [(e["ticker"], e["as_of"]) for e in ex if e["reason"] == "dividend_gap"] == [("C", "2026-11-10")], str(ex))
+        check("994d d-2: only the pending row is a skipped count; the dividend_gap row is an identified exclusion", gaps == ["ledger: 1 day rows skipped (not matured)"], str(gaps))
+        pairs, ex2, _ = E.score_rows(rows)
+        ch = K * r["sig"]["ewma94"] * r["mult"] * 100
+        check("pair challenger coverage follows the loader row", pairs[0]["in_ch"] is (1.0 <= ch))
+        # 168d (c): published band exactly, second column
+        check("pair carries the published-band IS and hit", "is_pub" in pairs[0] and "in_pub" in pairs[0])
+        lo, hi = r["pub_lo"], r["pub_hi"]
+        check("in_pub is the exact lo/hi test", pairs[0]["in_pub"] is (lo <= r["real"] <= hi))
+        check("is_pub is the Winkler score of the published lo/hi", abs(pairs[0]["is_pub"] - E.R.bs.winkler_is(r["real"], lo, hi)) < 1e-12)
+        pcol = E.published_column([dict(pairs[0]), dict(pairs[0], in_pub=not pairs[0]["in_pub"]), {"is_naive": 1.0}])
+        check("published column counts only pairs carrying it", pcol["rows"] == 2 and pcol["coverage"] == 0.5, str(pcol))
+        check("published column is None without published pairs", E.published_column([{"is_naive": 1.0}]) is None)
+        # asymmetric published band is not folded into a symmetric half-width
+        rr = dict(r, pub_lo=-1.0, pub_hi=5.0, real=-2.0)
+        pa, _, _ = E.score_rows([rr])
+        check("asymmetric band: -2.0 is outside [-1, 5] although inside +-half", pa[0]["in_pub"] is False)
+        # v2 primary column stays the recomputed centre-0 sigma
+        check("v2 column unchanged: half from the recomputed sigma", abs(pairs[0]["is_v2"] - E.R.row_is(r, E.R.half_pct(r["v2_sigma"], E.HORIZON, K, r["mult"]))) < 1e-12)
+        # run() end to end, counts-only: no statistics, counts first
+        c, excluded, oth, res, cond, info = E.run([], "ledger", 91, None, False, 10, 1, lp, d, True)
+        check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 4, str((c, res)))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
+        out = buf.getvalue()
+        check("main ledger path runs and prints counts first", rc == 0 and out.index("COUNTS") < out.index("STATISTICS"), out)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc2 = E.main(["score", "--source", "ledger", "--ledger", lp])
+        check("--ledger without --archive refused", rc2 == 2)
+        check("loader output has no verdict word", not re.search(r"\b(keep|pass|fail|adopt|reject)\b", out, re.I), out)
 
 
 def test_994c_non_finite_realised_move():
@@ -391,308 +391,310 @@ def test_994e_capture_dividend_gap_records():
                 "horizon": hz, "realized_move_pct": real, "range_low_pct": -2.0, "range_high_pct": 2.0}
     scored = [sc("OK"), sc("DIV", gap=True), sc("DIVW", gap=True, hz="week"), sc("PEND", status="pending", gap=True),
               sc("V2DIV", ent="v2", gap=True)]
-    d = tempfile.mkdtemp()
-    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
-    os.makedirs(os.path.join(cap, "digest"))
-    with um.patch.object(R, "price_reference", lambda refs: {}), \
-            um.patch.object(R.A, "_stage", lambda c, n, t: c), \
-            um.patch.object(R, "_extend_realised", lambda staged, p: False), \
-            um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
-            um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
-            um.patch.object(R, "sigmas", lambda o: {"s60": 0.02}), \
-            um.patch.object(R, "read_ohlc", lambda c, b: []), \
-            um.patch.object(R.A, "_sigma60", lambda e: 0.02):
-        ex = []
-        rows, _g = R.build_rows([cap], [cap], ex)
-        rows2, _g2 = R.build_rows([cap], [cap])
-    check("994e: the scored rows are unchanged: the dividend-gap and pending rows stay out", [r["ticker"] for r in rows] == ["OK"] == [r["ticker"] for r in rows2], str(rows))
-    check("994e: a matured naive-range dividend_gap row is recorded with ticker, as_of, cell, horizon and reason (both horizons)",
-          sorted((e["ticker"], e["horizon"]) for e in ex) == [("DIV", "day"), ("DIVW", "week")]
-          and all(e["reason"] == "dividend_gap" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
-    check("994e: pending rows and other entrants are not recorded", not any(e["ticker"] in ("PEND", "V2DIV") for e in ex))
-    # E.run: the capture path surfaces the day records identically to the ledger path
-    def fake_build(caps, refs=None, excluded=None):
-        if excluded is not None:
-            excluded.extend(ex)
-        return rows, []
-    for r_ in rows:
-        r_.setdefault("cell", 91)
-    with um.patch.object(R, "build_rows", fake_build):
-        c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
-    dg = [e for e in excluded if e["reason"] == "dividend_gap"]
-    check("994e: run() lists the capture-path dividend-gap day row with ticker and date; the week row is out of scope",
-          [(e["ticker"], e["as_of"]) for e in dg] == [("DIV", "2026-02-02")] and set(dg[0]) == {"ticker", "as_of", "cell", "reason"}, str(excluded))
-    txt = E.render("cells", False, info, c, excluded, other, res, cond, True)
-    check("994e: the text report names it and counts it in the excluded rows",
-          "excluded row: DIV 2026-02-02 (cell 91): dividend_gap" in txt and ("day rows excluded %d" % len(excluded)) in txt and len(excluded) >= 1, txt[-400:])
-    # same record shape as the ledger path
-    lp = [e for e in E.load_ledger_rows.__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
-    check("994e: the ledger path uses the same reason string", bool(lp))
-
-
-def test_994h_capture_gaps_recorded():
-    import unittest.mock as um
-    d = tempfile.mkdtemp()
-    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
-    os.makedirs(os.path.join(cap, "digest"))
-    gap = "x/T91: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped"
-    row_ = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
-            "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
-    def build(score):
+    with tempfile.TemporaryDirectory() as d:
+        cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+        os.makedirs(os.path.join(cap, "digest"))
         with um.patch.object(R, "price_reference", lambda refs: {}), \
                 um.patch.object(R.A, "_stage", lambda c, n, t: c), \
                 um.patch.object(R, "_extend_realised", lambda staged, p: False), \
-                um.patch.object(R.bs, "score_capture", score), \
+                um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
                 um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
                 um.patch.object(R, "sigmas", lambda o: {"s60": 0.02}), \
                 um.patch.object(R, "read_ohlc", lambda c, b: []), \
                 um.patch.object(R.A, "_sigma60", lambda e: 0.02):
             ex = []
-            rows, g = R.build_rows([cap], [cap], ex)
-            rows2, g2 = R.build_rows([cap], [cap])
-            return rows, ex, g, rows2, g2
-    rows, ex, g, rows2, g2 = build(lambda staged: ([], [gap]))
-    check("994h: a refused capture (no rows, one gap) is recorded as an exclusion with the gap reason, identity and cell",
-          rows == [] and len(ex) == 1 and ex[0]["reason"] == "capture not scored: " + gap and ex[0]["ticker"] == "T91"
-          and ex[0]["as_of"] == "2026-02-02" and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all", str(ex))
-    check("994h: without the out-list nothing changes (rows and gaps as before)", rows2 == [] and g2 == g, str((rows2, g2)))
-    rows3, ex3, _g3, _r, _g = build(lambda staged: ([], ["a", "b"]))
-    check("994h: every gap is listed", [e["reason"] for e in ex3] == ["capture not scored: a", "capture not scored: b"], str(ex3))
-    rows4, ex4, _g4, _r, _g = build(lambda staged: ([row_], ["partial gap"]))
-    check("994h: a capture that scored rows records no exclusion for its other gaps (unchanged)", len(rows4) == 1 and ex4 == [], str(ex4))
-    rows5, ex5, _g5, _r, _g = build(lambda staged: ([], []))
-    check("994h: no rows and no gap is still recorded, with a stated reason", len(ex5) == 1 and "no rows and no reason" in ex5[0]["reason"], str(ex5))
-    # E.run carries it into the excluded list
-    def fake_build(caps, refs=None, excluded=None):
-        excluded.extend(ex)
-        return [], []
-    with um.patch.object(R, "build_rows", fake_build):
-        c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
-    check("994h: run() lists the whole-capture exclusion", [(e["ticker"], e["as_of"]) for e in excluded] == [("T91", "2026-02-02")]
-          and excluded[0]["reason"].startswith("capture not scored"), str(excluded))
+            rows, _g = R.build_rows([cap], [cap], ex)
+            rows2, _g2 = R.build_rows([cap], [cap])
+        check("994e: the scored rows are unchanged: the dividend-gap and pending rows stay out", [r["ticker"] for r in rows] == ["OK"] == [r["ticker"] for r in rows2], str(rows))
+        check("994e: a matured naive-range dividend_gap row is recorded with ticker, as_of, cell, horizon and reason (both horizons)",
+              sorted((e["ticker"], e["horizon"]) for e in ex) == [("DIV", "day"), ("DIVW", "week")]
+              and all(e["reason"] == "dividend_gap" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
+        check("994e: pending rows and other entrants are not recorded", not any(e["ticker"] in ("PEND", "V2DIV") for e in ex))
+        # E.run: the capture path surfaces the day records identically to the ledger path
+        def fake_build(caps, refs=None, excluded=None):
+            if excluded is not None:
+                excluded.extend(ex)
+            return rows, []
+        for r_ in rows:
+            r_.setdefault("cell", 91)
+        with um.patch.object(R, "build_rows", fake_build):
+            c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
+        dg = [e for e in excluded if e["reason"] == "dividend_gap"]
+        check("994e: run() lists the capture-path dividend-gap day row with ticker and date; the week row is out of scope",
+              [(e["ticker"], e["as_of"]) for e in dg] == [("DIV", "2026-02-02")] and set(dg[0]) == {"ticker", "as_of", "cell", "reason"}, str(excluded))
+        txt = E.render("cells", False, info, c, excluded, other, res, cond, True)
+        check("994e: the text report names it and counts it in the excluded rows",
+              "excluded row: DIV 2026-02-02 (cell 91): dividend_gap" in txt and ("day rows excluded %d" % len(excluded)) in txt and len(excluded) >= 1, txt[-400:])
+        # same record shape as the ledger path
+        lp = [e for e in E.load_ledger_rows.__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
+        check("994e: the ledger path uses the same reason string", bool(lp))
+
+
+def test_994h_capture_gaps_recorded():
+    import unittest.mock as um
+    with tempfile.TemporaryDirectory() as d:
+        cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+        os.makedirs(os.path.join(cap, "digest"))
+        gap = "x/T91: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped"
+        row_ = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+                "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+        def build(score):
+            with um.patch.object(R, "price_reference", lambda refs: {}), \
+                    um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                    um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                    um.patch.object(R.bs, "score_capture", score), \
+                    um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                    um.patch.object(R, "sigmas", lambda o: {"s60": 0.02}), \
+                    um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                    um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+                ex = []
+                rows, g = R.build_rows([cap], [cap], ex)
+                rows2, g2 = R.build_rows([cap], [cap])
+                return rows, ex, g, rows2, g2
+        rows, ex, g, rows2, g2 = build(lambda staged: ([], [gap]))
+        check("994h: a refused capture (no rows, one gap) is recorded as an exclusion with the gap reason, identity and cell",
+              rows == [] and len(ex) == 1 and ex[0]["reason"] == "capture not scored: " + gap and ex[0]["ticker"] == "T91"
+              and ex[0]["as_of"] == "2026-02-02" and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all", str(ex))
+        check("994h: without the out-list nothing changes (rows and gaps as before)", rows2 == [] and g2 == g, str((rows2, g2)))
+        rows3, ex3, _g3, _r, _g = build(lambda staged: ([], ["a", "b"]))
+        check("994h: every gap is listed", [e["reason"] for e in ex3] == ["capture not scored: a", "capture not scored: b"], str(ex3))
+        rows4, ex4, _g4, _r, _g = build(lambda staged: ([row_], ["partial gap"]))
+        check("994h: a capture that scored rows records no exclusion for its other gaps (unchanged)", len(rows4) == 1 and ex4 == [], str(ex4))
+        rows5, ex5, _g5, _r, _g = build(lambda staged: ([], []))
+        check("994h: no rows and no gap is still recorded, with a stated reason", len(ex5) == 1 and "no rows and no reason" in ex5[0]["reason"], str(ex5))
+        # E.run carries it into the excluded list
+        def fake_build(caps, refs=None, excluded=None):
+            excluded.extend(ex)
+            return [], []
+        with um.patch.object(R, "build_rows", fake_build):
+            c, excluded, other, res, cond, info = E.run([], "cells", 91, None, False, 10, 1, counts_only=True)
+        check("994h: run() lists the whole-capture exclusion", [(e["ticker"], e["as_of"]) for e in excluded] == [("T91", "2026-02-02")]
+              and excluded[0]["reason"].startswith("capture not scored"), str(excluded))
 
 
 def test_994f_ledger_cutoff_scope():
     import json
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw1")
-    det = [_lrow("OLD", "sw1", as_of="2023-12-27"), _lrow("EDGE", "sw1", as_of="2023-12-28"),
-           _lrow("NEXT", "sw1", as_of="2023-12-29"), _lrow("NEW", "sw1"),
-           _lrow("NODATE", "sw1", as_of=None), _lrow("BAD", "sw1", as_of="garbage"),
-           _lrow("OLDDIV", "sw1", as_of="2023-12-20", dividend_gap=True),
-           _lrow("OLDWEEK", "sw1", as_of="2023-12-20", horizon="week")]
-    lp = os.path.join(d, "ledger.json")
-    json.dump({"forecasts_detail": det}, open(lp, "w"))
-    rows, ex, gaps, other = E.load_ledger_rows(lp, d, E.SCREEN_END)
-    check("994f: the boundary day and earlier are excluded, 2023-12-29 and later kept",
-          sorted(r["ticker"] for r in rows) == ["NEW", "NEXT"], str([r["ticker"] for r in rows]))
-    why = {e["ticker"]: e["reason"] for e in ex}
-    check("994f: each excluded row is listed with its identity and the cutoff reason",
-          all("on or before 2023-12-28" in why[t] for t in ("OLD", "EDGE", "OLDDIV")) and set(why) == {"OLD", "EDGE", "NODATE", "BAD", "OLDDIV"}, str(why))
-    check("994f: a missing or malformed as_of is excluded with its own reason", "no valid as_of" in why["NODATE"] and "no valid as_of" in why["BAD"])
-    check("994f: other-horizon rows stay out of scope (counted, not listed)", other == 1 and "OLDWEEK" not in why)
-    rows0, ex0, _g, _o = E.load_ledger_rows(lp, d)
-    check("994f: without the bound (descriptive) old cutoffs are scored and no date reason is listed",
-          {"OLD", "EDGE", "NEXT", "NEW"} <= {r["ticker"] for r in rows0} and not any("cutoff" in e["reason"] or "as_of" in e["reason"] for e in ex0), str(ex0))
-    seen = []
-    orig = E.load_ledger_rows
-    E.load_ledger_rows = lambda lp_, ar, after=None: seen.append(after) or ([], [], [], 0)
-    try:
-        E.run([], "ledger", 91, None, False, 10, 1, ledger=lp, archive=d)
-        E.run([], "ledger", 91, None, True, 10, 1, ledger=lp, archive=d)
-    finally:
-        E.load_ledger_rows = orig
-    check("994f: run() passes the bound only for the non-descriptive run", seen == ["2023-12-28", None], str(seen))
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw1", base_date="2023-12-20")   # 994o o-1: base_date not later than any row as_of
+        det = [_lrow("OLD", "sw1", as_of="2023-12-27"), _lrow("EDGE", "sw1", as_of="2023-12-28"),
+               _lrow("NEXT", "sw1", as_of="2023-12-29"), _lrow("NEW", "sw1"),
+               _lrow("NODATE", "sw1", as_of=None), _lrow("BAD", "sw1", as_of="garbage"),
+               _lrow("OLDDIV", "sw1", as_of="2023-12-20", dividend_gap=True),
+               _lrow("OLDWEEK", "sw1", as_of="2023-12-20", horizon="week")]
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        rows, ex, gaps, other = E.load_ledger_rows(lp, d, E.SCREEN_END)
+        check("994f: the boundary day and earlier are excluded, 2023-12-29 and later kept",
+              sorted(r["ticker"] for r in rows) == ["NEW", "NEXT"], str([r["ticker"] for r in rows]))
+        why = {e["ticker"]: e["reason"] for e in ex}
+        check("994f: each excluded row is listed with its identity and the cutoff reason",
+              all("on or before 2023-12-28" in why[t] for t in ("OLD", "EDGE", "OLDDIV")) and set(why) == {"OLD", "EDGE", "NODATE", "BAD", "OLDDIV"}, str(why))
+        check("994f: a missing or malformed as_of is excluded with its own reason", "no valid as_of" in why["NODATE"] and "no valid as_of" in why["BAD"])
+        check("994f: other-horizon rows stay out of scope (counted, not listed)", other == 1 and "OLDWEEK" not in why)
+        rows0, ex0, _g, _o = E.load_ledger_rows(lp, d)
+        check("994f: without the bound (descriptive) old cutoffs are scored and no date reason is listed",
+              {"OLD", "EDGE", "NEXT", "NEW"} <= {r["ticker"] for r in rows0} and not any("cutoff" in e["reason"] or "as_of" in e["reason"] for e in ex0), str(ex0))
+        seen = []
+        orig = E.load_ledger_rows
+        E.load_ledger_rows = lambda lp_, ar, after=None: seen.append(after) or ([], [], [], 0)
+        try:
+            E.run([], "ledger", 91, None, False, 10, 1, ledger=lp, archive=d)
+            E.run([], "ledger", 91, None, True, 10, 1, ledger=lp, archive=d)
+        finally:
+            E.load_ledger_rows = orig
+        check("994f: run() passes the bound only for the non-descriptive run", seen == ["2023-12-28", None], str(seen))
 
 def test_994j_scoring_failure_recorded():
     import unittest.mock as um
-    d = tempfile.mkdtemp()
-    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
-    os.makedirs(os.path.join(cap, "digest"))
-    def boom(staged):
-        raise ValueError("bad realised file")
-    def build(stage):
-        with um.patch.object(R, "price_reference", lambda refs: {}), \
-                um.patch.object(R.A, "_stage", stage), \
-                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
-                um.patch.object(R.bs, "score_capture", boom):
-            ex = []
-            rows, g = R.build_rows([cap], [cap], ex)
-            rows2, g2 = R.build_rows([cap], [cap])
-            return rows, ex, g, rows2, g2
-    rows, ex, g, rows2, g2 = build(lambda c, n, t: c)
-    check("994j j-2: a scoring exception is an excluded capture with identity, cell and reason",
-          rows == [] and len(ex) == 1 and ex[0]["ticker"] == "T91" and ex[0]["as_of"] == "2026-02-02"
-          and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all"
-          and ex[0]["reason"] == "capture not scored: scoring failed: bad realised file", str(ex))
-    check("994j j-2: the gap message is kept and, without the out-list, nothing else changes",
-          len(g) == 1 and "scoring failed" in g[0] and rows2 == [] and g2 == g, str((g, g2)))
-    def bad_stage(c, n, t):
-        raise OSError("cannot stage")
-    rows3, ex3, g3, _r, _g = build(bad_stage)
-    check("994j j-2: a staging exception is recorded the same way",
-          len(ex3) == 1 and ex3[0]["reason"] == "capture not scored: scoring failed: cannot stage", str(ex3))
+    with tempfile.TemporaryDirectory() as d:
+        cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+        os.makedirs(os.path.join(cap, "digest"))
+        def boom(staged):
+            raise ValueError("bad realised file")
+        def build(stage):
+            with um.patch.object(R, "price_reference", lambda refs: {}), \
+                    um.patch.object(R.A, "_stage", stage), \
+                    um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                    um.patch.object(R.bs, "score_capture", boom):
+                ex = []
+                rows, g = R.build_rows([cap], [cap], ex)
+                rows2, g2 = R.build_rows([cap], [cap])
+                return rows, ex, g, rows2, g2
+        rows, ex, g, rows2, g2 = build(lambda c, n, t: c)
+        check("994j j-2: a scoring exception is an excluded capture with identity, cell and reason",
+              rows == [] and len(ex) == 1 and ex[0]["ticker"] == "T91" and ex[0]["as_of"] == "2026-02-02"
+              and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all"
+              and ex[0]["reason"] == "capture not scored: scoring failed: bad realised file", str(ex))
+        check("994j j-2: the gap message is kept and, without the out-list, nothing else changes",
+              len(g) == 1 and "scoring failed" in g[0] and rows2 == [] and g2 == g, str((g, g2)))
+        def bad_stage(c, n, t):
+            raise OSError("cannot stage")
+        rows3, ex3, g3, _r, _g = build(bad_stage)
+        check("994j j-2: a staging exception is recorded the same way",
+              len(ex3) == 1 and ex3[0]["reason"] == "capture not scored: scoring failed: cannot stage", str(ex3))
 
 
 def test_994j_sigma_bound_at_row_as_of():
     """_mk_archive: base_date 2026-11-10; bars 2026-10-01..2026-11-09 (40 bars). A row whose as_of is
     2026-10-20 must see only bars dated <= 2026-10-20."""
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw")
-    seen = []
-    real = E.R.read_ohlc
-    def spy(sdir, base):
-        seen.append(base)
-        return real(sdir, base)
-    ledger = os.path.join(d, "led.json")
-    import json as _j
-    _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T2", "sw", as_of="2026-11-05"),
-                                  _lrow("T3", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
-    import unittest.mock as um
-    with um.patch.object(E.R, "read_ohlc", spy):
-        rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
-    check("994j j-1: the sigma history cutoff is the row's as_of, not the ensemble base_date",
-          sorted(set(seen)) == ["2026-10-20", "2026-11-05"], str(seen))
-    check("994j j-1: the cache is per (sweep, cutoff): one read per distinct as_of", len(seen) == 2, str(seen))
-    s1 = [r for r in rows if r["ticker"] == "T1"][0]["sig"]
-    s2 = [r for r in rows if r["ticker"] == "T2"][0]["sig"]
-    s3 = [r for r in rows if r["ticker"] == "T3"][0]["sig"]
-    check("994j j-1: sigmas computed from fewer bars differ, and equal as_of rows share one value",
-          s1 != s2 and s1 == s3, str((s1, s2)))
-    pre = real(os.path.join(d, "sw"), "2026-10-20")
-    post = real(os.path.join(d, "sw"), "2026-11-10")
-    check("994j j-1: fixture has bars after as_of that the old boundary would have used", len(post) > len(pre) > 0, str((len(pre), len(post))))
-    check("994j j-1: sigma equals sigmas() of the as_of-bounded history", s1 == E.R.sigmas(pre), "")
-    # an as_of that is not a date falls back to the ensemble base_date (here 2026-10-15), never the raw text
-    d2 = tempfile.mkdtemp()
-    _mk_archive(d2, "sw")
-    ej = os.path.join(d2, "sw", "ensemble.json")
-    ens_ = _j.load(open(ej))
-    ens_["base_date"] = "2026-10-15"
-    _j.dump(ens_, open(ej, "w"))
-    led2 = os.path.join(d2, "led.json")
-    _j.dump({"forecasts_detail": [_lrow("T9", "sw", as_of="zzz")]}, open(led2, "w"))
-    seen2 = []
-    def spy2(sdir, base):
-        seen2.append(base)
-        return real(sdir, base)
-    with um.patch.object(E.R, "read_ohlc", spy2):
-        E.load_ledger_rows(led2, d2)
-    check("994j j-1: a non-date as_of falls back to base_date for the history cutoff", seen2 == ["2026-10-15"], str(seen2))
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", base_date="2026-10-20")   # 994o o-1: no row is earlier than the base_date
+        seen = []
+        real = E.R.read_ohlc
+        def spy(sdir, base):
+            seen.append(base)
+            return real(sdir, base)
+        ledger = os.path.join(d, "led.json")
+        import json as _j
+        _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T2", "sw", as_of="2026-11-05"),
+                                      _lrow("T3", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
+        import unittest.mock as um
+        with um.patch.object(E.R, "read_ohlc", spy):
+            rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
+        check("994j j-1: the sigma history cutoff is the row's as_of, not the ensemble base_date",
+              sorted(set(seen)) == ["2026-10-20", "2026-11-05"], str(seen))
+        check("994j j-1: the cache is per (sweep, cutoff): one read per distinct as_of", len(seen) == 2, str(seen))
+        s1 = [r for r in rows if r["ticker"] == "T1"][0]["sig"]
+        s2 = [r for r in rows if r["ticker"] == "T2"][0]["sig"]
+        s3 = [r for r in rows if r["ticker"] == "T3"][0]["sig"]
+        check("994j j-1: sigmas computed from fewer bars differ, and equal as_of rows share one value",
+              s1 != s2 and s1 == s3, str((s1, s2)))
+        pre = real(os.path.join(d, "sw"), "2026-10-20")
+        post = real(os.path.join(d, "sw"), "2026-11-10")
+        check("994j j-1: fixture has bars after as_of that the old boundary would have used", len(post) > len(pre) > 0, str((len(pre), len(post))))
+        check("994j j-1: sigma equals sigmas() of the as_of-bounded history", s1 == E.R.sigmas(pre), "")
+        # an as_of that is not a date falls back to the ensemble base_date (here 2026-10-15), never the raw text
+        with tempfile.TemporaryDirectory() as d2:
+            _mk_archive(d2, "sw")
+            ej = os.path.join(d2, "sw", "ensemble.json")
+            ens_ = _j.load(open(ej))
+            ens_["base_date"] = "2026-10-15"
+            _j.dump(ens_, open(ej, "w"))
+            led2 = os.path.join(d2, "led.json")
+            _j.dump({"forecasts_detail": [_lrow("T9", "sw", as_of="zzz")]}, open(led2, "w"))
+            seen2 = []
+            def spy2(sdir, base):
+                seen2.append(base)
+                return real(sdir, base)
+            with um.patch.object(E.R, "read_ohlc", spy2):
+                E.load_ledger_rows(led2, d2)
+            check("994j j-1: a non-date as_of falls back to base_date for the history cutoff", seen2 == ["2026-10-15"], str(seen2))
 
 def test_994i_findings():
     import unittest.mock as um
     import json as _j
     # i-1: a numeric-string band is stored as floats and measure() does not raise
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw")
-    led = os.path.join(d, "led.json")
-    _j.dump({"forecasts_detail": [_lrow("T1", "sw", range_low_pct="-1.15", range_high_pct="2.25", realized_move_pct="0.5"),
-                                  _lrow("T2", "sw", range_low_pct="abc")]}, open(led, "w"))
-    rows, excl, gaps, other = E.load_ledger_rows(led, d)
-    check("994i i-1: a finite numeric string is stored as a float (band and realised move)",
-          len(rows) == 1 and rows[0]["pub_lo"] == -1.15 and rows[0]["pub_hi"] == 2.25 and rows[0]["real"] == 0.5
-          and all(type(rows[0][k]) is float for k in ("pub_lo", "pub_hi", "real")), str(rows))
-    check("994i i-1: a non-numeric band value is still excluded with a reason", len(excl) == 1 and excl[0]["ticker"] == "T2", str(excl))
-    import measure_ledger_sigma as M
-    rows[0]["sig"] = {"ewma94": 0.01}
-    try:
-        out = M.measure(rows)
-        ok = len(out) == 1 and out[0]["centre"] == (2.25 + -1.15) / 2.0
-    except TypeError as e:
-        ok = False
-    check("994i i-1: measure() runs on the loader's output", ok)
-    # i-2 / i-3: build_rows records invalid and dividend rows, also when history is missing
-    cap = os.path.join(tempfile.mkdtemp(), "x-cell91", "2026-02-02", "T91")
-    os.makedirs(os.path.join(cap, "digest"))
-    def nr(status, **kw):
-        r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
-             "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
-        r.update(kw)
-        return r
-    def build(scored, s60=0.02):
-        with um.patch.object(R, "price_reference", lambda refs: {}), \
-                um.patch.object(R.A, "_stage", lambda c, n, t: c), \
-                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
-                um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
-                um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
-                um.patch.object(R, "sigmas", lambda o: {"s60": s60}), \
-                um.patch.object(R, "read_ohlc", lambda c, b: []), \
-                um.patch.object(R.A, "_sigma60", lambda e: 0.02):
-            ex = []
-            rows, g = R.build_rows([cap], [cap], ex)
-            return rows, ex
-    inv = nr("invalid", invalid_reason="split in first realised session")
-    rows, ex = build([inv, nr("matured", horizon="week")])
-    check("994i i-2: an invalid naive-range row is recorded with its reason and kept out of the rows",
-          [e for e in ex if e["horizon"] == "day"] == [{"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day",
-                                                       "reason": "invalid: split in first realised session"}]
-          and all(r["horizon"] != "day" for r in rows), str((rows, ex)))
-    rows, ex = build([nr("invalid")])
-    check("994i i-2: a missing invalid_reason gets a stated reason", len(ex) == 1 and ex[0]["reason"] == "invalid: no reason given", str(ex))
-    rows, ex = build([dict(inv, entrant="other")])
-    check("994i i-2: only the naive-range entrant is recorded", ex == [], str(ex))
-    rows, ex = build([nr("matured", dividend_gap=True)], s60=None)
-    check("994i i-3: a dividend exclusion is recorded even when the history guard skips the capture",
-          rows == [] and len(ex) == 1 and ex[0]["reason"] == "dividend_gap", str((rows, ex)))
-    rows, ex = build([inv], s60=None)
-    check("994i i-2/i-3: an invalid row is also recorded when history is missing", len(ex) == 1, str(ex))
-    rows, ex = build([nr("pending")])
-    check("994i i-2: a pending row is not an exclusion", ex == [] and rows == [], str((rows, ex)))
-    # i-4: several gap messages for one capture are one excluded day row with every reason
-    def fake_build(gaps_):
-        def fb(caps, refs=None, excluded=None):
-            for g_ in gaps_:
-                excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "all", "reason": "capture not scored: " + g_})
-            return [], []
-        return fb
-    with um.patch.object(R, "build_rows", fake_build(["a", "b", "c"])), \
-            um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
-        c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
-    check("994i i-4: three gap messages for one capture are one excluded row with all reasons in order",
-          len(excluded) == 1 and excluded[0]["reason"] == "capture not scored: a; capture not scored: b; capture not scored: c", str(excluded))
-    def fb2(caps, refs=None, excluded=None):
-        for t_, g_ in (("T91", "a"), ("T92", "b"), ("T91", "c")):
-            excluded.append({"cell": 91, "ticker": t_, "as_of": "2026-02-02", "horizon": "all", "reason": g_})
-        excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day", "reason": "dividend_gap"})
-        excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "week", "reason": "dividend_gap"})
-        return [], []
-    with um.patch.object(R, "build_rows", fb2), um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
-        c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
-    check("994i i-4: different captures stay separate; day-horizon records stay; other horizons are not this scope",
-          [(e["ticker"], e["reason"]) for e in excluded] == [("T91", "a; c"), ("T92", "b"), ("T91", "dividend_gap")], str(excluded))
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw")
+        led = os.path.join(d, "led.json")
+        _j.dump({"forecasts_detail": [_lrow("T1", "sw", range_low_pct="-1.15", range_high_pct="2.25", realized_move_pct="0.5"),
+                                      _lrow("T2", "sw", range_low_pct="abc")]}, open(led, "w"))
+        rows, excl, gaps, other = E.load_ledger_rows(led, d)
+        check("994i i-1: a finite numeric string is stored as a float (band and realised move)",
+              len(rows) == 1 and rows[0]["pub_lo"] == -1.15 and rows[0]["pub_hi"] == 2.25 and rows[0]["real"] == 0.5
+              and all(type(rows[0][k]) is float for k in ("pub_lo", "pub_hi", "real")), str(rows))
+        check("994i i-1: a non-numeric band value is still excluded with a reason", len(excl) == 1 and excl[0]["ticker"] == "T2", str(excl))
+        import measure_ledger_sigma as M
+        rows[0]["sig"] = {"ewma94": 0.01}
+        try:
+            out = M.measure(rows)
+            ok = len(out) == 1 and out[0]["centre"] == (2.25 + -1.15) / 2.0
+        except TypeError as e:
+            ok = False
+        check("994i i-1: measure() runs on the loader's output", ok)
+        # i-2 / i-3: build_rows records invalid and dividend rows, also when history is missing
+        with tempfile.TemporaryDirectory() as _td:
+            cap = os.path.join(_td, "x-cell91", "2026-02-02", "T91")
+            os.makedirs(os.path.join(cap, "digest"))
+            def nr(status, **kw):
+                r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+                     "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+                r.update(kw)
+                return r
+            def build(scored, s60=0.02):
+                with um.patch.object(R, "price_reference", lambda refs: {}), \
+                        um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                        um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                        um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
+                        um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                        um.patch.object(R, "sigmas", lambda o: {"s60": s60}), \
+                        um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                        um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+                    ex = []
+                    rows, g = R.build_rows([cap], [cap], ex)
+                    return rows, ex
+            inv = nr("invalid", invalid_reason="split in first realised session")
+            rows, ex = build([inv, nr("matured", horizon="week")])
+            check("994i i-2: an invalid naive-range row is recorded with its reason and kept out of the rows",
+                  [e for e in ex if e["horizon"] == "day"] == [{"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day",
+                                                               "reason": "invalid: split in first realised session"}]
+                  and all(r["horizon"] != "day" for r in rows), str((rows, ex)))
+            rows, ex = build([nr("invalid")])
+            check("994i i-2: a missing invalid_reason gets a stated reason", len(ex) == 1 and ex[0]["reason"] == "invalid: no reason given", str(ex))
+            rows, ex = build([dict(inv, entrant="other")])
+            check("994i i-2: only the naive-range entrant is recorded", ex == [], str(ex))
+            rows, ex = build([nr("matured", dividend_gap=True)], s60=None)
+            check("994i i-3: a dividend exclusion is recorded even when the history guard skips the capture",
+                  rows == [] and len(ex) == 1 and ex[0]["reason"] == "dividend_gap", str((rows, ex)))
+            rows, ex = build([inv], s60=None)
+            check("994i i-2/i-3: an invalid row is also recorded when history is missing", len(ex) == 1, str(ex))
+            rows, ex = build([nr("pending")])
+            check("994i i-2: a pending row is not an exclusion", ex == [] and rows == [], str((rows, ex)))
+            # i-4: several gap messages for one capture are one excluded day row with every reason
+            def fake_build(gaps_):
+                def fb(caps, refs=None, excluded=None):
+                    for g_ in gaps_:
+                        excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "all", "reason": "capture not scored: " + g_})
+                    return [], []
+                return fb
+            with um.patch.object(R, "build_rows", fake_build(["a", "b", "c"])), \
+                    um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
+                c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
+            check("994i i-4: three gap messages for one capture are one excluded row with all reasons in order",
+                  len(excluded) == 1 and excluded[0]["reason"] == "capture not scored: a; capture not scored: b; capture not scored: c", str(excluded))
+            def fb2(caps, refs=None, excluded=None):
+                for t_, g_ in (("T91", "a"), ("T92", "b"), ("T91", "c")):
+                    excluded.append({"cell": 91, "ticker": t_, "as_of": "2026-02-02", "horizon": "all", "reason": g_})
+                excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day", "reason": "dividend_gap"})
+                excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "week", "reason": "dividend_gap"})
+                return [], []
+            with um.patch.object(R, "build_rows", fb2), um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
+                c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
+            check("994i i-4: different captures stay separate; day-horizon records stay; other horizons are not this scope",
+                  [(e["ticker"], e["reason"]) for e in excluded] == [("T91", "a; c"), ("T92", "b"), ("T91", "dividend_gap")], str(excluded))
 
 def test_994k_missing_history_recorded():
     import unittest.mock as um
-    cap = os.path.join(tempfile.mkdtemp(), "x-cell91", "2026-02-02", "T91")
-    os.makedirs(os.path.join(cap, "digest"))
-    def nr(status, **kw):
-        r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
-             "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
-        r.update(kw)
-        return r
-    def build(scored, with_list=True):
-        with um.patch.object(R, "price_reference", lambda refs: {}), \
-                um.patch.object(R.A, "_stage", lambda c, n, t: c), \
-                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
-                um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
-                um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
-                um.patch.object(R, "sigmas", lambda o: {"s60": None}), \
-                um.patch.object(R, "read_ohlc", lambda c, b: []), \
-                um.patch.object(R.A, "_sigma60", lambda e: 0.02):
-            ex = []
-            out = R.build_rows([cap], [cap], ex) if with_list else R.build_rows([cap], [cap])
-            return out, ex
-    scored = [nr("matured"), nr("matured", horizon="week"), nr("matured", dividend_gap=True),
-              nr("invalid", invalid_reason="split"), nr("pending"), dict(nr("matured"), entrant="other")]
-    (rows, gaps), ex = build(scored)
-    got = sorted((e["horizon"], e["reason"]) for e in ex)
-    check("994k k-3: matured clean rows are recorded with the history reason (day and week), once each",
-          got == [("day", "dividend_gap"), ("day", "invalid: split"), ("day", "no usable pre-cutoff OHLC history"),
-                  ("week", "no usable pre-cutoff OHLC history")], str(got))
-    check("994k k-3: identity is carried", all(e["ticker"] == "T91" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
-    (rows2, gaps2), ex2 = build(scored, with_list=False)
-    check("994k k-3: without the out-list the return value is unchanged (no rows, the gap message)", rows2 == [] and len(gaps2) == 1 and ex2 == [], str((rows2, gaps2)))
+    with tempfile.TemporaryDirectory() as _td:
+        cap = os.path.join(_td, "x-cell91", "2026-02-02", "T91")
+        os.makedirs(os.path.join(cap, "digest"))
+        def nr(status, **kw):
+            r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+                 "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+            r.update(kw)
+            return r
+        def build(scored, with_list=True):
+            with um.patch.object(R, "price_reference", lambda refs: {}), \
+                    um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                    um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                    um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
+                    um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                    um.patch.object(R, "sigmas", lambda o: {"s60": None}), \
+                    um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                    um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+                ex = []
+                out = R.build_rows([cap], [cap], ex) if with_list else R.build_rows([cap], [cap])
+                return out, ex
+        scored = [nr("matured"), nr("matured", horizon="week"), nr("matured", dividend_gap=True),
+                  nr("invalid", invalid_reason="split"), nr("pending"), dict(nr("matured"), entrant="other")]
+        (rows, gaps), ex = build(scored)
+        got = sorted((e["horizon"], e["reason"]) for e in ex)
+        check("994k k-3: matured clean rows are recorded with the history reason (day and week), once each",
+              got == [("day", "dividend_gap"), ("day", "invalid: split"), ("day", "no usable pre-cutoff OHLC history"),
+                      ("week", "no usable pre-cutoff OHLC history")], str(got))
+        check("994k k-3: identity is carried", all(e["ticker"] == "T91" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
+        (rows2, gaps2), ex2 = build(scored, with_list=False)
+        check("994k k-3: without the out-list the return value is unchanged (no rows, the gap message)", rows2 == [] and len(gaps2) == 1 and ex2 == [], str((rows2, gaps2)))
 
 
 def test_994k_cutoff_fallback_chain():
@@ -702,23 +704,23 @@ def test_994k_cutoff_fallback_chain():
     import json as _j
     import unittest.mock as um
     def seen_for(as_of, ens_extra):
-        d = tempfile.mkdtemp()
-        _mk_archive(d, "sw")
-        ej = os.path.join(d, "sw", "ensemble.json")
-        e_ = _j.load(open(ej))
-        e_.pop("base_date", None)
-        e_.update(ens_extra)
-        _j.dump(e_, open(ej, "w"))
-        led = os.path.join(d, "led.json")
-        _j.dump({"forecasts_detail": [_lrow("T", "sw", as_of=as_of)]}, open(led, "w"))
-        seen = []
-        real = E.R.read_ohlc
-        def spy(sdir, base):
-            seen.append(base)
-            return real(sdir, base)
-        with um.patch.object(E.R, "read_ohlc", spy):
-            E.load_ledger_rows(led, d)
-        return seen
+        with tempfile.TemporaryDirectory() as d:
+            _mk_archive(d, "sw")
+            ej = os.path.join(d, "sw", "ensemble.json")
+            e_ = _j.load(open(ej))
+            e_.pop("base_date", None)
+            e_.update(ens_extra)
+            _j.dump(e_, open(ej, "w"))
+            led = os.path.join(d, "led.json")
+            _j.dump({"forecasts_detail": [_lrow("T", "sw", as_of=as_of)]}, open(led, "w"))
+            seen = []
+            real = E.R.read_ohlc
+            def spy(sdir, base):
+                seen.append(base)
+                return real(sdir, base)
+            with um.patch.object(E.R, "read_ohlc", spy):
+                E.load_ledger_rows(led, d)
+            return seen
     check("994k j-1: a valid as_of wins over both ensemble dates",
           seen_for("2026-10-20", {"base_date": "2026-10-15", "date": "2026-10-12"}) == ["2026-10-20"])
     check("994k j-1: a bad as_of uses base_date, not date, when both exist",
@@ -733,50 +735,118 @@ def test_994n_invalid_error_rows_in_exclusion_report():
     """994n n-1: status invalid/error day rows are identified row-level exclusions with their reason;
     pending stays the only maturity skip; nothing invalid or errored is scored."""
     import json
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw1")
-    det = [_lrow("A", "sw1"),
-           _lrow("B", "sw1", status="invalid", invalid_reason="base_price 9 deviates 50.0% from close"),
-           _lrow("C", "sw1", status="error", error="boom in scorer", as_of="2026-11-11"),
-           _lrow("D", "sw1", status="invalid"),
-           _lrow("E", "sw1", status="pending"),
-           _lrow("F", "sw1", horizon="week", status="invalid", invalid_reason="other horizon"),
-           _lrow("G", "sw1", status="invalid", invalid_reason="old and invalid", as_of="2026-10-01")]
-    lp = os.path.join(d, "ledger.json")
-    json.dump({"forecasts_detail": det}, open(lp, "w"))
-    for after in (None, "2026-11-01"):
-        rows, ex, gaps, other = E.load_ledger_rows(lp, d, after)
-        by = {e["ticker"]: e for e in ex}
-        tag = "after=%s" % after
-        check("994n n-1 (%s): only the clean row is scored" % tag, [r["ticker"] for r in rows] == ["A"], str(rows))
-        check("994n n-1 (%s): invalid row listed by identity and invalid_reason" % tag,
-              by.get("B") == {"ticker": "B", "as_of": "2026-11-10", "cell": None,
-                              "reason": "ledger status=invalid: base_price 9 deviates 50.0% from close"}, str(by.get("B")))
-        check("994n n-1 (%s): error row listed by identity and its error text" % tag,
-              by.get("C") == {"ticker": "C", "as_of": "2026-11-11", "cell": None,
-                              "reason": "ledger status=error: boom in scorer"}, str(by.get("C")))
-        check("994n n-1 (%s): an invalid row with no reason says so" % tag,
-              by.get("D", {}).get("reason") == "ledger status=invalid: no reason recorded", str(by.get("D")))
-        check("994n n-1 (%s): an invalid row dated inside the screening window keeps the ledger reason" % tag,
-              by.get("G", {}).get("reason") == "ledger status=invalid: old and invalid", str(by.get("G")))
-        check("994n n-1 (%s): pending is the only skipped count, other-horizon rows are not listed" % tag,
-              gaps == ["ledger: 1 day rows skipped (not matured)"] and "F" not in by and other == 1, str((gaps, other)))
-    # the report path: the text and the JSON both carry the identities and reasons
-    import io, contextlib
-    jp = os.path.join(d, "out.json")
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only", "--json", jp])
-    txt = buf.getvalue()
-    check("994n n-1: the text report lists the invalid row by identity and reason",
-          "excluded row: B 2026-11-10 (cell None): ledger status=invalid: base_price 9 deviates 50.0% from close" in txt, txt)
-    check("994n n-1: the text report lists the error row", "excluded row: C 2026-11-11 (cell None): ledger status=error: boom in scorer" in txt, txt)
-    exj = {e["ticker"]: e["reason"] for e in json.load(open(jp))["excluded_rows"]}
-    check("994n n-1: the JSON excluded_rows carries both", exj.get("B", "").startswith("ledger status=invalid")
-          and exj.get("C", "").startswith("ledger status=error"), str(exj))
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw1")
+        det = [_lrow("A", "sw1"),
+               _lrow("B", "sw1", status="invalid", invalid_reason="base_price 9 deviates 50.0% from close"),
+               _lrow("C", "sw1", status="error", error="boom in scorer", as_of="2026-11-11"),
+               _lrow("D", "sw1", status="invalid"),
+               _lrow("E", "sw1", status="pending"),
+               _lrow("F", "sw1", horizon="week", status="invalid", invalid_reason="other horizon"),
+               _lrow("G", "sw1", status="invalid", invalid_reason="old and invalid", as_of="2026-10-01")]
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        for after in (None, "2026-11-01"):
+            rows, ex, gaps, other = E.load_ledger_rows(lp, d, after)
+            by = {e["ticker"]: e for e in ex}
+            tag = "after=%s" % after
+            check("994n n-1 (%s): only the clean row is scored" % tag, [r["ticker"] for r in rows] == ["A"], str(rows))
+            check("994n n-1 (%s): invalid row listed by identity and invalid_reason" % tag,
+                  by.get("B") == {"ticker": "B", "as_of": "2026-11-10", "cell": None,
+                                  "reason": "ledger status=invalid: base_price 9 deviates 50.0% from close"}, str(by.get("B")))
+            check("994n n-1 (%s): error row listed by identity and its error text" % tag,
+                  by.get("C") == {"ticker": "C", "as_of": "2026-11-11", "cell": None,
+                                  "reason": "ledger status=error: boom in scorer"}, str(by.get("C")))
+            check("994n n-1 (%s): an invalid row with no reason says so" % tag,
+                  by.get("D", {}).get("reason") == "ledger status=invalid: no reason recorded", str(by.get("D")))
+            check("994n n-1 (%s): an invalid row dated inside the screening window keeps the ledger reason" % tag,
+                  by.get("G", {}).get("reason") == "ledger status=invalid: old and invalid", str(by.get("G")))
+            check("994n n-1 (%s): pending is the only skipped count, other-horizon rows are not listed" % tag,
+                  gaps == ["ledger: 1 day rows skipped (not matured)"] and "F" not in by and other == 1, str((gaps, other)))
+        # the report path: the text and the JSON both carry the identities and reasons
+        import io, contextlib
+        jp = os.path.join(d, "out.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only", "--json", jp])
+        txt = buf.getvalue()
+        check("994n n-1: the text report lists the invalid row by identity and reason",
+              "excluded row: B 2026-11-10 (cell None): ledger status=invalid: base_price 9 deviates 50.0% from close" in txt, txt)
+        check("994n n-1: the text report lists the error row", "excluded row: C 2026-11-11 (cell None): ledger status=error: boom in scorer" in txt, txt)
+        exj = {e["ticker"]: e["reason"] for e in json.load(open(jp))["excluded_rows"]}
+        check("994n n-1: the JSON excluded_rows carries both", exj.get("B", "").startswith("ledger status=invalid")
+              and exj.get("C", "").startswith("ledger status=error"), str(exj))
+
+
+def test_994o_helper_directories_removed(run_tests):
+    """994o o-2: every temp directory the tests create is removed when its test ends. The creators are
+    recorded while run_tests() runs, then each recorded path must be gone and no bare mkdtemp (which
+    nothing removes) may have been used."""
+    made, bare, inside = [], [], []
+    real_td, real_mk = tempfile.TemporaryDirectory, tempfile.mkdtemp
+    class Rec(real_td):
+        def __init__(self, *a, **k):
+            inside.append(1)          # TemporaryDirectory itself calls mkdtemp; that is not a bare use
+            try:
+                super().__init__(*a, **k)
+            finally:
+                inside.pop()
+            made.append(self.name)
+    def mk(*a, **k):
+        # only a call made BY THIS TEST FILE counts: library and production code (e.g. replay's own
+        # mkdtemp) are out of scope for o-2
+        if not inside and sys._getframe(1).f_code.co_filename == os.path.abspath(__file__):
+            bare.append(1)
+        return real_mk(*a, **k)
+    tempfile.TemporaryDirectory, tempfile.mkdtemp = Rec, mk
+    try:
+        run_tests()
+    finally:
+        tempfile.TemporaryDirectory, tempfile.mkdtemp = real_td, real_mk
+    left = [d for d in made if os.path.exists(d)]
+    check("994o o-2: the tests made temp directories (premise)", len(made) >= 24, str(len(made)))
+    check("994o o-2: every helper directory is removed after the run", left == [], str(left))
+    check("994o o-2: no bare mkdtemp is used", bare == [], str(len(bare)))
+
+
+def test_994o_o1_v2_sigma_not_after_as_of():
+    """994o o-1: a ledger row whose as_of is earlier than the ensemble base_date (the v2 / naive sigma60 would
+    include closes after as_of) is excluded with its identity and reason; base_date equal to or before as_of
+    is kept; an unreadable base_date cannot be verified and is excluded."""
+    import json as _j
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "late", base_date="2026-11-10")
+        _mk_archive(d, "same", base_date="2026-11-05")
+        _mk_archive(d, "nobd", base_date="")
+        ledger = os.path.join(d, "led.json")
+        _j.dump({"forecasts_detail": [_lrow("LATE", "late", as_of="2026-11-05"), _lrow("SAME", "same", as_of="2026-11-05"),
+                                      _lrow("AFTER", "same", as_of="2026-11-09"), _lrow("NOBD", "nobd", as_of="2026-11-05")]},
+                open(ledger, "w"))
+        rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
+        kept = sorted(r["ticker"] for r in rows)
+        check("994o o-1: base_date later than as_of is excluded; equal and earlier are kept; unreadable base_date excluded",
+              kept == ["AFTER", "SAME"], str(kept))
+        ex = {e["ticker"]: e for e in excluded}
+        check("994o o-1: each excluded row carries its identity and a reason naming base_date and as_of",
+              set(ex) == {"LATE", "NOBD"} and ex["LATE"]["as_of"] == "2026-11-05"
+              and "2026-11-10" in ex["LATE"]["reason"] and "later than as_of 2026-11-05" in ex["LATE"]["reason"]
+              and "missing" in ex["NOBD"]["reason"], str(excluded))
+        check("994o o-1: the registration states the choice",
+              "excluded" in open(os.path.join(ROOT, "docs", "ewma94_day_challenger_prereg.md")).read().split("994o o-1")[-1][:600],
+              "registration text missing")
 
 
 def main():
+    return _main_checked()
+
+
+def _main_checked():
+    test_994o_helper_directories_removed(_run_all)
+    print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
+    return 1 if CHECKS["fail"] else 0
+
+
+def _run_all():
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
     test_994h_capture_gaps_recorded()
@@ -786,73 +856,72 @@ def main():
     test_994k_missing_history_recorded()
     test_994k_cutoff_fallback_chain()
     test_994j_sigma_bound_at_row_as_of()
+    test_994o_o1_v2_sigma_not_after_as_of()
     test_994n_invalid_error_rows_in_exclusion_report()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
               test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_994d_scoring_cutoff_scope):
         t()
-    print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
-    return 1 if CHECKS["fail"] else 0
 
 
 def test_994b_findings():
     import json
     # item 2: naive baseline independent of the published width; sigma60 fallback; no sigma excluded
-    d = tempfile.mkdtemp()
-    _mk_archive(d, "sw1")
-    _mk_archive(d, "sw2", sigma60=None)
-    ej = os.path.join(d, "sw2", "ensemble.json")
-    json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "risk": {"level": "shock"}}, open(ej, "w"))
-    _mk_archive(d, "sw3")
-    json.dump({"base_date": "2026-11-10", "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
-    det = [_lrow("A", "sw1"), _lrow("B", "sw1", range_low_pct=-30.0, range_high_pct=50.0),
-           _lrow("C", "sw2"), _lrow("D", "sw3")]
-    lp = os.path.join(d, "ledger.json")
-    json.dump({"forecasts_detail": det}, open(lp, "w"))
-    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
-    by = {r["ticker"]: r for r in rows}
-    check("994b: a wide published band does not change the naive half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12
-          and abs(by["B"]["naive_half"] - cap_half(0.02)) < 1e-12, str(by))
-    check("994b: sigma60 missing falls back to sigma_daily as the capture scorer does", abs(by["C"]["naive_half"] - cap_half(0.03)) < 1e-12 and cap_half(0.03) == 3.84, str(by.get("C")))
-    check("994b: a sweep with no usable sigma is excluded with a reason", "D" not in by
-          and [e["ticker"] for e in ex] == ["D"] and "naive sigma60" in ex[0]["reason"], str(ex))
-    # same band as the capture arm's naive-range entrant
-    ens = {"sigma60_daily": 0.02}
-    check("994b/994g: equals the capture scorer's rounded naive-range half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12)
-    # 994g: the review's example, sigma60 = 0.02004: capture half 2.57, not the unrounded 2.5683264
-    d3 = tempfile.mkdtemp()
-    _mk_archive(d3, "sw9", sigma60=0.02004)
-    lp3 = os.path.join(d3, "ledger.json")
-    json.dump({"forecasts_detail": [_lrow("R", "sw9", realized_move_pct=2.57)]}, open(lp3, "w"))
-    r3 = E.load_ledger_rows(lp3, d3)[0][0]
-    p3 = E.score_rows([r3])[0][0]
-    check("994g: sigma60 0.02004 gives naive half 2.57 (not 2.5683264)", r3["naive_half"] == 2.57 and cap_half(0.02004) == 2.57, str(r3["naive_half"]))
-    check("994g: a realised move of 2.57 is inside the naive band on the ledger path, as on the capture path",
-          p3["in_naive"] is True and p3["is_naive"] == E.R.row_is(r3, 2.57), str(p3))
-    # item 4: non-finite band and realised move refused at load
-    d2 = tempfile.mkdtemp()
-    _mk_archive(d2, "sw1")
-    det = [_lrow("OK", "sw1"), _lrow("N1", "sw1", range_low_pct=float("nan")),
-           _lrow("N2", "sw1", range_high_pct=float("inf")), _lrow("N3", "sw1", realized_move_pct=float("-inf")),
-           _lrow("N4", "sw1", realized_move_pct=float("nan"))]
-    lp2 = os.path.join(d2, "ledger.json")
-    json.dump({"forecasts_detail": det}, open(lp2, "w"))
-    rows, ex, _g, _o = E.load_ledger_rows(lp2, d2)
-    check("994b: non-finite band or realised move rows are excluded, the finite row stays",
-          [r["ticker"] for r in rows] == ["OK"] and sorted(e["ticker"] for e in ex) == ["N1", "N2", "N3", "N4"]
-          and all("non-finite" in e["reason"] for e in ex), str(ex))
-    pairs, _e, _o = E.score_rows(rows)
-    check("994b: scored statistics stay finite", all(math.isfinite(v) for p in pairs for v in (p["is_naive"], p["is_v2"], p["is_ch"])))
-    # item 3: counts-only suppression reported apart from the cluster threshold
-    info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
-    t10 = E.render("cells", False, info, {"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, counts_only=True)
-    check("994b: ten clusters with --counts-only names the flag, not a threshold shortfall",
-          "--counts-only" in t10 and "10 cutoff clusters < 10" not in t10, t10)
-    t9 = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None)
-    check("994b: fewer than ten clusters without the flag keeps the threshold message", "9 cutoff clusters < 10" in t9 and "--counts-only" not in t9, t9)
-    t9c = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None, counts_only=True)
-    check("994b: both reasons are shown when both apply", "--counts-only" in t9c and "9 cutoff clusters < 10" in t9c, t9c)
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw1")
+        _mk_archive(d, "sw2", sigma60=None)
+        ej = os.path.join(d, "sw2", "ensemble.json")
+        json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "risk": {"level": "shock"}}, open(ej, "w"))
+        _mk_archive(d, "sw3")
+        json.dump({"base_date": "2026-11-10", "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
+        det = [_lrow("A", "sw1"), _lrow("B", "sw1", range_low_pct=-30.0, range_high_pct=50.0),
+               _lrow("C", "sw2"), _lrow("D", "sw3")]
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+        by = {r["ticker"]: r for r in rows}
+        check("994b: a wide published band does not change the naive half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12
+              and abs(by["B"]["naive_half"] - cap_half(0.02)) < 1e-12, str(by))
+        check("994b: sigma60 missing falls back to sigma_daily as the capture scorer does", abs(by["C"]["naive_half"] - cap_half(0.03)) < 1e-12 and cap_half(0.03) == 3.84, str(by.get("C")))
+        check("994b: a sweep with no usable sigma is excluded with a reason", "D" not in by
+              and [e["ticker"] for e in ex] == ["D"] and "naive sigma60" in ex[0]["reason"], str(ex))
+        # same band as the capture arm's naive-range entrant
+        ens = {"sigma60_daily": 0.02}
+        check("994b/994g: equals the capture scorer's rounded naive-range half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12)
+        # 994g: the review's example, sigma60 = 0.02004: capture half 2.57, not the unrounded 2.5683264
+        with tempfile.TemporaryDirectory() as d3:
+            _mk_archive(d3, "sw9", sigma60=0.02004)
+            lp3 = os.path.join(d3, "ledger.json")
+            json.dump({"forecasts_detail": [_lrow("R", "sw9", realized_move_pct=2.57)]}, open(lp3, "w"))
+            r3 = E.load_ledger_rows(lp3, d3)[0][0]
+            p3 = E.score_rows([r3])[0][0]
+            check("994g: sigma60 0.02004 gives naive half 2.57 (not 2.5683264)", r3["naive_half"] == 2.57 and cap_half(0.02004) == 2.57, str(r3["naive_half"]))
+            check("994g: a realised move of 2.57 is inside the naive band on the ledger path, as on the capture path",
+                  p3["in_naive"] is True and p3["is_naive"] == E.R.row_is(r3, 2.57), str(p3))
+            # item 4: non-finite band and realised move refused at load
+            with tempfile.TemporaryDirectory() as d2:
+                _mk_archive(d2, "sw1")
+                det = [_lrow("OK", "sw1"), _lrow("N1", "sw1", range_low_pct=float("nan")),
+                       _lrow("N2", "sw1", range_high_pct=float("inf")), _lrow("N3", "sw1", realized_move_pct=float("-inf")),
+                       _lrow("N4", "sw1", realized_move_pct=float("nan"))]
+                lp2 = os.path.join(d2, "ledger.json")
+                json.dump({"forecasts_detail": det}, open(lp2, "w"))
+                rows, ex, _g, _o = E.load_ledger_rows(lp2, d2)
+                check("994b: non-finite band or realised move rows are excluded, the finite row stays",
+                      [r["ticker"] for r in rows] == ["OK"] and sorted(e["ticker"] for e in ex) == ["N1", "N2", "N3", "N4"]
+                      and all("non-finite" in e["reason"] for e in ex), str(ex))
+                pairs, _e, _o = E.score_rows(rows)
+                check("994b: scored statistics stay finite", all(math.isfinite(v) for p in pairs for v in (p["is_naive"], p["is_v2"], p["is_ch"])))
+                # item 3: counts-only suppression reported apart from the cluster threshold
+                info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
+                t10 = E.render("cells", False, info, {"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, counts_only=True)
+                check("994b: ten clusters with --counts-only names the flag, not a threshold shortfall",
+                      "--counts-only" in t10 and "10 cutoff clusters < 10" not in t10, t10)
+                t9 = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None)
+                check("994b: fewer than ten clusters without the flag keeps the threshold message", "9 cutoff clusters < 10" in t9 and "--counts-only" not in t9, t9)
+                t9c = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None, counts_only=True)
+                check("994b: both reasons are shown when both apply", "--counts-only" in t9c and "9 cutoff clusters < 10" in t9c, t9c)
 
 
 if __name__ == "__main__":
