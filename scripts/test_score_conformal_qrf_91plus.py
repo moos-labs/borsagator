@@ -77,13 +77,22 @@ def test_1006a_f5_f6_f7():
     C.S.scored_vector = lambda store, tk, a, c, d, p: ((None, "no disclosure file") if tk == "NVDA" else ([1.0], ""))
     try:
         sub = [row("A", "2025-08-15", "day", 0.0), row("NVDA", "2025-08-15", "day", 0.0)]
-        cache = {"2025-08-15 day": {"n": 5, "c": {"A": 0.1}}}
+        pool = {"day": [("2025-01-01", [1.0], 0.1)]}
+        fp = C.S.fingerprint([([1.0], 0.1)], 100, {"A": [1.0]})
+        cache = {"2025-08-15 day": {"n": 1, "fp": fp, "c": {"A": 0.1}}}
         check("1006a F5: a group with every fittable row cached is complete although NVDA is not",
-              C.cache_complete(cache, "2025-08-15", "day", sub, "s", {}, [], []) is True)
+              C.cache_complete(cache, "2025-08-15", "day", sub, "s", {}, [], [], pool) is True)
         check("1006a F5: a fittable row missing from the cache is incomplete",
-              C.cache_complete({"2025-08-15 day": {"n": 5, "c": {}}}, "2025-08-15", "day", sub, "s", {}, [], []) is False)
+              C.cache_complete({"2025-08-15 day": {"n": 1, "fp": fp, "c": {}}}, "2025-08-15", "day", sub, "s", {}, [], [], pool) is False)
         check("1006a F5: no entry is incomplete",
-              C.cache_complete({}, "2025-08-15", "day", sub, "s", {}, [], []) is False)
+              C.cache_complete({}, "2025-08-15", "day", sub, "s", {}, [], [], pool) is False)
+        # 1006b-5: a stale entry (wrong fingerprint, or none) holding every ticker is incomplete
+        check("1006b-5: an entry with a stale fingerprint is incomplete (budget gate exits before the fit)",
+              C.cache_complete({"2025-08-15 day": {"n": 1, "fp": "stale", "c": {"A": 0.1}}}, "2025-08-15", "day", sub, "s", {}, [], [], pool) is False)
+        check("1006b-5: an old cache entry with no fingerprint is incomplete",
+              C.cache_complete({"2025-08-15 day": {"n": 1, "c": {"A": 0.1}}}, "2025-08-15", "day", sub, "s", {}, [], [], pool) is False)
+        check("1006b-5: changed training rows make the same entry incomplete",
+              C.cache_complete(cache, "2025-08-15", "day", sub, "s", {}, [], [], {"day": [("2025-01-01", [1.0], 0.9)]}) is False)
     finally:
         C.S.scored_vector = orig
     # F6: q_r sees only history rows with a fitted centre

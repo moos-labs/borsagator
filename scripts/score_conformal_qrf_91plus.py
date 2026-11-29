@@ -98,21 +98,29 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     return pa, pr, info
 
 
-def cache_complete(cache, ad, h, sub, store, counts, decisions, cpi):
-    """1006a F5: the cache entry for (ad, h) is complete when it holds every row
-    the scorer CAN fit (a v2_sigma and a usable feature vector). A row with no
-    disclosure file (e.g. NVDA) is excluded by S.centres and never cached, so
-    requiring it would make a finished group look unfinished forever."""
+def cache_complete(cache, ad, h, sub, store, counts, decisions, cpi, pool, n_trees=100):
+    """1006a F5 + 1006b-5: the cache entry for (ad, h) is complete when it is VALID
+    by the same decision S.centres makes (the stored fingerprint equals the current
+    one over the training rows, tree count and scored vectors) and holds every row
+    the scorer CAN fit. A stale entry (inputs changed, or an old cache without a
+    fingerprint) is incomplete, so the budget gate exits 3 before the fit instead
+    of letting S.centres refit past the budget. A row with no disclosure file
+    (e.g. NVDA) is excluded by S.centres and never cached, so requiring it would
+    make a finished group look unfinished forever."""
     ent = cache.get("%s %s" % (ad, h))
     if ent is None or ent.get("n") is None:
         return False
+    need = {}
     for r in sub:
         if not r.get("v2_sigma"):
             continue
         x, _why = S.scored_vector(store, r["ticker"], ad, counts, decisions, cpi)
-        if x is not None and r["ticker"] not in ent["c"]:
-            return False
-    return True
+        if x is not None:
+            need[r["ticker"]] = x
+    tr = [(v, y) for (m, v, y) in pool[h] if m <= ad]
+    if ent.get("fp") != S.fingerprint(tr, n_trees, need):
+        return False
+    return all(tk in ent["c"] for tk in need)
 
 
 def split_gaps(gaps):
@@ -179,7 +187,7 @@ def main(argv=None):
     for i, (ad, h) in enumerate(keys):
         sub = [r for r in allrows if str(r["as_of"])[:10] == ad and r["horizon"] == h]
         if a.budget is not None and time.time() - t0 > a.budget and \
-                not cache_complete(cache, ad, h, sub, a.store, counts, decisions, cpi):
+                not cache_complete(cache, ad, h, sub, a.store, counts, decisions, cpi, pool):
             print("INCOMPLETE: stopped before fit %d of %d; cache saved, re-run resumes"
                   % (i + 1, len(keys)))
             return 3

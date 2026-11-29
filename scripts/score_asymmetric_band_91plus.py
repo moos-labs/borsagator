@@ -113,6 +113,14 @@ def asym_pairs(rows, want, sig):
     return pairs, dropped
 
 
+def split_gaps(gaps):
+    """1006b-4: a "realised window rebuilt" gap is a repair the row survives (it is
+    still scored); every other gap is an exclusion. Same split as the day-k script
+    and the conformal scorer."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+
+
 def share(hp, key):
     return sum(1 for p in hp if p[key]) / len(hp) if hp else None
 
@@ -165,7 +173,8 @@ def main(argv=None):
     caps = caps_in(a.captures, a.min_cell, a.max_cell)
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, excl = split_gaps(gaps)   # 1006b-4: rebuilt-window notices are repairs, not exclusions
+    ex = ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -181,6 +190,8 @@ def main(argv=None):
         if p["horizon"] == "day":
             print("  %s %s: up %d down %d fallback %s" % (p["ticker"], p["as_of"], p["n_up"],
                                                            p["n_down"], p["fallback"] or "none"))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     res = S.evaluate(pairs, a.reps, a.seed)
@@ -201,7 +212,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "repairs": repairs, "excluded": ex,
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

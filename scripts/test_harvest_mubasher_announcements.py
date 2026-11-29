@@ -259,7 +259,36 @@ def test_1006a_f1_f2():
           rc == 3 and "INCOMPLETE tickers (2): AAA, BBB" in buf.getvalue(), "%r %s" % (rc, buf.getvalue()))
 
 
+def test_1006b_redirect_and_unordered_stop():
+    import urllib.request
+    # 1006b-1: a non-https redirect target is refused with Fatal, an https one is followed
+    h = H._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://x.example/a")
+    try:
+        h.redirect_request(req, None, 302, "Found", {}, "http://evil.example/a"); bad = False
+    except H.Fatal:
+        bad = True
+    check("1006b-1: a redirect to a non-https URL is refused (Fatal)", bad)
+    ok = h.redirect_request(req, None, 302, "Found", {}, "https://y.example/a")
+    check("1006b-1: an https redirect target is followed", ok is not None and ok.full_url == "https://y.example/a")
+    check("1006b-1: http_get opens through the https-only opener",
+          any(isinstance(x, H._HttpsOnlyRedirect) for x in H._opener.handlers))
+    # 1006b-2: an old item on an UNORDERED page must not stop paging; ordered feeds still stop early
+    pages = [[item(2, "01-Jan-2021 09:00"), item(1, "01-Jan-2023 09:00")],
+             [item(3, "01-Jun-2023 09:00")]]
+    rows, meta = run(pages)
+    check("1006b-2: unordered pages (older item, then a newer page) are all read to isLast and the later in-range row is kept",
+          meta["order_ok"] is False and meta["pages_read"] == 2 and meta["stopped"] == "isLast"
+          and "3" in rows and "1" in rows, str(meta))
+    rows2, meta2 = run([[item(1, "01-Jan-2023 09:00"), item(2, "01-Jan-2021 09:00")],
+                        [item(3, "01-Jan-2020 09:00")]])
+    check("1006b-2: an ordered feed still stops at the first older item",
+          meta2["order_ok"] is True and meta2["pages_read"] == 1
+          and meta2["stopped"] == "reached before --since", str(meta2))
+
+
 def main():
+    test_1006b_redirect_and_unordered_stop()
     test_1006a_f1_f2()
     test_parse_and_text()
     test_harvest()

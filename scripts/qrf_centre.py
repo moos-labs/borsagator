@@ -278,6 +278,8 @@ def cell_keys(cells_dir, max_cell=90):
 
 def coverage(cells_dir, counts, decisions, cpi):
     keys = cell_keys(cells_dir)
+    if not keys:
+        return []   # 1006b-3: no capture keys, nothing to cover (max() of nothing raises)
     last = max(a for _, _, a in keys)
     sessions = make_sessions("2021-12-01", last)
     pos = {s: i for i, s in enumerate(sessions)}

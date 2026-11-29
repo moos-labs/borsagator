@@ -104,6 +104,19 @@ def to_row(item):
             "text": text, "attachments": links}
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """1006b-1: the initial URL must be https, and so must every redirect
+    target; a redirect to any other scheme is refused (Fatal). Same handler as
+    the 1005e e-1 fix on the shift-plus-asymmetric branch."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise Fatal("redirect to a non-https URL refused: %s" % newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_HttpsOnlyRedirect)
+
+
 def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     if not url.startswith("https://"):
         raise Fatal("https required: %s" % url)
@@ -111,7 +124,7 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     for a in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _opener.open(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
@@ -175,7 +188,11 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
             prev_min = min(stamps)
-        if old_seen:
+        # 1006b-2: the early stop assumes newest-first order. When the order check
+        # has failed (here or on an earlier page) an older item proves nothing about
+        # later pages, so keep paging to isLast (or max_pages, which fails the
+        # ticker); the early stop stays for ordered feeds.
+        if old_seen and meta["order_ok"]:
             meta["stopped"] = "reached before --since"
             break
         if d.get("isLast"):

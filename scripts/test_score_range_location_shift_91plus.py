@@ -29,6 +29,9 @@ def row(h="day", real=0.0, t="AAA"):
 
 
 def main():
+    check("1006b-7: a point difference is None when either RangeSkill is None, a number otherwise",
+          M.point_diff(None, 0.1) is None and M.point_diff(0.2, None) is None
+          and abs(M.point_diff(0.3, 0.1) - 0.2) < 1e-12)
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
     check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)

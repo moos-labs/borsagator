@@ -141,7 +141,18 @@ def test_cells():
         check("train rows grow with horizon shorter", r0["train_rows"]["day"] > r0["train_rows"]["month"], r0["train_rows"])
 
 
+def test_1006b_3_coverage_empty():
+    # 1006b-3: an empty cells directory has no keys; coverage returns [] instead of max() of nothing
+    d = tempfile.mkdtemp()
+    try:
+        r = Q.coverage(d, {}, [], []); err = None
+    except ValueError as e:
+        r, err = None, e
+    check("1006b-3: coverage() on a directory with no cell files returns []", r == [], str(err))
+
+
 def main():
+    test_1006b_3_coverage_empty()
     for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

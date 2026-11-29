@@ -26,7 +26,7 @@ Not used: FX, T-bill, volume, volatility, technicals, sentiment, dividend or res
 Disclosure data start 2022-01-01, so every feature row starts after that and after 250 sessions of history.
 
 ## 4. Horizons and target
-Day, week, month = 1, 5, 21 sessions (ledger.DEFAULT_SESSIONS). Target: realised move percent of the cell's buy-and-hold row, as in the #436 scorer. Dividend-gap rows are excluded as in earlier rounds.
+Day, week, month = 1, 5, 21 sessions (ledger.DEFAULT_SESSIONS). Target: realised move percent of the cell's buy-and-hold row, as in the #436 scorer. Dividend-gap rows are excluded as in earlier rounds. 1006b-6 scope clarification (my reading of this section and section 5, flagged for review): this exclusion applies to the SCORED rows, the cell buy-and-hold rows the ledger scores. It is not applied to the dense training pool in section 5, whose rows are built from the price series alone; section 5 defines them with no dividend exclusion and the harness holds no ex-date data for them. Applying the ledger dividend-gap definition to training would be a design change and needs ex-date data, so it is not done here.
 
 ## 5. Model and the object that is scored
 - Quantile regression forest (stdlib only is a harness rule; the forest itself would need a library, so the fit is a separate dispatch and this document does not choose the package or the seed policy beyond: seed 20261125, 5000 bootstrap reps for the CI).

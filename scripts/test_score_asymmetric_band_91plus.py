@@ -39,6 +39,9 @@ def sig(r):
 
 
 def main():
+    rep, exc = M.split_gaps(["a: realised window rebuilt (x)", "b: no price file"])
+    check("1006b-4: rebuilt-window notices are repairs and kept out of exclusions",
+          rep == ["a: realised window rebuilt (x)"] and exc == ["b: no price file"], str((rep, exc)))
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))

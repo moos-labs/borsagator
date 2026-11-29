@@ -81,6 +81,11 @@ def same_rows(p, q):
     return len(p) == len(q) and all(all(a[k] == b[k] for k in keys) for a, b in zip(p, q))
 
 
+def point_diff(a, b):
+    """1006b-7: a - b, or None when either side is None (mirrors evaluate())."""
+    return None if (a is None or b is None) else a - b
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -148,7 +153,9 @@ def main(argv=None):
             f3(c["cov_v2"]), f3(c["rs_v2"]), f3(c["above_v2"]), f3(c["below_v2"])))
         print("  A minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
-        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(c["rs_qrf"] - c0r["rs_qrf"]))
+        # 1006b-7: the point difference is n/a when either RangeSkill is None (mirrors evaluate())
+        d186 = point_diff(c["rs_qrf"], c0r["rs_qrf"])
+        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(d186))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
