@@ -259,7 +259,30 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
-def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
+def _realised_endpoints(staged):
+    """Sorted session dates of the staged realised.json (after any
+    extension): the list realised_move_pct is measured from."""
+    try:
+        with open(os.path.join(staged, "realised.json"), encoding="utf-8") as f:
+            rl = json.load(f)
+    except FileNotFoundError:
+        # no staged realised.json: no endpoints, rows carry real_end None and
+        # the freeze gate falls back to the OHLCV date (score_shrinkage_challenger)
+        return []
+    return sorted(str(s.get("date"))[:10] for s in (rl.get("sessions") or []))
+
+
+def endpoint_date(session_dates, as_of, horizon):
+    """Date of the close that realised_move_pct is measured to: the Nth
+    session dated after the cutoff (as_of), N = ledger sessions, the rule
+    backtest_score.score_capture uses. None when the list is too short."""
+    after = [d for d in session_dates if d > str(as_of)[:10]]
+    n = A.SESSIONS[horizon]
+    return after[n - 1] if len(after) >= n else None
+
+
+def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
+               pending=None):
     """One row per matured, non-gap (capture, horizon) with realised
     move, naive band, v2 sigma, and each candidate's daily sigma.
     gaps carries every real exclusion, including the rejection reasons
@@ -275,7 +298,10 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
     (per-entrant skips and the like), which go to `info` when a list is
     passed; when it is None they are dropped, and ONE count line
     ("note: N informational score_capture lines dropped ...") is printed
-    to stdout so the drop is visible, never listed as an exclusion."""
+    to stdout so the drop is visible, never listed as an exclusion.
+    When `pending` is a list, one record per captured (ticker, cutoff,
+    horizon) that is NOT matured (status pending etc.) is appended to it
+    as (ticker, as_of, horizon, status); those rows never enter `rows`."""
     rows, gaps = [], []
     n_info_dropped = 0
     prices = price_reference(ref_dirs if ref_dirs is not None
@@ -301,6 +327,7 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
                 held_info = list(scored_gaps)
             else:
                 gaps.extend(scored_gaps)
+            real_end = _realised_endpoints(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue
@@ -332,6 +359,11 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
             else:
                 n_info_dropped += len(held_info)
         for r in scored:
+            if (pending is not None and r.get("entrant") == "naive-range"
+                    and r.get("status") != "matured"
+                    and not r.get("dividend_gap")):
+                pending.append((r["ticker"], r["as_of"], r["horizon"],
+                                r.get("status")))
             if r.get("entrant") == "naive-range" and (
                     r.get("status") != "matured" or r.get("dividend_gap")):
                 # every dropped naive-range horizon gets its own reason
@@ -358,7 +390,11 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None):
                 / 2.0,
                 "mult": ens_mod.RISK_MULT.get(
                     ((ens or {}).get("risk") or {}).get("level"), 1.0),
-                "v2_sigma": v2sig, "sig": sig})
+                "v2_sigma": v2sig, "sig": sig,
+                # date of the close that produced `real` (the capture's
+                # own staged realised sessions), see _realised_endpoints
+                "real_end": endpoint_date(real_end, r["as_of"],
+                                          r["horizon"])})
     if n_info_dropped:
         print("note: %d informational score_capture lines dropped "
               "(scored captures, no info list passed; not exclusions)"
