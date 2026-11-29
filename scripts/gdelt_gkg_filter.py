@@ -604,12 +604,18 @@ def truncate_incomplete_tail(path):
     after the last newline is byte-safe. Returns the bytes removed. The
     removed record belongs to a file not yet marked done (matches are
     written before the done marker), so it is replayed on the next run."""
-    if not os.path.exists(path):
+    # 959ap-body1: open the path directly and size it from the open descriptor.
+    # Only FileNotFoundError means "missing"; any other I/O error (a transient
+    # stat or open failure) propagates to ck_setup() before replay can append,
+    # instead of an os.path.exists() False skipping the repair.
+    try:
+        f = open(path, "r+b")
+    except FileNotFoundError:
         return 0
-    size = os.path.getsize(path)
-    if size == 0:
-        return 0
-    with open(path, "r+b") as f:
+    with f:
+        size = os.fstat(f.fileno()).st_size
+        if size == 0:
+            return 0
         f.seek(size - 1)
         if f.read(1) == b"\n":
             return 0

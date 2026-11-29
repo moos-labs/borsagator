@@ -536,6 +536,51 @@ def test_crash_recovery_tail():
               and os.path.getsize(e) == 0)
         check("missing file is a no-op",
               G.truncate_incomplete_tail(os.path.join(d, "none")) == 0)
+        # 959ap-body1: a transient exists()/getsize() failure must not skip the repair,
+        # and an I/O error other than FileNotFoundError must propagate untouched.
+        t = os.path.join(d, "t.jsonl")
+        open(t, "wb").write(line + partial)
+        o_ex, o_gs = os.path.exists, os.path.getsize
+        def _boom(*_a, **_k):
+            raise OSError("transient stat failure (test)")
+        os.path.exists = lambda p_: False        # what a failed stat() looks like
+        os.path.getsize = _boom
+        try:
+            removed_t = G.truncate_incomplete_tail(t)
+        finally:
+            os.path.exists, os.path.getsize = o_ex, o_gs
+        check("959ap-body1: tail repaired although exists()/getsize() would have failed",
+              removed_t == len(partial) and open(t, "rb").read() == line, str(removed_t))
+        open(t, "wb").write(line + partial)
+        o_fs = os.fstat
+        def _fs_boom(fd):
+            raise OSError("transient fstat failure (test)")
+        os.fstat = _fs_boom
+        raised = None
+        try:
+            G.truncate_incomplete_tail(t)
+        except OSError as ex:
+            raised = ex
+        finally:
+            os.fstat = o_fs
+        check("959ap-body1: a non-FileNotFoundError I/O error propagates and the file is untouched",
+              raised is not None and open(t, "rb").read() == line + partial, str(raised))
+        o_open = open
+        import builtins as _bi
+        def _perm_open(path_, *aa, **kk):
+            if path_ == t:
+                raise PermissionError("denied (test)")
+            return o_open(path_, *aa, **kk)
+        _bi.open = _perm_open
+        raised2 = None
+        try:
+            G.truncate_incomplete_tail(t)
+        except PermissionError as ex:
+            raised2 = ex
+        finally:
+            _bi.open = o_open
+        check("959ap-body1: an open failure other than FileNotFoundError propagates (not a no-op)",
+              raised2 is not None)
         # (b) finalize survives a split UTF-8 tail and exports
         out = os.path.join(d, "out")
         os.makedirs(out)
@@ -2377,7 +2422,11 @@ def test_959ah_stat_failures_and_offline_refusal():
                 _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
             finally:
                 os.path.exists = real_exists
-            check("959ai-3 (%s): the fault stub actually fired (not vacuous through a symlinked temp dir)" % chan, bool(fired), str(donep))
+            # 959ap-body1: truncate_incomplete_tail used to ask exists() about the ledger,
+            # which is what made this stub fire. It now opens the file directly, so the
+            # run must not consult exists() for the ledger at all (the earlier "stub fired"
+            # check encoded the old exists()-then-getsize behaviour).
+            check("959ap-body1 (%s): the tail repair no longer consults exists() for the ledger" % chan, not fired, str(fired))
             check("959ah-2 (%s): rows of a file whose marker is on disk survive a stat failure" % chan,
                   json.loads(open(os.path.join(out, mfile)).read().strip())["k"] == 1, open(os.path.join(out, mfile)).read())
     # ah-3
