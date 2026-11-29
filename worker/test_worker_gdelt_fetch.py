@@ -263,6 +263,12 @@ def test_959i_restore_tail_and_records():
     wd = worker.OUT / "t959i-u2028"
     res, seen = _run_capture({"id": "i-u2028", "job": FIXJOB}, wd, lambda c: _Res())
     check("a valid record containing U+2028 is not split and the snapshot restores", seen["state_text"] == "PUB\n")
+    # 959ay F7: the restored matches.jsonl is byte-identical to the two input rows; U+2028 stays row content
+    # (encoded E2 80 A8), not a record break, and neither row is dropped
+    _exp = '{"t": "a\u2028b"}\n{"t": "c"}\n'.encode("utf-8")
+    _got = (wd / "gdelt-out" / "matches.jsonl").read_bytes()
+    check("959ay F7: the restored matches.jsonl bytes equal both input rows, U+2028 preserved inside the first row",
+          _got == _exp and b"\xe2\x80\xa8" in _got and _got.count(b"\n") == 2, repr(_got))
 
 def test_959i_swap_order_and_rollback():
     _fixtures_env()
@@ -1986,9 +1992,18 @@ def test_959ax_worker_durability_and_probe():
             r2_ = worker._gdelt_reconcile_at_admission(jid)
             check("959ax ax-12: %s: once the write works the same reconciliation completes and cleans up" % branch,
                   r2_ == probe and not worker._gdelt_candidate_path(jid).exists(), str(r2_))
-            check("959ax ax-12: %s: the progress is recorded" % branch, (worker._gdelt_progress_read(jid) or {}).get("stalls") is not None
-                  or (worker._gdelt_progress_read(jid) or {}).get("total") == 124, str(worker._gdelt_progress_read(jid)))
-            worker._intent_path(jid).unlink(missing_ok=True)
+            # 959ay F8: healthy replay removes the intent too and lets the job through admission; this is checked
+            # BEFORE any fixture cleanup (the unlink below is cleanup only)
+            check("959ay F8: %s: the healthy replay removed the intent" % branch, not worker._intent_path(jid).exists())
+            check("959ay F8: %s: the healthy replay leaves admission open (_done_or_pending falsy)" % branch,
+                  not worker._done_or_pending(jid), str(worker._done_or_pending(jid)))
+            # 959ay F9: the landed verdict records the verified total 124 with no stall; verified-absent records
+            # total 0 and one stall (either field alone no longer satisfies the branch)
+            _pg = worker._gdelt_progress_read(jid) or {}
+            _want = (124, 0) if probe[0] == "landed" else (0, 1)
+            check("959ay F9: %s: the recorded progress is total=%d stalls=%d" % (branch, _want[0], _want[1]),
+                  (_pg.get("total"), _pg.get("stalls")) == _want, str(_pg))
+            worker._intent_path(jid).unlink(missing_ok=True)   # cleanup only
             worker._gdelt_progress_clear(jid)
     finally:
         (worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_persist_claim_obligation,
@@ -4064,7 +4079,22 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
     # 1: _execute alone (execute() never reaches its own marker write: the simulated stop)
     worker._gdelt_progress_clear("aq17-a")
     claim("aq17-a", "ATT-PRODUCER")
-    r = run_dispatch("aq17-a", "timeout")
+    # 959ay F10: spy on the intent unlink: when it happens the durable marker must ALREADY name the producing
+    # attempt (an unlink first and an obligation write afterwards would leave a stop between them without a record)
+    _at_unlink = []
+    _real_unlink = Path.unlink
+    _mk_a = worker._gdelt_cleanup_marker("aq17-a")
+    def _spy_unlink(self, *a_, **k_):
+        if self.name == "aq17-a.intent":
+            _at_unlink.append(json.loads(_mk_a.read_text()) if _mk_a.exists() else None)
+        return _real_unlink(self, *a_, **k_)
+    Path.unlink = _spy_unlink
+    try:
+        r = run_dispatch("aq17-a", "timeout")
+    finally:
+        Path.unlink = _real_unlink
+    check("959ay F10: when the intent is unlinked the claim marker already names ATT-PRODUCER",
+          _at_unlink and all(m == {"claim_pending": True, "claim_attempt": "ATT-PRODUCER"} for m in _at_unlink), str(_at_unlink))
     check("959au au-9: the publisher ran for the case that depends on a successful publication (a)", published == ["aq17-a"], str(published))
     mp = worker._gdelt_cleanup_marker("aq17-a")
     data = json.loads(mp.read_text()) if mp.exists() else None

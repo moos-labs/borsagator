@@ -3585,19 +3585,42 @@ def _traced_peak(fn):
     return res, peak
 
 
-def test_959ax_tracemalloc_helper():
+_TRACE_CONTROL = r"""
+import sys, tracemalloc
+sys.path.insert(0, sys.argv[2])
+import test_gdelt_gkg_filter as T
+if sys.argv[1] == "enabled":
     tracemalloc.start()
-    try:
-        keep = [bytearray(1 << 20) for _ in range(3)]   # an outer allocation present before the measurement
-        _tmp = bytearray(8 << 20); del _tmp   # a large earlier peak that must not leak into the measurement
-        res, peak = _traced_peak(lambda: sum(len(bytearray(1000)) for _ in range(5)))
-        check("959ax ax-6: an outer trace is still running after the measurement", tracemalloc.is_tracing())
-        check("959ax ax-6: the outer allocations and earlier peak are excluded from the peak", res == 5000 and peak < 200000, str(peak))
-        del keep
-    finally:
-        tracemalloc.stop()
-    res, peak = _traced_peak(lambda: 1)
-    check("959ax ax-6: a trace started by the helper is stopped again", not tracemalloc.is_tracing() and res == 1)
+    keep = [bytearray(1 << 20) for _ in range(3)]   # an outer allocation present before the measurement
+    _tmp = bytearray(8 << 20); del _tmp             # a large earlier peak that must not leak into the measurement
+    res, peak = T._traced_peak(lambda: sum(len(bytearray(1000)) for _ in range(5)))
+    print("RESULT", tracemalloc.is_tracing(), res == 5000 and peak < 200000)
+else:
+    assert not tracemalloc.is_tracing()
+    res, peak = T._traced_peak(lambda: 1)
+    print("RESULT", tracemalloc.is_tracing(), res == 1)
+"""
+
+
+def test_959ax_tracemalloc_helper():
+    # 959ay F6: each control runs in an isolated subprocess that starts with tracing enabled or disabled, so this
+    # test never stops (or starts) the runner's own trace; _traced_peak itself is unchanged.
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    outer_before = tracemalloc.is_tracing()
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env.pop("PYTHONTRACEMALLOC", None)
+    out = {}
+    for mode in ("enabled", "disabled"):
+        r = subprocess.run([sys.executable, "-c", _TRACE_CONTROL, mode, here], capture_output=True, text=True, env=env, timeout=60)
+        out[mode] = [ln for ln in r.stdout.splitlines() if ln.startswith("RESULT")]
+        if r.returncode != 0:
+            out[mode] = r.stderr[-300:]
+    check("959ax ax-6: an outer trace is still running after the measurement (started tracing), and its outer allocations and earlier peak are excluded",
+          out["enabled"] == ["RESULT True True"], str(out["enabled"]))
+    check("959ax ax-6: a trace started by the helper is stopped again (started untraced)",
+          out["disabled"] == ["RESULT False True"], str(out["disabled"]))
+    check("959ay F6: the runner's own trace state is untouched by the test", tracemalloc.is_tracing() == outer_before)
 
 
 def test_959ax_filter():
