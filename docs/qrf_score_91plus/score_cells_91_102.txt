@@ -1,0 +1,96 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 exclusions=6 decisions_usable=38 rejected=0
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+TRAINING (rows per scored cutoff and horizon, walk-forward)
+  2025-08-15 day: 22267
+  2025-08-15 month: 20342
+  2025-08-15 week: 21875
+  2025-11-14 day: 24530
+  2025-11-14 month: 22477
+  2025-11-14 week: 24118
+TRAINING TICKERS (usable feature rows)
+  ACGC.CA: 934
+  ACGC.CA dividend-gap windows excluded from the labels: 27
+  ADIB.CA: 936
+  AMOC.CA: 934
+  AMOC.CA dividend-gap windows excluded from the labels: 108
+  ARCC.CA: 934
+  ARCC.CA dividend-gap windows excluded from the labels: 108
+  ATQA.CA: 934
+  CLHO.CA: 934
+  COMI.CA: 934
+  COMI.CA dividend-gap windows excluded from the labels: 108
+  EFID.CA: 934
+  EFID.CA dividend-gap windows excluded from the labels: 162
+  EFIH.CA: 936
+  EFIH.CA dividend-gap windows excluded from the labels: 189
+  EGAL.CA: 934
+  EGAL.CA dividend-gap windows excluded from the labels: 94
+  EGAS.CA: 935
+  EGAS.CA dividend-gap windows excluded from the labels: 81
+  ETEL.CA: 934
+  ETEL.CA dividend-gap windows excluded from the labels: 108
+  ETRS.CA: 934
+  ETRS.CA dividend-gap windows excluded from the labels: 81
+  FAIT.CA: 934
+  FAIT.CA dividend-gap windows excluded from the labels: 108
+  FAITA.CA: 934
+  FAITA.CA dividend-gap windows excluded from the labels: 108
+  GOUR.CA: no price file
+  HRHO.CA: 934
+  HRHO.CA dividend-gap windows excluded from the labels: 27
+  ICFC.CA: 934
+  IFAP.CA: 934
+  IFAP.CA dividend-gap windows excluded from the labels: 27
+  ISPH.CA: 934
+  ISPH.CA dividend-gap windows excluded from the labels: 81
+  JUFO.CA: 934
+  JUFO.CA dividend-gap windows excluded from the labels: 108
+  LCSW.CA: 934
+  MASR.CA: 934
+  MASR.CA dividend-gap windows excluded from the labels: 108
+  MCQE.CA: 934
+  MCQE.CA dividend-gap windows excluded from the labels: 108
+  MPCO.CA: 934
+  MTIE.CA: 936
+  OCDI.CA: 934
+  ORAS.CA: 936
+  ORAS.CA dividend-gap windows excluded from the labels: 155
+  ORHD.CA: 934
+  ORHD.CA dividend-gap windows excluded from the labels: 27
+  ORWE.CA: 934
+  ORWE.CA dividend-gap windows excluded from the labels: 108
+  PHDC.CA: 934
+  RACC.CA: 934
+  RMDA.CA: 934
+  RMDA.CA dividend-gap windows excluded from the labels: 81
+  SAUD.CA: 934
+  SAUD.CA dividend-gap windows excluded from the labels: 54
+  SKPC.CA: 934
+  SKPC.CA dividend-gap windows excluded from the labels: 81
+  SWDY.CA: 934
+  SWDY.CA dividend-gap windows excluded from the labels: 108
+  TMGH.CA: 934
+  TMGH.CA dividend-gap windows excluded from the labels: 81
+EXCLUSIONS (every one listed, before any statistic)
+excluded row NVDA 2025-08-15 day: no disclosure file
+excluded row NVDA 2025-08-15 week: no disclosure file
+excluded row NVDA 2025-08-15 month: no disclosure file
+excluded row NVDA 2025-11-14 day: no disclosure file
+excluded row NVDA 2025-11-14 week: no disclosure file
+excluded row NVDA 2025-11-14 month: no disclosure file
+DESCRIPTIVE ONLY cells 91-102, QRF centre with frozen v2 width, 5000 reps seed 20261125, cutoff-clustered bootstrap
+day: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.013 CI cutoff [-0.033, 0.104]
+  frozen v2: coverage 0.700 RangeSkill -0.008
+  QRF minus v2 RangeSkill: -0.005 CI cutoff [-0.006, 0.000]
+week: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.600 CI cutoff [0.600, 0.600] RangeSkill 0.045 CI cutoff [-0.007, 0.068]
+  frozen v2: coverage 0.600 RangeSkill -0.001
+  QRF minus v2 RangeSkill: 0.045 CI cutoff [-0.006, 0.069]
+month: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.800 CI cutoff [0.800, 0.800] RangeSkill -0.082 CI cutoff [-0.142, 0.001]
+  frozen v2: coverage 0.800 RangeSkill 0.013
+  QRF minus v2 RangeSkill: -0.094 CI cutoff [-0.134, -0.039]

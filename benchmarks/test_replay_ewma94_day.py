@@ -407,7 +407,7 @@ def test_994e_capture_dividend_gap_records():
                 um.patch.object(R, "read_ohlc", lambda c, b: []), \
                 um.patch.object(R.A, "_sigma60", lambda e: 0.02):
             ex = []
-            rows, _g = R.build_rows([cap], [cap], ex)
+            rows, _g = R.build_rows([cap], [cap], excluded=ex)
             rows2, _g2 = R.build_rows([cap], [cap])
         check("994e: the scored rows are unchanged: the dividend-gap and pending rows stay out", [r["ticker"] for r in rows] == ["OK"] == [r["ticker"] for r in rows2], str(rows))
         check("994e: a matured naive-range dividend_gap row is recorded with ticker, as_of, cell, horizon and reason (both horizons)",
@@ -452,7 +452,7 @@ def test_994h_capture_gaps_recorded():
                     um.patch.object(R, "read_ohlc", lambda c, b: []), \
                     um.patch.object(R.A, "_sigma60", lambda e: 0.02):
                 ex = []
-                rows, g = R.build_rows([cap], [cap], ex)
+                rows, g = R.build_rows([cap], [cap], excluded=ex)
                 rows2, g2 = R.build_rows([cap], [cap])
                 return rows, ex, g, rows2, g2
         rows, ex, g, rows2, g2 = build(lambda staged: ([], [gap]))
@@ -521,7 +521,7 @@ def test_994j_scoring_failure_recorded():
                     um.patch.object(R, "_extend_realised", lambda staged, p: False), \
                     um.patch.object(R.bs, "score_capture", boom):
                 ex = []
-                rows, g = R.build_rows([cap], [cap], ex)
+                rows, g = R.build_rows([cap], [cap], excluded=ex)
                 rows2, g2 = R.build_rows([cap], [cap])
                 return rows, ex, g, rows2, g2
         rows, ex, g, rows2, g2 = build(lambda c, n, t: c)
@@ -625,7 +625,7 @@ def test_994i_findings():
                         um.patch.object(R, "read_ohlc", lambda c, b: []), \
                         um.patch.object(R.A, "_sigma60", lambda e: 0.02):
                     ex = []
-                    rows, g = R.build_rows([cap], [cap], ex)
+                    rows, g = R.build_rows([cap], [cap], excluded=ex)
                     return rows, ex
             inv = nr("invalid", invalid_reason="split in first realised session")
             rows, ex = build([inv, nr("matured", horizon="week")])
@@ -687,7 +687,7 @@ def test_994k_missing_history_recorded():
                     um.patch.object(R, "read_ohlc", lambda c, b: []), \
                     um.patch.object(R.A, "_sigma60", lambda e: 0.02):
                 ex = []
-                out = R.build_rows([cap], [cap], ex) if with_list else R.build_rows([cap], [cap])
+                out = R.build_rows([cap], [cap], excluded=ex) if with_list else R.build_rows([cap], [cap])
                 return out, ex
         scored = [nr("matured"), nr("matured", horizon="week"), nr("matured", dividend_gap=True),
                   nr("invalid", invalid_reason="split"), nr("pending"), dict(nr("matured"), entrant="other")]

@@ -1,0 +1,12 @@
+{
+ "symbol": "MCQE",
+ "cid": 237,
+ "pages_read": 2,
+ "total_elements": 983,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 189,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:16.188923+00:00"
+}

@@ -458,7 +458,7 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
                                        None if descriptive else SCREEN_END)
         allc = len(kept) + len(excl)
         cap_excl = []
-        rows, gaps = R.build_rows(kept, kept, cap_excl)
+        rows, gaps = R.build_rows(kept, kept, excluded=cap_excl)
         # 994e: matured dividend-gap day rows are registered exclusions: identity kept, same shape
         # and reason as the ledger path (other horizons are not this challenger's scope)
         # 994i i-4: one excluded day row per capture/day. Several whole-capture ("all") records for the

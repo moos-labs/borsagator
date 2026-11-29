@@ -1,0 +1,35 @@
+ticker	lookup_symbol	cid	api_total	rows_since_2022	n_2022	n_2023	pages_read	order_ok	undated	stop_reason
+ISPH	ISPH	80550	505	349	143	61	4	True	0	reached before --since
+AMOC	AMOC	1262	975	157	39	34	2	True	0	reached before --since
+ICFC	ICFC	1231	659	157	36	36	2	True	0	reached before --since
+IFAP	IFAP	685	840	234	35	66	3	True	0	reached before --since
+OCDI	OCDI	51	1167	169	43	41	2	True	0	reached before --since
+RMDA	RMDA	35794	358	279	94	56	3	True	0	reached before --since
+ACGC	ACGC	1317	1008	213	46	58	3	True	0	reached before --since
+ARCC	ARCC	44680	514	160	37	30	2	True	0	reached before --since
+ETRS	ETRS	559	1438	349	131	66	4	True	0	reached before --since
+ETEL	ETEL	15	1358	278	64	62	3	True	0	reached before --since
+MPCO	MPCO	788	956	187	55	34	2	True	0	reached before --since
+ORWE	ORWE	323	750	130	31	31	2	True	0	reached before --since
+MTIE	MTIE	28250	333	137	36	38	2	True	0	reached before --since
+ORAS	ORAS	105081	470	182	48	40	2	True	0	reached before --since
+ORHD	ORHD	13628	695	163	39	37	2	True	0	reached before --since
+EFIH	EFIH	35779	315	297	62	79	3	True	0	reached before --since
+EFID	EFID	27663	616	282	68	61	3	True	0	reached before --since
+PHDC	PHDC	812	1318	319	104	45	4	True	0	reached before --since
+SAUD	SAUD	309	638	150	52	31	2	True	0	reached before --since
+FAITA	FAIT	306	928	227	45	42	3	True	0	reached before --since
+FAIT	FAIT	306	928	227	45	42	3	True	0	reached before --since
+JUFO	JUFO	13355	876	197	56	34	2	True	0	reached before --since
+GOUR	GOUR	119411	15	15	0	0	1	True	0	isLast
+RACC	RACC	35509	471	215	51	39	3	True	0	reached before --since
+SKPC	SKPC	1267	870	211	52	53	3	True	0	reached before --since
+CLHO	CLHO	111939	591	287	134	40	3	True	0	reached before --since
+EGAS	EGAS	1407	789	143	42	30	2	True	0	reached before --since
+LCSW	LCSW	1335	633	122	32	35	2	True	0	reached before --since
+TMGH	TMGH	774	881	177	33	31	2	True	0	reached before --since
+MASR	MASR	46	1391	373	80	59	4	True	0	reached before --since
+ATQA	ATQA	629	613	129	31	32	2	True	0	reached before --since
+MCQE	MCQE	237	983	189	34	54	2	True	0	reached before --since
+EGAL	EGAL	131	970	216	55	55	3	True	0	reached before --since
+ADIB	ADIB	308	550	173	60	33	2	True	0	reached before --since
