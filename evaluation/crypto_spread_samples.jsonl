@@ -6,3 +6,7 @@
 {"ask": 1638.07, "bid": 1638.06, "error": null, "mid": 1638.065, "pair": "ETH-USD", "spread_bp": 0.06104763852466725, "ts_utc": "2026-11-28T13:47:58Z", "venue": "coinbase", "venue_time": "2026-11-28T13:47:57.308407637Z"}
 {"ask": 58986.2, "bid": 58986.1, "error": null, "mid": 58986.149999999994, "pair": "BTC-USD", "spread_bp": 0.016953132218079127, "ts_utc": "2026-11-28T13:47:58Z", "venue": "kraken", "venue_time": null}
 {"ask": 1638.03, "bid": 1638.02, "error": null, "mid": 1638.025, "pair": "ETH-USD", "spread_bp": 0.06104912928673802, "ts_utc": "2026-11-28T13:47:58Z", "venue": "kraken", "venue_time": null}
+{"ask": 59940.81, "bid": 59940.8, "error": null, "mid": 59940.805, "pair": "BTC-USD", "spread_bp": 0.001668312595194761, "ts_utc": "2026-11-29T18:03:28Z", "venue": "coinbase", "venue_time": "2026-11-29T18:03:27.488847764Z"}
+{"ask": 1654.53, "bid": 1654.46, "error": null, "mid": 1654.495, "pair": "ETH-USD", "spread_bp": 0.42308982499153114, "ts_utc": "2026-11-29T18:03:28Z", "venue": "coinbase", "venue_time": "2026-11-29T18:03:26.563934639Z"}
+{"ask": 59946.2, "bid": 59946.1, "error": null, "mid": 59946.149999999994, "pair": "BTC-USD", "spread_bp": 0.016681638436921272, "ts_utc": "2026-11-29T18:03:28Z", "venue": "kraken", "venue_time": null}
+{"ask": 1654.37, "bid": 1654.36, "error": null, "mid": 1654.3649999999998, "pair": "ETH-USD", "spread_bp": 0.06044615305564918, "ts_utc": "2026-11-29T18:03:28Z", "venue": "kraken", "venue_time": null}
