@@ -3228,6 +3228,13 @@ def _archive_url():
         return ""
 
 
+def _archive_clone_cmd(url, arch):
+    """959ap-6: the archive clone as ONE shell command whose origin and destination
+    are each a single git argument (a local mirror path may contain spaces)."""
+    return ("git clone --branch archive --single-branch "
+            f"{shlex.quote(str(url))} {shlex.quote(str(arch))}")
+
+
 def _gdelt_ensure_archive_checkout():
     """959ao-11: True when the persistent archive-push checkout exists, cloning it from
     the configured archive origin when it is missing (the same command _publish_run
@@ -3240,8 +3247,7 @@ def _gdelt_ensure_archive_checkout():
     if not url:
         return False
     try:
-        if sh(f"git clone --branch archive --single-branch {url} {arch}",
-              timeout=900).returncode != 0:
+        if sh(_archive_clone_cmd(url, arch), timeout=900).returncode != 0:
             shutil.rmtree(arch, ignore_errors=True)
             return False
     except (subprocess.TimeoutExpired, OSError):
@@ -3279,8 +3285,7 @@ def _publish_run(job, results_dir, manifest):
         # used to fall through and commit against whatever was on
         # disk. Every copy/add/commit step below is enforced the
         # same way; any failure is a publish failure, loud on the bus.
-        if sh(f"git clone --branch archive --single-branch {url} {arch}",
-              timeout=900).returncode != 0:
+        if sh(_archive_clone_cmd(url, arch), timeout=900).returncode != 0:
             print("publish: archive clone failed", flush=True)
             return False
         # The bus clone gets its identity in sync_bus; this clone needs
@@ -4799,8 +4804,14 @@ def _gdelt_input_digests():
     aliases = CODE / "evaluation" / "gdelt_alias_table.csv"
     themes = CODE / "evaluation" / "gdelt_macro_themes.csv"
     a_sha = hashlib.sha256(aliases.read_bytes()).hexdigest()
-    with open(themes, newline="", encoding="utf-8") as f:
-        t_sha = hashlib.sha256(f.read().encode("utf-8")).hexdigest()
+    try:
+        with open(themes, newline="", encoding="utf-8") as f:
+            t_sha = hashlib.sha256(f.read().encode("utf-8")).hexdigest()
+    except UnicodeError as e:
+        # 959ap-7: invalid UTF-8 in the themes file is an unreadable input like a
+        # missing one: OSError, so every caller takes its retryable setup-failure
+        # path (setup-io-failed) instead of escaping with the intent left in place.
+        raise OSError(f"unreadable themes input (not valid UTF-8): {e}") from e
     return {"config.json": ("aliases_sha256", a_sha),
             "macro_config.json": ("themes_sha256", t_sha)}
 
@@ -4818,6 +4829,16 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
     for name, (dkey, dwant) in digests.items():
         cp = Path(state_dir) / name
         if not cp.exists():
+            # 959ap-3: a channel whose ledger lists completed archives but which has
+            # no bound config is not reusable: the filter refuses to bind a NEW config
+            # over a completion ledger, and dispatch would publish that refusal as
+            # done. A fresh channel (no ledger, or an empty one) is still compatible.
+            _marks = Path(state_dir) / ("macro_done.txt" if name == "macro_config.json" else "done.txt")
+            try:
+                if _marks.read_text(encoding="utf-8", errors="replace").split():
+                    return False
+            except FileNotFoundError:
+                pass
             continue
         try:
             c = json.loads(cp.read_text())
@@ -5488,8 +5509,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     for _attempt in range(2):   # one retry of the archive lookup
         try:
             if not arch.exists() and url:
-                sh(f"git clone --branch archive --single-branch {url} {arch}",
-                   timeout=900)
+                sh(_archive_clone_cmd(url, arch), timeout=900)
             if arch.exists():
                 fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
                         "+refs/heads/archive:refs/remotes/origin/archive",
@@ -5806,7 +5826,14 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     try:
         _pair_bad = _gdelt_local_pair_incomplete(state_dir, out_dir)
     except OSError:
-        _pair_bad = True
+        # 959ap-11: a ledger that cannot be READ is not a confirmed missing match
+        # file. Retry non-destructively (nothing is quarantined for this status).
+        try:
+            (run_dir / "gdelt-fetch.log").write_text(
+                "setup-io-failed: a completion ledger could not be read, nothing published\n")
+        except OSError:
+            pass
+        return {"gdelt-fetch": "setup-io-failed"}
     if _pair_bad:
         try:
             (run_dir / "gdelt-fetch.log").write_text(
@@ -7010,6 +7037,14 @@ def execute(job):
         outcome = _execute(job)
     finally:
         stop.set()
+        # 959ap-8: on EVERY outcome wait for the refresh thread before returning: it
+        # shares the BUS checkout, and the main loop's next sync_bus() resets that
+        # checkout. A thread still in its claim write or push_bus would lose the write
+        # or collide on the index lock.
+        t.join(timeout=300)
+        if t.is_alive() and outcome != "incomplete":
+            print("execute: claim refresh thread of %s still running after 300 s"
+                  % job["id"], file=sys.stderr, flush=True)
         if outcome == "incomplete":
             # An incomplete (resumable) run is archived but not done.
             # Stop the refresh thread FIRST (it rewrites the claim every
@@ -7017,7 +7052,6 @@ def execute(job):
             # remove the queue claim so a same-id retry is not blocked
             # for the 6 h stale-claim age. Finished runs keep the
             # existing completion path and never reach this.
-            t.join(timeout=300)
             if t.is_alive():
                 print("execute: claim refresh thread still running; claim "
                       "of %s NOT released; quarantine record kept" % job["id"],
@@ -8263,6 +8297,7 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
             "publication_id": publication_id,
             "intent": _ident,
             "claim_attempt": _local_claim_attempt(job_id)}))
+        _gdelt_prepub_clear(job_id)   # 959ap-10: the candidate now carries recovery
         return True
     except (OSError, TypeError, ValueError):
         return False
@@ -8349,7 +8384,10 @@ def _gdelt_candidate_probe(job_id):
         tip = _git_out(arch, "rev-parse", GDELT_RESTORE_REF).decode().strip()
         # 959ae-11: also return the verified manifest's gdelt_fetch total, so the
         # caller records real progress and not a stall with total 0.
-        return ("landed", pstatus, tip, _gdelt_total_done(pm.get("gdelt_fetch")))
+        # 959ap-4: the manifest's publication_id (not the moving archive tip) is the
+        # progress key, so an unrelated publication between two replays of the same
+        # run cannot count a second stall.
+        return ("landed", pstatus, tip, _gdelt_total_done(pm.get("gdelt_fetch")), want_pub)
     except Exception:
         return ("unknown",)
 
@@ -8359,7 +8397,7 @@ def _gdelt_candidate_landed(job_id):
     retained candidate publication already landed on the remote, else None (no
     record, not landed, or the lookup failed: the normal path)."""
     r = _gdelt_candidate_probe(job_id)
-    return r[1:] if r[0] == "landed" else None
+    return r[1:4] if r[0] == "landed" else None
 
 
 # 959ag-8: jobs whose gdelt-fetch body is running in THIS process; admission
@@ -8385,6 +8423,85 @@ def _gdelt_persist_claim_obligation(job_id, claim_attempt):
         return False
 
 
+GDELT_PREPUB_QUIET_SECONDS = 300
+
+
+def _gdelt_prepub_path(job_id):
+    return JOB_STATE / "gdelt-prepub" / f"{job_id}.json"
+
+
+def _gdelt_prepub_mark(job_id):
+    """959ap-10: durably record, BEFORE the filter starts, that attempt `intent` is in
+    its pre-publication phase. No push can have started while this record exists and
+    no candidate does (the candidate is retained before every push), so admission can
+    recover a stop in that window without the six-hour claim reaper. Best effort: a
+    failed write leaves today's behaviour (the intent holds the job)."""
+    try:
+        ident = _gdelt_intent_identity(job_id)
+        if ident is None:
+            return False
+        d = _gdelt_prepub_path(job_id)
+        _ensure_durable_dir(d.parent)
+        _write_receipt(d, json.dumps({"intent": ident,
+                                      "claim_attempt": _local_claim_attempt(job_id)}))
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _gdelt_prepub_clear(job_id):
+    try:
+        _gdelt_prepub_path(job_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _gdelt_prepub_quiet(job_id, now_ts=None):
+    """True when nothing under the job's checkpoint directories changed in the last
+    GDELT_PREPUB_QUIET_SECONDS (the filter fsyncs every record, so a live writer moves
+    these mtimes). A listing error is not quiet."""
+    now_ts = time.time() if now_ts is None else now_ts
+    try:
+        for sub in ("gdelt-state", "gdelt-out"):
+            d = OUT / job_id / sub
+            if not d.exists():
+                continue
+            paths = [d] + list(d.iterdir())
+            if any(now_ts - p.stat().st_mtime < GDELT_PREPUB_QUIET_SECONDS for p in paths):
+                return False
+        return True
+    except OSError:
+        return False
+
+
+def _gdelt_recover_prepub(job_id):
+    """959ap-10: an intent with NO candidate and a pre-publication record bound to this
+    intent: the worker stopped after the filter began (its checkpoint may have synced)
+    but before the candidate was retained. Nothing was pushed. Once the checkpoint
+    directory is quiet, release the intent and hand off the producing claim so the job
+    retries; the retry's own checks validate the local pair before reuse. Returns
+    ("recovered",), ("unknown",) (retained, retried at the next admission) or None."""
+    try:
+        rec = json.loads(_gdelt_prepub_path(job_id).read_text())
+        rec_intent, rec_claim = rec.get("intent"), rec.get("claim_attempt")
+    except (OSError, ValueError, AttributeError):
+        return None
+    ident = _gdelt_intent_identity(job_id)
+    if ident is None or rec_intent != ident:
+        return None      # a record of an earlier attempt: never releases this intent
+    if not _gdelt_prepub_quiet(job_id):
+        return ("unknown",)
+    _gdelt_note_incomplete(job_id, 0)
+    if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+        return ("unknown",)
+    if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
+        return ("unknown",)
+    if not _gdelt_hand_off_claim(job_id, rec_claim):
+        return ("unknown",)
+    _gdelt_prepub_clear(job_id)
+    return ("recovered",)
+
+
 def _gdelt_reconcile_at_admission(job_id):
     """959ag-8: a candidate recorded before the push and an intent still on
     disk mean the worker stopped somewhere between the push and the intent
@@ -8401,6 +8518,9 @@ def _gdelt_reconcile_at_admission(job_id):
     Returns None when there was nothing to reconcile."""
     if job_id in _GDELT_INFLIGHT:
         return None
+    if (not _gdelt_candidate_path(job_id).exists() and _intent_path(job_id).exists()
+            and _gdelt_prepub_path(job_id).exists()):
+        return _gdelt_recover_prepub(job_id)   # 959ap-10
     if not _gdelt_candidate_path(job_id).exists() or not _intent_path(job_id).exists():
         return None
     try:
@@ -8430,7 +8550,7 @@ def _gdelt_reconcile_at_admission(job_id):
     if r[0] == "landed":
         _st, tip, total = r[1], r[2], r[3]
         if _st in GDELT_INCOMPLETE:
-            _gdelt_note_incomplete(job_id, total, pub_id=tip)
+            _gdelt_note_incomplete(job_id, total, pub_id=r[4])
             if not _gdelt_persist_claim_obligation(job_id, rec_claim):
                 return ("unknown",)
             if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
@@ -8452,7 +8572,14 @@ def _gdelt_reconcile_at_admission(job_id):
             _gdelt_progress_clear(job_id)
         return r
     if r[0] == "absent":
-        _gdelt_note_incomplete(job_id, 0)
+        # 959ap-5: key the stall by the retained attempt's publication id, so a retry
+        # of THIS cleanup (marker write failed, intent and candidate kept) counts the
+        # same failed attempt once; a distinct failed attempt has its own id and counts.
+        try:
+            _apid = json.loads(_gdelt_candidate_path(job_id).read_text()).get("publication_id")
+        except (OSError, ValueError, AttributeError):
+            _apid = None
+        _gdelt_note_incomplete(job_id, 0, pub_id=_apid if isinstance(_apid, str) and _apid else None)
         if not _gdelt_persist_claim_obligation(job_id, rec_claim):
             return ("unknown",)
         if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
@@ -8512,6 +8639,7 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
             time.sleep(0.05)
             continue
         if not _intent_path(job_id).exists():
+            _gdelt_prepub_clear(job_id)   # 959ap-10: no intent, no pre-publication phase
             if drop_marker:
                 # 959r F10: _gdelt_retry_cleanup passes drop_marker=False and
                 # removes its marker only after _release_claim confirms.
@@ -8814,7 +8942,19 @@ def _execute_body(job):
         return
     # gdelt-fetch: GDELT GKG master download + filter
     if text.split()[:1] == ["gdelt-fetch"]:
-        _landed = _gdelt_candidate_landed(job["id"])
+        # 959ap-9: keep the probe's THREE outcomes. "unknown" (the remote could not be
+        # read) must not fall through to acquisition: the candidate's publication may
+        # have landed, and a fresh start would download both masters and publish a
+        # second result for the same job. Retain the candidate, release this attempt's
+        # intent and retry (reconciliation runs again at the next dispatch); only a
+        # verified "absent" (or no record) goes on to acquisition.
+        _probe = _gdelt_candidate_probe(job["id"])
+        if _probe[0] == "unknown":
+            _gdelt_note_incomplete(job["id"], 0)
+            if _gdelt_release_intent(job["id"]):
+                return "incomplete"
+            return None
+        _landed = _probe[1:4] if _probe[0] == "landed" else None
         if _landed is not None:
             # 959ac-13: the earlier "unconfirmed" publication DID land. Do not
             # re-download the masters (a failure there would publish
@@ -8823,7 +8963,7 @@ def _execute_body(job):
             if _lstatus in GDELT_INCOMPLETE:
                 _gdelt_candidate_clear(job["id"])
                 released = _gdelt_release_intent(job["id"], _ltip)
-                _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_ltip)   # 959ae-11
+                _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_probe[4])   # 959ae-11, 959ap-4
                 if not released:
                     return None
                 return "incomplete"
@@ -8837,6 +8977,7 @@ def _execute_body(job):
         # start; it goes into the published manifest and the retained candidate.
         manifest["publication_id"] = uuid.uuid4().hex
         _attempt_intent_ident = _gdelt_intent_identity(job["id"])   # 959aj-8
+        _gdelt_prepub_mark(job["id"])   # 959ap-10: durable pre-publication phase
         manifest["tools"] = run_gdelt_fetch(job, workdir)
         # 959ad-11: a run that would be published must carry a readable summary
         # (gdelt_fetch.json). An empty stand-in would publish a run whose
@@ -8860,7 +9001,10 @@ def _execute_body(job):
             # the first retry stays eligible) so a PERSISTENT failure is
             # deferred instead of re-selected at the head of the bulk lane.
             _gdelt_note_incomplete(job["id"], 0)
-            if (manifest["tools"].get("gdelt-fetch") == "checkpoint-io-failed"
+            # 959ap-11: a CONFIRMED missing match file (local-pair-incomplete) with no
+            # published snapshot to restore would reject every retry the same way, so
+            # the pair is quarantined too and the next attempt reacquires the data.
+            if (manifest["tools"].get("gdelt-fetch") in ("checkpoint-io-failed", "local-pair-incomplete")
                     or str(manifest["tools"].get("gdelt-fetch")).startswith(
                         GDELT_UNEXPECTED_PREFIX)) \
                     and not _gdelt_quarantine_checkpoint(job["id"], workdir, _attempt_intent_ident):
@@ -8973,7 +9117,7 @@ def _execute_body(job):
             if released:
                 _gdelt_candidate_clear(job["id"])   # 959ai-16: after the release
             total = _gdelt_total_done(manifest.get("gdelt_fetch"))
-            _gdelt_note_incomplete(job["id"], total, pub_id=archive_sha)
+            _gdelt_note_incomplete(job["id"], total, pub_id=manifest.get("publication_id") or archive_sha)
             if not released:
                 # The intent could not be removed: the claim is NOT released
                 # (the job would stay blocked on this host). A cleanup marker

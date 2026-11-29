@@ -1152,7 +1152,14 @@ def run_fetch(a):
                             print(f"skip {name}: {err}", flush=True)
                         phase = "data"
                         continue
-                    if name not in stream_bind:
+                    # 959ap-1: a binding is authoritative only once a channel has
+                    # COMMITTED the archive (done marker). While neither channel has,
+                    # the stream about to commit replaces a stale binding (a run that
+                    # fsynced "N english" and stopped before any marker), so a later
+                    # resume of this stream is not refused and the other stream cannot
+                    # skip the archive on this stream's completion. Last line wins on read.
+                    if name not in stream_bind or (stream_bind[name] != stream
+                                                   and name not in done and name not in macro_done):
                         # binding first: a crash before the done mark leaves a
                         # binding without a mark, which skips nothing
                         stream_bind[name] = stream

@@ -161,8 +161,13 @@ def test_restore_checks_recorded_mode():
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
     _make_archive_run("2026-11-27", "100000", "x", "mode-pred", "FIXTURE-STATE\n", mode="fixtures")
     called = []
-    res, seen = _run_capture({"id": "mode-succ", "job": live + " --resume-from mode-pred"}, worker.OUT / "t959-mode1",
-                             lambda c: called.append(c) or _Res())
+    _http, _restore = _block_urlopen()
+    try:
+        res, seen = _run_capture({"id": "mode-succ", "job": live + " --resume-from mode-pred"}, worker.OUT / "t959-mode1",
+                                 lambda c: called.append(c) or _Res())
+    finally:
+        _restore()
+    check("959ap-2: the live mode-mismatch case made no HTTP request", _http == [], str(_http))
     check("live job with a fixtures predecessor: named outcome, nothing restored, no filter run",
           res == {"gdelt-fetch": "resume-mode-mismatch"} and not called and not (worker.OUT / "t959-mode1" / "gdelt-state" / "done.txt").exists())
     check("mismatch is written to the run log", "resume-mode-mismatch" in (worker.OUT / "t959-mode1" / "gdelt" / "gdelt-fetch.log").read_text())
@@ -698,6 +703,34 @@ def _run_capture(job, wd, runner, archive="local"):
         worker.sh_group = orig
         worker.sh = orig_sh
     return res, seen
+
+def _bound_config(wd, macro=False, start="20240501000000", end="20240501000000"):
+    """959ap-3: the config.json (and macro_config.json) the filter bound for this window and
+    these inputs, so a fixture with completed archives is a reusable checkpoint."""
+    d = worker._gdelt_input_digests()
+    st = Path(wd) / "gdelt-state"
+    st.mkdir(parents=True, exist_ok=True)
+    (st / "config.json").write_text(json.dumps({
+        "aliases_sha256": d["config.json"][1], "start": start, "end": end, "out": str(Path(wd) / "gdelt-out")}))
+    if macro:
+        (st / "macro_config.json").write_text(json.dumps({
+            "themes_sha256": d["macro_config.json"][1], "start": start, "end": end, "out": str(Path(wd) / "gdelt-out")}))
+
+
+def _block_urlopen():
+    """959ap-2: replace the master-list opener with a stub that RECORDS and refuses any
+    request. _run_capture isolates git and the filter but not worker.urlopen, so a
+    regressed guard would otherwise reach the live GDELT host. Returns (calls, restore)."""
+    calls = []
+    orig = worker.urlopen
+    def refuse(*a, **k):
+        calls.append(a[0] if a else None)
+        raise OSError("live HTTP blocked by the test")
+    worker.urlopen = refuse
+    def restore():
+        worker.urlopen = orig
+    return calls, restore
+
 
 FX = None
 def _fixtures_env():
@@ -1282,6 +1315,7 @@ def test_959am_local_pair_and_progress_idempotence():
     shutil.rmtree(wd, ignore_errors=True)
     (wd / "gdelt-state").mkdir(parents=True); (wd / "gdelt-out").mkdir(parents=True)
     (wd / "gdelt-state" / "done.txt").write_text("a.gkg.csv.zip\n")
+    _bound_config(wd)
     res, _s = _run_capture({"id": "am-8", "job": base}, wd, runner)
     check("959am-8: done marks without a matches file stop before the filter, nothing published",
           res == {"gdelt-fetch": "local-pair-incomplete"} and ran == [] and worker._gdelt_no_publish(res["gdelt-fetch"]), str((res, ran)))
@@ -1289,10 +1323,33 @@ def test_959am_local_pair_and_progress_idempotence():
     res, _s = _run_capture({"id": "am-8", "job": base}, wd, runner)
     check("959am-8: a complete pair with a zero-byte matches file is reused and the filter runs",
           res != {"gdelt-fetch": "local-pair-incomplete"} and len(ran) == 1, str((res, ran)))
+    # 959ap-3: the SAME zero-byte fixture WITHOUT a bound config is not reusable: the real filter
+    # refuses to bind a new config over a completion ledger, so dispatch must stop before launch
+    # with a retryable no-publish result (both channels), while a fresh channel is untouched.
+    for chan, ledger, ofile, jid in (("company", "done.txt", "matches.jsonl", "ap3c"),
+                                     ("macro", "macro_done.txt", "macro_matches.jsonl", "ap3m")):
+        wd3 = worker.OUT / ("t959ap3-" + chan)
+        shutil.rmtree(wd3, ignore_errors=True)
+        (wd3 / "gdelt-state").mkdir(parents=True); (wd3 / "gdelt-out").mkdir(parents=True)
+        (wd3 / "gdelt-state" / ledger).write_text("a.gkg.csv.zip\n")
+        (wd3 / "gdelt-out" / ofile).write_text("")
+        ran[:] = []
+        res, _s = _run_capture({"id": jid, "job": base}, wd3, runner)
+        check("959ap-3 (%s): completed archives with no bound config stop before launch, retryable no-publish" % chan,
+              ran == [] and worker._gdelt_no_publish(res.get("gdelt-fetch")), str((res, ran)))
+    wd4 = worker.OUT / "t959ap3-fresh"
+    shutil.rmtree(wd4, ignore_errors=True)
+    (wd4 / "gdelt-state").mkdir(parents=True); (wd4 / "gdelt-out").mkdir(parents=True)
+    (wd4 / "gdelt-state" / "done.txt").write_text("")   # a fresh channel: empty ledger, no config
+    ran[:] = []
+    res, _s = _run_capture({"id": "ap3f", "job": base}, wd4, runner)
+    check("959ap-3: a fresh channel with no completed archives is not rejected (filter runs)",
+          len(ran) == 1 and not worker._gdelt_no_publish(res.get("gdelt-fetch")), str((res, ran)))
     wd2 = worker.OUT / "t959am-8m"
     shutil.rmtree(wd2, ignore_errors=True)
     (wd2 / "gdelt-state").mkdir(parents=True); (wd2 / "gdelt-out").mkdir(parents=True)
     (wd2 / "gdelt-state" / "macro_done.txt").write_text("a.gkg.csv.zip\n")
+    _bound_config(wd2, macro=True)
     ran[:] = []
     res, _s = _run_capture({"id": "am-8m", "job": base}, wd2, runner)
     check("959am-8: macro_done.txt without macro_matches.jsonl is an incomplete pair too",
@@ -2609,6 +2666,7 @@ def test_959p_worker_findings():
             raise OSError(28, "No space left on device")
         return real_wt(self, *a, **k)
     Path.write_text = wt
+    _http2, _restore2 = _block_urlopen()
     try:
         res, _ = _run_capture({"id": "p959-succ", "job": live + " --resume-from p959-pred"}, worker.OUT / "t959p-f3a", lambda c: _Res())
         o_pick = worker._gdelt_pick_published
@@ -2621,6 +2679,8 @@ def test_959p_worker_findings():
             worker._gdelt_pick_published = o_pick
     finally:
         Path.write_text = real_wt
+        _restore2()
+    check("959ap-2: the restore-gate F3 cases made no HTTP request", _http2 == [], str(_http2))
     check("959p F3: ENOSPC on the log in the predecessor-refusal path still returns the original status", res == {"gdelt-fetch": "resume-mode-mismatch"}, str(res))
     check("959p F3: ENOSPC on the log in the archive-lookup-failure path still returns the original status", res2 == {"gdelt-fetch": "archive-check-failed"}, str(res2))
     # F1: a failed publication records a stall from the STORED total, never local progress
@@ -3843,8 +3903,10 @@ def test_959x_worker_findings():
         (wd / "gdelt-out" / "macro_matches.jsonl").write_text("")
         _mcfg_saved = _mcfg.read_text(); _mcfg.unlink()   # the b2 case has NO macro config
         res = worker.run_gdelt_fetch({"id": "x-f6b2", "job": live}, wd)
+        # 959ap-3: the missing-config checkpoint is now refused earlier, before the master
+        # list is touched (local-state-mismatch, retryable no-publish); this test encoded the old route.
         check("959ae-8: master failure with macro done marks, an empty macro matches file and NO macro config publishes nothing",
-              res == {"gdelt-fetch": "master-download-failed-unrestorable"}, str(res))
+              worker._gdelt_no_publish(res["gdelt-fetch"]) and not (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
         # 959ae-8: this fixture had macro done marks and NO macro_config.json,
         # a shape restore refuses (it encoded the bug); give it a valid macro config.
         _mcfg.write_text(_mcfg_saved)
@@ -4447,6 +4509,16 @@ def test_959ae_worker_findings():
         # 959am-10: this used to expect a stall here (the old test encoded the bug):
         # replaying the SAME landed publication must not count a second stall.
         check("959am-10: replaying the same landed publication is idempotent (no stall)", rec.get("total") == 9 and rec.get("stalls") == 0, str(rec))
+        # 959ap-4: an UNRELATED job publishes (the archive tip moves); replaying pid-ae11 again
+        # must still count no second stall (the key is the publication id, not the tip).
+        _make_archive_run("2026-11-27", "140150", "x", "ae-11-other", "o1\n", matches="", window=win,
+                          manifest={"publication_id": "pid-unrelated", "tools": {"gdelt-fetch": "ok"}})
+        cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "unfinished",
+                                  "mode": "fixtures", "publication_id": "pid-ae11"}))
+        worker._execute({"id": jid, "job": fix})
+        rec = worker._gdelt_progress_read(jid) or {}
+        check("959ap-4: replaying pid-ae11 after an unrelated publication moved the tip counts no stall",
+              rec.get("total") == 9 and rec.get("stalls") == 0 and rec.get("last_pub") == "pid-ae11", str(rec))
         # a DISTINCT later publication with no progress still counts
         _make_archive_run("2026-11-27", "140200", "x", jid, "f1\n", matches="", window=win,
                           manifest={"publication_id": "pid-ae11b", "tools": {"gdelt-fetch": "unfinished"},
@@ -4801,7 +4873,7 @@ def test_959ag_publication_recovery_and_restore_point():
         o_probe, o_hand = worker._gdelt_candidate_probe, worker._gdelt_hand_off_claim
         incomplete_status = sorted(worker.GDELT_INCOMPLETE)[0]
         for label, probe in (("absent", ("absent",)),
-                             ("landed incomplete", ("landed", incomplete_status, "tipsha", 1))):
+                             ("landed incomplete", ("landed", incomplete_status, "tipsha", 1, "pid-stub"))):
             j11 = "al11-" + label.split()[0]
             worker._intent_path(j11).parent.mkdir(parents=True, exist_ok=True)
             worker._write_receipt(worker._intent_path(j11), json.dumps({"job": fix, "started": "x"}))
@@ -4843,7 +4915,7 @@ def test_959ag_publication_recovery_and_restore_point():
                                    "mode": None, "publication_id": "pid-10",
                                    "intent": worker._gdelt_intent_identity(j10), "claim_attempt": None}))
         marked.clear()
-        worker._gdelt_candidate_probe = lambda jid_: ("landed", "bad-job", "tip10", 0)
+        worker._gdelt_candidate_probe = lambda jid_: ("landed", "bad-job", "tip10", 0, "pid-stub")
         try:
             r10 = worker._gdelt_reconcile_at_admission(j10)
         finally:
@@ -5112,6 +5184,33 @@ def test_959ai_worker_findings():
     check("959ai-17: an absent candidate releases the intent and the PRODUCING attempt's claim only",
           r17 == ("absent",) and calls == [("ai17", "att-1")] and not worker._intent_path("ai17").exists()
           and not worker._gdelt_candidate_path("ai17").exists(), str((r17, calls)))
+    # ---- 959ap-5: a failing claim-cleanup marker write must not inflate the stall count ----
+    worker._gdelt_progress_clear("ap5")
+    intent("ap5")
+    cand("ap5", intent=worker._gdelt_intent_identity("ap5"), claim_attempt="att-5", publication_id="pid-ap5-a")
+    o_pc = worker._gdelt_persist_claim_obligation
+    worker._gdelt_persist_claim_obligation = lambda jid, att: False
+    try:
+        ra1 = worker._gdelt_reconcile_at_admission("ap5")
+        ra2 = worker._gdelt_reconcile_at_admission("ap5")
+        st_same = (worker._gdelt_progress_read("ap5") or {}).get("stalls")
+        # a DISTINCT failed attempt (new publication id) still counts
+        cand("ap5", intent=worker._gdelt_intent_identity("ap5"), claim_attempt="att-5", publication_id="pid-ap5-b")
+        worker._gdelt_reconcile_at_admission("ap5")
+        st_distinct = (worker._gdelt_progress_read("ap5") or {}).get("stalls")
+    finally:
+        worker._gdelt_persist_claim_obligation = o_pc
+    check("959ap-5: the same absent attempt, two admissions with the marker write failing, counts ONE stall",
+          ra1 == ("unknown",) and ra2 == ("unknown",) and st_same == 1, str((ra1, ra2, st_same)))
+    check("959ap-5: a distinct failed attempt still adds a stall", st_distinct == 2, str(st_distinct))
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    try:
+        ra3 = worker._gdelt_reconcile_at_admission("ap5")
+    finally:
+        worker._release_claim = o_rc
+    check("959ap-5: once cleanup succeeds the count is unchanged (2)",
+          ra3 == ("absent",) and (worker._gdelt_progress_read("ap5") or {}).get("stalls") == 2, str((ra3, worker._gdelt_progress_read("ap5"))))
+    worker._gdelt_progress_clear("ap5")
     # landed final status: the candidate stays until a durable completion receipt exists
     run = _make_archive_run("2026-11-28", "100000", "x", "ai16", "f1\n", manifest={"publication_id": "pid-ai16", "tools": {"gdelt-fetch": "ok"}})
     _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
@@ -5678,7 +5777,277 @@ def test_959ao_11_archive_checkout_before_candidate():
     check("959ao-11: the reconciliation probe creates the missing checkout (not unknown forever)", probe_cloned, str(calls))
 
 
+def test_959ap_6_origin_is_one_git_argument():
+    import shutil as _sh
+    root = worker.ROOT / "archive-push"
+    origin = "/tmp/mirror with space/archive.git"
+    saved = (worker.sh, worker._archive_url)
+    calls = []
+    def fake_sh(cmd, timeout=120, **k):
+        calls.append(cmd)
+        return _Res(1, "")        # every clone fails: only the command line is under test
+    worker.sh, worker._archive_url = fake_sh, lambda: origin
+    had = root.exists()
+    try:
+        if had:
+            _sh.move(str(root), str(root) + ".ap6bak")
+        worker._gdelt_ensure_archive_checkout()
+        c_ensure = [c for c in calls if "git clone" in c]
+        calls.clear()
+        worker._publish_run({"id": "ap6"}, Path(_test_tmp.mkdtemp()), {})
+        c_pub = [c for c in calls if "git clone" in c]
+        calls.clear()
+        _run_capture({"id": "ap6", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"},
+                     worker.OUT / "t959ap6", lambda c: _Res(), archive=None)
+        c_fetch = [c for c in calls if "git clone" in c]
+    finally:
+        worker.sh, worker._archive_url = saved
+        _sh.rmtree(root, ignore_errors=True)
+        if had:
+            _sh.move(str(root) + ".ap6bak", str(root))
+    for label, got in (("_gdelt_ensure_archive_checkout", c_ensure), ("_publish_run", c_pub), ("run_gdelt_fetch lookup", c_fetch)):
+        argv = shlex.split(got[0]) if got else []
+        check("959ap-6: %s clones with the origin as ONE argument" % label,
+              len(got) >= 1 and argv[-2] == origin and argv[-1] == str(root) and len(argv) == 7, str(got))
+
+
+def test_959ap_7_invalid_utf8_themes_is_setup_failure():
+    themes = worker.CODE / "evaluation" / "gdelt_macro_themes.csv"
+    good = themes.read_bytes()
+    try:
+        themes.write_bytes(good + b"\xff\xfe\x80 not utf-8\n")
+        try:
+            worker._gdelt_input_digests(); raised = None
+        except OSError as e:
+            raised = e
+        except Exception as e:      # noqa: BLE001 - the old behaviour (UnicodeDecodeError)
+            raised = e
+        res, seen = _run_capture({"id": "ap7", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"},
+                                 worker.OUT / "t959ap7", lambda c: _Res())
+    finally:
+        themes.write_bytes(good)
+    check("959ap-7: the digest helper raises OSError (not UnicodeDecodeError) for invalid UTF-8 themes",
+          isinstance(raised, OSError) and not isinstance(raised, UnicodeError), repr(raised))
+    check("959ap-7: a run with invalid UTF-8 themes returns the retryable setup-io-failed",
+          res == {"gdelt-fetch": "setup-io-failed"}, str(res))
+    check("959ap-7: the filter was not launched", "cmd" not in seen, str(seen.get("cmd")))
+
+
+def test_959ap_8_refresh_thread_joined_on_every_outcome():
+    import threading
+    bus = Path(_test_tmp.mkdtemp())
+    (bus / "queue" / "claims").mkdir(parents=True)
+    o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
+    results = {}
+    try:
+        worker.BUS = bus
+        worker.CLAIM_REFRESH_SECONDS = 0.05
+        for label, how in (("done", "done"), ("failed", "raise"), ("none", None)):
+            jid = "ap8-" + label
+            (bus / "queue" / "claims" / (jid + ".json")).write_text(json.dumps({"attempt": "A1", "worker": "w"}))
+            fin = threading.Event()
+            started = threading.Event()
+            def slow_push(msg, _f=fin, _s=started):
+                _s.set()
+                time.sleep(0.6)          # a refresh push still running when execute() finishes
+                _f.set()
+                return True
+            worker.push_bus = slow_push
+            def fake_exec(job, _h=how, _s=started):
+                _s.wait(5)                # the refresh thread is inside its push
+                if _h == "raise":
+                    raise RuntimeError("boom")
+                return _h
+            worker._execute = fake_exec
+            try:
+                worker.execute({"id": jid, "job": "gdelt-fetch"})
+            except RuntimeError:
+                pass
+            results[label] = (fin.is_set(), started.is_set())
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_exec, o_sec, o_push
+    for label, (fin_set, st) in results.items():
+        check("959ap-8: outcome %s: the refresh thread had finished its push before execute returned" % label,
+              st and fin_set, str(results))
+
+
+def test_959ap_9_unknown_probe_stays_on_reconciliation():
+    _fixtures_env()
+    _ensure_remote()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    _make_archive_run("2026-11-27", "100000", "x", "ap9-other", "f1\n", manifest={"publication_id": "other", "tools": {"gdelt-fetch": "ok"}})
+    def setup(jid):
+        # the earlier attempt retained its candidate and RELEASED its intent (the
+        # unconfirmed-publication path), so only the candidate record is on disk
+        worker._intent_path(jid).unlink(missing_ok=True)
+        worker._gdelt_candidate_path(jid).parent.mkdir(parents=True, exist_ok=True)
+        worker._gdelt_candidate_path(jid).write_text(json.dumps({
+            "done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok", "mode": "fixtures",
+            "publication_id": "pid-" + jid}))
+    o_sh, o_run, o_pub = worker.sh, worker.run_gdelt_fetch, worker.publish
+    ran = []
+    def run_stub(job, wd):
+        ran.append(job["id"])
+        return {"gdelt-fetch": "master-download-failed"}
+    def failing_fetch(cmd, *a, **k):
+        if "fetch origin" in cmd:
+            return _Res(1, "", "remote unreadable (test)")
+        return o_sh(cmd, *a, **k)
+    worker.run_gdelt_fetch = run_stub
+    worker.publish = lambda job, wd, m: "deadbeef"
+    try:
+        setup("ap9u")
+        worker.sh = failing_fetch
+        r_u = worker._execute({"id": "ap9u", "job": fix})
+        kept_u = worker._gdelt_candidate_path("ap9u").exists()
+        worker.sh = o_sh
+        setup("ap9a")
+        r_a = worker._execute({"id": "ap9a", "job": fix})
+    finally:
+        worker.sh, worker.run_gdelt_fetch, worker.publish = o_sh, o_run, o_pub
+        for j in ("ap9u", "ap9a"):
+            worker._gdelt_candidate_path(j).unlink(missing_ok=True)
+            worker._intent_path(j).unlink(missing_ok=True)
+    check("959ap-9: an unreadable remote (unknown) starts no acquisition", "ap9u" not in ran, str(ran))
+    check("959ap-9: unknown keeps the candidate and takes the retryable path (incomplete)",
+          kept_u and r_u == "incomplete", str((kept_u, r_u)))
+    check("959ap-9: a verified absent result still goes on to acquisition", "ap9a" in ran, str((ran, r_a)))
+
+
+def test_959ap_10_prepublication_stop_is_recoverable():
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    def intent(jid):
+        worker._intent_path(jid).parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(worker._intent_path(jid), json.dumps({"job": fix, "started": "x"}))
+    def state(jid, age):
+        d = worker.OUT / jid / "gdelt-state"; d.mkdir(parents=True, exist_ok=True)
+        f = d / "done.txt"; f.write_text("f1\n")
+        t = time.time() - age
+        os.utime(f, (t, t)); os.utime(d, (t, t))
+    released = []
+    o_rc = worker._release_claim
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, expect_attempt)) or True
+    try:
+        # stop after the filter began, before the candidate: recovered once the checkpoint is quiet
+        intent("ap10a"); worker._gdelt_candidate_clear("ap10a"); state("ap10a", 3600)
+        check("959ap-10 setup: the pre-publication phase is recorded", worker._gdelt_prepub_mark("ap10a")
+              and worker._gdelt_prepub_path("ap10a").exists())
+        r = worker._gdelt_reconcile_at_admission("ap10a")
+        check("959ap-10: a pre-publication stop is recovered at admission (intent released, phase cleared)",
+              r == ("recovered",) and not worker._intent_path("ap10a").exists()
+              and not worker._gdelt_prepub_path("ap10a").exists(), str(r))
+        check("959ap-10: admission is open again after the recovery",
+              worker._done_or_pending("ap10a") is False)
+        # a checkpoint that is still being written: retained, retried
+        intent("ap10b"); state("ap10b", 1); worker._gdelt_prepub_mark("ap10b")
+        r = worker._gdelt_reconcile_at_admission("ap10b")
+        check("959ap-10: a checkpoint modified within the quiet window keeps the intent (unknown)",
+              r == ("unknown",) and worker._intent_path("ap10b").exists(), str(r))
+        # a phase record of an earlier attempt never releases a later intent
+        intent("ap10c"); state("ap10c", 3600); worker._gdelt_prepub_mark("ap10c")
+        worker._write_receipt(worker._intent_path("ap10c"), json.dumps({"job": fix, "started": "later"}))
+        r = worker._gdelt_reconcile_at_admission("ap10c")
+        check("959ap-10: a phase record bound to another intent leaves the intent alone",
+              r is None and worker._intent_path("ap10c").exists(), str(r))
+        # no phase record: today's behaviour (the intent holds the job)
+        intent("ap10d"); state("ap10d", 3600)
+        r = worker._gdelt_reconcile_at_admission("ap10d")
+        check("959ap-10: an intent with neither candidate nor phase record is left alone",
+              r is None and worker._intent_path("ap10d").exists(), str(r))
+        # quiet window boundary: exactly GDELT_PREPUB_QUIET_SECONDS since the last change is quiet
+        intent("ap10f"); state("ap10f", 0)
+        f10 = worker.OUT / "ap10f" / "gdelt-state"
+        t0 = max(p_.stat().st_mtime for p_ in [f10] + list(f10.iterdir()))
+        q = worker.GDELT_PREPUB_QUIET_SECONDS
+        check("959ap-10: quiet exactly at the window length, not before",
+              worker._gdelt_prepub_quiet("ap10f", now_ts=t0 + q) is True
+              and worker._gdelt_prepub_quiet("ap10f", now_ts=t0 + q - 1) is False)
+        # retaining the candidate clears the phase record (the candidate carries recovery from then on)
+        intent("ap10g"); worker._gdelt_prepub_mark("ap10g")
+        check("959ap-10: retain succeeds", worker._gdelt_candidate_retain("ap10g", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1") is True)
+        check("959ap-10: retaining the candidate clears the phase record", not worker._gdelt_prepub_path("ap10g").exists())
+        # the dispatch records the phase before the filter runs, and the retained candidate clears it
+        _fixtures_env()
+        o_run, o_pub, o_md = worker.run_gdelt_fetch, worker.publish, worker._mark_done
+        seen = {}
+        def run_stub(job, wd):
+            seen["phase"] = worker._gdelt_prepub_path(job["id"]).exists()
+            st = Path(wd) / "gdelt-state"; st.mkdir(parents=True, exist_ok=True)
+            (st / "done.txt").write_text("f1\n")
+            return {"gdelt-fetch": "ok"}
+        worker.run_gdelt_fetch, worker.publish, worker._mark_done = run_stub, (lambda job, wd, m: "deadbeef"), (lambda job, sha, extra=None: True)
+        try:
+            worker._execute({"id": "ap10e", "job": fix})
+        finally:
+            worker.run_gdelt_fetch, worker.publish, worker._mark_done = o_run, o_pub, o_md
+        check("959ap-10: the phase record exists while the filter runs", seen.get("phase") is True, str(seen))
+        check("959ap-10: it is gone once the candidate is retained", not worker._gdelt_prepub_path("ap10e").exists())
+    finally:
+        worker._release_claim = o_rc
+        for j in ("ap10a", "ap10b", "ap10c", "ap10d", "ap10e", "ap10f", "ap10g"):
+            worker._intent_path(j).unlink(missing_ok=True)
+            worker._gdelt_prepub_clear(j)
+            worker._gdelt_candidate_clear(j)
+
+
+def test_959ap_11_local_pair_incomplete_has_a_recovery_route():
+    import shutil
+    _fixtures_env()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    ran = []
+    o_sh = worker.sh_group
+    def _count(cmd, cwd=None, env=None, timeout=3600):
+        ran.append(cmd); return _Res()
+    worker.sh_group = _count
+    def seed(jid, with_matches=False):
+        wd = worker.OUT / jid
+        shutil.rmtree(wd, ignore_errors=True)
+        (wd / "gdelt-state").mkdir(parents=True); (wd / "gdelt-out").mkdir(parents=True)
+        (wd / "gdelt-state" / "done.txt").write_text("a.gkg.csv.zip\n")
+        _bound_config(wd)
+        if with_matches:
+            (wd / "gdelt-out" / "matches.jsonl").write_text("")
+        return wd
+    try:
+        # confirmed missing match file, no published snapshot: the pair is quarantined and the intent released
+        wd = seed("ap11a")
+        r = worker._execute({"id": "ap11a", "job": fix})
+        check("959ap-11: a confirmed missing match file takes the retry path (incomplete), filter not run",
+              r == "incomplete" and ran == [], str((r, ran)))
+        check("959ap-11: the unusable pair is set aside so the retry can reacquire (no live state/out)",
+              not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists())
+        check("959ap-11: the intent is released", not worker._intent_path("ap11a").exists())
+        # a ledger that cannot be read is NOT confirmed missing: non-destructive retry, pair untouched
+        wd = seed("ap11b")
+        real_rt = Path.read_text
+        def rt(self, *a_, **k_):
+            if self.name == "done.txt" and "ap11b" in str(self):
+                raise OSError("EIO reading the ledger (test)")
+            return real_rt(self, *a_, **k_)
+        Path.read_text = rt
+        try:
+            r2 = worker._execute({"id": "ap11b", "job": fix})
+        finally:
+            Path.read_text = real_rt
+        check("959ap-11: an unreadable ledger keeps the pair in place (non-destructive retry)",
+              (wd / "gdelt-state" / "done.txt").exists() and (wd / "gdelt-out").exists(), str(r2))
+        # a present zero-byte matches file is a complete pair: the filter runs
+        ran.clear(); seed("ap11c", with_matches=True)
+        worker._execute({"id": "ap11c", "job": fix})
+        check("959ap-11: a present zero-byte match file still passes (filter runs)", len(ran) == 1, str(ran))
+    finally:
+        worker.sh_group = o_sh
+        for j in ("ap11a", "ap11b", "ap11c"):
+            worker._intent_path(j).unlink(missing_ok=True)
+
+
 def main():
+    test_959ap_11_local_pair_incomplete_has_a_recovery_route()
+    test_959ap_10_prepublication_stop_is_recoverable()
+    test_959ap_9_unknown_probe_stays_on_reconciliation()
+    test_959ap_8_refresh_thread_joined_on_every_outcome()
+    test_959ap_7_invalid_utf8_themes_is_setup_failure()
+    test_959ap_6_origin_is_one_git_argument()
     test_959ao_11_archive_checkout_before_candidate()
     test_959ao_10_claim_rechecks_queue_membership()
     test_959ao_9_known_completion_skips_reconcile()

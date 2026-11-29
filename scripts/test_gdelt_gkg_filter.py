@@ -2633,6 +2633,39 @@ def test_959am_stream_binding():
               fetched == [] and open(os.path.join(st, "done_streams.txt")).read().split() == ["n1.gkg.csv.zip", "english"])
 
 
+def test_959ap_1_binding_follows_the_committing_stream():
+    # ap-1: a binding with no done marker in either channel is not authoritative.
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        sp = os.path.join(st, "done_streams.txt")
+        # simulate: English fsynced its binding and stopped before the done marker
+        open(os.path.join(st, "done.txt"), "w").close()
+        open(os.path.join(out, "matches.jsonl"), "w").close()
+        check("959ap-1 setup: binding says english, no done marker", open(sp).read().split() == ["n1.gkg.csv.zip", "english"]
+              and open(os.path.join(st, "done.txt")).read() == "")
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        check("959ap-1: the translation run processes the archive (neither channel committed it)",
+              fetched == ["n1.gkg.csv.zip"], str(fetched))
+        check("959ap-1: the binding now names the committing stream (last line wins)",
+              open(sp).read().split()[-2:] == ["n1.gkg.csv.zip", "translation"], open(sp).read())
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        check("959ap-1: a translation resume skips its own completed archive, no refusal", fetched == [], str(fetched))
+        code = None
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        except SystemExit as e:
+            code = e.code
+        check("959ap-1: an english run is refused once translation committed the archive",
+              isinstance(code, str) and "different stream" in code, str(code))
+
+
 def test_959am_finalize_rejoins_parts():
     """am-7: --finalize reads a run dir whose matches.jsonl / macro_matches.jsonl
     exist only as line-aligned .partNNNN files, in part-index order."""
@@ -2684,7 +2717,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
