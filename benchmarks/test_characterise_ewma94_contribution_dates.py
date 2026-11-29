@@ -76,6 +76,12 @@ def test_stats():
     check("1025c c-1: a finite mean is unchanged", xf is not None and abs(xf - 10.0) < 1e-9 and nf == 2, str((xf, nf)))
     check("date with no next bar for a series drops it", C.xs_mean_abs(by_t, "2026-01-03") == (None, 0))
     check("median odd and even", C.median([3, 1, 2]) == 2 and C.median([4, 1, 2, 3]) == 2.5 and C.median([None]) is None)
+    big = 1.5e308
+    check("1025d d-1: the median of two finite endpoints near 1.5e308 is finite and exact (halved first)",
+          C.median([big, big]) == big and C.median([1.0, big, big, big]) == big and math.isfinite(C.median([big, big])))
+    check("1025d d-1: an even count still averages the middle pair", C.median([1.0, 2.0, 3.0, 5.0]) == 2.5 and C.median([-big, big]) == 0.0)
+    check("1025d d-1: a non-finite middle pair is unavailable, not Infinity",
+          C.median([float("inf"), float("inf")]) is None)
     check("percentile rank counts <= the value", C.pct_rank(2, [1, 2, 3, 4]) == 0.5)
 
 

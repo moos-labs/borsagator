@@ -125,9 +125,58 @@ def test_1025b_positive_only():
     rz = X.analyse(zero, 20, 7)["top_k_cutoffs_removed"]["5"]
     check("1025b b-2: a zero-contribution date is not removed", rz["n"] == 1, str(rz))
 
+def test_1025d_non_finite_contributions():
+    import json
+    import math
+    # two finite scores of 1e308 on one date sum to inf: the date's contribution is inf - inf = NaN
+    bigp = [pair("2026-07-01", "A", 1e308, 1e308), pair("2026-07-01", "B", 1e308, 1e308)]
+    fin = [pair("2026-07-02", "A", 2.0, 1.0), pair("2026-07-03", "A", 2.0, 3.0), pair("2026-07-04", "A", 3.0, 1.0)]
+    res = X.analyse(bigp + fin, 20, 7)
+    try:
+        txt = json.dumps(res, allow_nan=False)
+        ok = True
+    except ValueError as e:
+        txt, ok = str(e), False
+    check("1025d d-2: the analysis result is strict JSON (no NaN or Infinity literal)", ok, txt[:200])
+    check("1025d d-2: the overflowing date is excluded and counted",
+          res["non_finite_cutoffs_excluded"] == {"count": 1, "dates": ["2026-07-01"]}, str(res.get("non_finite_cutoffs_excluded")))
+    t5 = res["top_k_cutoffs_removed"]["5"]
+    check("1025d d-2: the share is finite (from the finite dates) or None, never NaN",
+          t5["share_of_total_contribution"] is None or math.isfinite(t5["share_of_total_contribution"]), str(t5))
+    loo, contrib, d = X.loo_cutoff(bigp + fin)
+    check("1025d d-2: loo_cutoff leaves the excluded date out of every table",
+          "2026-07-01" not in loo and "2026-07-01" not in contrib and "2026-07-01" not in d and len(contrib) == 3, str((loo, contrib)))
+    clean = X.analyse(fin, 20, 7)
+    check("1025d d-2: a clean input reports zero excluded and unchanged shares",
+          clean["non_finite_cutoffs_excluded"] == {"count": 0, "dates": []}
+          and clean["top_k_cutoffs_removed"]["5"]["share_of_total_contribution"] is not None, str(clean["top_k_cutoffs_removed"]["5"]))
+    # a total that is finite per date but overflows when summed is unavailable, not Infinity
+    two = [pair("2026-08-01", "A", 1.5e308, 0.0), pair("2026-08-02", "A", 1.5e308, 0.0), pair("2026-08-03", "A", 1.0, 0.5)]
+    r2 = X.analyse(two, 20, 7)
+    try:
+        json.dumps(r2, allow_nan=False)
+        ok2 = True
+    except ValueError as e:
+        ok2 = False
+    check("1025d d-2: a summed total that overflows gives strict JSON and a None share",
+          ok2 and r2["top_k_cutoffs_removed"]["5"]["share_of_total_contribution"] is None, str(r2["top_k_cutoffs_removed"]["5"]))
+    check("1025d d-2: non-finite values set to None are counted; a clean input counts zero",
+          res["non_finite_values_unavailable"] >= 1 and clean["non_finite_values_unavailable"] == 0, str(res["non_finite_values_unavailable"]))
+    sc, nn = X._scrub({"a": [float("nan"), 1.0, {"b": float("-inf")}], "c": 2, "d": "x", "e": (float("inf"),)})
+    check("1025d d-2: _scrub reaches nested lists, dicts and tuples and leaves other values alone",
+          nn == 3 and sc == {"a": [None, 1.0, {"b": None}], "c": 2, "d": "x", "e": [None]}, str(sc))
+    ov = [pair("2026-09-01", "A", 1.5e308, -1.5e308), pair("2026-09-02", "A", 2.0, 1.0), pair("2026-09-03", "A", 3.0, 1.0)]
+    _l, ctb, _d = X.loo_cutoff(ov)
+    check("1025d d-2: a date whose sums are finite but whose contribution (difference) overflows is excluded",
+          "2026-09-01" not in ctb and len(ctb) == 2 and all(math.isfinite(v) for v in ctb.values()), str(ctb))
+    check("1025d d-2: the finite check rejects NaN, inf and keeps zero", X._finite_or_none(float("nan")) is None
+          and X._finite_or_none(float("inf")) is None and X._finite_or_none(0.0) == 0.0 and X._finite_or_none(None) is None)
+
+
 
 def main():
     test_1025b_positive_only()
+    test_1025d_non_finite_contributions()
     test_undefined_skill()
     test_sparse()
     test_reps()

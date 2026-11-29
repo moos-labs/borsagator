@@ -89,7 +89,13 @@ def median(v):
     if not v:
         return None
     m = len(v) // 2
-    return v[m] if len(v) % 2 else 0.5 * (v[m - 1] + v[m])
+    if len(v) % 2:
+        return v[m]
+    # 1025d d-1: halve each endpoint first. Two finite endpoints near 1.5e308 sum to inf; a/2 + b/2
+    # cannot overflow. A result that is still not finite (cannot happen for finite inputs, but a
+    # non-finite input could be passed) is unavailable (None), per the 1025c rule.
+    r = 0.5 * v[m - 1] + 0.5 * v[m]
+    return r if math.isfinite(r) else None
 
 
 def pct_rank(v, allv):

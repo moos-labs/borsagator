@@ -23,6 +23,7 @@ Usage: python3 benchmarks/sensitivity_ewma94_day.py --history DIR --json OUT
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -65,8 +66,45 @@ def dates_effect(pairs):
     return d
 
 
+def _finite_or_none(x):
+    return x if (x is not None and math.isfinite(x)) else None
+
+
+def _scrub(o):
+    """(copy of o with every non-finite float replaced by None, count of replacements)."""
+    if isinstance(o, float):
+        return (o, 0) if math.isfinite(o) else (None, 1)
+    if isinstance(o, dict):
+        out, n = {}, 0
+        for k, v in o.items():
+            out[k], m = _scrub(v)
+            n += m
+        return out, n
+    if isinstance(o, (list, tuple)):
+        out, n = [], 0
+        for v in o:
+            x, m = _scrub(v)
+            out.append(x)
+            n += m
+        return out, n
+    return o, 0
+
+
+def split_finite(d):
+    """1025d d-2: ({date: sums} usable, sorted list of dates excluded). A date is excluded when either
+    of its sums, or their difference (the contribution), is not finite: an overflowing price ratio or
+    score gives inf, and inf - inf is NaN, which json.dump would write as a bare NaN literal."""
+    ok, bad = {}, []
+    for k, v in d.items():
+        if math.isfinite(v[0]) and math.isfinite(v[1]) and math.isfinite(v[0] - v[1]):
+            ok[k] = v
+        else:
+            bad.append(k)
+    return ok, sorted(bad)
+
+
 def loo_cutoff(pairs):
-    d = dates_effect(pairs)
+    d, _bad = split_finite(dates_effect(pairs))
     tn = sum(v[0] for v in d.values())
     tc = sum(v[1] for v in d.values())
     out = {}
@@ -111,16 +149,25 @@ def analyse(pairs, reps, seed):
     # 1025b b-2: only dates with a positive contribution can be removed (the documented stress analysis)
     by_c = sorted((k for k in contrib if contrib[k] > 0), key=lambda k: -contrib[k])
     total = sum(contrib.values())
+    if not math.isfinite(total):
+        total = None   # a sum of finite contributions can still overflow: unavailable, not NaN
+    _ok, bad_dates = split_finite(dates_effect(pairs))
+    res["non_finite_cutoffs_excluded"] = {"count": len(bad_dates), "dates": bad_dates}
     topk = {}
     for label, k in (("5", 5), ("10", 10), ("20", 20),
                      ("5pct", max(1, int(round(0.05 * len(contrib)))))):
         drop = set(by_c[:k])
         rest = [q for q in pairs if q["as_of"] not in drop]
         topk[label] = {"k": k, "range_skill": rs(rest), "n": len(rest),
-                       "share_of_total_contribution": (
+                       "share_of_total_contribution": _finite_or_none(
                            sum(contrib[x] for x in drop) / total
-                           if total else None)}
+                           if (total is not None and total != 0) else None)}
     res["top_k_cutoffs_removed"] = topk
+    # 1025d d-2: nothing non-finite may reach the --json output. Any remaining NaN or infinite value
+    # (for example a RangeSkill computed from overflowing sums) is unavailable (None), and the number
+    # of values set to None is reported. Design choice mine: one final pass over the result.
+    res, n_bad = _scrub(res)
+    res["non_finite_values_unavailable"] = n_bad
     return res
 
 
