@@ -398,7 +398,7 @@ def test_981d_store_failure_continues():
         def fsd(path, *a, **k):
             if kind == "fsync" and os.path.basename(str(path)) == "_state":
                 fs_state["n"] += 1
-                if fs_state["n"] == 1:      # AAA is the first ticker stored
+                if fs_state["n"] == 2:      # 981r r-3: the 1st _state fsync is now the source record's write; the 2nd follows the marker removal
                     raise OSError("fsync failed")
             return o_fs(path, *a, **k)
         def wa(path, text, *a, **k):
@@ -1987,6 +1987,66 @@ def test_981q_findings():
         H.http_get = o_get
 
 
+def test_981r_findings():
+    import contextlib, io
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    # r-2: a whitespace-only date is absent; the selected text is kept as is
+    r = H.to_row({"id": 1, "date": "   ", "dateTime": "10-Jun-2023 09:00"})
+    check("981r r-2: whitespace-only date falls back to dateTime", r["date"] == "10-Jun-2023 09:00", str(r))
+    r = H.to_row({"id": 1, "date": " 10-Jun-2023 09:00 ", "dateTime": "x"})
+    check("981r r-2: a usable date is kept with its original text", r["date"] == " 10-Jun-2023 09:00 ", str(r))
+    r = H.to_row({"id": 1, "date": " ", "dateTime": "\t"})
+    check("981r r-2: both whitespace-only gives an empty date", r["date"] == "", str(r))
+    r = H.to_row({"id": 1, "date": "", "dateTime": "10-Jun-2023 09:00"})
+    check("981r r-2: an empty date still falls back", r["date"] == "10-Jun-2023 09:00")
+    # r-3: a failed source write leaves the marker and the archive
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    row = H.to_row({"id": 1, "headline": "h", "date": "10-Jun-2023 09:00"})
+    H.store(d, "POUL", {"1": row}, meta, since)
+    os.remove(os.path.join(d, "_state", "POUL.source.json"))   # provenance only in the marker
+    o_wa = H.write_atomic
+    def failing(path, text):
+        if path.endswith(".source.json"):
+            raise OSError("disk full")
+        return o_wa(path, text)
+    H.write_atomic = failing
+    try:
+        try:
+            H.store(d, "POUL", {"2": H.to_row({"id": 2, "headline": "h", "date": "11-Jun-2023 09:00"})}, meta, since); raised = False
+        except OSError:
+            raised = True
+    finally:
+        H.write_atomic = o_wa
+    check("981r r-3: the failing source write raised", raised)
+    check("981r r-3: the completion marker survives it", os.path.exists(os.path.join(d, "_state", "POUL.json")))
+    try:
+        H.store(d, "POUL", {"2": H.to_row({"id": 2, "headline": "h", "date": "11-Jun-2023 09:00"})}, meta, since); again = True
+    except H.SourceMismatch:
+        again = False
+    check("981r r-3: a retry is not refused with SourceMismatch", again)
+    # r-4: the ticker list is deduplicated in order
+    out = tempfile.mkdtemp(); _MADE.append(out)
+    seen = []
+    o_get = H.http_get
+    def get(u, **k):
+        seen.append(u)
+        return {"data": {"companies": {"items": []}}}
+    H.http_get = get
+    o_ht = H.harvest_ticker
+    syms_run = []
+    def ht(sym, *a_, **k_):
+        syms_run.append(sym)
+        return [], {"cid": None}
+    H.harvest_ticker = ht
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "poul, FAIT,POUL,FAITA,fait", "--out", out, "--pause", "0"])
+    finally:
+        H.http_get = o_get; H.harvest_ticker = o_ht
+    check("981r r-4: duplicates removed, order kept, FAIT and FAITA distinct", syms_run == ["POUL", "FAIT", "FAITA"], str(syms_run))
+
+
 def main():
     _guard(test_parse_and_text)
     _guard(test_harvest)
@@ -2010,6 +2070,7 @@ def main():
     _guard(test_981o_null_base)
     _guard(test_981p_findings)
     _guard(test_981q_findings)
+    _guard(test_981r_findings)
     left = [d for d in _MADE if os.path.exists(d)]
     check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))

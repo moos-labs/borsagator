@@ -57,10 +57,15 @@ def session_date(stamp):
         return None
     d = t.date()
     after_close = (t.hour, t.minute) > CLOSE
-    if d.weekday() not in TRADING_DAYS or after_close:
-        d += dt.timedelta(days=1)
-    while d.weekday() not in TRADING_DAYS:
-        d += dt.timedelta(days=1)
+    try:
+        if d.weekday() not in TRADING_DAYS or after_close:
+            d += dt.timedelta(days=1)
+        while d.weekday() not in TRADING_DAYS:
+            d += dt.timedelta(days=1)
+    except OverflowError:
+        # 981r r-5: the session falls past the last representable date: an
+        # unparsed stamp (callers count it), not an abort of the report.
+        return None
     return d.isoformat()
 
 

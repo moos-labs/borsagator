@@ -60,8 +60,24 @@ def test_summarise():
               and ls[1].split("\t")[0] == "AAA")
 
 
+def test_981r_out_of_range_session():
+    import disclosure_counts as DC
+    check("981r r-5: a stamp past the last date after the close is unparsed, no OverflowError",
+          DC.session_date("31-Dec-9999 15:00") is None)
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "31-Dec-9999 15:00"}) + "\n")
+            f.write(json.dumps({"id": "2", "date": "10-Nov-2026 09:00"}) + "\n")
+        summary, _ = S.summarise(d)
+        r = summary[0]
+        check("981r r-5: the report runs; the stamp is counted unparsed, the other is parsed",
+              r["items"] == 2 and r["parsed"] == 1 and r["unparsed"] == 1, str(r))
+    check("981r r-5: normal session assignment is unchanged", DC.session_date("10-Nov-2026 15:00") == "2026-11-11")
+
+
 def main():
     test_summarise()
+    test_981r_out_of_range_session()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

@@ -149,6 +149,16 @@ def _text_ok(v):
     return True
 
 
+def _pick_date(item):
+    """981r r-2: the primary date, or dateTime when the primary is absent,
+    empty or whitespace-only. The selected text is kept as it came."""
+    for k in ("date", "dateTime"):
+        v = item.get(k)
+        if v and v.strip():
+            return v
+    return ""
+
+
 def to_row(item):
     """API item -> store row, or None without an id."""
     if not isinstance(item, dict):
@@ -170,7 +180,7 @@ def to_row(item):
                             % (iid, k, type(v).__name__))
     text, links = html_to_text(item.get("description"))
     row = {"id": str(iid), "headline": (item.get("headline") or "").strip(),
-           "date": item.get("date") or item.get("dateTime") or "",
+           "date": _pick_date(item),
            "text": text, "attachments": links}
     # 981j I3: invalid Unicode is refused here, before any state is touched.
     if not _text_ok(row) or not _text_ok(item.get("dateTime")):
@@ -573,6 +583,12 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     # fails, no state survives, so a later run with the old --since cannot
     # skip a ticker whose archive was already narrowed. An unremovable old
     # state raises before the archive is touched.
+    # 981r r-3: the source record is written BEFORE the marker is removed, so
+    # at every interruption point at least one provenance record survives (a
+    # failed source write leaves the marker and the archive untouched).
+    write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
+                                          "symbol": sym,
+                                          "fetch_started": fetched_at}, indent=1))
     try:
         os.remove(state_path)
     except FileNotFoundError:
@@ -582,9 +598,6 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     # (kept for good, 981l F9). If the archive write then fails, the recorded
     # source stays, so a same-source retry proceeds instead of raising
     # SourceMismatch on an archive with no provenance.
-    write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
-                                          "symbol": sym,
-                                          "fetch_started": fetched_at}, indent=1))
     write_atomic(path, body)
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"), base=base,
               archive_rejected=len(rejected), fetch_started=fetched_at,
@@ -834,6 +847,9 @@ def main(argv=None):
             syms = [l.strip().upper() for l in f if l.strip()]
     else:
         syms = [s.strip().upper() for s in a.tickers.split(",") if s.strip()]
+    # 981r r-4: the normalised list is deduplicated, input order kept (FAIT and
+    # FAITA are different strings and stay distinct).
+    syms = list(dict.fromkeys(syms))
     # 981h H9: a ticker becomes a file name under --out, so path separators
     # and NUL are refused through the parser error path.
     bad = [x for x in syms if "/" in x or "\\" in x or "\x00" in x or not x]

@@ -130,6 +130,11 @@ so on this tree the command skips all 34 tickers and only rewrites the count tab
 needs a fresh `--out` directory; it pages to `isLast`, so its page counts will differ from the historical 87
 (the 60.4 s run used the stop rule that was removed).
 
+Which completion markers let a plain rerun skip a ticker: a matching `--since` and `--base` are not enough.
+The stored stop reason must be `isLast` or `empty page`, and the ticker's JSONL archive must exist. A marker
+with stop reason `reached before --since` (the removed rule) is refetched, as is `max_pages`, a state
+that is unreadable or not an object, and a state whose archive is gone.
+
 Command (one line):
 
 ```sh
