@@ -37,9 +37,10 @@ def sig(r):
     return math.sqrt(r * r / LN4)
 
 
-def test_1004a_bounds_and_repairs():
+def test_1002a_bounds_and_repairs():
     import contextlib
     import io
+    import json
     import tempfile
     d = tempfile.mkdtemp()
     caps = {}
@@ -56,23 +57,48 @@ def test_1004a_bounds_and_repairs():
         pass
     def fake_eval(*a, **k):
         raise Stop()
-    buf = io.StringIO()
     def fake_build(cs):
         seen["caps"] = list(cs)
-        return [], [], {}
+        return [], [note, removed], {}
     saved = (M.build, M.S.evaluate)
-    M.build = fake_build
+    out = os.path.join(d, "o.json")
+    buf = io.StringIO()
     try:
+        M.build = fake_build
         M.S.evaluate = fake_eval
         try:
             with contextlib.redirect_stdout(buf):
-                M.main(["--captures", d])
+                M.main(["--captures", d, "--json", out])
         except Stop:
             pass
     finally:
         M.build, M.S.evaluate = saved
     text = buf.getvalue()
-    check("1004a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+    check("1002a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+    check("1002a: a rebuilt window is a repair, not an exclusion", "repaired: " + str(note) in text
+          and "excluded: " + str(note) not in text, text[-600:])
+    check("1002a: a removed capture is still an exclusion and the count excludes the repair",
+          "excluded: " + removed in text and "exclusions=1" in text, text[-600:])
+    check("1002a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
+
+
+def test_1003a_non_object_ensemble_isolated():
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    reason = "/r/a-cell91/2025-08-15/AAA: scoring failed: ensemble.json is not an object"
+    M.R.build_rows = lambda cs, refs: ([], [reason])
+    M.bs.load_json = lambda path: ["bad"] if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: bars("ud" * 40)
+    try:
+        rows, gaps, sg = M.build(caps)
+        err = None
+    except Exception as e:  # noqa: BLE001
+        rows, gaps, sg, err = None, None, None, e
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    check("1003a: a non-object ensemble.json does not abort scoring", err is None, repr(err))
+    check("1003a: the rejection reason is kept and the valid capture still gets side sigmas",
+          gaps == [reason] and list(sg) == [92], str((gaps, sg)))
 
 
 def main():
@@ -144,7 +170,8 @@ def main():
     check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
-    test_1004a_bounds_and_repairs()
+    test_1002a_bounds_and_repairs()
+    test_1003a_non_object_ensemble_isolated()
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 
