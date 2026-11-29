@@ -116,7 +116,47 @@ def test_guard():
     check("refuses cells above 90", M.main(["--captures", "x", "--history", "y", "--max-cell", "91"]) == 2)
 
 
+def test_995d_d1_d2():
+    z = row("A", "d1", 1.0, s60=0.0)
+    check("d-1: a row with s60 0.0 still scores in the row-naive variants (no s60 needed)",
+          len(M.variant_pairs([z], "row", True)) == 1 and len(M.variant_pairs([z], "row", False)) == 1)
+    check("d-1: the s60 naive still drops it (it reads s60)", M.variant_pairs([z], "s60", True) == [])
+    check("d-1: a missing s60 behaves the same", len(M.variant_pairs([row("A", "d1", 1.0, s60=None)], "row", True)) == 1
+          and M.variant_pairs([row("A", "d1", 1.0, s60=None)], "s60", True) == [])
+    pa = M.part_a([z, row("B", "d1", 1.0)])
+    check("d-1: the row baseline population is larger than the s60 one (2 vs 1)",
+          pa["variants"]["naive=row,mult=True"]["rows"] == 2 and pa["variants"]["naive=s60,mult=True"]["rows"] == 1, str(pa["variants"]))
+    big = row("X", "d1", 1.0, v2=0.02, s60=1e-320)   # ratio 2e318 overflows to inf; every other value finite
+    m, bad, why = M.ratio_stats([big, row("B", "d1", 1.0, v2=0.03, s60=0.02)])
+    check("d-2: an overflowing ratio is excluded and counted; the mean is over the finite one",
+          bad == 1 and why is None and abs(m - 1.5) < 1e-12, str((m, bad, why)))
+    m2, bad2, why2 = M.ratio_stats([big])
+    check("d-2: only non-finite ratios: mean None with a reason", m2 is None and bad2 == 1 and why2 == "no finite ratio", str((m2, bad2, why2)))
+    m3, bad3, why3 = M.ratio_stats([row("A", "d", 1.0, v2=1e308, s60=1.0), row("B", "d", 1.0, v2=1e308, s60=1.0)])
+    check("d-2: a mean that overflows is None with a reason", m3 is None and bad3 == 0 and "overflows" in why3, str((m3, bad3, why3)))
+    import contextlib, io, tempfile
+    saved = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: ([], [])
+    M.R.build_rows = lambda k, r: ([big, row("B", "d1", 1.0, v2=0.03, s60=0.02)], [])
+    M.part_b = lambda h, t: {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None}
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            jp = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", "x", "--history", "y", "--json", jp])
+            txt = open(jp).read()
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = saved
+    import json as _j
+    doc = _j.loads(txt, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    check("d-2: the JSON has no Infinity/NaN and carries the count", doc["part_a"]["v2sigma_over_s60_nonfinite_excluded"] == 1
+          and abs(doc["part_a"]["v2sigma_over_s60_mean"] - 1.5) < 1e-12, txt[:200])
+    check("d-2: the text states the excluded count", "non-finite v2 sigma / s60 ratio, excluded from the mean: 1" in buf.getvalue(), buf.getvalue())
+
+
 def main():
+    test_995d_d1_d2()
     for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
         t()
     print("test_reconcile_ewma94_sign: %d passed, %d failed" % (C["pass"], C["fail"]))

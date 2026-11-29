@@ -281,5 +281,39 @@ def test_995b_scorer_gaps_propagate():
     check("995b: the JSON gaps carry it", why in info["gaps"] and why in json.dumps({"gaps": info["gaps"]}), str(info["gaps"]))
 
 
+def test_995d_d3_descriptive_bounds():
+    import contextlib, io
+    seen = []
+
+    class _Stop(Exception):
+        pass
+
+    def _stop(seen, lo, hi, desc):
+        seen.append((lo, hi, desc))
+        raise _Stop()
+    saved = E.run
+    E.run = lambda captures, source, lo, hi, desc, reps, seed: _stop(seen, lo, hi, desc)
+    try:
+        for argv in (["score", "--captures", "x", "--descriptive"],
+                     ["score", "--captures", "x", "--descriptive", "--min-cell", "48", "--max-cell", "90"],
+                     ["score", "--captures", "x"]):
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    E.main(argv)
+            except _Stop:
+                pass
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc1 = E.main(["score", "--captures", "x", "--descriptive", "--min-cell", "60", "--max-cell", "50"])
+            rc2 = E.main(["score", "--captures", "x", "--min-cell", "95", "--max-cell", "92"])
+    finally:
+        E.run = saved
+    check("d-3: --descriptive alone reads every seen cell (min 1, max the seen max)", seen[0] == (1, E.SEEN_MAX_CELL, True), str(seen))
+    check("d-3: explicit descriptive bounds 48-90 are unchanged", seen[1] == (48, 90, True), str(seen))
+    check("d-3: scoring still defaults to the clean minimum", seen[2] == (E.CLEAN_MIN_CELL, None, False), str(seen))
+    check("d-3: inverted bounds are refused before capture discovery (run never called for them)",
+          rc1 == 2 and rc2 == 2 and len(seen) == 3 and "above --max-cell" in buf.getvalue(), buf.getvalue())
+
+
 if __name__ == "__main__":
+    test_995d_d3_descriptive_bounds()
     sys.exit(main())

@@ -227,13 +227,17 @@ def main(argv=None):
     s = sub.add_parser("score")
     s.add_argument("--captures", nargs="+", required=True)
     s.add_argument("--source", choices=("cells", "ledger"), default="cells")
-    s.add_argument("--min-cell", type=int, default=CLEAN_MIN_CELL)
+    s.add_argument("--min-cell", type=int, default=None)   # 995d d-3: unset until the mode is known
     s.add_argument("--max-cell", type=int, default=None)
     s.add_argument("--descriptive", action="store_true")
     s.add_argument("--reps", type=int, default=A.DEFAULT_REPS)
     s.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     s.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    if a.min_cell is None:
+        # 995d d-3 (my choice): the default minimum follows the mode, so --descriptive without an
+        # explicit minimum reads every seen cell (1..max) instead of min 91 with max 90 (no capture).
+        a.min_cell = 1 if a.descriptive else CLEAN_MIN_CELL
     if a.descriptive:
         if a.source != "cells":
             print("refusing: --descriptive is for seen cells only")
@@ -247,6 +251,10 @@ def main(argv=None):
     elif a.min_cell < CLEAN_MIN_CELL:
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
+        return 2
+    if a.max_cell is not None and a.min_cell > a.max_cell:
+        print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
+              % (a.min_cell, a.max_cell))
         return 2
     c, excluded, other, res, cond, info = run(
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,

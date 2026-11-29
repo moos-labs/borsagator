@@ -15,6 +15,7 @@ Usage: reconcile_ewma94_sign.py --captures DIR... --history DIR [--json OUT]
 import argparse
 import collections
 import json
+import math
 import os
 import sys
 
@@ -35,7 +36,9 @@ def variant_pairs(rows, naive, mult_on):
     for r in rows:
         se, s60 = (r.get("sig") or {}).get("ewma94"), (r.get("sig") or {}).get("s60")
         v2s = r.get("v2_sigma")
-        if r["horizon"] != "day" or not se or not v2s or not s60:
+        if r["horizon"] != "day" or not se or not v2s:
+            continue
+        if naive == "s60" and not s60:    # 995d d-1: only the s60 naive reads s60; the row baseline does not
             continue
         m = r["mult"] if mult_on else 1.0
         ch, v2 = R.half_pct(se, "day", K, m), R.half_pct(v2s, "day", K, m)
@@ -53,16 +56,43 @@ def summary(pairs):
             "cov_ch": sum(p["in_ch"] for p in pairs) / len(pairs) if pairs else None}
 
 
+def ratio_stats(rows):
+    """(mean of v2 sigma / OHLC s60 over the rows that have both, number of rows whose ratio is not
+    finite, reason or None). 995d d-2: a ratio that overflows (1e308 / 0.01) is excluded and counted,
+    and a mean that overflows is None with a reason; a non-finite value never reaches the JSON.
+    None for the mean when there are no usable rows (995c)."""
+    rs, bad = [], 0
+    for r in rows:
+        if r.get("v2_sigma") and (r.get("sig") or {}).get("s60"):
+            try:
+                x = r["v2_sigma"] / r["sig"]["s60"]
+            except (OverflowError, ZeroDivisionError):
+                x = float("inf")
+            if math.isfinite(x):
+                rs.append(x)
+            else:
+                bad += 1
+    if not rs:
+        return None, bad, ("no finite ratio" if bad else None)
+    try:
+        m = sum(rs) / len(rs)
+    except OverflowError:
+        m = float("inf")
+    if not math.isfinite(m):
+        return None, bad, "mean of the finite ratios overflows"
+    return m, bad, None
+
+
 def ratio_mean(rows):
     """Mean of v2 sigma / OHLC s60 over the rows that have both; None when there are none (995c)."""
-    rs = [r["v2_sigma"] / r["sig"]["s60"] for r in rows
-          if r.get("v2_sigma") and (r.get("sig") or {}).get("s60")]
-    return sum(rs) / len(rs) if rs else None
+    return ratio_stats(rows)[0]
 
 
 def part_a(rows):
     out = {"mult_counts": dict(collections.Counter(round(r["mult"], 4) for r in rows)),
-           "v2sigma_over_s60_mean": ratio_mean(rows),
+           "v2sigma_over_s60_mean": ratio_stats(rows)[0],
+           "v2sigma_over_s60_nonfinite_excluded": ratio_stats(rows)[1],
+           "v2sigma_over_s60_note": ratio_stats(rows)[2],
            "variants": {}}
     for naive in ("row", "s60"):
         for m in (True, False):
@@ -120,7 +150,8 @@ def main(argv=None):
     L += ["  %s: %s" % (k, fmt(v)) for k, v in pa["variants"].items()]
     L.append("  RISK_MULT values in rows: %s" % pa["mult_counts"])
     m = pa["v2sigma_over_s60_mean"]
-    L.append("  mean v2 sigma / OHLC s60: %s" % ("MISSING (no rows with both a v2 sigma and an s60)" if m is None else "%.6f" % m))
+    L.append("  mean v2 sigma / OHLC s60: %s" % ("MISSING (%s)" % (pa["v2sigma_over_s60_note"] or "no rows with both a v2 sigma and an s60") if m is None else "%.6f" % m))
+    L.append("  rows with a non-finite v2 sigma / s60 ratio, excluded from the mean: %d" % pa["v2sigma_over_s60_nonfinite_excluded"])
     L += ["  ticker %s: %s" % (t, fmt(v)) for t, v in pa["per_ticker"].items()]
     print("\n".join(L))
     if a.json:
