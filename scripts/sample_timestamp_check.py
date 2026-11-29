@@ -3,7 +3,9 @@
 (INS-IMPROVE-174). Stdlib only, seeded, descriptive.
 
 Strata (my design): for each year 2022..2026, 4 items: 2 stamped on a trading
-day (Sun-Thu) at or before 14:30, 1 stamped on a trading day after 14:30, 1
+day (Sun-Thu) before 14:30 (14:29 and earlier), 1 stamped on a trading day at or
+after 14:30 (the shared DC.CLOSE session rule, so 14:30 advances to the next
+session), 1
 stamped on Friday or Saturday. Only items with an egx.com.eg downloads
 attachment (its numeric prefix is the candidate EGX NewsID) are eligible. At
 most one item per ticker within a year; FAITA is skipped (same company as
@@ -29,8 +31,8 @@ STRATA = (("pre-close trading day", 2), ("after-close trading day", 1),
 def cls(t):
     if t.date().weekday() not in DC.TRADING_DAYS:
         return "Friday or Saturday"
-    return "after-close trading day" if (t.hour, t.minute) > DC.CLOSE \
-        else "pre-close trading day"
+    return "after-close trading day" if (t.hour, t.minute) >= DC.CLOSE \
+        else "pre-close trading day"   # 992a: same cutoff as DC.session_date
 
 
 def candidates(directory):
