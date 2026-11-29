@@ -69,6 +69,13 @@ def test_load_and_dedup():
               c["POUL.CA"] == {"2026-11-12": 2, "2026-11-15": 1}, c)
         check("empty file is measured with no items", c["EMPT.CA"] == {})
         check("non-jsonl ignored", len(c) == 2)
+        check("986i: no state file -> no stored start", c["POUL.CA"].start is None)
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2025-01-01"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        open(os.path.join(d, "_state", "EMPT.json"), "w").write("not json")
+        c = DC.load_counts(d)
+        check("986i: the stored --since is carried as the ticker's start", c["POUL.CA"].start == "2025-01-01")
+        check("986i: an unreadable state gives no start", c["EMPT.CA"].start is None)
         check("unset dir adds nothing", DC.load_counts(None) == {}
               and DC.load_counts("/nonexistent") == {})
 

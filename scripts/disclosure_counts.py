@@ -65,6 +65,25 @@ def session_date(stamp):
     return d.isoformat()
 
 
+class TickerCounts(dict):
+    """{session_iso: n} for one ticker. `start` is the first date the harvest
+    measured for it (the `since` stored in _state/<T>.json), or None when no
+    readable state names one. 986i: a harvest narrowed with --since holds no
+    older items, so earlier sessions are unmeasured, not zero."""
+    start = None
+
+
+def _stored_since(directory, name):
+    try:
+        with open(os.path.join(directory, "_state", name + ".json"), encoding="utf-8") as f:
+            st = json.load(f)
+        s = st.get("since") if isinstance(st, dict) else None
+        dt.datetime.strptime(s, "%Y-%m-%d")
+        return s
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def load_counts(directory):
     """{ledger_ticker: {session_iso: n}} from DIR/<T>.jsonl. A ticker
     with a readable file but no usable item maps to {} (measured, zero
@@ -77,7 +96,8 @@ def load_counts(directory):
             continue
         t = os.path.splitext(fn)[0].upper()
         ticker = t if t == "NVDA" or "." in t else t + ".CA"
-        seen, per = set(), {}
+        seen, per = set(), TickerCounts()
+        per.start = _stored_since(directory, os.path.splitext(fn)[0])
         try:
             with open(os.path.join(directory, fn), encoding="utf-8") as f:
                 for line in f:

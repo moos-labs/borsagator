@@ -66,6 +66,26 @@ def test_dense_equals_build_features():
           dense[100]["r21"] is None and dense[400]["r21"] is not None)
 
 
+def test_986i_dense_r21_gated_on_measured_history():
+    dates = bar_dates()
+    ed = Q.HIST + 20
+    k = 300
+    cb0 = {dates[k + 5]: 4, dates[k + ed + 3]: 2}
+    counts = S.DC.TickerCounts(cb0)
+    counts.start = dates[k]
+    cb = S.counts_by_bar(counts, dates)
+    check("986i: counts_by_bar keeps the harvest start", cb.start == dates[k])
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    ref = [Q.build_features(cb, dates, i, DEC, CPI) for i in (k + ed - 1, k + ed, k + ed + 4)]
+    got = [dense[i] for i in (k + ed - 1, k + ed, k + ed + 4)]
+    check("986i: dense features equal build_features with a start", got == ref)
+    check("986i: r21 None before the window is measured, defined from the start",
+          dense[k + ed - 1]["r21"] is None and dense[k + ed + 4]["r21"] is not None)
+    plain = S.dense_features(dict(cb0), dates, DEC, CPI)
+    check("986i: without a start the DATA_START rule gives r21 there (old behaviour)",
+          plain[k + ed - 1]["r21"] is not None)
+
+
 def test_986e_b_dense_friday_decision_counts_one():
     dates = bar_dates()
     d = dates[300]
@@ -386,6 +406,7 @@ def main():
     test_986d_p3_cell_bounds_before_dedup()
     test_dense_equals_build_features()
     test_986e_b_dense_friday_decision_counts_one()
+    test_986i_dense_r21_gated_on_measured_history()
     test_986c_p2_dense_matches_at_the_data_start_boundary()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()

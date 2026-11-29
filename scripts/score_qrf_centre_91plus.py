@@ -82,7 +82,8 @@ def load_bars(store, ticker):
 
 def counts_by_bar(counts, dates):
     """Move session-date counts onto bar dates (first bar on or after)."""
-    out = {}
+    out = DC.TickerCounts()
+    out.start = getattr(counts, "start", None)   # 986i: keep the harvest start
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
@@ -103,12 +104,13 @@ def dense_features(cb, dates, decisions, cpi):
     for v in pre:
         pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
+    start = Q.effective_start(cb)   # 986i: measured history, not the constant alone
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= Q.DATA_START:
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= start:
             a_, b_ = i - Q.HIST, i
             tot = (pp[b_ + 1] - pp[a_ + 1]) - (pp[b_ - 20] - pp[a_ - 20])   # sum of pre[j+1] - pre[j-20], j in [a_, b_)
             m = tot / float(Q.HIST)

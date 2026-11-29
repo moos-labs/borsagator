@@ -12,6 +12,44 @@ import harvest_mubasher_announcements as H  # noqa: E402
 
 PASSED = FAILED = 0
 
+# 986i-2: every temporary directory a test makes is recorded and removed when
+# that test ends, also when it fails (see _guard and main).
+_MADE = []
+_real_mkdtemp = tempfile.mkdtemp
+
+
+def _tracked_mkdtemp(*a, **k):
+    d = _real_mkdtemp(*a, **k)
+    _MADE.append(d)
+    return d
+
+
+tempfile.mkdtemp = _tracked_mkdtemp
+
+
+def _guard(fn):
+    import shutil
+    n = len(_MADE)
+    try:
+        fn()
+    finally:
+        for d in _MADE[n:]:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_986i_tempdirs_removed_even_on_failure():
+    made = []
+
+    def boom():
+        made.append(tempfile.mkdtemp())
+        open(os.path.join(made[0], "x.jsonl"), "w").write("{}")
+        raise RuntimeError("fails")
+    try:
+        _guard(boom)
+    except RuntimeError:
+        pass
+    check("986i-2: a failing test's temporary directory is removed", made and not os.path.exists(made[0]), str(made))
+
 
 def check(name, cond, detail=""):
     global PASSED, FAILED
@@ -464,16 +502,19 @@ def test_986h_findings():
 
 
 def main():
-    test_parse_and_text()
-    test_harvest()
-    test_store()
-    test_table()
-    test_http_guard()
-    test_981_fixes()
-    test_986a_fixes()
-    test_986b_f2_out_created_first()
-    test_986f_b_c()
-    test_986h_findings()
+    _guard(test_parse_and_text)
+    _guard(test_harvest)
+    _guard(test_store)
+    _guard(test_table)
+    _guard(test_http_guard)
+    _guard(test_981_fixes)
+    _guard(test_986a_fixes)
+    _guard(test_986b_f2_out_created_first)
+    _guard(test_986f_b_c)
+    _guard(test_986h_findings)
+    _guard(test_986i_tempdirs_removed_even_on_failure)
+    left = [d for d in _MADE if os.path.exists(d)]
+    check("986i-2: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

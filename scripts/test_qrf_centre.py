@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import qrf_centre as Q  # noqa: E402
+import disclosure_counts as DC  # noqa: E402
 
 CHECKS = {"pass": 0, "fail": 0}
 
@@ -137,6 +138,32 @@ def test_986c_p2_r21_mean_trailing_window():
           Q.build_features(counts, sessions, Q.HIST + 19, dec, cpi)["r21"] is None)
 
 
+def test_986i_r21_gated_on_measured_history():
+    import datetime as _dt
+    days = [(_dt.date(2021, 12, 1) + _dt.timedelta(n)).isoformat() for n in range(900)]
+    ed = Q.HIST + 20
+    k = days.index("2023-03-01")                 # the harvest was narrowed to start here
+    counts = DC.TickerCounts({days[k + 5]: 4, days[k + ed + 3]: 2})
+    counts.start = "2023-03-01"
+    dec, cpi = [], []
+    # before the 250-session window is measured: earlier sessions are unmeasured, not zero
+    i_early = k + ed - 1
+    check("986i: r21 None until the window starts on/after the harvest start",
+          Q.build_features(counts, days, i_early, dec, cpi)["r21"] is None)
+    check("986i: r21 defined once the full window is measured (start session)",
+          Q.build_features(counts, days, k + ed, dec, cpi)["r21"] is not None)
+    plain = dict(counts)                            # no start: DATA_START only (old behaviour)
+    check("986i: with no stored start the old DATA_START rule applies",
+          Q.build_features(plain, days, i_early, dec, cpi)["r21"] is not None)
+    j = days.index("2022-01-01") + ed - 1
+    narrower = DC.TickerCounts({days[j - 10]: 3, days[j]: 1}); narrower.start = "2021-01-01"
+    check("986i: a stored start before DATA_START never loosens the gate",
+          Q.build_features(narrower, days, j, dec, cpi)["r21"] is None)
+    ok_start = DC.TickerCounts({days[j - 10]: 3, days[j]: 1}); ok_start.start = "2022-01-01"
+    check("986i: (control) the same counts give r21 once the window is on/after DATA_START",
+          Q.build_features(ok_start, days, j + 1, dec, cpi)["r21"] is not None)
+
+
 def test_vector():
     f = {"d5": 1, "d21": 2, "r21": 1.5, "regime": 2, "since_dec": 3, "cpi": None, "cpi_chg": None}
     v = Q.to_vector(f)
@@ -236,7 +263,7 @@ def test_986e_b_friday_decision_counts_one_on_next_session():
 
 
 def main():
-    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
+    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_986i_r21_gated_on_measured_history, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
