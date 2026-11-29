@@ -75,6 +75,16 @@ def test_all():
           not out["gate"]["stop_positive_skill"] and out["cells"]["EURUSD"]["horizons"]["day"]["k_fit"] in M.K_GRID)
     h = out["cells"]["EURUSD"]["horizons"]["month"]
     check("month: no fit under 20 training rows is reported as NO FIT, counts only", h["k_fit"] is None and h["counts_only"] is True and "NO FIT" in h["keep_rule"], str(h))
+    # 990n n-2: cutoffs_dropped_no_warmup is in the summary on every path, including the early returns
+    class _Rows(list):
+        warmup_dropped = [{"cutoff": "2024-01-02", "reason": "warm-up"}]
+    wrow = {"cluster": "c1", "matured": True}
+    for label, kch, mat in (("NO FIT", None, {"c1"}), ("fewer than the minimum mature clusters", 1.5, set())):
+        info = M.evaluate("EURUSD", "day", _Rows([wrow]), mat, kch, 5, 10, 1, False)
+        check("990n n-2: cutoffs_dropped_no_warmup is reported on the %s path" % label,
+              info.get("cutoffs_dropped_no_warmup") == [{"cutoff": "2024-01-02", "reason": "warm-up"}] and info["counts_only"] is True, str(info))
+    check("990n n-2: a plain list of rows (no attribute) reports an empty list, not a KeyError",
+          M.evaluate("EURUSD", "day", [wrow], {"c1"}, None, 5, 10, 1, False)["cutoffs_dropped_no_warmup"] == [])
     res3, dd3 = T.run_dir(flat_from="2026-01-01")
     out3 = M.run_fx(dd3, "2026-04-01", reps=200)
     check("fx run: gate stops a flat hold-out before any challenger number", out3["gate"]["stop_positive_skill"] and out3["rows"] == [])

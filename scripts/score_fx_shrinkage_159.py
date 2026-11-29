@@ -141,6 +141,20 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         out["fit"]["result"] = "NO FIT (fewer than %d pooled covered rows), counts only" % MIN_FIT_ROWS
         out["gate"].update({"stop_positive_skill": False, "evaluated": False,
                             "note": "not evaluated: no fitted band, so no zero-move check ran"})
+        # 990n n-3: pre-registration section 13 asks for counts-only output here: the hold-out counts are
+        # prepared without any challenger statistic (no fitted band, so no usable/short/crossed fields and
+        # no row audit). The gate stays unevaluated and the exit status stays 0.
+        for name, (sessions, egp) in ctx.items():
+            for hname, h in STEPS.items():
+                for vname, dj in ([("all_rows", False), ("jump_days_excluded", True)] if egp else [("all_rows", False)]):
+                    rows, dropped = H.build_rows(sessions, h, egp, dj)
+                    H.fill(rows, hname)
+                    mature = H.mature_clusters(rows)
+                    out["cells"][name]["horizons"]["%s/%s" % (hname, vname)] = {
+                        "counts_only": True, "keep_rule": "NO FIT (fewer than %d pooled covered rows), counts only" % MIN_FIT_ROWS,
+                        "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+                        "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
+                        "rows_dropped_for_jump_days": dropped}
         return out
     pair = fitted[:2]
     out["fit"].update({"a": pair[0], "b": pair[1], "mean_is_train": fitted[2],

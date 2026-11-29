@@ -142,7 +142,9 @@ def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
     info = {"k_fit": k_ch, "k_v2": D.V2_K[hname], "k_naive": D.NAIVE_K, "n_train_rows": n_train,
             "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
             "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
-            "n": len(scored)}
+            "n": len(scored),
+            # 990n n-2: the warm-up exclusions are reported before any early return (NO FIT, too few clusters)
+            "cutoffs_dropped_no_warmup": list(getattr(rows, "warmup_dropped", ()))}
     if k_ch is None:
         info["counts_only"] = True
         info["keep_rule"] = "NO FIT (fewer than %d training rows), counts only" % MIN_TRAIN_ROWS

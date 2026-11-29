@@ -23,8 +23,12 @@ def render(j):
     n_abs = sum(reasons.values())
     cost = j["cost_rt_pct"]
     grid = ["%g" % g for g in j["grid_pct"]]
-    by_grid = ", ".join("%s: %d" % (g, sum(1 for v in scored.values() if v["lower_gt_grid"][g])) for g in grid)
-    grid_abs = ", ".join("%s: %d" % (g, sum(1 for v in scored.values() if g in v["grid_abstentions"])) for g in grid)
+    # 990n n-1: per-grid totals come from per-grid eligibility (cells carrying a grid result), not from `scored`;
+    # a cell that abstains at the default cost can still pass a lower grid value. A cell is counted once per
+    # grid value, either as passing or as abstaining, never both.
+    gridded = {k: v for k, v in cells.items() if "lower_gt_grid" in v}
+    by_grid = ", ".join("%s: %d" % (g, sum(1 for v in gridded.values() if v["lower_gt_grid"][g])) for g in grid)
+    grid_abs = ", ".join("%s: %d" % (g, sum(1 for v in gridded.values() if g in v["grid_abstentions"])) for g in grid)
     L = ["# Conversion-profit scoring on the FX hold-out (INS-IMPROVE-158)", "",
          "Numbers only. Rule: evaluation/pre_registration_fx_metals.md section 12 (written before scoring). "
          "Hold-out %s to last matured session (asof %s). %d reps, seed %d. Costs are unverified working "

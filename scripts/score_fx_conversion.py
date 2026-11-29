@@ -104,25 +104,32 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
         rec["abstain"] = "zero_training_mean"
         return rec
     # 990k k-2: section 6 gate, |predicted move| (training mean) must exceed the round-trip cost
-    if abs(sum(tr) / len(tr)) <= cost:
-        rec["abstain"] = "training_mean_not_above_cost"
-        return rec
+    default_abstain = abs(sum(tr) / len(tr)) <= cost
     mature = [r for r in hold if r[3] is not None]
     # a month cluster is mature only when EVERY intended row in it has a realised close
     pending = {r[0][:7] for r in hold if r[3] is None}
     clusters = {r[0][:7] for r in mature} - pending
     unmatured = len(hold) - len(mature)
     rec.update({"direction": d, "n": len(mature), "unmatured": unmatured, "clusters": len(clusters)})
+    if default_abstain:
+        # the class-level default-cost abstention stays; 990n n-1: each grid value is still evaluated on its
+        # own eligibility (|training mean| above that grid cost, enough mature rows and clusters).
+        rec["abstain"] = "training_mean_not_above_cost"
     if len(mature) < MIN_N or len(clusters) < MIN_CLUSTERS:
-        rec["counts_only"] = True
+        if not default_abstain:
+            rec["counts_only"] = True
         return rec
     gains = [d * r[3] for r in mature]
-    rec["mean_gain_pct"] = sum(gains) / len(gains)
-    rec["conservative_edge_pct"] = boot_lower(gains, reps, seed)
-    rec["long_base_mean_pct"] = sum(r[3] for r in mature) / len(mature)
-    rec["short_base_mean_pct"] = -rec["long_base_mean_pct"]
-    rec["cost_rt_pct"] = cost
-    rec["lower_gt_cost"] = rec["conservative_edge_pct"] > cost
+    edge = boot_lower(gains, reps, seed)
+    if default_abstain:
+        rec["grid_edge_pct"] = edge      # not conservative_edge_pct: the cell is not a scored cell at the default cost
+    else:
+        rec["mean_gain_pct"] = sum(gains) / len(gains)
+        rec["conservative_edge_pct"] = edge
+        rec["long_base_mean_pct"] = sum(r[3] for r in mature) / len(mature)
+        rec["short_base_mean_pct"] = -rec["long_base_mean_pct"]
+        rec["cost_rt_pct"] = cost
+        rec["lower_gt_cost"] = rec["conservative_edge_pct"] > cost
     # 990l l-3: section 6 per grid value. A grid result is true only when BOTH the predicted move (the
     # training mean) and the conservative edge exceed that grid cost. Where |training mean| <= the grid
     # cost the grid result abstains: it is false, named in grid_abstentions and counted.
@@ -134,7 +141,7 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
             rec["lower_gt_grid"][k] = False
             rec["grid_abstentions"][k] = "training_mean_not_above_grid_cost"
         else:
-            rec["lower_gt_grid"][k] = rec["conservative_edge_pct"] > g
+            rec["lower_gt_grid"][k] = edge > g
     rec["n_grid_abstentions"] = len(rec["grid_abstentions"])
     return rec
 

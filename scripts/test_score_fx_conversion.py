@@ -114,6 +114,31 @@ def test_990k_gate():
     check("990k k-2: mean 0.14 > round trip 0.1 but <= cycle cost 0.15 abstains", t.get("abstain") == "training_mean_not_above_cycle_cost", str(t))
 
 
+def test_990n_grid_independent():
+    import render_fx_conversion_md as R
+    # EGP-like bucket: cost 0.2, training mean 0.15, all hold-out returns 0.15 over 12 mature months
+    hold = hold_rows(0.15)
+    r = C.score_bucket(train_rows(0.15), hold, 0.2, reps=200)
+    check("990n n-1: default-cost abstention is kept", r.get("abstain") == "training_mean_not_above_cost" and "conservative_edge_pct" not in r, str(r))
+    check("990n n-1: grid 0.1 is evaluated and passes despite the default abstention", r["lower_gt_grid"]["0.1"] is True, str(r.get("lower_gt_grid")))
+    check("990n n-1: grid 0.5, 1 and 2 abstain (training mean not above them), counted",
+          all(r["lower_gt_grid"][g] is False and g in r["grid_abstentions"] for g in ("0.5", "1", "2")) and "0.1" not in r["grid_abstentions"] and r["n_grid_abstentions"] == 3, str(r))
+    # too few mature rows: abstains with no grid result (not eligible)
+    r2 = C.score_bucket(train_rows(0.15), hold_rows(0.15, months=9), 0.2, reps=200)
+    check("990n n-1: a grid value is not evaluated when the bucket lacks the mature rows/clusters", r2.get("abstain") and "lower_gt_grid" not in r2, str(r2))
+    # a bucket that passes the default cost is unchanged and has no grid_edge_pct
+    r3 = C.score_bucket(train_rows(0.6), hold_rows(0.6), 0.5, reps=200)
+    check("990n n-1: a scored cell keeps conservative_edge_pct", "conservative_edge_pct" in r3 and "grid_edge_pct" not in r3)
+    j = {"cells": {"a": r, "b": r2, "c": r3}, "cost_rt_pct": {"major": 0.07, "egp": 0.2}, "grid_pct": C.GRID, "holdout_start": "2026-01-01",
+         "asof": "2026-11-28", "reps": 200, "seed": 1, "triangles": {}}
+    md = R.render(j)
+    # a: passes at 0.1, abstains at 0.5/1/2. c: mean 0.6, edge 0.6 -> passes 0.1 and 0.5, abstains at 1 and 2.
+    check("990n n-1: renderer counts the abstained cell at grid 0.1 (by-grid totals)", "By grid value: 0.1: 2, 0.5: 1, 1: 0, 2: 0." in md, md.split("\n")[6] if len(md.split("\n")) > 6 else md)
+    check("990n n-1: renderer grid abstentions come from per-grid eligibility, no double count",
+          "(|training mean| not above it): 0.1: 0, 0.5: 1, 1: 2, 2: 2." in md, md)
+    check("990n n-1: Cells line keeps abstain once per cell, scored only c", "3 total, 1 scored (n>=30 and >=10 clusters), 0 counts only, 2 abstain" in md, md)
+
+
 def test_triangles():
     series = {"A": [("2026-01-%02d" % d, 2.0) for d in range(1, 29)],
               "B": [("2026-01-%02d" % d, 3.0) for d in range(1, 29)],
@@ -298,6 +323,7 @@ def main():
     test_slots()
     test_score_bucket()
     test_990k_gate()
+    test_990n_grid_independent()
     test_triangles()
     test_constants()
     print("test_score_fx_conversion: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

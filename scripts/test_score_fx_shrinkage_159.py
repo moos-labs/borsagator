@@ -181,6 +181,15 @@ def test_no_fit_gate_status():
         check("NO FIT returns a complete gate status (not evaluated), no KeyError (item 14)",
               "NO FIT" in res["fit"]["result"] and res["gate"]["stop_positive_skill"] is False and res["gate"]["evaluated"] is False, str(res["gate"]))
         check("main writes the NO FIT json and exits 0 (a fitted run that fails the gate still exits 3)", rc == 0 and os.path.exists(out))
+        # 990n n-3: the NO FIT report carries the hold-out counts (counts only), not empty horizons
+        hz = res["cells"][names[0]]["horizons"]
+        check("990n n-3: every cell has hold-out horizons on the NO FIT path",
+              all(res["cells"][n]["horizons"] for n in names), str({n: len(res["cells"][n]["horizons"]) for n in names}))
+        one = next(iter(hz.values()))
+        check("990n n-3: each is counts-only with the maturity counts and no challenger statistic",
+              one["counts_only"] is True and "NO FIT" in one["keep_rule"] and one["rows_intended"] > 0
+              and one["clusters_total"] >= one["clusters_mature"] and "range_skill_ch_vs_naive" not in one and res["rows"] == [], str(one))
+        check("990n n-3: the gate stays unevaluated and exit stays 0", res["gate"]["evaluated"] is False and rc == 0)
 
 
 def write_const(data_dir, name, last):

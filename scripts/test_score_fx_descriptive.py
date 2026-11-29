@@ -131,6 +131,7 @@ def wk(start, n):
 
 def test_990b():
     import datetime as dt
+    fails0 = FAIL     # 990n n-4: check() only counts, so this test asserts its own checks passed (pytest)
     # b-2 loader: non-finite closes are refused with file and date; finite values keep working
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "x.csv")
@@ -237,6 +238,7 @@ def test_990b():
         S.run = saved_run
     txt = open(out).read() if os.path.exists(out) else ""
     check("S main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+    assert FAIL == fails0, "test_990b: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
 if __name__ == "__main__":
