@@ -252,6 +252,33 @@ def test_1005a_10_cache_fingerprint():
             check("1005a-10: an entry with no fingerprint is rebuilt", len(fits) == 3 and p3[0]["centre"] != 99.0, str(len(fits)))
             S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
             check("1005a-10: a changed model config rebuilds", len(fits) == 4, str(len(fits)))
+            # 1005x F2: the model SOURCE is part of the fingerprint (Q.QRF is a stub here, so only the
+            # source digest differs): a changed qrf_centre.py rebuilds, an unchanged one reuses
+            real_file = S.Q.__file__
+            n0 = len(fits)
+            with tempfile.TemporaryDirectory() as md:
+                fa, fb = os.path.join(md, "a.py"), os.path.join(md, "b.py")
+                open(fa, "w").write("# model A\n")
+                open(fb, "w").write("# model B\n")
+                try:
+                    S.Q.__file__ = fa
+                    S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
+                    check("1005x F2: a changed model source rebuilds the cached predictions", len(fits) == n0 + 1, str((len(fits), n0)))
+                    S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
+                    check("1005x F2: unchanged code and inputs still reuse the cache", len(fits) == n0 + 1, str((len(fits), n0)))
+                    S.Q.__file__ = fb
+                    S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
+                    check("1005x F2: a second source change rebuilds again", len(fits) == n0 + 2, str((len(fits), n0)))
+                    need = {"AAA.CA": [1.0]}
+                    S.Q.__file__ = fa
+                    fp_a = S.fingerprint([([1.0], 1.0)], 7, need)
+                    S.Q.__file__ = fb
+                    fp_b = S.fingerprint([([1.0], 1.0)], 7, need)
+                    check("1005x F2: the fingerprint differs only by the model source", fp_a != fp_b)
+                finally:
+                    S.Q.__file__ = real_file
+            check("1005x F2: the model id is the sha256 of the real qrf_centre.py",
+                  S._model_code_id() == __import__("hashlib").sha256(open(real_file, "rb").read()).hexdigest())
         finally:
             S.Q.QRF = orig
 

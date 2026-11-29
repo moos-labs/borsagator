@@ -249,13 +249,22 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
+def _model_code_id():
+    """1005x F2: sha256 of the model source (scripts/qrf_centre.py, the module Q is loaded from). A
+    change to the model code changes the fingerprint even when the training rows, config and
+    predicted vectors are unchanged, so cached predictions of the previous model are not reused."""
+    import hashlib
+    with open(Q.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def fingerprint(tr, n_trees, need):
     """1005a-10/12: digest of everything a cached prediction depends on: the
-    training rows (vector and target), the model config (trees, seed) and the
-    predicted vectors per ticker. A cache entry is reused only when it matches."""
+    training rows (vector and target), the model config (trees, seed), the model
+    source (1005x F2) and the predicted vectors per ticker. A cache entry is reused only when it matches."""
     import hashlib
     body = json.dumps({"tr": [[list(v), y] for v, y in tr], "n_trees": n_trees,
-                       "seed": SEED, "need": {t: list(x) for t, x in sorted(need.items())}},
+                       "seed": SEED, "model": _model_code_id(), "need": {t: list(x) for t, x in sorted(need.items())}},
                       sort_keys=True, allow_nan=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 

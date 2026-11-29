@@ -83,6 +83,20 @@ def main():
             check("1005i i-4: the JSON carries repairs apart from excluded",
                   js["repairs"] == ["x: realised window rebuilt (n)"]
                   and "excluded: y: no price file" in js["excluded"] and not any("rebuilt" in e for e in js["excluded"]))
+            check("1005x F1 (shift_plus_asymmetric): the output carries a STALE INPUT line and the JSON stale_centres",
+                  "STALE INPUT: the q50 centres" in out and isinstance(js.get("stale_centres"), str) and "STALE" in js["stale_centres"], out[:300])
+            _o_note = M.HA.HQ.centres_stale_note
+            M.HA.HQ.centres_stale_note = lambda *a, **k: None
+            try:
+                buf2 = io.StringIO()
+                jp2 = os.path.join(d, "o2.json")
+                with contextlib.redirect_stdout(buf2):
+                    M.main(["--captures", "x", "--json", jp2])
+                js2 = json.load(open(jp2))
+            finally:
+                M.HA.HQ.centres_stale_note = _o_note
+            check("1005x F1 (shift_plus_asymmetric): with current centres stale_centres is present as null and no STALE line prints",
+                  "stale_centres" in js2 and js2["stale_centres"] is None and "STALE INPUT" not in buf2.getvalue(), str(js2.get("stale_centres")))
             nt = len({(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(open(M.HA.ROWS_JSON))["rows"]})
             check("1005i i-6: every target key with no scored pair is printed and serialised (all %d, none scored)" % nt,
                   nt > 0 and out.count("not scored from the 179 set:") == nt and len(js["not_scored"]) == nt, str(len(js["not_scored"])))

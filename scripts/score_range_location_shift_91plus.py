@@ -127,6 +127,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
+    stale = HA.HQ.centres_stale_note()   # 1005x F1: computed once after the centres load, as the hybrid scorers do
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
@@ -142,6 +143,8 @@ def main(argv=None):
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
+    if stale:
+        print("STALE INPUT: " + stale)
     if not same_rows(base, zero):
         print("STOP: A with lambda 0 does not reproduce the 186 rows")
         return 3
@@ -186,7 +189,7 @@ def main(argv=None):
         print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(None if c["rs_qrf"] is None or c0r["rs_qrf"] is None else c["rs_qrf"] - c0r["rs_qrf"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
+            json.dump({"descriptive": True, "stale_centres": stale, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
                        "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": res,
                        "results_186": res0, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

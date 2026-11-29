@@ -119,6 +119,33 @@ def main():
     check("1005i i-3/4 (range_location_shift): the JSON carries repairs apart from excluded",
           _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
           and "excluded: y: no price file" in _js["excluded"])
+    # 1005x F1: the stale status of the stored centres is carried into the output and the JSON
+    check("1005x F1 (range_location_shift): the output carries a STALE INPUT line naming the centres",
+          "STALE INPUT: the q50 centres" in _out, _out[:400])
+    check("1005x F1 (range_location_shift): the JSON carries stale_centres",
+          isinstance(_js.get("stale_centres"), str) and "STALE" in _js["stale_centres"], str(_js.get("stale_centres")))
+    _o_note = M.HA.HQ.centres_stale_note
+    M.HA.HQ.centres_stale_note = lambda *a, **k: None
+    saved2 = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda roots, lo, hi=None: []
+    M.AS.build = lambda caps: ([], [], {})
+    M.build_mom = lambda caps, no_base=None: {}
+    M.shifted_centres = lambda *a, **k: ({}, {})
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
+    try:
+        with tempfile.TemporaryDirectory() as _d:
+            _jp = os.path.join(_d, "o.json")
+            _buf = io.StringIO()
+            with contextlib.redirect_stdout(_buf):
+                M.main(["--captures", "x", "--json", _jp])
+            _js2, _out2 = _json.load(open(_jp)), _buf.getvalue()
+    finally:
+        M.HA.HQ.centres_stale_note = _o_note
+        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], saved2):
+            setattr(_o, _a, _v[1])
+    check("1005x F1 (range_location_shift): with current centres the key is present as null and no STALE line prints",
+          "stale_centres" in _js2 and _js2["stale_centres"] is None and "STALE INPUT" not in _out2, str(_js2.get("stale_centres")))
     print("test_score_range_location_shift_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

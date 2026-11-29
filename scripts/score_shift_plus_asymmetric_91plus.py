@@ -48,6 +48,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
+    stale = HA.HQ.centres_stale_note()   # 1005x F1: computed once after the centres load, as the hybrid scorers do
     caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
@@ -60,6 +61,8 @@ def main(argv=None):
     print("COUNTS (printed before any statistic), cells %d-%d" % (o.min_cell, o.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
+    if stale:
+        print("STALE INPUT: " + stale)
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs 10 clusters per horizon: not met)"
@@ -97,7 +100,7 @@ def main(argv=None):
         print("  arm minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if o.json:
         with open(o.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "lambda": SH.LAMBDA, "cap": SH.CAP, "lookback": SH.LOOKBACK,
+            json.dump({"descriptive": True, "stale_centres": stale, "lambda": SH.LAMBDA, "cap": SH.CAP, "lookback": SH.LOOKBACK,
                        "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": out, "rows": pairs},
                       fh, indent=1, allow_nan=False)
     return 0
