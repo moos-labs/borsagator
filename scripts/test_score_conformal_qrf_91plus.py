@@ -190,7 +190,48 @@ def test_986c_p1_committed_reports_carry_the_reconciliation():
 
 
 
+def test_986e_c_upper_bounds_before_dedup():
+    import contextlib
+    import io
+    import tempfile
+    def cap(root, run, cell, tk="AAA.CA"):
+        d = os.path.join(root, "%s-cell%d" % (run, cell), "2026-01-01", tk)
+        os.makedirs(os.path.join(d, "digest"))
+        for fn in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(d, fn), "w").write("{}")
+        return d
+    class Stop(Exception):
+        pass
+    with tempfile.TemporaryDirectory() as troot, tempfile.TemporaryDirectory() as hroot:
+        t91, _t103 = cap(troot, "run-a", 91), cap(troot, "run-z", 103)
+        h90, _h103 = cap(hroot, "run-a", 90), cap(hroot, "run-z", 103)
+        seen = []
+        def fake_build(caps, *a, **k):
+            seen.append(list(caps))
+            if len(seen) == 2:
+                raise Stop()
+            return [], []
+        saved = (C.R.build_rows, C.S.RM.load_decisions, C.Q.load_cpi, C.S.DC.load_counts)
+        C.R.build_rows = fake_build
+        C.S.RM.load_decisions = lambda p: ([], 0)
+        C.Q.load_cpi = lambda p: []
+        C.S.DC.load_counts = lambda p: {}
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    C.main(["--captures", troot, "--hist-captures", hroot, "--store", "/x", "--harvest", "/x", "--decisions", "/x", "--cpi", "/x"])
+            except Stop:
+                pass
+        finally:
+            C.R.build_rows, C.S.RM.load_decisions, C.Q.load_cpi, C.S.DC.load_counts = saved
+        check("986e C: the target set keeps cell 91 (z-cell103 no longer wins the dedup and is filtered away)",
+              len(seen) == 2 and seen[0] == [t91], str(seen))
+        check("986e C: the history set keeps cell 90 (the cell-103 rerun does not displace it)",
+              len(seen) == 2 and seen[1] == [h90], str(seen))
+
+
 if __name__ == "__main__":
+    test_986e_c_upper_bounds_before_dedup()
     test_residual_rows()
     test_band_pairs_with_fixed_q()
     test_guards()

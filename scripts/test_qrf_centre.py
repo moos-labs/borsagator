@@ -219,8 +219,24 @@ def test_986d_p1_committed_coverage_is_regenerated():
           c1["day"] <= 9213 and c1["week"] <= 9065 and c1["month"] <= 8473, str(c1))
 
 
+def test_986e_b_friday_decision_counts_one_on_next_session():
+    sessions = Q.make_sessions("2021-12-01", "2023-06-30")
+    # Friday 2023-06-16 is not a session (Sun-Thu calendar); the next session is Sun 2023-06-18
+    dec = [{"published_date": "2023-06-16", "change_bps": -100.0, "source_url": "u", "source_name": "n"}]
+    i = sessions.index("2023-06-18")
+    f = Q.build_features({}, sessions, i, dec, [])
+    check("986e B: a Friday-published decision gives since_dec == 1 on the next session", f["since_dec"] == 1, f["since_dec"])
+    check("986e B: the regime feature already counts it on that session (same session as since_dec)", f["regime"] == Q.REGIMES["easing"], f["regime"])
+    g = Q.build_features({}, sessions, i + 1, dec, [])
+    check("986e B: and 2 on the session after", g["since_dec"] == 2, g["since_dec"])
+    # a session-day decision is unchanged: Wed 2023-06-14 counts 1 on Thu 06-15
+    dec2 = [{"published_date": "2023-06-14", "change_bps": -100.0, "source_url": "u", "source_name": "n"}]
+    check("986e B: a session-day decision still counts 1 on the next session",
+          Q.build_features({}, sessions, sessions.index("2023-06-15"), dec2, [])["since_dec"] == 1)
+
+
 def main():
-    for fn in (test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
+    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

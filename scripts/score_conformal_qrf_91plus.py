@@ -158,9 +158,11 @@ def main(argv=None):
     decisions, _rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    tcaps = [c for c in A.find_captures(a.captures, a.min_cell)
+    # 986e C: both cell bounds go into find_captures, so they apply BEFORE its
+    # (cutoff, ticker) dedup; the post-filter below stays as a second check.
+    tcaps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
              if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    hcaps = [c for c in A.find_captures(a.hist_captures, 1)
+    hcaps = [c for c in A.find_captures(a.hist_captures, 1, HIST_MAX_CELL)
              if A.cell_number(c) is not None and A.cell_number(c) <= HIST_MAX_CELL]
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)

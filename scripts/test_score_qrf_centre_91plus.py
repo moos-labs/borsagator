@@ -66,6 +66,21 @@ def test_dense_equals_build_features():
           dense[100]["r21"] is None and dense[400]["r21"] is not None)
 
 
+def test_986e_b_dense_friday_decision_counts_one():
+    dates = bar_dates()
+    d = dates[300]
+    fri = (dt.date.fromisoformat(d) + dt.timedelta(days=-2)).isoformat()   # a Sunday session minus 2 days: Friday
+    while dt.date.fromisoformat(fri).weekday() != 4:
+        d = dates[dates.index(d) + 1]
+        fri = (dt.date.fromisoformat(d) + dt.timedelta(days=-2)).isoformat()
+    dec = [{"published_date": fri, "change_bps": -50, "source_url": "u", "source_name": "n"}]
+    i = dates.index(d)   # the first session after the Friday
+    dense = S.dense_features({}, dates, dec, [])
+    ref = Q.build_features({}, dates, i, dec, [])
+    check("986e B: the dense since_dec is 1 on the first session after a Friday decision", dense[i]["since_dec"] == 1, str(dense[i]["since_dec"]))
+    check("986e B: dense and build_features agree there", dense[i]["since_dec"] == ref["since_dec"] == 1)
+
+
 def test_986c_p2_dense_matches_at_the_data_start_boundary():
     days = [(dt.date(2021, 12, 1) + dt.timedelta(n)).isoformat() for n in range(800)]
     kd = days.index(Q.DATA_START)
@@ -349,6 +364,7 @@ def test_986c_p3_rebuild_notes_not_exclusions():
 def main():
     test_986d_p3_cell_bounds_before_dedup()
     test_dense_equals_build_features()
+    test_986e_b_dense_friday_decision_counts_one()
     test_986c_p2_dense_matches_at_the_data_start_boundary()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()

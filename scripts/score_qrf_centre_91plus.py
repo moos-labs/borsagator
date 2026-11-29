@@ -120,7 +120,7 @@ def dense_features(cb, dates, decisions, cpi):
         since = None
         if prior:
             last = max(d["published_date"] for d in prior)
-            since = i - bisect.bisect_left(dates, last)
+            since = i - bisect.bisect_right(dates, last) + 1   # 986e B: as qrf_centre.build_features
         cv, cc = Q.cpi_at(cpi, as_of)
         out.append({"d5": d5, "d21": d21, "r21": r21,
                     "regime": None if reg is None else Q.REGIMES[reg],
