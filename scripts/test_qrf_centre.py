@@ -151,7 +151,62 @@ def test_1006b_3_coverage_empty():
     check("1006b-3: coverage() on a directory with no cell files returns []", r == [], str(err))
 
 
+def test_1006d_d6_disclosure_proximity():
+    # decision on Tue 2023-06-13? use the registered example: Wed 2023-06-14; sessions Sun-Thu
+    dec = [{"published_date": "2023-06-14", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    per = {"2023-06-11": 1,   # Sun, 3 sessions before: not near
+           "2023-06-13": 2,   # Tue, one before: near
+           "2023-06-14": 3,   # the decision day itself: near
+           "2023-06-15": 4,   # Thu, one after: near
+           "2023-06-18": 5}   # Sun, two after: not near
+    px = Q.disclosure_proximity({"T.CA": per}, dec)
+    check("d-6: items within one session of the decision date (2+3+4) are counted, others not",
+          px["items_total"] == 15 and px["items_near_decision"] == 9 and px["items_near_either"] == 9
+          and px["items_near_closure"] == 0 and px["decisions_used"] == 1, str(px))
+    # a decision on a non-session day (Fri 2023-06-16): the sessions either side are near
+    dec2 = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    px2 = Q.disclosure_proximity({"T.CA": {"2023-06-14": 1, "2023-06-15": 2, "2023-06-18": 4, "2023-06-19": 8}}, dec2)
+    check("d-6: a non-session decision date counts the session before (Thu) and after (Sun) only",
+          px2["items_near_decision"] == 6, str(px2))
+    # a listed closure (Sun 2023-06-18: Thu 15th 4 + Sun 18th 5 = 9) is counted separately, an unusable decision is not used, no drops
+    bad = {"published_date": "2023-06-14", "change_bps": None, "source_url": "u", "source_name": "n"}
+    px3 = Q.disclosure_proximity({"T.CA": per}, [bad], closures=["2023-06-18"])
+    check("d-6: a closure window is counted on its own; an unusable decision does not count",
+          px3["items_near_decision"] == 0 and px3["items_near_closure"] == 9 and px3["items_near_either"] == 9
+          and px3["items_total"] == 15 and px3["closures_listed"] == 1, str(px3))
+    check("d-6: two decisions near one item count it once",
+          Q.disclosure_proximity({"T.CA": {"2023-06-14": 7}}, dec + [dict(dec[0], published_date="2023-06-13")])["items_near_decision"] == 7)
+    px4 = Q.disclosure_proximity({"T.CA": {"2023-06-14": 7}}, dec, closures=["2023-06-15"])
+    check("d-6: an item near both a decision and a closure is in near_either once",
+          px4["items_near_decision"] == 7 and px4["items_near_closure"] == 7 and px4["items_near_either"] == 7, str(px4))
+    check("d-6: no items gives zeros", Q.disclosure_proximity({}, dec)["items_near_either"] == 0)
+
+
+def test_1006d_d6_main_prints_it():
+    import contextlib, io
+    d = tempfile.mkdtemp()
+    cells, harv = os.path.join(d, "cells"), os.path.join(d, "harv")
+    os.makedirs(cells); os.makedirs(harv)
+    with open(os.path.join(harv, "T.jsonl"), "w") as f:
+        for i, dd in enumerate(("13-Jun-2023 10:00", "14-Jun-2023 10:00", "20-Jun-2023 10:00")):
+            f.write(json.dumps({"id": str(i), "date": dd}) + "\n")
+    dp = os.path.join(d, "dec.json")
+    json.dump([{"published_date": "2023-06-14", "change_bps": 100.0, "source_url": "u", "source_name": "n"}], open(dp, "w"))
+    cp = os.path.join(d, "cpi.csv"); open(cp, "w").write("date,value\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            Q.main(["--cells", cells, "--harvest", harv, "--decisions", dp, "--cpi", cp])
+        except Exception as e:
+            print("EXC", e)
+    out = buf.getvalue()
+    check("d-6: the CLI prints the proximity diagnostic from the loaded counts and decisions",
+          "disclosure_proximity" in out and "items_total=3" in out and "near_cbe_decision=2" in out, out[-500:])
+
+
 def main():
+    test_1006d_d6_disclosure_proximity()
+    test_1006d_d6_main_prints_it()
     test_1006b_3_coverage_empty()
     for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
         fn()

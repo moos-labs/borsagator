@@ -85,6 +85,38 @@ def test_1006c_c1_bounds_before_dedup():
         assert ok
 
 
+def test_1006d_d3_repairs_apart():
+    import contextlib, io, json, tempfile
+    class _Stop(Exception):
+        pass
+    gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
+            "/r/cell91/2025-08-15/BBB: scoring failed: x"]
+    saved = (H.AS.caps_in, H.L.build_rows)
+    H.AS.caps_in = lambda roots, lo, hi: ["/r/cell91/2025-08-15/AAA"]
+    H.L.build_rows = lambda caps, c2: ([], gaps)
+    res = {h: {"n": 0, "cutoffs": 0, "tickers": 0, "cov_qrf": None, "cov_qrf_ci_cutoff": [None, None],
+               "rs_qrf": None, "rs_qrf_ci_cutoff": [None, None], "cov_v2": None, "rs_v2": None,
+               "delta": None, "delta_ci_cutoff": [None, None]} for h in ("day", "week", "month")}
+    so = H.S.evaluate
+    H.S.evaluate = lambda pairs, reps, seed: res
+    buf = io.StringIO()
+    jp = os.path.join(tempfile.mkdtemp(), "o.json")
+    try:
+        with contextlib.redirect_stdout(buf):
+            H.main(["--captures", "x", "--json", jp])
+    finally:
+        H.AS.caps_in, H.L.build_rows = saved
+        H.S.evaluate = so
+    out = buf.getvalue()
+    art = json.load(open(jp))
+    ok = ("exclusions=1" in out and "REPAIRS (rows still scored, listed separately from exclusions): 1" in out
+          and "repaired: " + gaps[0] in out and "excluded: " + gaps[1] in out and "excluded: " + gaps[0] not in out
+          and art.get("repairs") == [gaps[0]] and art.get("excluded") == ["excluded: " + gaps[1]])
+    print(("ok" if ok else "FAIL") + ": 1006d d-3: a rebuilt window is a repair in text and JSON, not an exclusion", "" if ok else out[-700:])
+    assert ok
+
+
 if __name__ == "__main__":
     test_1006c_c1_bounds_before_dedup()
+    test_1006d_d3_repairs_apart()
     sys.exit(main())

@@ -136,6 +136,21 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
     raise OSError("giving up on %s: %s" % (url, last))
 
 
+class Pacer:
+    """1006d d-5: one request path for the whole harvest. Every request after the first
+    (company lookups, first pages, later pages, the lookup of the next ticker) is preceded
+    by `pause` seconds. http_get keeps its own retry backoff."""
+
+    def __init__(self, get, sleep=time.sleep, pause=0.5):
+        self._get, self._sleep, self._pause, self._started = get, sleep, pause, False
+
+    def __call__(self, url):
+        if self._started:
+            self._sleep(self._pause)
+        self._started = True
+        return self._get(url)
+
+
 def lookup_cid(sym, base, get):
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
@@ -148,6 +163,8 @@ def lookup_cid(sym, base, get):
 
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
                    size=100, max_pages=400):
+    if not isinstance(get, Pacer):     # a shared Pacer (main) also paces the ticker transitions
+        get = Pacer(get, sleep, pause)
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
     or the first page holding an item older than `since`."""
     cid = lookup_cid(sym, base, get)
@@ -198,7 +215,6 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if d.get("isLast"):
             meta["stopped"] = "isLast"
             break
-        sleep(pause)
     else:
         meta["stopped"] = "max_pages"
     return rows, meta
@@ -346,6 +362,7 @@ def main(argv=None):
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
+    pacer = Pacer(lambda u: http_get(u), pause=a.pause)     # 1006d d-5: shared across tickers
     incomplete = []
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
@@ -361,7 +378,7 @@ def main(argv=None):
                 pass
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u), pause=a.pause)
+                                        pacer, pause=a.pause)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
             return 2

@@ -46,7 +46,7 @@ def fit_rows(rows, sig):
         if r["horizon"] != DAY:
             continue
         tag = "%s %s day" % (r["ticker"], str(r["as_of"])[:10])
-        s = sig.get(r["cell"])
+        s = sig.get(AS.row_key(r))     # 1006d d-1: per capture identity, not the cell number
         if s is None:
             ex.append("excluded row %s: under %d valid bars" % (tag, AS.WINDOW))
             continue
@@ -87,7 +87,7 @@ def score_pairs(rows, want, sig, m):
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
-        s = sig.get(r["cell"])
+        s = sig.get(AS.row_key(r))     # 1006d d-1: per capture identity, not the cell number
         if s is None:
             dropped.append("excluded row %s: under %d valid bars" % (tag, AS.WINDOW))
             continue
@@ -155,7 +155,9 @@ def main(argv=None):
     sig = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        sig[A.cell_number(cap)] = AS.side_sigmas(
+        if not isinstance(ens, dict):     # 1006d d-2: a non-object ensemble counts as missing
+            ens = None
+        sig[AS.cap_key(cap)] = AS.side_sigmas(     # 1006d d-1: keyed by capture identity
             R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10]))
     if o.mode == "fit":
         fr, ex = fit_rows(rows, sig)

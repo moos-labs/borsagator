@@ -287,7 +287,43 @@ def test_1006b_redirect_and_unordered_stop():
           and meta2["stopped"] == "reached before --since", str(meta2))
 
 
+def test_1006d_d5_pause_between_all_requests():
+    import contextlib, io, tempfile
+    events = []
+    def get(url):
+        events.append("GET " + ("lookup" if "/search/global" in url else "page" + url.rsplit("page=", 1)[1]))
+        return fake([[item(2, "10-Mar-2023 09:00")], [item(1, "09-Mar-2023 09:00")]])(url)
+    pacer = H.Pacer(get, sleep=lambda s: events.append("SLEEP %s" % s), pause=0.25)
+    # ticker 1 (lookup, page 0, page 1) then ticker 2 (lookup, page 0, page 1) through ONE pacer
+    for _ in range(2):
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), pacer, sleep=lambda s: events.append("WRONG"), pause=9)
+    want = ["GET lookup", "SLEEP 0.25", "GET page0", "SLEEP 0.25", "GET page1",
+            "SLEEP 0.25", "GET lookup", "SLEEP 0.25", "GET page0", "SLEEP 0.25", "GET page1"]
+    check("d-5: a pause precedes every request after the first (lookup, first page, later pages, next ticker's lookup)",
+          events == want, str(events))
+    # a standalone harvest_ticker still paces its own requests
+    ev2 = []
+    H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), fake([[item(2, "10-Mar-2023 09:00")], [item(1, "09-Mar-2023 09:00")]]),
+                     sleep=lambda s: ev2.append(s), pause=0.4)
+    check("d-5: standalone: lookup, page 0, page 1 are separated by 2 pauses of the given length", ev2 == [0.4, 0.4], str(ev2))
+    # main builds one shared pacer with --pause
+    seen = []
+    class _P(H.Pacer):
+        def __init__(self, get, sleep=None, pause=0.5):
+            seen.append(pause)
+            super().__init__(get, sleep=lambda s: None, pause=pause)
+    o_p, o_get = H.Pacer, H.http_get
+    H.Pacer, H.http_get = _P, fake([[item(1, "10-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", tempfile.mkdtemp(), "--pause", "3"])
+    finally:
+        H.Pacer, H.http_get = o_p, o_get
+    check("d-5: main creates the pacer with --pause", seen[:1] == [3.0], str(seen))
+
+
 def main():
+    test_1006d_d5_pause_between_all_requests()
     test_1006b_redirect_and_unordered_stop()
     test_1006a_f1_f2()
     test_parse_and_text()

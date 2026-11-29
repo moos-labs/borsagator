@@ -312,6 +312,41 @@ def coverage(cells_dir, counts, decisions, cpi):
     return rows
 
 
+def disclosure_proximity(counts, decisions, closures=()):
+    """1006d d-6: the registered section-2 diagnostic (design 175). Items whose session lies within
+    one session of a CBE decision date or a listed closure date, from the counts and decisions
+    already loaded. Diagnostic only: nothing is dropped or reweighted.
+    Rule (mine): the reference date has session position p = bisect_left(sessions, date); when the
+    date is itself a session the window is positions p-1, p, p+1, else p-1 and p (the sessions
+    either side of a non-session day). Each item is counted once. -> dict of counts."""
+    dates = [d["published_date"] for d in decisions if RM.usable_decision(d)]
+    cdates = [str(c)[:10] for c in closures]
+    item_sessions = [s for per in counts.values() for s in per]
+    allds = dates + cdates + item_sessions
+    total = sum(n for per in counts.values() for n in per.values())
+    out = {"items_total": total, "items_near_decision": 0, "items_near_closure": 0,
+           "items_near_either": 0, "decisions_used": len(dates), "closures_listed": len(cdates)}
+    if not allds or not total:
+        return out
+    sessions = make_sessions(min(allds), max(allds))
+    def window(ds):
+        w = set()
+        for d in ds:
+            p = bisect.bisect_left(sessions, d)
+            is_s = p < len(sessions) and sessions[p] == d
+            w.update(range(p - 1, p + 2) if is_s else range(p - 1, p + 1))
+        return w
+    wd, wc = window(dates), window(cdates)
+    for per in counts.values():
+        for sess, n in per.items():
+            p = bisect.bisect_left(sessions, sess)
+            nd, nc = p in wd, p in wc
+            out["items_near_decision"] += n if nd else 0
+            out["items_near_closure"] += n if nc else 0
+            out["items_near_either"] += n if (nd or nc) else 0
+    return out
+
+
 def print_counts(rows):
     n = len(rows)
     harv = [r for r in rows if r.get("has_harvest")]
@@ -338,9 +373,16 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     decisions, rej = RM.load_decisions(a.decisions)
-    rows = coverage(a.cells, DC.load_counts(a.harvest), decisions, load_cpi(a.cpi))
+    cnt0 = DC.load_counts(a.harvest)
+    rows = coverage(a.cells, cnt0, decisions, load_cpi(a.cpi))
     print_counts(rows)
     print("decisions_usable=%d rejected=%d" % (len(decisions), rej))
+    px = disclosure_proximity(cnt0, decisions)
+    print("disclosure_proximity (registered section-2 diagnostic; items stay eligible, none dropped): "
+          "items_total=%d near_cbe_decision=%d near_listed_closure=%d near_either=%d "
+          "(decisions_used=%d, listed_closures=%d: no sourced closure list in the repo, design 175 option B)"
+          % (px["items_total"], px["items_near_decision"], px["items_near_closure"],
+             px["items_near_either"], px["decisions_used"], px["closures_listed"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"rows": rows}, f, indent=1, allow_nan=False)

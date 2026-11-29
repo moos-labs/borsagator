@@ -72,7 +72,7 @@ def test_fit_rows_exclusions():
     rows = [{"horizon": "day", "ticker": "A", "as_of": "2024-01-01", "cell": 1, "real": 0.1, "mult": 1.0},
             {"horizon": "day", "ticker": "B", "as_of": "2024-01-01", "cell": 2, "real": 0.1, "mult": 1.0},
             {"horizon": "week", "ticker": "A", "as_of": "2024-01-01", "cell": 1, "real": 0.1, "mult": 1.0}]
-    out, ex = M.fit_rows(rows, {1: S0, 2: None})
+    out, ex = M.fit_rows(rows, {(1, "2024-01-01", "A"): S0, (2, "2024-01-01", "B"): None})
     check("week rows never enter the day fit; a capture under 60 bars is listed",
           len(out) == 1 and len(ex) == 1 and "B 2024-01-01 day" in ex[0] and "under 60 valid bars" in ex[0], str((out, ex)))
 
@@ -85,7 +85,7 @@ def test_score_pairs():
             row("A", "2026-01-01", h="week"), row("D", "2026-01-01", cell=92), row("E", "2026-01-01")]
     want = {("A", "2026-01-01", "day"), ("B", "2026-01-01", "day"), ("C", "2026-01-01", "day"),
             ("D", "2026-01-01", "day")}
-    pairs, dropped = M.score_pairs(rows, want, {91: S0, 92: None}, 0.85)
+    pairs, dropped = M.score_pairs(rows, want, {(91, "2026-01-01", "A"): S0, (91, "2026-01-01", "B"): S0, (92, "2026-01-01", "D"): None}, 0.85)
     check("only in-set day rows with v2_sigma and bars are scored", [p["ticker"] for p in pairs] == ["A", "B"], str(pairs))
     check("a day row outside the 179 set is not scored and is listed",
           "E" not in [p["ticker"] for p in pairs] and any("outside the 179 row set: E 2026-01-01 day" in d for d in dropped), str(dropped))
@@ -149,10 +149,75 @@ def test_1006a_f8_empty_fit_writes_artifact():
               "%r %s" % (rc, buf.getvalue()[-200:]))
 
 
+def test_1006d_d1_sigmas_keyed_by_capture_identity():
+    """d-1: two captures in one cell carry distinct sigmas; neither overwrites the other."""
+    S1 = (0.02, 0.024, 0.016, 20, 20, [])
+    rows = [{"horizon": "day", "ticker": "A", "as_of": "2026-01-01", "cell": 91, "real": 0.1, "mult": 1.0, "v2_sigma": 0.01, "naive_half": 2.0},
+            {"horizon": "day", "ticker": "B", "as_of": "2026-01-01", "cell": 91, "real": 0.1, "mult": 1.0, "v2_sigma": 0.01, "naive_half": 2.0}]
+    sig = {(91, "2026-01-01", "A"): S0, (91, "2026-01-01", "B"): S1}
+    out, ex = M.fit_rows(rows, sig)
+    check("d-1: fit rows take each capture's own sigmas", [t["s"] for t in out] == [S0, S1] and ex == [], str(out))
+    want = {("A", "2026-01-01", "day"), ("B", "2026-01-01", "day")}
+    pairs, dropped = M.score_pairs(rows, want, sig, 1.0)
+    ua, _ = M.day_halves(S0, K, 1.0, 1.0)
+    ub, _ = M.day_halves(S1, K, 1.0, 1.0)
+    check("d-1: scored halves differ per capture and match each capture's own sigmas",
+          len(pairs) == 2 and abs(pairs[0]["half_up"] - ua) < 1e-12 and abs(pairs[1]["half_up"] - ub) < 1e-12 and ua != ub, str(pairs))
+    # a missing key for one of two same-cell captures drops only that one
+    out2, ex2 = M.fit_rows(rows, {(91, "2026-01-01", "A"): S0})
+    check("d-1: a capture with no sigmas is listed alone, its same-cell neighbour still enters",
+          len(out2) == 1 and len(ex2) == 1 and "B 2026-01-01 day" in ex2[0], str((out2, ex2)))
+
+
+def test_1006d_d2_non_object_ensemble_is_missing():
+    with tempfile.TemporaryDirectory() as root:
+        d = os.path.join(root, "2026-01-01", "x-cell40", "2025-01-01", "A")
+        os.makedirs(os.path.join(d, "digest"))
+        for f in ("manifest.json", "realised.json"):
+            open(os.path.join(d, f), "w").write("{}")
+        open(os.path.join(d, "digest", "ensemble.json"), "w").write("[1, 2]")
+        mf = os.path.join(root, "m.json")
+        buf = io.StringIO()
+        err = None
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["fit", "--captures", root, "--m-file", mf])
+        except AttributeError as e:
+            rc, err = None, e
+        check("d-2: a list-valued ensemble.json does not abort the run (counts only, artifact written)",
+              err is None and rc == 0 and os.path.exists(mf), "%r %r" % (rc, err))
+
+
+def test_1006d_d1_main_wires_the_capture_keys():
+    """d-1: main stores sigmas under AS.cap_key and the fit finds them again through AS.row_key."""
+    with tempfile.TemporaryDirectory() as root:
+        d = os.path.join(root, "2026-01-01", "x-cell40", "2025-01-01", "A")
+        os.makedirs(os.path.join(d, "digest"))
+        for f in ("manifest.json", "realised.json"):
+            open(os.path.join(d, f), "w").write("{}")
+        open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+        cell = M.A.cell_number(d)
+        row = {"horizon": "day", "ticker": "A", "as_of": "2025-01-01", "cell": cell, "real": 0.1, "mult": 1.0,
+               "v2_sigma": 0.01, "naive_half": 2.0}
+        saved = (M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc)
+        M.R.build_rows = lambda a, b: ([row], [])
+        M.AS.side_sigmas = lambda ohlc: S0
+        M.R.read_ohlc = lambda cap, base: []
+        try:
+            mf = os.path.join(root, "m.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = M.main(["fit", "--captures", root, "--m-file", mf])
+            art = json.load(open(mf))
+        finally:
+            M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc = saved
+        check("d-1: the fit finds the capture's sigmas through main's keys (1 row, no exclusion)", rc == 0 and art.get("rows") == 1, str((rc, art.get("rows"))))
+
+
 def main():
     test_1006a_f8_empty_fit_writes_artifact()
     for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_score_pairs,
-               test_refusals, test_caps_in_ranges_before_dedup):
+               test_refusals, test_caps_in_ranges_before_dedup, test_1006d_d1_sigmas_keyed_by_capture_identity,
+               test_1006d_d2_non_object_ensemble_is_missing, test_1006d_d1_main_wires_the_capture_keys):
         fn()
     print("test_score_day_k_calibration_190: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0

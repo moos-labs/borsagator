@@ -53,8 +53,11 @@ def hybrid_pairs(rows, want, centres):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
         sp = (r.get("sig") or {}).get("park60")
-        if not sp:
+        if sp is None:
             dropped.append("excluded row %s: no park60 sigma (under 60 valid bars)" % tag)
+            continue
+        if not sp:     # 1006d d-4: 60 valid bars whose high-low ranges are all zero: its own reason
+            dropped.append("excluded row %s: zero park60 sigma (60 valid bars, every high-low range zero)" % tag)
             continue
         if centres.get(key) is None:
             dropped.append("excluded row %s: no stored QRF centre" % tag)
