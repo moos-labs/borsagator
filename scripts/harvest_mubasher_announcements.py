@@ -246,8 +246,8 @@ def lookup_cid(sym, base, get):
 
 def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
                    size=100, max_pages=400, throttle=None):
-    """-> (rows by id, meta). Pages newest first until isLast, an empty page,
-    or the first page holding an item older than `since`. 981g H2: every
+    """-> (rows by id, meta). Pages newest first until isLast or an empty page
+    (981k: the date cutoff does not stop paging). 981g H2: every
     request (the lookup and each page) goes through one Throttle; the caller
     passes a shared one so the delay also spans ticker transitions."""
     if throttle is None:
@@ -260,7 +260,6 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         meta["stopped"] = "no CASE company id"
         return {}, meta
     rows, prev_min = {}, None
-    cutoff_seen = False
     for p in range(max_pages):
         resp = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                    % (base, cid, size, p))
@@ -282,7 +281,7 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         if not content:
             meta["stopped"] = "empty page"
             break
-        old_seen, stamps = False, []
+        stamps = []
         for it in content:
             r = to_row(it)
             if r is None:
@@ -297,30 +296,17 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
                 meta["order_ok"] = False
             stamps.append(t)
             if t < since:
-                old_seen = True
                 continue
             rows[r["id"]] = r
         if stamps:
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
             prev_min = min(stamps)
-        # 981c F1: the date cutoff ends paging only while the pages have been
-        # newest first; after an ordering violation keep going to isLast or
-        # an empty page, so no qualifying item further on is skipped.
-        # 981j I2/I8: order_ok only covers the pages already read, so the page
-        # that first shows an old item does not end paging. The next DATED page
-        # is read as the cross-page check; the cutoff stops only when order
-        # still holds after it (a newer item on it would clear order_ok and
-        # paging goes on to isLast or an empty page).
-        if old_seen and meta["order_ok"] and not cutoff_seen:
-            cutoff_seen = True
-            if d.get("isLast"):
-                meta["stopped"] = "isLast"
-                break
-            continue
-        if cutoff_seen and stamps and meta["order_ok"]:
-            meta["stopped"] = "reached before --since"
-            break
+        # 981k K1 (I2): the date cutoff never ends paging. order_ok only covers
+        # the pages already read, and no sourced ordering guarantee for the
+        # endpoint exists, so a newer item can first appear any number of pages
+        # after the first old one. Paging runs to isLast or an empty page (or
+        # max_pages, which is incomplete); rows older than --since are dropped.
         if d.get("isLast"):
             meta["stopped"] = "isLast"
             break
@@ -624,6 +610,30 @@ def _old_marker(out_dir, sym, since_str, base=None):
             and os.path.exists(os.path.join(out_dir, sym + ".jsonl")))
 
 
+def _skip_decision(a, sym, sp):
+    """True when a plain run skips `sym`. Caller holds the ticker lock."""
+    if not os.path.exists(sp):
+        return False
+    try:
+        with open(sp, encoding="utf-8") as _f:
+            _st = json.load(_f)
+    except ValueError:
+        return False
+    # 981 F2: a state that stopped at max_pages is incomplete history and
+    # never counts as done. 981f G4: a non-object state is corrupt and is
+    # re-harvested. 981j I7: the state must name the same source.
+    if (isinstance(_st, dict) and _st.get("since") == a.since
+            and _st.get("base") == a.base
+            and _st.get("stopped") != "max_pages"):
+        # 981h H10: skip only with the archive present; a state whose archive
+        # is gone is stale and re-harvested.
+        if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
+            print("  %s: skipped (state exists for this --since)" % sym)
+            return True
+        print("  %s: state exists but archive is missing; re-harvesting" % sym)
+    return False
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.
@@ -682,34 +692,23 @@ def main(argv=None):
 
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
-        if not a.force and os.path.exists(sp):
+        if not a.force:
+            # 981k K2 (I10): the state read and the archive check happen under
+            # the ticker lock, so the skip decision sees one consistent
+            # state/archive pair. The lock is released before harvest_ticker,
+            # so no network fetch holds it.
             try:
-                with open(sp, encoding="utf-8") as _f:
-                    _st = json.load(_f)
-                # 981 F2: a state that stopped at max_pages is incomplete
-                # history and never counts as done.
-                # 981f G4: a non-object state (list, null) is corrupt state
-                # and is re-harvested, like undecodable JSON.
-                if (isinstance(_st, dict) and _st.get("since") == a.since
-                        and _st.get("base") == a.base   # 981j I7
-                        and _st.get("stopped") != "max_pages"):
-                    # 981h H10: skip only with the archive present; a state
-                    # whose archive is gone is stale and re-harvested.
-                    if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
-                        print("  %s: skipped (state exists for this --since)"
-                              % sym)
-                        continue
-                    print("  %s: state exists but archive is missing; "
-                          "re-harvesting" % sym)
-            except ValueError:
-                pass
+                with ticker_lock(a.out, sym):
+                    skip = _skip_decision(a, sym, sp)
             except OSError as e:
-                # 981e F1: an unreadable state file marks this ticker
+                # 981e F1: an unreadable state file (or lock) marks this ticker
                 # incomplete and the batch continues.
                 print("  %s: failed state read %s; continuing (re-run resumes)"
                       % (sym, e))
                 incomplete.append(sym)
                 failed[sym] = "state read: %s" % e
+                continue
+            if skip:
                 continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,

@@ -71,8 +71,8 @@ def test_harvest():
              [item(5, "01-Jan-2020 09:00")]]
     rows, m = run(pages)
     check("keeps >= since, drops older", sorted(rows) == ["7", "8", "9"], str(sorted(rows)))
-    check("981j I2: the first page holding an older item is followed by one cross-page check page (page 3 not read)",
-          m["pages_read"] == 3 and m["stopped"] == "reached before --since", str(m))
+    check("981k K1: the cutoff does not stop paging: all 3 pages are read, the run ends at isLast",
+          m["pages_read"] == 3 and m["stopped"] == "isLast", str(m))
     check("dedup by id within the page", len(rows) == 3)
     check("order_ok on newest-first pages", m["order_ok"] is True)
     # boundary: exactly at since is kept
@@ -309,12 +309,11 @@ def test_981c_order_and_failure():
     check("981c F1: cross-page violation also keeps paging",
           sorted(rows) == ["6", "8", "9"] and m["pages_read"] == 3 and m["order_ok"] is False, str((sorted(rows), m)))
     # ordered results still stop at the cutoff page
-    # 981j I8: page 1 is dated BEFORE page 0's last item, so the fixture is really ordered
+    # 981j I8 / 981k K1: an ordered fixture (page 1 before page 0's last item, page 2 before page 1's), every page read
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "30-Dec-2021 09:00")],
-                   [item(6, "01-Mar-2023 09:00")]])
-    check("981c F1: ordered results stop at the cutoff after the one cross-page check page",
-          m["pages_read"] == 2 and m["stopped"] == "reached before --since" and m["order_ok"] is True
-          and sorted(rows) == ["9"], str((sorted(rows), m)))
+                   [item(6, "29-Dec-2021 09:00")]])
+    check("981c F1: ordered results: all pages are read to isLast, only the in-range item is kept",
+          m["pages_read"] == 3 and m["stopped"] == "isLast" and m["order_ok"] is True and sorted(rows) == ["9"], str((sorted(rows), m)))
     # violation, never reaching isLast: max_pages still ends the loop (incomplete)
     pg = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "09-Mar-2023 09:00")]] + \
          [[item(6 - i, "01-Mar-2023 09:00")] for i in range(4)]
@@ -1187,6 +1186,11 @@ def test_981j_fixes():
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
     check("981j I2: a cross-page newer item after the cutoff page is fetched and kept, no early stop",
           "7" in rows and m["order_ok"] is False and m["stopped"] == "isLast" and m["pages_read"] == 2, str((sorted(rows), m)))
+    # 981k K1: the cycle's counterexample, disorder first showing two pages after the cutoff
+    rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "30-Dec-2021 09:00")],
+                   [item(6, "08-Mar-2023 09:00")]])
+    check("981k K1: p0/p1/p2: page 2 is fetched and its qualifying item 6 is included, order_ok False",
+          m["pages_read"] == 3 and sorted(rows) == ["6", "9"] and m["order_ok"] is False and m["stopped"] == "isLast", str((sorted(rows), m)))
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")]])
     check("981j I2: an isLast cutoff page stops as isLast", m["stopped"] == "isLast" and m["pages_read"] == 1, str(m))
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "no date")],
@@ -1338,6 +1342,53 @@ def test_981j_fixes():
           rc == 3 and os.path.exists(os.path.join(d, "BBB.jsonl")) and not os.path.exists(os.path.join(d, "AAA.jsonl")), out)
 
 
+def test_981k_fixes():
+    import contextlib
+    import io
+    # K2 (I10): the skip decision reads state and archive under the ticker lock; the lock is free during the fetch
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    H.http_get = fake([[item(1, "01-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    held, events = [], []
+    o_lock, o_exists = H.ticker_lock, H.os.path.exists
+    @contextlib.contextmanager
+    def spylock(out_dir, sym):
+        held.append(sym)
+        try:
+            yield
+        finally:
+            held.pop()
+    def spyexists(pth):
+        if str(pth).endswith("POUL.json") or str(pth).endswith("POUL.jsonl"):
+            events.append((os.path.basename(pth), bool(held)))
+        return o_exists(pth)
+    calls = []
+    def g(url, **kw):
+        calls.append(bool(held))
+        return fake([[item(1, "01-Mar-2023 09:00")]])(url)
+    H.ticker_lock = spylock
+    H.os.path.exists = spyexists
+    H.http_get = g
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _b:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+            n_skip = len(calls)
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
+    finally:
+        H.ticker_lock, H.os.path.exists, H.http_get = o_lock, o_exists, o_get
+    skip_events = [e for e in events if e[0] in ("POUL.json", "POUL.jsonl")][:2]
+    check("981k K2: a matching state with an intact archive skips with no request", n_skip == 0, str(calls))
+    check("981k K2: the state and archive existence checks of the skip decision run under the lock",
+          len(skip_events) == 2 and all(h for _, h in skip_events), str(events))
+    check("981k K2: the lock is released before harvest_ticker (no request while it is held)",
+          len(calls) > 0 and not any(calls), str(calls))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -1354,6 +1405,7 @@ def main():
     test_981h_fixes()
     test_981i_fixes()
     test_981j_fixes()
+    test_981k_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

@@ -41,10 +41,13 @@ not measured by me; everything marked "measured" was run in this task.
   `--since`
   and the same `--base` (981j: the state records the source, and a different
   source or company id is refused instead of merged into the archive).
-- **Cutoff stop (981j)**: the page that first shows an item older than
-  `--since` is followed by one more dated page as a cross-page order check
-  before the run stops with 'reached before --since'. The page counts and run
-  time in sections 2 and 5 were measured before this change and were not re-run.
+- **Cutoff (981k)**: the date cutoff no longer stops paging. A run reads pages
+  to `isLast` or an empty page and drops rows older than `--since`, because no
+  sourced ordering guarantee for the endpoint exists and a newer item can
+  appear pages after the first old one. The 'reached before --since' stop
+  reason and the page counts and run times in sections 2 and 5 (POUL 2 pages,
+  87 pages, 60.4 s) were measured with the old stop rule and were NOT re-run;
+  a current run reads more pages.
 - **Not in scope here**: the 34-ticker EGX33 freeze list. I did not find
   it in the repo, so `--tickers` takes it as an input. Mubasher dates
   are stored as given.
