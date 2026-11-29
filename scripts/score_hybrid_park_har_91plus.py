@@ -65,6 +65,33 @@ def hybrid_pairs(rows, want):
     return pairs, dropped
 
 
+def har_gap_text(cap, h):
+    """The exact gap line replay_log_har.build_rows writes for a row with too few HAR obs."""
+    return "%s %s: log-HAR under %d obs, row excluded" % (cap, h, L.MIN_OBS)
+
+
+def build_all(caps, want):
+    """(rows, gaps) from replay_log_har.build_rows, one capture at a time (same result as one call),
+    with ONE HAR exclusion per row (1001a): a row that hybrid_pairs will itself list as 'log-HAR under
+    N obs' (in the 179 set, usable v2 sigma, no HAR sigma) has its build_rows gap of the same kind
+    removed. A HAR gap for a row hybrid_pairs lists for another reason (outside the set, missing v2
+    sigma) stays, so that row's HAR reason is still reported once. Unrelated gaps are untouched."""
+    rows, gaps = [], []
+    for cap in caps:
+        rc, gc = L.build_rows([cap], caps)
+        gc = list(gc)
+        for r in rc:
+            a_, h = str(r["as_of"])[:10], r["horizon"]
+            if ((r["ticker"], a_, h) in want and r.get("v2_sigma")
+                    and r.get(L.KEY) is None):
+                txt = har_gap_text(cap, h)
+                if txt in gc:
+                    gc.remove(txt)
+        rows.extend(rc)
+        gaps.extend(gc)
+    return rows, gaps
+
+
 def mean_ratio(pairs, h):
     hp = [p for p in pairs if p["horizon"] == h]
     if not hp:
@@ -95,7 +122,7 @@ def main(argv=None):
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     caps = [c for c in A.find_captures(a.captures, a.min_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    rows, gaps = L.build_rows(caps, caps)
+    rows, gaps = build_all(caps, want)
     pairs, dropped = hybrid_pairs(rows, want)
     ex = ["excluded: %s" % g for g in gaps] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
