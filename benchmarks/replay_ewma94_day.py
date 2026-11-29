@@ -181,8 +181,12 @@ def load_ledger_rows(ledger_path, archive):
                                  "(sigma60_daily and sigma_daily missing "
                                  "or not positive)"))
             continue
-        naive_half = (ens_mod.V2_NAIVE_K * s60
-                      * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100)
+        # 994g: the capture scorer rounds both naive endpoints to two decimals
+        # (backtest_score._horizon_block) and build_rows takes half the rounded width;
+        # the same rule here, so both paths score one naive band.
+        half_pct = (ens_mod.V2_NAIVE_K * s60
+                    * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100)
+        naive_half = (round(half_pct, 2) - round(-half_pct, 2)) / 2.0
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
             "horizon": HORIZON, "real": real,

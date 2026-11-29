@@ -300,6 +300,14 @@ def _lrow(ticker, sweep, **kw):
     return r
 
 
+def cap_half(sigma60):
+    """The capture arm's naive half: backtest_score builds the (rounded) naive-range band and
+    benchmarks/replay_band_candidates takes half its width (994g: the ledger path must equal this)."""
+    h = ens_mod.V2_NAIVE_K * sigma60 * ens_mod.V2_SESSIONS["day"] ** 0.5 * 100
+    b = E.R.bs._horizon_block("flat", 0.0, -h, h, None, None, {}, {}, None)
+    return (b["range_high_pct"] - b["range_low_pct"]) / 2.0
+
+
 def test_ledger_loader():
     import json
     d = tempfile.mkdtemp()
@@ -313,9 +321,9 @@ def test_ledger_loader():
     rows, ex, gaps, other = E.load_ledger_rows(lp, d)
     check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
     r = rows[0]
-    nk = ens_mod.V2_NAIVE_K * 0.02 * 100
-    check("994b: naive_half is the registered naive band (V2_NAIVE_K x sigma60 x 100), not half the published band",
-          abs(r["naive_half"] - nk) < 1e-12 and r["naive_half"] != 4.0, str(r["naive_half"]))
+    nk = cap_half(0.02)
+    check("994b/994g: naive_half is the registered naive band rounded like the capture scorer (2.56), not half the published band",
+          abs(r["naive_half"] - nk) < 1e-12 and nk == 2.56 and r["naive_half"] != 4.0, str(r["naive_half"]))
     check("real comes from realized_move_pct", r["real"] == 1.0)
     check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
     check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
@@ -450,16 +458,24 @@ def test_994b_findings():
     json.dump({"forecasts_detail": det}, open(lp, "w"))
     rows, ex, gaps, other = E.load_ledger_rows(lp, d)
     by = {r["ticker"]: r for r in rows}
-    nk = ens_mod.V2_NAIVE_K * 100
-    check("994b: a wide published band does not change the naive half", abs(by["A"]["naive_half"] - nk * 0.02) < 1e-12
-          and abs(by["B"]["naive_half"] - nk * 0.02) < 1e-12, str(by))
-    check("994b: sigma60 missing falls back to sigma_daily as the capture scorer does", abs(by["C"]["naive_half"] - nk * 0.03) < 1e-12, str(by.get("C")))
+    check("994b: a wide published band does not change the naive half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12
+          and abs(by["B"]["naive_half"] - cap_half(0.02)) < 1e-12, str(by))
+    check("994b: sigma60 missing falls back to sigma_daily as the capture scorer does", abs(by["C"]["naive_half"] - cap_half(0.03)) < 1e-12 and cap_half(0.03) == 3.84, str(by.get("C")))
     check("994b: a sweep with no usable sigma is excluded with a reason", "D" not in by
           and [e["ticker"] for e in ex] == ["D"] and "naive sigma60" in ex[0]["reason"], str(ex))
     # same band as the capture arm's naive-range entrant
     ens = {"sigma60_daily": 0.02}
-    bs_half = ens_mod.V2_NAIVE_K * 0.02 * ens_mod.V2_SESSIONS["day"] ** 0.5 * 100
-    check("994b: equals the backtest_score naive-range half formula", abs(by["A"]["naive_half"] - bs_half) < 1e-12)
+    check("994b/994g: equals the capture scorer's rounded naive-range half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12)
+    # 994g: the review's example, sigma60 = 0.02004: capture half 2.57, not the unrounded 2.5683264
+    d3 = tempfile.mkdtemp()
+    _mk_archive(d3, "sw9", sigma60=0.02004)
+    lp3 = os.path.join(d3, "ledger.json")
+    json.dump({"forecasts_detail": [_lrow("R", "sw9", realized_move_pct=2.57)]}, open(lp3, "w"))
+    r3 = E.load_ledger_rows(lp3, d3)[0][0]
+    p3 = E.score_rows([r3])[0][0]
+    check("994g: sigma60 0.02004 gives naive half 2.57 (not 2.5683264)", r3["naive_half"] == 2.57 and cap_half(0.02004) == 2.57, str(r3["naive_half"]))
+    check("994g: a realised move of 2.57 is inside the naive band on the ledger path, as on the capture path",
+          p3["in_naive"] is True and p3["is_naive"] == E.R.row_is(r3, 2.57), str(p3))
     # item 4: non-finite band and realised move refused at load
     d2 = tempfile.mkdtemp()
     _mk_archive(d2, "sw1")
