@@ -56,10 +56,10 @@ def shifted_centres(rows, centres, sig, mom, lam):
     out, info = dict(centres), {}
     for r in rows:
         key = (r["ticker"], str(r["as_of"])[:10], r["horizon"])
-        s, c = sig.get(r["cell"]), centres.get(key)
+        s, c = sig.get(AS.row_key(r)), centres.get(key)
         if s is None or c is None:
             continue
-        m = mom.get(r["cell"])
+        m = mom.get(AS.row_key(r))   # 1004b b-1: per capture, not per cell
         sh = shift_pp(m, s[0], SESSIONS[r["horizon"]], lam)
         out[key] = c + sh
         info[key] = (m, sh)
@@ -70,8 +70,13 @@ def build_mom(caps):
     mom = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        ohlc = R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10])
-        mom[A.cell_number(cap)] = location_mean(ohlc)
+        if not isinstance(ens, dict):
+            # 1004b b-2: a non-object ensemble.json (a list, null, a string) has no base_date to
+            # read. AS.build skipped this capture and R.build_rows recorded the rejection in gaps,
+            # so no row of it exists; it gets no location mean and must not abort the other captures.
+            continue
+        ohlc = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
+        mom[AS.cap_key(cap)] = location_mean(ohlc)
     return mom
 
 

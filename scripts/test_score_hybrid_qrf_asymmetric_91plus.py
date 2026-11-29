@@ -27,7 +27,7 @@ def row(h="day", real=0.0, v2=0.02, t="AAA"):
 def main():
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     up, dn = 1.15 * 0.03 * 100, 1.15 * 0.01 * 100   # 3.45, 1.15
     for h, sq in (("day", 1), ("week", 5), ("month", 21)):
         k = M.ens_mod.V2_BAND_K[h]

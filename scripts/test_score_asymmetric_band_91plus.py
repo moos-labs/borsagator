@@ -98,10 +98,40 @@ def test_1003a_non_object_ensemble_isolated():
         M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
     check("1003a: a non-object ensemble.json does not abort scoring", err is None, repr(err))
     check("1003a: the rejection reason is kept and the valid capture still gets side sigmas",
-          gaps == [reason] and list(sg) == [92], str((gaps, sg)))
+          gaps == [reason] and list(sg) == [(92, "2025-08-15", "BBB")], str((gaps, sg)))
+
+
+def test_1004b_sigmas_keyed_by_capture_identity():
+    """b-1: two selected captures share cell number 91 but differ in ticker and cutoff; each row must use
+    its OWN capture's side sigmas, not the later capture's."""
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    ca, cb = "/r/a-cell91/2025-08-15/AAA", "/r/b-cell91/2025-08-16/BBB"
+    mk = lambda t, a: {"cell": 91, "ticker": t, "as_of": a, "horizon": "day", "real": 0.0, "mult": 1.0,
+                       "v2_sigma": 0.02, "naive_half": 3.0}
+    rows_in = [mk("AAA", "2025-08-15"), mk("BBB", "2025-08-16")]
+    M.R.build_rows = lambda cs, refs: (rows_in, [])
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15" if "AAA" in path else "2025-08-16"}
+    M.R.read_ohlc = lambda cap, base: bars("ud" * 40, 0.02, 0.04) if "AAA" in cap else bars("ud" * 40, 0.04, 0.08)
+    try:
+        rows, gaps, sg = M.build([ca, cb])
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    check("1004b b-1: one sigma tuple per capture, both kept", len(sg) == 2 and sg[M.cap_key(ca)] != sg[M.cap_key(cb)], str(sg))
+    check("1004b b-1: cap_key and row_key agree for the same capture",
+          M.cap_key(ca) == M.row_key(rows_in[0]) and M.cap_key(cb) == M.row_key(rows_in[1]), str((M.cap_key(ca), M.row_key(rows_in[0]))))
+    want = {("AAA", "2025-08-15", "day"), ("BBB", "2025-08-16", "day")}
+    pairs, dropped = M.asym_pairs(rows, want, sg)
+    by = {p["ticker"]: p for p in pairs}
+    ka = M.ens_mod.V2_BAND_K["day"]
+    check("1004b b-1: each row's bands use its own capture's sigmas (the later capture does not overwrite)",
+          len(pairs) == 2 and dropped == []
+          and abs(by["AAA"]["half_up"] - M.R.half_pct(sg[M.cap_key(ca)][1], "day", ka, 1.0)) < 1e-12
+          and abs(by["BBB"]["half_up"] - M.R.half_pct(sg[M.cap_key(cb)][1], "day", ka, 1.0)) < 1e-12
+          and by["AAA"]["half_up"] != by["BBB"]["half_up"], str(pairs))
 
 
 def main():
+    test_1004b_sigmas_keyed_by_capture_identity()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))
@@ -136,7 +166,7 @@ def main():
     s6 = M.side_sigmas(bars(["d"] * 60))
     check("no prior bar: first window bar has no direction", s6[3] + s6[4] == 59, str(s6))
     # pairs
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     row = lambda real, h="day": {"cell": 1, "ticker": "AAA", "as_of": "2025-08-15", "horizon": h,
                                  "real": real, "mult": 1.0, "v2_sigma": 0.02, "naive_half": 3.0}
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}

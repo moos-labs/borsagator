@@ -43,7 +43,7 @@ def hybrid_pairs(rows, want, centres, sig):
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
-        s = sig.get(r["cell"])
+        s = sig.get(AS.row_key(r))
         if s is None:
             dropped.append("excluded row %s: under %d valid bars" % (tag, AS.WINDOW))
             continue

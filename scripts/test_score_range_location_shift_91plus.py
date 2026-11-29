@@ -71,7 +71,27 @@ def test_1004a_bounds_and_repairs():
     check("1004a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
 
 
+def test_1004b_build_mom_non_object_and_identity():
+    saved = (M.bs.load_json, M.R.read_ohlc, M.location_mean)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell91/2025-08-16/BBB", "/r/c-cell91/2025-08-17/CCC"]
+    def lj(path):
+        return [1] if "AAA" in path else {"base_date": "2025-08-16" if "BBB" in path else "2025-08-17"}
+    M.bs.load_json = lj
+    M.R.read_ohlc = lambda cap, base: [(cap, base)]
+    M.location_mean = lambda ohlc: 0.25 if "BBB" in ohlc[0][0] else -0.5
+    try:
+        mom, err = M.build_mom(caps), None
+    except Exception as e:  # noqa: BLE001
+        mom, err = None, e
+    finally:
+        M.bs.load_json, M.R.read_ohlc, M.location_mean = saved
+    check("1004b b-2: a list ensemble.json does not abort build_mom", err is None, repr(err))
+    check("1004b b-1/b-2: the non-object capture has no entry; the two valid captures sharing cell 91 keep their own means",
+          mom == {M.AS.cap_key(caps[1]): 0.25, M.AS.cap_key(caps[2]): -0.5}, str(mom))
+
+
 def main():
+    test_1004b_build_mom_non_object_and_identity()
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
     check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)
@@ -100,22 +120,22 @@ def main():
     # shifted_centres and the band
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     rows = [row(h) for h in ("day", "week", "month")]
     for h, sq in (("day", 1), ("week", 5), ("month", 21)):
-        c1, info = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+        c1, info = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
         want_sh = 0.25 * 0.4 * 0.02 * math.sqrt(sq) * 100
         check("centre = q50 + shift %s" % h, abs(c1[("AAA", "2025-08-15", h)] - (0.5 + want_sh)) < 1e-9)
-    c0, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.0)
+    c0, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.0)
     check("lam 0 leaves every centre as stored", c0 == cen)
-    c2, _ = M.shifted_centres(rows, cen, sg, {1: None}, 0.25)
+    c2, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): None}, 0.25)
     check("no M leaves centres as stored", c2 == cen)
-    c3, _ = M.shifted_centres(rows, {}, sg, {1: 0.4}, 0.25)
+    c3, _ = M.shifted_centres(rows, {}, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     check("a missing stored centre gets no shifted centre", c3 == {})
     c4, _ = M.shifted_centres(rows, cen, {1: None}, {1: 0.4}, 0.25)
     check("a missing sigma gets no shift", c4 == cen)
     # widths unchanged, edges move with the centre
-    c1, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+    c1, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     a0 = M.HA.hybrid_pairs(rows, want, cen, sg)[0][0]
     a1 = M.HA.hybrid_pairs(rows, want, c1, sg)[0][0]
     check("widths are unchanged by the shift", a0["half_up"] == a1["half_up"] and a0["half_down"] == a1["half_down"])

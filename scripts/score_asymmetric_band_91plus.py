@@ -70,8 +70,21 @@ def side_sigmas(ohlc):
     return s_all, s_up, s_dn, len(up), len(dn), fb
 
 
+def cap_key(cap):
+    """1004b b-1: capture identity (cell, cutoff, TICKER). Several selected captures can share a cell
+    number (find_captures deduplicates by cutoff and ticker only), so per-capture values are keyed
+    by this, never by the cell number alone. Ported from the 1006 branch (same definition)."""
+    return (A.cell_number(cap), os.path.basename(os.path.dirname(cap)),
+            os.path.basename(cap).upper())
+
+
+def row_key(r):
+    """The cap_key of the capture a build_rows row came from."""
+    return (r["cell"], str(r["as_of"])[:10], str(r["ticker"]).upper())
+
+
 def build(caps):
-    """Rows from R.build_rows plus the side sigmas of each capture."""
+    """Rows from R.build_rows plus the side sigmas of each capture (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
     for cap in caps:
@@ -81,7 +94,7 @@ def build(caps):
             # non-object ensemble.json must not abort scoring of the other captures
             continue
         ohlc = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
-        sig[A.cell_number(cap)] = side_sigmas(ohlc)
+        sig[cap_key(cap)] = side_sigmas(ohlc)
     return rows, gaps, sig
 
 
@@ -96,7 +109,7 @@ def asym_pairs(rows, want, sig):
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
-        s = sig.get(r["cell"])
+        s = sig.get(row_key(r))
         if s is None:
             dropped.append("excluded row %s: under %d valid bars" % (tag, WINDOW))
             continue
