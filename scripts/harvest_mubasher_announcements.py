@@ -474,12 +474,55 @@ class SourceMismatch(OSError):
 
 
 class Superseded(Exception):
-    """981q q-2: a newer fetch already published for this ticker."""
+    """981q q-2: a newer fetch already published for this ticker.
+    981s s-2/s-5: `committed_since` is the --since of the COMMITTED newer result
+    (its completion state), or None when only a source record (provenance
+    written before the archive is replaced, not a completed publication) is
+    newer."""
+    def __init__(self, msg, committed_since=None):
+        super().__init__(msg)
+        self.committed_since = committed_since
+
+
+def _utf8_ok(s):
+    """981s s-3: True when `s` encodes as UTF-8 (no unpaired surrogate)."""
+    try:
+        s.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def next_generation(out_dir):
+    """981s s-4: the fetch order number. A persisted counter incremented under
+    an exclusive lock, so the order of fetch starts survives wall-clock resets
+    (time.time_ns() does not). finished_at stays display metadata. Raises
+    OSError when the counter cannot be read or written."""
+    sdir = os.path.join(out_dir, "_state")
+    os.makedirs(sdir, exist_ok=True)
+    cpath = os.path.join(sdir, "_generation")
+    fd = os.open(cpath, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        raw = os.read(fd, 64).decode("ascii", "replace").strip()
+        try:
+            cur = int(raw) if raw else 0
+        except ValueError:
+            cur = 0
+        gen = cur + 1
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, str(gen).encode("ascii"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return gen
 
 
 def store(out_dir, sym, new_rows, meta, since, base=None, fetched_at=None):
-    """981q q-2: `fetched_at` (time.time_ns() taken BEFORE the fetch started)
-    orders publications. Under the ticker lock, a committed result whose fetch
+    """981q q-2: `fetched_at` (981s s-4: the next_generation() number taken
+    BEFORE the fetch started) orders publications. Under the ticker lock, a committed result whose fetch
     started later than this one makes this publication refuse (Superseded), so
     an older overlapping run cannot restore stale rows or a completion marker.
     None keeps the unordered behaviour."""
@@ -530,7 +573,9 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         _fs = _old.get("fetch_started")
         if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
                 and _fs > fetched_at):
-            raise Superseded("a newer fetch of %s is already published" % sym)
+            raise Superseded("a newer fetch of %s is already published" % sym,
+                             committed_since=(_old.get("since") if _pf == state_file
+                                              and isinstance(_old.get("since"), str) else None))
         # 981o: a stored null base (written by an earlier store(base=None)) means
         # the default source; a record with no `base` key at all stays legacy.
         _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
@@ -673,7 +718,9 @@ def _count_row_read(out_dir, sym, since=None):
         # run with a different --since): its counts are not this run's.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "stored since %s differs from this run's %s (not counted)"
-                               % (st.get("since"), since)}
+                               % (st.get("since") if (isinstance(st.get("since"), str)
+                                                      and _utf8_ok(st.get("since")))
+                                  else ascii(st.get("since")), since)}
     ap_ = os.path.join(out_dir, sym + ".jsonl")
     if not os.path.exists(ap_):
         # 981h H10: a missing archive is not an empty one: no counts.
@@ -867,6 +914,15 @@ def main(argv=None):
         _tc = table_path_conflict(a.out, syms, a.table)
         if _tc:
             ap.error("--table %r collides with %s; choose a separate report path" % (a.table, _tc))
+    if a.table:
+        # 981s s-6: a fresh --out with --table directly inside it: the report
+        # parent must exist even when no ticker creates the directory. Only the
+        # layout where the table sits under --out is covered (the q-4 collision
+        # guard above has already passed).
+        _tr = os.path.dirname(os.path.realpath(a.table))
+        _or = os.path.realpath(a.out)
+        if _tr == _or or _tr.startswith(_or + os.sep):
+            os.makedirs(_tr, exist_ok=True)
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
@@ -904,7 +960,13 @@ def main(argv=None):
                 continue
             if skip:
                 continue
-        fetch_started = time.time_ns()   # 981q q-2: orders publications
+        try:
+            fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
+        except OSError as e:
+            print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)
+            failed[sym] = "fetch ordering: %s" % e
+            continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
                                         lambda u: http_get(u, pause=a.pause),
@@ -939,7 +1001,20 @@ def main(argv=None):
             ordered, st = store(a.out, sym, rows, meta, since, a.base, fetch_started)
         except Superseded as e:
             # 981q q-2: a newer committed result stands; nothing was written.
-            print("  %s: %s; this older fetch is not published" % (sym, e))
+            if e.committed_since == a.since:
+                print("  %s: %s; this older fetch is not published" % (sym, e))
+                continue
+            # 981s s-2/s-5: either only a source record is newer (the newer
+            # attempt may have stopped before or after replacing the archive;
+            # no completion state proves a publication) or the committed
+            # result used another --since: nothing here covers this run's
+            # cutoff, so the ticker is incomplete (exit 3), not silently done.
+            print("  %s: %s; this older fetch is not published and no committed "
+                  "result covers --since %s; INCOMPLETE" % (sym, e, a.since))
+            incomplete.append(sym)
+            failed[sym] = ("superseded: newer attempt has no completion state"
+                           if e.committed_since is None else
+                           "superseded by a result for another --since")
             continue
         except (OSError, UnicodeEncodeError) as e:
             # 981j I3: UnicodeEncodeError joins OSError here, so one bad row

@@ -75,9 +75,29 @@ def test_981r_out_of_range_session():
     check("981r r-5: normal session assignment is unchanged", DC.session_date("10-Nov-2026 15:00") == "2026-11-11")
 
 
+def test_981s_same_destination():
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        same = os.path.join(d, "o.tsv")
+        alias = os.path.join(d, ".", "o.tsv")
+        sc = os.path.join(HERE, "session_count_table.py")
+        p = subprocess.run([sys.executable, sc, d, "--summary", same, "--sessions", alias],
+                           capture_output=True, text=True)
+        check("981s s-7: the same destination is rejected and nothing is written",
+              p.returncode != 0 and not os.path.exists(same), p.stderr)
+        a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        p = subprocess.run([sys.executable, sc, d, "--summary", a, "--sessions", b],
+                           capture_output=True, text=True)
+        check("981s s-7: distinct destinations still work", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
+
+
 def main():
     test_summarise()
     test_981r_out_of_range_session()
+    test_981s_same_destination()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

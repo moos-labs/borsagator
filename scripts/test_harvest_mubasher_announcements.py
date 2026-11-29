@@ -1954,7 +1954,7 @@ def test_981q_findings():
     with contextlib.redirect_stdout(io.StringIO()):
         H.write_table(d2, ["POUL"], tbl, None, "2022-01-01")
     check("981q q-3: the table write does not raise", os.path.exists(tbl))
-    st["total_elements"] = "caf\u00e9"; open(sp, "w").write(json.dumps(st, ensure_ascii=False))
+    st["total_elements"] = "caf\u00e9"; open(sp, "w", encoding="utf-8").write(json.dumps(st, ensure_ascii=False))
     r = H.count_row(d2, "POUL", None, "2022-01-01")
     check("981q q-3: valid Unicode is preserved", r.get("api_total") == "caf\u00e9", str(r))
     # q-4: --table path collisions are refused before any harvest
@@ -2047,6 +2047,91 @@ def test_981r_findings():
     check("981r r-4: duplicates removed, order kept, FAIT and FAITA distinct", syms_run == ["POUL", "FAIT", "FAITA"], str(syms_run))
 
 
+def test_981s_findings():
+    import contextlib, io, unittest.mock as um
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+
+    def run_main(d, extra, gen, fetch_rows=None):
+        rows = fetch_rows if fetch_rows is not None else {"1": row("1")}
+        m = dict(meta)
+        with um.patch.object(H, "harvest_ticker", lambda *a, **k: (dict(rows), dict(m))), \
+             um.patch.object(H, "next_generation", lambda out: gen):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"] + extra)
+        return rc, buf.getvalue()
+
+    # s-2: a source record alone (written before the archive is replaced) is
+    # provenance, not a committed publication: the older run is incomplete.
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    with open(os.path.join(d, "_state", "POUL.source.json"), "w") as f:
+        json.dump({"cid": 7, "base": H.BASE, "symbol": "POUL", "fetch_started": 9000}, f)
+    rc, out = run_main(d, [], 100)
+    check("981s s-2: a newer source record without a committed state gives exit 3", rc == 3 and "INCOMPLETE tickers (1): POUL" in out, str((rc, out)))
+    check("981s s-2: nothing was published by the older run", not os.path.exists(os.path.join(d, "POUL.jsonl")))
+    # a committed newer result for the SAME --since stays a silent skip (exit 0)
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"2": row("2")}, meta, since, None, 9000)
+    rc, out = run_main(d, [], 100)
+    check("981s s-2: a committed newer result for the same --since keeps exit 0", rc == 0, str((rc, out)))
+    # s-5: committed newer result for ANOTHER --since: incomplete
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2023, 1, 1), None, 9000)
+    rc, out = run_main(d, [], 100)
+    check("981s s-5: a newer committed result for another --since gives exit 3", rc == 3 and "POUL" in out.split("INCOMPLETE tickers")[-1], str((rc, out)))
+
+    # s-4: the order number does not depend on the wall clock
+    d = tempfile.mkdtemp()
+    with um.patch.object(H.time, "time_ns", side_effect=[5000, 4000, 3000, 2000]):
+        g = [H.next_generation(d) for _ in range(3)]
+    check("981s s-4: generations increase even when the clock goes backwards", g == [1, 2, 3], str(g))
+    d = tempfile.mkdtemp()
+    with um.patch.object(H, "harvest_ticker", lambda *a, **k: ({"1": row("1")}, dict(meta))):
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"])
+    st = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("981s s-4: main stores the generation, not a nanosecond clock reading", st["fetch_started"] == 1, str(st))
+
+    # s-3: an unpaired surrogate in the stored since gives a reason-only row, table write works
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": row("1")}, meta, since, None, 1)
+    sp = os.path.join(d, "_state", "POUL.json")
+    st = json.load(open(sp)); st["since"] = "20\ud800"
+    open(sp, "w").write(json.dumps(st))
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981s s-3: bad stored since gives a reason-only row", "differs" in r["stop_reason"] and "cid" not in r, str(r))
+    tbl = os.path.join(d, "t.tsv")
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["POUL"], tbl, None, "2022-01-01")
+    check("981s s-3: the table write does not raise", os.path.exists(tbl))
+    st["since"] = "2023-01-01"; open(sp, "w").write(json.dumps(st))
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981s s-3: a valid cutoff mismatch keeps its readable reason", "stored since 2023-01-01 differs" in r["stop_reason"], str(r))
+
+    # s-6: fresh --out, --table inside it, no ticker creates the directory
+    d = os.path.join(tempfile.mkdtemp(), "fresh")
+    tbl = os.path.join(d, "reports", "t.tsv")
+    with um.patch.object(H, "harvest_ticker", lambda *a, **k: ({}, {"cid": None, "stopped": None})):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--table", tbl, "--pause", "0"])
+    check("981s s-6: the table is written when no ticker created the out dir", rc == 0 and os.path.exists(tbl), str(rc))
+    # the collision guard is kept
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--table", os.path.join(d, "POUL.jsonl")])
+        refused = False
+    except SystemExit:
+        refused = True
+    check("981s s-6: the q-4 collision guard still refuses", refused and not os.path.exists(os.path.join(d, "POUL.jsonl")))
+
+    # s-8: the UTF-8 fixture is written with an explicit encoding
+    src = open(os.path.abspath(__file__), encoding="utf-8").read()
+    check("981s s-8: the Unicode fixture writes UTF-8", 'open(sp, "w", encoding="utf-8").write(json.dumps(st, ensure_ascii=False))' in src)
+
+
 def main():
     _guard(test_parse_and_text)
     _guard(test_harvest)
@@ -2071,6 +2156,7 @@ def main():
     _guard(test_981p_findings)
     _guard(test_981q_findings)
     _guard(test_981r_findings)
+    _guard(test_981s_findings)
     left = [d for d in _MADE if os.path.exists(d)]
     check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))

@@ -78,6 +78,10 @@ def main(argv=None):
     ap.add_argument("--summary", required=True)
     ap.add_argument("--sessions", required=True)
     a = ap.parse_args(argv)
+    # 981s s-7: the same destination for both outputs would let the second
+    # write silently replace the first and still report success.
+    if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
+        ap.error("--summary and --sessions name the same file: %s" % a.summary)
     summary, sessions = summarise(a.directory)
     write_tsv(a.summary, COLS, summary)
     write_tsv(a.sessions, ["ticker", "session", "n"], sessions)

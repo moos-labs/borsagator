@@ -133,7 +133,10 @@ needs a fresh `--out` directory; it pages to `isLast`, so its page counts will d
 Which completion markers let a plain rerun skip a ticker: a matching `--since` and `--base` are not enough.
 The stored stop reason must be `isLast` or `empty page`, and the ticker's JSONL archive must exist. A marker
 with stop reason `reached before --since` (the removed rule) is refetched, as is `max_pages`, a state
-that is unreadable or not an object, and a state whose archive is gone.
+that is readable but not valid JSON or not an object (a corrupt marker), and a state whose archive is gone.
+A marker that cannot be opened at all (for example a PermissionError) is different: that ticker is marked
+incomplete (exit 3) and the run continues WITHOUT refetching it. Restore read access to the marker before a
+plain rerun.
 
 Command (one line):
 
