@@ -196,7 +196,8 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, _rej = S.RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
     tcaps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
              if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
@@ -236,6 +237,7 @@ def main(argv=None):
     hres = residual_rows(hist, centre)
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
     repairs, excl = split_gaps(tgaps + hgaps)
+    not_scored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})   # 1005r-review r-4
     ex = ["excluded: %s" % g for g in excl] + drops
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
@@ -249,8 +251,11 @@ def main(argv=None):
                  len([r for r in hres if r["horizon"] == h])))
     print("history rows not fitted (no target cutoff can use them, 35-day maturity): %d"
           % len(hist_pruned))
+    Q.print_cpi_skipped(cpi_skipped)
     print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
     print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
+    print("TARGET KEYS NOT SCORED (registered, no scored row; every one listed): %d" % len(not_scored))
+    print("\n".join("not scored from the 179 set: %s %s %s" % u for u in not_scored))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
@@ -259,7 +264,7 @@ def main(argv=None):
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo,
+    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo, "not_scored": [list(u) for u in not_scored], "cpi_skipped": cpi_skipped,
            "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):

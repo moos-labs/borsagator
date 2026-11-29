@@ -335,7 +335,7 @@ def store(out_dir, sym, new_rows, meta, since):
 def year_counts(rows):
     c = {}
     for r in rows:
-        t = parse_date(r["date"])
+        t = parse_date(r.get("date"))   # 1005r-review r-2: a retained row without a date adds no year count
         if t is not None:
             c[t.year] = c.get(t.year, 0) + 1
     return dict(sorted(c.items()))

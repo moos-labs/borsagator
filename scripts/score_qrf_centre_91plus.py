@@ -61,8 +61,11 @@ BAR_START = "2021-12-01"
 
 
 def load_bars(store, ticker):
-    """[(date, adjclose)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START;
-    bars with a missing or non-positive adjclose are skipped."""
+    """[(date, adjclose, close)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START.
+    1005r-review r-1: a session whose adjclose is missing, non-finite or non-positive STAYS in the
+    sequence with adjclose None (its date is a session); it is never dropped, since dropping it would
+    compress the session positions (a one-session target would span two sessions, week and month
+    targets too many). Windows touching it are unusable: see unmeasurable_adjustment."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
@@ -73,14 +76,16 @@ def load_bars(store, ticker):
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
-                continue
+                v = None
             try:
                 c = float(r["close"])
             except (ValueError, KeyError, TypeError):
                 c = None
             if c is not None and not (math.isfinite(c) and c > 0):
                 c = None
-            if r["date"] >= BAR_START and math.isfinite(v) and v > 0:
+            if v is not None and not (math.isfinite(v) and v > 0):
+                v = None
+            if r["date"] >= BAR_START:
                 out.append((r["date"], v, c))   # 1005a-9: close kept to detect adjustment events
     return out
 
@@ -98,12 +103,12 @@ def has_dividend_gap(b0, b1):
 
 
 def unmeasurable_adjustment(b0, b1):
-    """1005q q-1: True when either endpoint lacks a usable close, so whether a
+    """1005q q-1 (and 1005r-review r-1: also an endpoint without a usable adjclose): True when either endpoint lacks a usable close, so whether a
     dividend or split adjustment falls inside the window cannot be measured.
     Such a window is no training label: the adjusted-close move may differ from
     the ledger's realised move, and treating it as free of adjustments would be
     a guess."""
-    return b0[2] is None or b1[2] is None
+    return b0[1] is None or b1[1] is None or b0[2] is None or b1[2] is None
 
 
 FEATURES = ("d5", "d21", "r21", "regime", "since_dec")   # the features to_vector requires
@@ -372,7 +377,8 @@ def main(argv=None):
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
     decisions, rej = RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = DC.load_counts(a.harvest)
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None
@@ -396,6 +402,7 @@ def main(argv=None):
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
+    Q.print_cpi_skipped(cpi_skipped)
     print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
     for h in HORIZONS:
@@ -427,7 +434,7 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": repairs,
-                       "training_rows": fit_info, "training_tickers": tinfo,
+                       "training_rows": fit_info, "training_tickers": tinfo, "cpi_skipped": cpi_skipped,
                        "training_rejected": [[t, d, list(m)] for t, d, m in rejected],
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

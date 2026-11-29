@@ -226,7 +226,7 @@ def test_1005r_conformal_records_rejected_rows():
         if rejected is not None:
             rejected.extend(rej)
         return {}, {}
-    stubs = {"S.RM.load_decisions": lambda p: ({}, 0), "Q.load_cpi": lambda p: {},
+    stubs = {"S.RM.load_decisions": lambda p: ({}, 0), "Q.load_cpi": lambda p, s=None: {},
              "S.DC.load_counts": lambda p: {}, "A.find_captures": lambda c, lo, hi: [],
              "R.build_rows": lambda a, b: ([], []), "S.training_pool": pool,
              "S.evaluate": lambda pairs, reps, seed: {h: dict(res1) for h in C.HORIZONS}}
@@ -237,7 +237,10 @@ def test_1005r_conformal_records_rejected_rows():
             for n, v in stubs.items():
                 put(n, v)
             C.select_rows = lambda t, h, w: ([], [])
-            C.band_pairs = lambda *a, **k: ([], [], {})
+            with open(C.ROWS_JSON, encoding="utf-8") as _f:
+                want = sorted({(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(_f)["rows"]})
+            first = want[0]
+            C.band_pairs = lambda *a, **k: ([{"ticker": first[0], "as_of": first[1], "horizon": first[2]}], [], {})
             with contextlib.redirect_stdout(buf):
                 C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
                         "--decisions", "x", "--cpi", "x", "--json", out_json])
@@ -250,6 +253,14 @@ def test_1005r_conformal_records_rejected_rows():
     check("1005r conformal: the rejected rows are printed with a count and each listed",
           "REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): 2" in out
           and "AAA.CA 2024-01-02: undefined d5,r21" in out and "BBB.CA 2024-01-03: undefined r21" in out, out[-900:])
+    miss = [list(k) for k in want[1:]]
+    check("1005r-review r-4: the registered keys with no scored row are saved under not_scored (all but the scored one)",
+          doc.get("not_scored") == miss and len(miss) == len(want) - 1 and len(miss) > 0, str(doc.get("not_scored"))[:200])
+    check("1005r-review r-4: they are printed before the statistics, the scored key is not listed",
+          "TARGET KEYS NOT SCORED (registered, no scored row; every one listed): %d" % len(miss) in out
+          and "not scored from the 179 set: %s %s %s" % want[1] in out
+          and "not scored from the 179 set: %s %s %s" % first not in out
+          and out.index("TARGET KEYS NOT SCORED") < out.index("ARM (a)"), out[:300])
     check("1005r conformal: the rejected rows are in the JSON",
           doc.get("training_rejected") == [["AAA.CA", "2024-01-02", ["d5", "r21"]], ["BBB.CA", "2024-01-03", ["r21"]]],
           str(doc.get("training_rejected")))

@@ -229,8 +229,60 @@ def test_1005l_decision_proximity():
           js["decision_proximity"]["near"] == 2 and js["decision_proximity"]["items"] == 3 and len(js["rows"]) == 1, str(js["decision_proximity"]))
 
 
+def test_1005r_review_r3_cpi_observation_month_validated_at_load():
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as d:
+        cp = os.path.join(d, "cpi.csv")
+        with open(cp, "w") as fh:
+            fh.write("observed_date,published_date,value\n"
+                     "2023-04-30,2023-05-10,20.0\n"
+                     ",2023-06-10,30.0\n"
+                     "2023-13-01,2023-06-11,31.0\n"
+                     "2023-5,2023-06-12,32.0\n"
+                     "2023-05-31,2023-06-10,25.0\n")
+        skipped = []
+        rows = Q.load_cpi(cp, skipped)
+        check("r-3: rows with an empty, impossible or non-canonical observed_date are skipped at load; the two valid rows stay",
+              [r["observed"] for r in rows] == ["2023-04-30", "2023-05-31"], str(rows))
+        check("r-3: one stated reason per skipped row, with the csv line",
+              len(skipped) == 3 and "line 3" in skipped[0] and "line 4" in skipped[1] and "line 5" in skipped[2]
+              and all("observed_date" in s for s in skipped), str(skipped))
+        try:
+            v = Q.cpi_at(rows, "2023-06-30")
+        except ValueError as e:
+            v = "ValueError %s" % e
+        check("r-3: cpi_at over the loaded rows does not raise and uses the valid rows", v == (25.0, None), str(v))
+        check("r-3: the call without a list still works", Q.load_cpi(cp) == rows)
+        with open(os.path.join(d, "nocol.csv"), "w") as fh:
+            fh.write("published_date,value\n2023-06-10,30.0\n")
+        sk = []
+        check("r-3: a file without an observed_date column skips its rows without a KeyError",
+              Q.load_cpi(os.path.join(d, "nocol.csv"), sk) == [] and len(sk) == 1, str(sk))
+        buf = io.StringIO()
+        cd, hd = os.path.join(d, "cells"), os.path.join(d, "h")
+        os.makedirs(cd)
+        os.makedirs(hd)
+        with open(os.path.join(cd, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-06-15", "horizon": "day"}]}, fh)
+        with open(os.path.join(hd, "ETEL.jsonl"), "w") as fh:
+            fh.write(json.dumps({"id": "a", "date": "15-Jun-2023 10:00"}) + "\n")
+        dp = os.path.join(d, "dec.json")
+        with open(dp, "w") as fh:
+            json.dump([], fh)
+        jp = os.path.join(d, "o.json")
+        with contextlib.redirect_stdout(buf):
+            rc = Q.main(["--cells", cd, "--harvest", hd, "--decisions", dp, "--cpi", cp, "--json", jp])
+        out = buf.getvalue()
+        js = json.load(open(jp))
+    check("r-3: the CLI runs to the report, prints the skipped count and reasons, and saves them",
+          rc == 0 and "CPI ROWS SKIPPED AT LOAD (every one listed with its reason): 3" in out
+          and len(js["cpi_skipped"]) == 3, out[-500:])
+
+
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month, test_1005l_decision_proximity):
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month, test_1005l_decision_proximity,
+               test_1005r_review_r3_cpi_observation_month_validated_at_load):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

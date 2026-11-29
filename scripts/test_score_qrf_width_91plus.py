@@ -190,7 +190,7 @@ def test_1005f_f4_repairs_not_exclusions():
     def stop(*a, **k):
         raise _Stop()
     W.S.RM.load_decisions = lambda p: ({}, 0)
-    W.Q.load_cpi = lambda p: {}
+    W.Q.load_cpi = lambda p, s=None: {}
     W.S.DC.load_counts = lambda p: {}
     W.A.find_captures = lambda c, lo, hi: []
     W.R.build_rows = lambda a, b: ([], list(gaps))
@@ -225,7 +225,7 @@ def test_1005r_width_records_rejected_rows():
             rejected.extend(rej)
         return {}, {}
     W.S.RM.load_decisions = lambda p: ({}, 0)
-    W.Q.load_cpi = lambda p: {}
+    W.Q.load_cpi = lambda p, s=None: {}
     W.S.DC.load_counts = lambda p: {}
     W.A.find_captures = lambda c, lo, hi: []
     W.R.build_rows = lambda a, b: ([], [])

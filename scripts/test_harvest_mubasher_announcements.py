@@ -132,6 +132,17 @@ def test_store():
     check("year counts", H.year_counts(o) == {2023: 3})
 
 
+def test_1005r_review_r2_year_counts_undated_row():
+    rows = [{"id": "99"}, {"id": "1", "date": "15-Jun-2023 10:00"}, {"id": "2", "date": None},
+            {"id": "3", "date": "x"}, {"id": "4", "date": "01-Jan-2022 09:00"}]
+    try:
+        yc = H.year_counts(rows)
+    except KeyError as e:
+        yc = "KeyError %s" % e
+    check("1005r-review r-2: rows without a date, with a null or an unparseable date add no year count, no KeyError",
+          yc == {2022: 1, 2023: 1}, str(yc))
+
+
 def test_1005n_n1_store_non_ascii_digit_ids():
     """1005n n-1: ids that pass str.isdigit() but not int() (superscript, circled digits) do not
     raise out of store(); ASCII-digit ids still sort numerically, the others sort last (as 0)."""
@@ -570,6 +581,7 @@ def main():
     test_harvest()
     test_store()
     test_1005n_n1_store_non_ascii_digit_ids()
+    test_1005r_review_r2_year_counts_undated_row()
     test_table()
     test_http_guard()
     test_981_fixes()

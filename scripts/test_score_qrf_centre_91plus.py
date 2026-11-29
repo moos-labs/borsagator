@@ -319,7 +319,49 @@ def test_1005q_unmeasurable_close_and_rejected_rows():
         check("q-2 default: omitting the list works as before", S.training_pool(d, counts, DEC, CPI)[1] == info)
 
 
+def test_1005r_review_r1_missing_adjclose_keeps_positions():
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items}
+    def px(i):
+        return 10.0 + 0.01 * i + (0.5 if i % 7 == 0 else 0.0)
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        base_pool, base_info = S.training_pool(d, counts, DEC, CPI)
+        path = os.path.join(d, "AAA_CA.csv")
+        lines = open(path).read().split("\n")
+        ai = lines[0].split(",").index("adjclose")
+        for bad, val in ((400, ""), (450, "0"), (500, "nan"), (550, "-3"), (600, "inf")):
+            parts = lines[1 + bad].split(",")
+            parts[ai] = val
+            lines[1 + bad] = ",".join(parts)
+        open(path, "w").write("\n".join(lines))
+        bars = S.load_bars(d, "AAA.CA")
+        check("r-1: every session stays in the sequence", [b[0] for b in bars] == dates, str(len(bars)))
+        check("r-1: the five unusable adjclose values are None, the neighbours are not",
+              all(bars[i][1] is None for i in (400, 450, 500, 550, 600)) and all(bars[i][1] is not None for i in (399, 401, 449, 451)))
+        pool, info = S.training_pool(d, counts, DEC, CPI)
+        pos = {x: i for i, x in enumerate(dates)}
+        ok = True
+        for h, k in S.SESSIONS.items():
+            for mat, v, y in pool[h]:
+                j = pos[mat]
+                exp = (px(j) / px(j - k) - 1.0) * 100.0
+                if abs(y - exp) > 1e-9:
+                    ok = False
+        check("r-1: every label spans exactly the registered number of sessions (1, 5, 21)", ok)
+        drop = {h: len(base_pool[h]) - len(pool[h]) for h in S.SESSIONS}
+        check("r-1: windows with an unusable endpoint leave the pool (2 per bad bar and horizon)",
+              drop == {h: 10 for h in S.SESSIONS}, str(drop))
+        check("r-1: valid consecutive-session targets are unchanged (the day target 399->400 is gone, 401->402 stays)",
+              all(pos[m] not in (400, 401) for m, _, _ in pool["day"]) and any(pos[m] == 402 for m, _, _ in pool["day"]))
+        check("r-1: the exclusion is counted", info.get("AAA.CA windows with an unmeasurable close excluded from the labels", 0) >= 10, str(info))
+        counts_ok = len(base_pool["day"]) - len(pool["day"]) == 10
+        check("r-1: the feature sequence is not compressed (bar count equals the date count)", counts_ok)
+
+
 def main():
+    test_1005r_review_r1_missing_adjclose_keeps_positions()
     test_1005q_unmeasurable_close_and_rejected_rows()
     test_dense_equals_build_features()
     test_1005b_1_dense_since_non_session_day()
@@ -350,7 +392,7 @@ def test_1005f_f3_repairs_not_exclusions():
     def stop(*a, **k):
         raise _Stop()
     S.RM.load_decisions = lambda p: ({}, 0)
-    S.Q.load_cpi = lambda p: {}
+    S.Q.load_cpi = lambda p, s=None: {}
     S.DC.load_counts = lambda p: {}
     S.A.find_captures = lambda c, lo, hi: []
     S.R.build_rows = lambda a, b: ([], list(gaps))
