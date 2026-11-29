@@ -455,6 +455,40 @@ def test_944e_fitted_keys_excluded_from_clean_scoring():
         Q.H.build_rows, Q.fit, Q.fit_report, Q.R.evaluate, Q.score_rows = saved
 
 
+def test_944h_exact_unrounded_pinball_ranking():
+    # 944h: a fixed 10-point set scaled by 1e-9. Every candidate loss is below
+    # 1e-8, so a 9-place rounded ranking cannot separate them; the exact loss can.
+    base = [(0.0, 0.1), (1.0, 0.3), (2.0, 0.2), (3.0, 0.9), (4.0, 0.5),
+            (5.0, 1.4), (6.0, 0.8), (7.0, 1.0), (8.0, 2.2), (9.0, 1.1)]
+    sc = 1e-9
+    f0 = Q.fit_quantile(base)
+    f = Q.fit_quantile([(x * sc, y * sc) for x, y in base])
+    check("944h: scaled data keeps the same optimum (b and a/scale)",
+          abs(f["b"] - f0["b"]) < 1e-9 and abs(f["a"] / sc - f0["a"]) < 1e-6, str((f, f0)))
+    pts = [(x * sc, y * sc) for x, y in base]
+    check("944h: chosen line has the minimum exact loss over every two-point line",
+          all(Q.pinball(pts, f["a"], f["b"]) <= Q.pinball(pts, y2 - ((y2 - y1) / (x2 - x1)) * x2, (y2 - y1) / (x2 - x1)) + 1e-24
+              for i, (x1, y1) in enumerate(pts) for (x2, y2) in pts[i + 1:] if x1 != x2))
+    check("944h: stored loss is rounded to 9 places for display only",
+          f["loss"] == round(Q.pinball(pts, f["a"], f["b"]), 9), str(f["loss"]))
+    flat = [(1.0, y * sc) for y in (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)]
+    g = Q.fit_quantile(flat)
+    check("944h: constant-unit path ranks exactly too (a is the 0.8 quantile of y - x)",
+          g["b"] == 1.0 and abs(g["a"] - (7.0 * sc - 1.0)) < 1e-18, str(g))
+
+
+def test_944h_tie_rule_order():
+    # tie = losses within TIE_REL; then smaller |b - 1| first, then smaller a
+    check("944h: tied loss, closer-to-1 slope wins even with larger a",
+          Q._better((2.0, 0.0, 0.9), (2.0, 0.5, 0.1)) and not Q._better((2.0, 0.5, 0.1), (2.0, 0.0, 0.9)))
+    check("944h: tied loss and slope distance, smaller a wins",
+          Q._better((2.0, 0.5, 0.1), (2.0, 0.5, 0.9)) and not Q._better((2.0, 0.5, 0.9), (2.0, 0.5, 0.1)))
+    check("944h: a loss lower beyond the tolerance wins over a better tie-break",
+          Q._better((1.9, 0.9, 0.9), (2.0, 0.0, 0.1)))
+    check("944h: a loss differing by float noise (1e-15 relative) is a tie",
+          Q._better((2.0 * (1 + 1e-15), 0.0, 0.9), (2.0, 0.5, 0.1)))
+
+
 def run_all():
     for fn in (test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
                test_tie_break, test_tie_break_smaller_a, test_constant_unit_and_overflow,
@@ -462,6 +496,7 @@ def run_all():
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
                test_944b_fit_excludes_cell0, test_944c_counts_only_output, test_944f_empty_fitted_keys_refuse,
+               test_944h_exact_unrounded_pinball_ranking, test_944h_tie_rule_order,
                test_944d_window_before_dedup_real_order, test_944e_fitted_keys_excluded_from_clean_scoring):
         fn()
 

@@ -89,9 +89,28 @@ def pinball(points, a, b, tau=TAU):
     return t
 
 
+TIE_REL = 1e-12
+
+
+def _better(k, best):
+    """k = (loss, |b - 1|, a). Strictly lower loss beyond TIE_REL wins; within
+    TIE_REL it is a tie, decided by |b - 1| then a."""
+    tol = TIE_REL * max(abs(k[0]), abs(best[0]))
+    if k[0] < best[0] - tol:
+        return True
+    if k[0] > best[0] + tol:
+        return False
+    return (k[1], k[2]) < (best[1], best[2])
+
+
 def fit_quantile(points, tau=TAU):
     """Exact line QR for (x, y) points: the pinball optimum passes
-    through two points. Ties: smaller |b - 1|, then smaller a."""
+    through two points. Candidates are ranked by the unrounded pinball loss
+    (944h, no 9-place rounding, so it is scale-free). Two losses count as tied
+    when they differ by at most TIE_REL of the larger one (float noise: two
+    mathematically tied lines differ in the last bits); a tie goes to the
+    smaller |b - 1|, then the smaller a. The stored "loss" is rounded to 9
+    places for display only and never enters the ranking."""
     if len(points) < MIN_TRAIN_ROWS:
         return None
     best = None
@@ -103,18 +122,22 @@ def fit_quantile(points, tau=TAU):
                 continue
             b = (y2 - y1) / (x2 - x1)
             a = y1 - b * x1
-            key = (round(pinball(points, a, b, tau), 9), abs(b - 1.0), a)
-            if best is None or key < best[0]:
+            key = (pinball(points, a, b, tau), abs(b - 1.0), a)
+            if best is None or _better(key, best[0]):
                 best = (key, a, b)
     if best is None:
         # No two distinct x (constant unit): the slope is not identified.
         # Fix b = 1 (width proportional to unit) and fit the intercept
         # alone: the tau pinball optimum of y - x, ties to the smaller a.
         res = sorted({y - x for x, y in points})
-        cand = [(round(pinball(points, a, 1.0, tau), 9), a) for a in res]
-        loss, a = min(cand)
-        return {"a": a, "b": 1.0, "loss": loss, "n": len(points)}
-    return {"a": best[1], "b": best[2], "loss": best[0][0], "n": len(points)}
+        best_c = None
+        for a in res:
+            c = (pinball(points, a, 1.0, tau), 0.0, a)
+            if best_c is None or _better(c, best_c):
+                best_c = c
+        loss, a = best_c[0], best_c[2]
+        return {"a": a, "b": 1.0, "loss": round(loss, 9), "n": len(points)}
+    return {"a": best[1], "b": best[2], "loss": round(best[0][0], 9), "n": len(points)}
 
 
 def unit_pct(row):
