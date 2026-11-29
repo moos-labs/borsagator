@@ -197,6 +197,41 @@ def _proc_starttime(pid):
         return None
 
 
+_SPAWN_ENV = "GATOR_SPAWN_TOKEN"
+_SPAWN_REAPED = set()     # tokens whose child was reaped and whose process group tested empty (this process)
+
+
+def _boot_id():
+    """959av av-13: the kernel boot id; a different value means every earlier process is gone."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
+    except OSError:
+        return None
+
+
+def _proc_has_spawn_token(token):
+    """959av av-13: True/False when some live process of this user still carries the spawn token in
+    its environment (a filter and its descendants inherit it); None when /proc cannot be scanned
+    (then the caller must hold)."""
+    needle = (_SPAWN_ENV + "=" + token).encode()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    seen_any = False
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            with open("/proc/%s/environ" % n, "rb") as f:
+                seen_any = True
+                if needle in f.read().split(b"\0"):
+                    return True
+        except OSError:
+            continue        # gone, or not ours to read
+    return False if seen_any else None
+
+
 def sh_group(cmd, cwd=None, env=None, timeout=3600):
     """Like sh(), but the child runs in its own session (process
     group) and a timeout kills the WHOLE group before raising
@@ -220,7 +255,17 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
         # launched". When this record cannot be written, nothing is launched: the OSError is
         # the caller's retryable setup-io-failed outcome (no filter ran).
         _ensure_durable_dir(Path(_rec).parent)
-        _write_receipt(Path(_rec), json.dumps({"pgid": None, "spawning": True}))
+        # 959av av-13: the pre-spawn record also carries the identity needed to resolve it later if the
+        # post-spawn pgid write fails: a spawn token (exported to the child and inherited by its
+        # descendants), the boot id (a reboot kills every filter) and the spawning worker's pid and
+        # start time (while that worker lives it may still spawn or reap the child).
+        _tok = uuid.uuid4().hex
+        e[_SPAWN_ENV] = _tok
+        _write_receipt(Path(_rec), json.dumps({"pgid": None, "spawning": True, "token": _tok,
+                                               "boot": _boot_id(), "spawner": os.getpid(),
+                                               "spawner_start": _proc_starttime(os.getpid())}))
+    else:
+        _tok = None
     proc = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True,
@@ -279,6 +324,13 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
                 pass
         raise subprocess.TimeoutExpired(cmd, timeout, output=out,
                                         stderr=err)
+    if _tok is not None:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            _SPAWN_REAPED.add(_tok)     # 959av av-13: child reaped and its group empty: nothing can write
+        except OSError:
+            pass
     return subprocess.CompletedProcess(cmd, proc.returncode, out,
                                        err)
 
@@ -3335,25 +3387,45 @@ def _archive_clone_cmd(url, arch):
             f"{shlex.quote(str(url))} {shlex.quote(str(arch))}")
 
 
+def _archive_clone_staged(url, arch):
+    """959av av-10: clone the archive into a sibling STAGING directory, verify it, and only then
+    rename it to `arch`. A hard stop during the clone (kill, power loss) can leave a partial
+    directory, but it is the staging one: it is removed before every attempt and never seen by the
+    "does archive-push exist" checks, so the real path is either absent or a verified clone.
+    Verified = its own worktree, HEAD attached to `archive`, and HEAD resolves to a commit.
+    An existing `arch` is never touched here. True when `arch` exists afterwards."""
+    stage = arch.parent / (arch.name + ".staging")
+    shutil.rmtree(stage, ignore_errors=True)
+    try:
+        if sh(_archive_clone_cmd(url, stage), timeout=900).returncode != 0:
+            return False
+        q = shlex.quote(str(stage))
+        if not (_archive_is_own_worktree(stage) and _archive_head_attached(stage)
+                and sh(f"git -C {q} rev-parse --verify -q HEAD^{{commit}}", timeout=60).returncode == 0):
+            return False
+        if arch.exists():
+            return True      # another process published first: keep it, drop ours (finally)
+        os.rename(str(stage), str(arch))
+        return True
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
 def _gdelt_ensure_archive_checkout():
     """959ao-11: True when the persistent archive-push checkout exists, cloning it from
-    the configured archive origin when it is missing (the same command _publish_run
-    uses). False when there is no origin or the clone fails; nothing is left half
-    cloned for a later probe to trust."""
+    the configured archive origin when it is missing. False when there is no origin or the
+    clone or its verification fails. 959av av-10: the clone goes to a staging path and is
+    renamed into place only after it verifies, so archive-push is never a partial clone;
+    a hard stop can only leave the staging directory, which every attempt removes first."""
     arch = ROOT / "archive-push"
     if arch.exists():
         return True
     url = _archive_url()
     if not url:
         return False
-    try:
-        if sh(_archive_clone_cmd(url, arch), timeout=900).returncode != 0:
-            shutil.rmtree(arch, ignore_errors=True)
-            return False
-    except (subprocess.TimeoutExpired, OSError):
-        shutil.rmtree(arch, ignore_errors=True)
-        return False
-    return arch.exists()
+    return _archive_clone_staged(url, arch) and arch.exists()
 
 
 def publish(job, results_dir, manifest):
@@ -3385,7 +3457,7 @@ def _publish_run(job, results_dir, manifest):
         # used to fall through and commit against whatever was on
         # disk. Every copy/add/commit step below is enforced the
         # same way; any failure is a publish failure, loud on the bus.
-        if sh(_archive_clone_cmd(url, arch), timeout=900).returncode != 0:
+        if not _archive_clone_staged(url, arch):     # 959av av-10: staged, verified, then renamed
             print("publish: archive clone failed", flush=True)
             return False
         # The bus clone gets its identity in sync_bus; this clone needs
@@ -5375,6 +5447,11 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     # 959an-6: only the report write failed; the local checkpoint
                     # is safe and is kept (not quarantined) for the retry.
                     "report-io-failed",
+                    # 959av av-11: the filter refused a legacy checkpoint (completed archive with no
+                    # saved stream) until the operator migrates it. Nothing is published and the job
+                    # is NOT done: the checkpoint is kept and the job stays open for a retry after
+                    # migration (stall deferral applies). Other refusals stay terminal ("refused").
+                    "checkpoint-migration-required",
                     "fixture-master-missing",    # 959ah-7
                     # 959o F7: the fetch never ran, so there is nothing to
                     # publish and the job is NOT done. Both are retryable with
@@ -5410,6 +5487,16 @@ def _gdelt_last_checkpoint_record(stdout_text):
         if m:
             last = m.group(1)
     return last
+
+
+def _gdelt_migration_refusal_marked(stdout_text):
+    """959av av-11: the filter's distinct legacy-checkpoint-migration refusal marker, one complete
+    line. Only this marker maps to the no-publish, retryable outcome; the generic refusal stays terminal."""
+    text = stdout_text or ""
+    lines = text.split("\n")
+    if not text.endswith("\n"):
+        lines = lines[:-1]
+    return "gkg-filter-migration-refusal" in lines
 
 
 def _gdelt_refusal_marked(stdout_text):
@@ -5673,7 +5760,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     for _attempt in range(2):   # one retry of the archive lookup
         try:
             if not arch.exists() and url:
-                sh(_archive_clone_cmd(url, arch), timeout=900)
+                _archive_clone_staged(url, arch)     # 959av av-10: staged, verified, then renamed
             if arch.exists():
                 # 959at at-11: a plain directory inside a developer checkout resolves to the
                 # PARENT repository; fetching there would read the parent's origin/archive.
@@ -6136,6 +6223,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # only) feeds both guards; no valid record means not safe.
     ck_safe = _gdelt_last_checkpoint_record(stdout_text)
     refused = (not timed_out and rc == 1 and _gdelt_refusal_marked(stdout_text))
+    migration_refused = refused and _gdelt_migration_refusal_marked(stdout_text)   # 959av av-11
     # 959o F4: an unexpected non-zero exit (signal, crash, anything that is
     # not 0, the checkpoint-I/O code or a marked refusal) is unsafe too.
     unexpected_exit = (not timed_out and rc not in (0, GDELT_CHECKPOINT_IO_RC)
@@ -6263,6 +6351,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # published and the job is retried.
         status = ("checkpoint-io-incomplete" if ck_safe == "1"
                   else "checkpoint-io-failed")
+    elif migration_refused:
+        status = "checkpoint-migration-required"    # 959av av-11: no publish, job stays open
     elif refused:
         status = "refused"     # deliberate refusal (explicit stdout marker): terminal
     elif rc != 0:
@@ -8781,6 +8871,34 @@ def _gdelt_writer_path(job_id):
     return JOB_STATE / "gdelt-prepub" / f"{job_id}.writer.json"
 
 
+def _gdelt_unknown_pgid_alive(rec):
+    """959av av-13: a record with no usable pgid (the post-spawn write failed, or the worker stopped
+    between the two writes). Held (True) while a filter of that spawn can still exist or the spawning
+    worker can still write; False once none can. Records without the identity fields (older, or damaged)
+    stay unknown (True), as before."""
+    if not (isinstance(rec, dict) and rec.get("spawning") is True and isinstance(rec.get("token"), str)):
+        return True
+    tok = rec["token"]
+    if tok in _SPAWN_REAPED:
+        return False                      # this process reaped it and the group tested empty
+    boot, cur = rec.get("boot"), _boot_id()
+    if isinstance(boot, str) and cur and boot != cur:
+        return False                      # rebooted: no process of that boot survives
+    sp, sst = rec.get("spawner"), rec.get("spawner_start")
+    if isinstance(sp, int) and not isinstance(sp, bool) and sp > 1:
+        try:
+            os.kill(sp, 0)
+            now_st = _proc_starttime(sp)
+            if not (sst is not None and now_st is not None and now_st != sst):
+                return True               # the spawning worker is alive: it may still spawn or write
+        except ProcessLookupError:
+            pass
+        except OSError:
+            return True
+    found = _proc_has_spawn_token(tok)
+    return True if found is None else found
+
+
 def _gdelt_filter_alive(job_id):
     """959as-13: True when the filter process group recorded for this job may still be running.
     True is also returned when that cannot be ruled out (unreadable record, a live group whose
@@ -8793,7 +8911,7 @@ def _gdelt_filter_alive(job_id):
         rec = json.loads(p.read_text())
         pgid, st = rec["pgid"], rec.get("starttime")
         if not isinstance(pgid, int) or isinstance(pgid, bool) or pgid <= 1:
-            return True
+            return _gdelt_unknown_pgid_alive(rec)
     except FileNotFoundError:
         return False
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -9571,11 +9689,14 @@ def _execute_body(job):
             # resume point) but is NOT marked done, and its write-ahead
             # intent is released so a same-id re-queue is admitted and
             # resumes from this published run.
+            # 959av av-12: progress is recorded FIRST, durably and idempotently (pub_id is the same
+            # publication key admission reconciliation uses; a replay returns early), so a stop after
+            # the intent is released and the candidate cleared can no longer lose the stored total.
+            total = _gdelt_total_done(manifest.get("gdelt_fetch"))
+            _gdelt_note_incomplete(job["id"], total, pub_id=manifest.get("publication_id") or archive_sha)
             released = _gdelt_release_intent_with_obligation(job["id"], archive_sha)   # 959aq aq-17
             if released:
                 _gdelt_candidate_clear(job["id"])   # 959ai-16: after the release
-            total = _gdelt_total_done(manifest.get("gdelt_fetch"))
-            _gdelt_note_incomplete(job["id"], total, pub_id=manifest.get("publication_id") or archive_sha)
             if not released:
                 # The intent could not be removed: the claim is NOT released
                 # (the job would stay blocked on this host). A cleanup marker

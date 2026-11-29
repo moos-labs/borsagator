@@ -1779,12 +1779,21 @@ def test_959au_4_spawn_point_receipt():
     marker = Path(_test_tmp.mkdtemp()) / "ran.txt"
     cmd = "echo x > %s" % marker
     rec = Path(_test_tmp.mkdtemp()) / "w.json"
+    # 959av av-6: a Popen spy; the normal launch is the positive control (spy sees it), the failure case requires zero calls
+    popen_calls = []
+    real_popen = worker.subprocess.Popen
+    def spy_popen(*a, **k):
+        popen_calls.append(a)
+        return real_popen(*a, **k)
+    worker.subprocess.Popen = spy_popen
     # normal: the pre-spawn record is replaced by the pgid record
     worker._GROUP_RECORD.path = str(rec)
     try:
         worker.sh_group("true")
     finally:
         worker._GROUP_RECORD.path = None
+        worker.subprocess.Popen = real_popen
+    check("959av av-6: positive control, a normal launch goes through the Popen spy exactly once", len(popen_calls) == 1, str(popen_calls))
     got = json.loads(rec.read_text())
     check("959au au-4: a normal run leaves the pgid record", isinstance(got.get("pgid"), int) and got["pgid"] > 1 and "spawning" not in got, str(got))
     # the pre-spawn write fails: nothing is launched, OSError (the caller's setup-io-failed)
@@ -1793,6 +1802,8 @@ def test_959au_4_spawn_point_receipt():
         raise OSError("disk")
     worker._write_receipt = fail
     worker._GROUP_RECORD.path = str(rec)
+    popen_calls.clear()
+    worker.subprocess.Popen = spy_popen
     try:
         try:
             worker.sh_group(cmd); raised = False
@@ -1800,7 +1811,9 @@ def test_959au_4_spawn_point_receipt():
             raised = True
     finally:
         worker._write_receipt = o_wr; worker._GROUP_RECORD.path = None
+        worker.subprocess.Popen = real_popen
     check("959au au-4: a failed pre-spawn record raises OSError and the command never ran", raised and not marker.exists())
+    check("959av av-6: a failed pre-spawn record means Popen was called ZERO times (not merely a marker not yet written)", popen_calls == [], str(popen_calls))
     # the post-spawn write fails: the pre-spawn record stays and reads as UNKNOWN (alive), not as never launched
     jid = "au4-unknown"
     wp = worker._gdelt_writer_path(jid); wp.parent.mkdir(parents=True, exist_ok=True)
@@ -1818,10 +1831,87 @@ def test_959au_4_spawn_point_receipt():
     finally:
         worker._write_receipt = o_wr; worker._GROUP_RECORD.path = None
     got = json.loads(wp.read_text())
-    check("959au au-4: after a failed post-spawn write the record says spawning with no pgid", got == {"pgid": None, "spawning": True}, str(got))
-    check("959au au-4: _gdelt_filter_alive is True (unknown) for it", worker._gdelt_filter_alive(jid) is True)
+    check("959au au-4: after a failed post-spawn write the record says spawning with no pgid", got.get("pgid") is None and got.get("spawning") is True, str(got))
+    # 959av av-13 (existing check changed): the record now carries the attempt identity; the SAME process
+    # reaped this child and its group tested empty, so nothing can write and the record resolves (False).
+    check("959av av-13: the pre-spawn record carries token, boot, spawner", isinstance(got.get("token"), str) and got["token"] and got.get("spawner") == os.getpid(), str(got))
+    check("959au au-4: _gdelt_filter_alive resolves to False once this process reaped the child (was: unknown forever)", worker._gdelt_filter_alive(jid) is False)
+    # a legacy record without identity stays unknown
+    wp.write_text(json.dumps({"pgid": None, "spawning": True}))
+    check("959au au-4: a record WITHOUT identity stays unknown (True)", worker._gdelt_filter_alive(jid) is True)
     wp.unlink()
     check("959au au-4: with NO record the filter was never launched (False)", worker._gdelt_filter_alive(jid) is False)
+
+
+def test_959av_13_pgid_null_receipt_resolves():
+    _fixtures_env()
+    import subprocess as _sp, uuid, signal
+    jid = "av13"
+    wp = worker._gdelt_writer_path(jid); wp.parent.mkdir(parents=True, exist_ok=True)
+    cur = worker._boot_id()
+    # a spawner that is gone: a finished child's pid
+    dead = _sp.Popen("true", shell=True); dead.wait()
+    tok = "avtok" + uuid.uuid4().hex
+    env = dict(os.environ); env[worker._SPAWN_ENV] = tok
+    live = _sp.Popen("sleep 30", shell=True, env=env, start_new_session=True)
+    base = {"pgid": None, "spawning": True, "token": tok, "boot": cur, "spawner": dead.pid, "spawner_start": 1}
+    try:
+        wp.write_text(json.dumps(base))
+        check("959av av-13: a filter of this attempt still runs (token in its environment) -> held", worker._gdelt_filter_alive(jid) is True)
+        # spawner alive (this process, real start time), nothing reaped -> held even with no filter visible
+        wp.write_text(json.dumps(dict(base, token="none" + tok, spawner=os.getpid(), spawner_start=worker._proc_starttime(os.getpid()))))
+        check("959av av-13: the spawning worker is alive -> held", worker._gdelt_filter_alive(jid) is True)
+        # spawner pid reused (start time differs) and no filter carries the token -> resolved
+        wp.write_text(json.dumps(dict(base, token="none" + tok, spawner=os.getpid(), spawner_start=-5)))
+        check("959av av-13: a reused spawner pid and no filter of the attempt -> resolved", worker._gdelt_filter_alive(jid) is False)
+        # other boot -> resolved even though a process with the token exists
+        wp.write_text(json.dumps(dict(base, boot="other-boot-id")))
+        check("959av av-13: after a reboot (different boot id) the record resolves", worker._gdelt_filter_alive(jid) is False)
+        # same boot, spawner gone, filter killed -> resolved
+        wp.write_text(json.dumps(base))
+        os.killpg(live.pid, signal.SIGKILL); live.wait()
+        for _ in range(50):
+            if not worker._proc_has_spawn_token(tok):
+                break
+            time.sleep(0.1)
+        check("959av av-13: spawner gone and no filter carries the token -> resolved", worker._gdelt_filter_alive(jid) is False)
+        # a record naming a spawner that cannot be told apart (no identity fields) stays unknown
+        wp.write_text(json.dumps({"pgid": None, "spawning": True}))
+        check("959av av-13: no identity fields -> unknown (True)", worker._gdelt_filter_alive(jid) is True)
+        # malformed token type stays unknown
+        wp.write_text(json.dumps(dict(base, token=7)))
+        check("959av av-13: a non-string token -> unknown (True)", worker._gdelt_filter_alive(jid) is True)
+    finally:
+        try: os.killpg(live.pid, signal.SIGKILL)
+        except OSError: pass
+        wp.unlink(missing_ok=True)
+
+
+def test_959av_12_progress_recorded_before_release():
+    jid = "j-av12"
+    worker._gdelt_progress_clear(jid)
+    worker._intent_path(jid).unlink(missing_ok=True)
+    seen = {}
+    orig_rel = worker._gdelt_release_intent_with_obligation
+    orig_clear = worker._gdelt_candidate_clear
+    def spy_rel(j, sha=None, *a, **k):
+        seen["at_release"] = worker._gdelt_progress_read(j)
+        return orig_rel(j, sha, *a, **k)
+    def spy_clear(j, *a, **k):
+        seen.setdefault("at_clear", worker._gdelt_progress_read(j))
+        return orig_clear(j, *a, **k)
+    worker._gdelt_release_intent_with_obligation = spy_rel
+    worker._gdelt_candidate_clear = spy_clear
+    try:
+        _progress_run(jid, 5)
+    finally:
+        worker._gdelt_release_intent_with_obligation = orig_rel
+        worker._gdelt_candidate_clear = orig_clear
+    check("959av av-12: premise: the published-incomplete path ran", "at_release" in seen, str(seen))
+    check("959av av-12: the progress record exists BEFORE the intent is released", (seen.get("at_release") or {}).get("total") == 5, str(seen))
+    check("959av av-12: the progress record exists BEFORE the candidate is cleared", (seen.get("at_clear") or {}).get("total") == 5, str(seen))
+    check("959av av-12: it is keyed by the publication (last_pub set)", bool((worker._gdelt_progress_read(jid) or {}).get("last_pub")), str(worker._gdelt_progress_read(jid)))
+    worker._gdelt_progress_clear(jid)
 
 
 def test_959au_5_transient_counts_complete_records_only():
@@ -1964,12 +2054,16 @@ def test_959j_durability_and_failures():
     for rc, out, want in ((75, "gkg-filter-checkpoint-error safe=1 OSError\n", "checkpoint-io-incomplete"),
                           (75, "gkg-filter-checkpoint-error safe=0 OSError\n", "checkpoint-io-failed"),
                           (1, "state config mismatch\ngkg-filter-refusal\n", "refused"),
+                          (1, "legacy\ngkg-filter-migration-refusal\ngkg-filter-refusal\n", "checkpoint-migration-required"),
+                          (1, "note gkg-filter-migration-refusal x\ngkg-filter-refusal\n", "refused"),
                           (1, "Traceback (most recent call last):\nboom\n", "unexpected-exit-1"),
                           (137, "", "unexpected-exit-137"),
                           (-9, "", "unexpected-exit--9"),
                           (2, "usage: error\n", "unexpected-exit-2")):
         res, seen = _run_capture({"id": "j-ck%d-%s" % (rc, want), "job": fix}, worker.OUT / ("t959j-ck%d-%s" % (rc, want)), lambda c, rc=rc, out=out: _Res(rc, out))
         check("filter rc %d / %r -> %s" % (rc, out[:30], want), res == {"gdelt-fetch": want})
+    check("959av av-11: checkpoint-migration-required publishes nothing and is NOT incomplete/terminal",
+          "checkpoint-migration-required" in worker.GDELT_NO_PUBLISH and "checkpoint-migration-required" not in worker.GDELT_INCOMPLETE)
     check("checkpoint-io-incomplete is incomplete (archived, never queue-done); checkpoint-io-failed publishes nothing",
           "checkpoint-io-incomplete" in worker.GDELT_INCOMPLETE and "checkpoint-io-failed" in worker.GDELT_NO_PUBLISH
           and "checkpoint-io-failed" not in worker.GDELT_INCOMPLETE and "refused" not in worker.GDELT_INCOMPLETE)
@@ -2982,6 +3076,7 @@ def test_959p_worker_findings():
     worker.ROOT = root2
     real_sh = worker.sh
     stage_seen = []
+    mv_calls = []     # 959av av-7: every mv the publication issues
     def fake_sh(cmd, *a, **k):
         if "rev-parse refs/remotes/origin/archive" in cmd:   # 959t F5: tip == HEAD in a remote-less stub
             return real_sh(cmd.replace("refs/remotes/origin/archive", "HEAD"), *a, **k)
@@ -2994,6 +3089,7 @@ def test_959p_worker_findings():
         if cmd.startswith("cp -r") or "-exec cp -r" in cmd:
             stage_seen.append(cmd)
         if " mv " in cmd:
+            mv_calls.append(cmd)
             return real_sh("false", timeout=10)
         return real_sh(cmd, *a, **k)
     worker.sh = fake_sh
@@ -3001,6 +3097,7 @@ def test_959p_worker_findings():
         res = worker.publish({"id": "j2", "job": "x"}, resd, {})
     finally:
         worker.sh, worker.ROOT = o_sh, o_root
+    check("959av av-7: the injected move failure was reached, exactly one mv call, before the cleanup assertions", len(mv_calls) == 1, str(mv_calls))
     check("959p F10: the copy target is outside the archive checkout", stage_seen and str(arch2) not in stage_seen[0], str(stage_seen))
     check("959p F10: a failing move returns False and leaves the checkout clean", res is False and not (arch2 / "worker-runs").exists()
           and sp.run(["git", "-C", str(arch2), "status", "--porcelain"], capture_output=True, text=True).stdout == "")
@@ -4419,27 +4516,31 @@ def test_959w_f4_to_f8():
     def enospc(path, text):
         raise OSError(28, "No space left on device")
     worker._write_synced = enospc
-    try:
-        r = worker._gdelt_quarantine_checkpoint(jid, wd)
-    finally:
-        worker._write_synced = o_ws
-    parked = sorted(p.name for p in wd.glob(".gdelt-restore-unsafe-*"))
-    check("959w F7: a failed record write holds the job (False) and keeps the intent", r is False and ip.exists(), str((r, ip.exists())))
-    check("959w F7: the unsafe pair is no longer at its reusable paths and is parked under the intent's identity",
-          not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists() and len(parked) == 2, str(parked))
-    check("959w F7: no pending record exists yet", not (root / (jid + ".pending.json")).exists())
-    check("959w F7: a held attempt cannot be admitted over it (intent still blocks)", worker._intent_path(jid).exists())
-    worker._release_claim, o_rc7 = (lambda j, only_own=False, expect_attempt=False: True), worker._release_claim
-    try:
-        r2 = worker._gdelt_replay_quarantine(jid)   # admission after space is back
+    o_rc7 = worker._release_claim
+    try:      # 959av av-8: one try/finally from the quarantine call through the replay restores the claim reader
+        try:
+            r = worker._gdelt_quarantine_checkpoint(jid, wd)
+        finally:
+            worker._write_synced = o_ws
+        parked = sorted(p.name for p in wd.glob(".gdelt-restore-unsafe-*"))
+        check("959w F7: a failed record write holds the job (False) and keeps the intent", r is False and ip.exists(), str((r, ip.exists())))
+        check("959w F7: the unsafe pair is no longer at its reusable paths and is parked under the intent's identity",
+              not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists() and len(parked) == 2, str(parked))
+        check("959w F7: no pending record exists yet", not (root / (jid + ".pending.json")).exists())
+        check("959w F7: a held attempt cannot be admitted over it (intent still blocks)", worker._intent_path(jid).exists())
+        worker._release_claim = (lambda j, only_own=False, expect_attempt=False: True)
+        try:
+            r2 = worker._gdelt_replay_quarantine(jid)   # admission after space is back
+        finally:
+            pass
+        qd = sorted(root.glob(jid + "-*"))
+        check("959w F7: admission replay recovers the parked pair into a quarantine directory and releases the intent",
+              r2 is True and not ip.exists() and not (root / (jid + ".pending.json")).exists()
+              and qd and (qd[-1] / "gdelt-state" / "f").read_text() == "gdelt-state"
+              and (qd[-1] / "gdelt-out" / "f").read_text() == "gdelt-out"
+              and not list(wd.glob(".gdelt-restore-unsafe-*")), str((r2, qd)))
     finally:
         worker._release_claim, worker._local_claim_attempt = o_rc7, o_la
-    qd = sorted(root.glob(jid + "-*"))
-    check("959w F7: admission replay recovers the parked pair into a quarantine directory and releases the intent",
-          r2 is True and not ip.exists() and not (root / (jid + ".pending.json")).exists()
-          and qd and (qd[-1] / "gdelt-state" / "f").read_text() == "gdelt-state"
-          and (qd[-1] / "gdelt-out" / "f").read_text() == "gdelt-out"
-          and not list(wd.glob(".gdelt-restore-unsafe-*")), str((r2, qd)))
     # F7: replay with a still-failing record write keeps everything and retries later
     jid = "w-f7b"; wd = worker.OUT / jid
     if wd.exists():
@@ -6450,10 +6551,13 @@ def test_959ar_4_failed_clone_removes_partial_checkout():
     saved = (worker.sh, worker._archive_url)
     def fake_sh(cmd, timeout=120, **k):
         if cmd.startswith("git clone"):
-            root.mkdir(parents=True, exist_ok=True)
-            (root / "partial-sentinel").write_text("x")
+            dest = Path(shlex.split(cmd)[-1])      # 959av av-10: the clone writes the STAGING dir
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "partial-sentinel").write_text("x")
+            seen.append(dest)
             return _Res(128, "")
         return _Res(0, "")
+    seen = []
     had = root.exists()
     moved = False      # 959au au-10: delete/restore only after the backup move succeeded
     try:
@@ -6462,7 +6566,7 @@ def test_959ar_4_failed_clone_removes_partial_checkout():
             moved = True
         worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
         r = worker._gdelt_ensure_archive_checkout()
-        left = root.exists()
+        left = root.exists() or any(d.exists() for d in seen)
     finally:
         worker.sh, worker._archive_url = saved
         if moved or not had:
@@ -6471,6 +6575,8 @@ def test_959ar_4_failed_clone_removes_partial_checkout():
             _sh.move(str(root) + ".ar4bak", str(root))
     check("959ar-4: a failed clone returns False", r is False)
     check("959ar-4: the partial archive-push directory and its sentinel are removed", not left)
+    check("959av av-10: the partial clone was written to the staging path, never to archive-push",
+          len(seen) == 1 and seen[0].name == "archive-push.staging", str(seen))
 
 
 def test_959ar_5_probe_after_clone_reports_absent():
@@ -6535,6 +6641,76 @@ def test_959ar_6_unbound_local_rows_are_refused_before_launch():
           res_all["empty"][1] is True, str(res_all["empty"]))
 
 
+def _staged_clone_sh(cmd, ok=True):
+    """959av av-10: answer the staged-clone protocol for a fake sh: a `git clone` creates its destination
+    (the staging dir), and the three verification commands see a healthy clone. None when cmd is not part of it."""
+    if cmd.startswith("git clone"):
+        if not ok:
+            return _Res(1, "")
+        Path(shlex.split(cmd)[-1]).mkdir(parents=True, exist_ok=True)
+        return _Res(0, "")
+    if "rev-parse --show-toplevel" in cmd:
+        return _Res(0, shlex.split(cmd)[2] + "\n")
+    if "symbolic-ref -q HEAD" in cmd:
+        return _Res(0, "refs/heads/archive\n")
+    if "rev-parse --verify -q HEAD^{commit}" in cmd:
+        return _Res(0, "deadbeef\n")
+    return None
+
+
+def test_959av_10_staged_clone():
+    """959av av-10: the archive clone is staged, verified, then renamed into place."""
+    import shutil as _sh
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-av10-"))
+    arch = base / "archive-push"
+    stage = base / "archive-push.staging"
+    saved = worker.sh
+    log = []
+    mode = {"clone": "ok", "head": "refs/heads/archive\n", "commit": 0, "toplevel": None}
+    def fake_sh(cmd, timeout=120, **k):
+        log.append(cmd)
+        if cmd.startswith("git clone"):
+            if mode["clone"] == "fail":
+                Path(shlex.split(cmd)[-1]).mkdir(parents=True, exist_ok=True)
+                return _Res(128, "")
+            Path(shlex.split(cmd)[-1]).mkdir(parents=True, exist_ok=True)
+            return _Res(0, "")
+        if "rev-parse --show-toplevel" in cmd:
+            return _Res(0, (mode["toplevel"] or shlex.split(cmd)[2]) + "\n")
+        if "symbolic-ref -q HEAD" in cmd:
+            return _Res(0 if mode["head"] else 1, mode["head"] or "")
+        if "rev-parse --verify -q HEAD^{commit}" in cmd:
+            return _Res(mode["commit"], "")
+        return _Res(0, "")
+    worker.sh = fake_sh
+    own_saved = worker._archive_is_own_worktree
+    worker._archive_is_own_worktree = _real_own_worktree      # the harness stubs it to True; this test needs the real check
+    try:
+        (stage).mkdir(); (stage / "leftover").write_text("old")      # a leftover staging dir from a killed run
+        ok = worker._archive_clone_staged("file:///nowhere", arch)
+        check("959av av-10: a verified staged clone is renamed to archive-push; staging is gone and the stale leftover was removed",
+              ok is True and arch.is_dir() and not stage.exists() and not (arch / "leftover").exists(), str(log))
+        _sh.rmtree(arch)
+        for label, upd in (("clone failure", {"clone": "fail"}), ("detached HEAD", {"head": ""}),
+                           ("HEAD that is not the archive branch", {"head": "refs/heads/other\n"}),
+                           ("HEAD that resolves to no commit", {"commit": 1}),
+                           ("clone that is not its own worktree", {"toplevel": str(base / "elsewhere")})):
+            mode.update({"clone": "ok", "head": "refs/heads/archive\n", "commit": 0, "toplevel": None}); mode.update(upd)
+            r = worker._archive_clone_staged("file:///nowhere", arch)
+            check("959av av-10: %s leaves no archive-push and no staging directory, returns False" % label,
+                  r is False and not arch.exists() and not stage.exists(), str((r, arch.exists(), stage.exists())))
+        mode.update({"clone": "ok", "head": "refs/heads/archive\n", "commit": 0, "toplevel": None})
+        arch.mkdir(); (arch / "mine").write_text("keep")
+        n = len(log)
+        r = worker._archive_clone_staged("file:///nowhere", arch)
+        check("959av av-10: an existing archive-push is kept untouched and the staging copy is dropped",
+              r is True and (arch / "mine").read_text() == "keep" and not stage.exists(), str(r))
+    finally:
+        worker.sh = saved
+        worker._archive_is_own_worktree = own_saved
+        _sh.rmtree(base, ignore_errors=True)
+
+
 def test_959ao_11_archive_checkout_before_candidate():
     import shutil as _sh
     root = worker.ROOT / "archive-push"
@@ -6542,12 +6718,8 @@ def test_959ao_11_archive_checkout_before_candidate():
     calls = []
     def fake_sh(cmd, timeout=120, **k):
         calls.append(cmd)
-        if cmd.startswith("git clone"):
-            if state["clone_ok"]:
-                root.mkdir(parents=True, exist_ok=True)
-                return _Res(0, "")
-            return _Res(1, "")
-        return _Res(0, "")
+        r = _staged_clone_sh(cmd, state["clone_ok"])
+        return r if r is not None else _Res(0, "")
     state = {"clone_ok": True}
     worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
     had = root.exists()
@@ -6620,7 +6792,7 @@ def test_959ap_6_origin_is_one_git_argument():
     for label, got in (("_gdelt_ensure_archive_checkout", c_ensure), ("_publish_run", c_pub), ("run_gdelt_fetch lookup", c_fetch)):
         argv = shlex.split(got[0]) if got else []
         check("959ap-6: %s clones with the origin as ONE argument" % label,
-              len(got) >= 1 and argv[-2] == origin and argv[-1] == str(root) and len(argv) == 7, str(got))
+              len(got) >= 1 and argv[-2] == origin and argv[-1] == str(root) + ".staging" and len(argv) == 7, str(got))
 
 
 def test_959ap_7_invalid_utf8_themes_is_setup_failure():
@@ -7159,6 +7331,7 @@ def _main_tests():
     test_959ar_2_bus_checkouts_are_disposable()
     test_959ar_3_queue_change_inside_the_cleanup_gate()
     test_959ar_4_failed_clone_removes_partial_checkout()
+    test_959av_10_staged_clone()
     test_959ar_5_probe_after_clone_reports_absent()
     test_959ar_6_unbound_local_rows_are_refused_before_launch()
     test_959ar_7_master_listing_byte_bound()
@@ -7201,6 +7374,8 @@ def _main_tests():
     test_absent_counts_as_progress()
     test_sidecar_reports_absent_both_paths()
     test_959au_4_spawn_point_receipt()
+    test_959av_13_pgid_null_receipt_resolves()
+    test_959av_12_progress_recorded_before_release()
     test_959au_7_failed_publication_counts_one_stall()
     test_959au_6_landed_cleanup_keeps_a_recovery_record()
     test_959au_5_transient_counts_complete_records_only()
@@ -8092,10 +8267,11 @@ def test_959z_worker_findings():
                     for (want, n), ev in ev_state.items():
                         if parses.get(want, 0) >= n:
                             ev.set()
-    def wait_parses(text, n):
+    pre_base = {}    # 959av av-9: parse counts captured BEFORE the job (and its refresh thread) starts
+    def wait_parses(text, n, base=None):
         ev = _th.Event()
         with plock:
-            base = parses.get(text, 0)
+            base = parses.get(text, 0) if base is None else base
             ev_state[(text, base + n)] = ev
             if parses.get(text, 0) >= base + n:
                 ev.set()
@@ -8105,7 +8281,7 @@ def test_959z_worker_findings():
         cp = bus / "queue" / "claims" / (job["id"] + ".json")
         if job["id"].startswith("z-n8-unreadable"):
             saved = cp.read_text()
-            wait_parses(saved, 1)            # a refresh iteration saw the readable claim first
+            wait_parses(saved, 1, base=pre_base[job["id"]])   # count must EXCEED the pre-job baseline (a parse before registration counts)
             # 959at: the refresh now replaces the claim atomically (fsync, rename), so its
             # read-to-write window is wider. Write the unreadable state only right after an
             # iteration FINISHED (its push), so the next read is ~one interval away.
@@ -8140,9 +8316,13 @@ def test_959z_worker_findings():
             if x.is_alive():
                 raise AssertionError("refresh thread did not stop for %s" % job["id"])
     try:
-        (bus / "queue" / "claims" / "z-n8-unreadable.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-1"}))
+        _t1 = json.dumps({"worker": "w", "at": "x", "attempt": "ATT-1"})
+        (bus / "queue" / "claims" / "z-n8-unreadable.json").write_text(_t1)
+        pre_base["z-n8-unreadable"] = parses.get(_t1, 0)
         exec_and_join({"id": "z-n8-unreadable", "job": "gdelt-fetch"})
-        (bus / "queue" / "claims" / "z-n8-unreadable-legacy.json").write_text(json.dumps({"worker": "w", "at": "x"}))
+        _t2 = json.dumps({"worker": "w", "at": "x"})
+        (bus / "queue" / "claims" / "z-n8-unreadable-legacy.json").write_text(_t2)
+        pre_base["z-n8-unreadable-legacy"] = parses.get(_t2, 0)
         exec_and_join({"id": "z-n8-unreadable-legacy", "job": "gdelt-fetch"})
         (bus / "queue" / "claims" / "z-n8-ok.json").write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-2"}))
         exec_and_join({"id": "z-n8-ok", "job": "gdelt-fetch"})

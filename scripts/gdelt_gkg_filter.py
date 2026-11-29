@@ -1096,6 +1096,10 @@ def run_fetch(a):
             else:
                 legacy_unbound.append(_n)
     if legacy_unbound and not stream_conflicts:
+        # 959av av-11: a DISTINCT marker for the legacy-migration refusal, so the worker can keep the
+        # job open for a retry after the operator migrates; every other string exit keeps only
+        # the generic gkg-filter-refusal marker (terminal).
+        print("gkg-filter-migration-refusal", flush=True)
         sys.exit("a completed archive has no saved stream in " + streams_path + " and its committed "
                  "rows do not establish one: " + ", ".join(legacy_unbound[:20])
                  + "; it is not bound to the listing's stream. Add a line \"NAME STREAM\" for each to "

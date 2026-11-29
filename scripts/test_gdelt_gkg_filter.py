@@ -2706,10 +2706,14 @@ def test_959am_stream_binding():
         # (the old assertion here encoded that behaviour). Explicit migration is the way forward.
         os.remove(os.path.join(st, "done_streams.txt"))
         code = None
+        _so = ""
         try:
             _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
         except SystemExit as e:
             code = e.code
+            _so = getattr(e, "stdout", "")
+        check("959av av-11: the legacy-migration refusal prints its distinct marker on its own line",
+              "gkg-filter-migration-refusal" in _so.split("\n"), repr(_so[-200:]))
         check("959au au-2: a legacy mark whose rows do not establish a stream is refused, not bound",
               isinstance(code, str) and "explicit migration" in code and "n1.gkg.csv.zip" in code
               and not os.path.exists(os.path.join(st, "done_streams.txt")), str(code))
