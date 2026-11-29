@@ -149,16 +149,17 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
 def lookup_cid(sym, base, get):
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
-    # 1005g g-2: validate the response structure before selecting CASE matches. Missing or
-    # null levels keep the default (no match); a wrong-typed level, or items that is not a
-    # list, is malformed: OSError, a per-ticker failure. A valid items: [] is a no-match.
+    # 1005g g-2 / 1005h g-2: validate the response structure before selecting CASE matches.
+    # A missing or null level ({}, {"data": null}, {"companies": null}, {"items": null}) is
+    # malformed too: OSError, a per-ticker failure, never an empty list that reads as "no
+    # CASE company" (which would let main return 0 with the ticker silently omitted). Only a
+    # present items list, including a valid [], is accepted; [] is a no-match.
     items = d
     for _lvl in (None, "data", "companies", "items"):
         if _lvl is not None:
-            items = items.get(_lvl) if isinstance(items, dict) else None
-        if items is None:
-            items = []
-            break
+            if not isinstance(items, dict) or items.get(_lvl) is None:
+                raise OSError("malformed search response: %s is missing or null" % _lvl)
+            items = items[_lvl]
         if _lvl != "items" and not isinstance(items, dict):
             raise OSError("malformed search response at %s: %s" % (_lvl or "top", type(items).__name__))
     if not isinstance(items, list):

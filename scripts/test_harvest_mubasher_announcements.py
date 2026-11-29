@@ -442,8 +442,26 @@ def test_1005g_types_and_search_structure():
         check("1005g g-2: malformed search response (%s) raises OSError" % label, raised)
     check("1005g g-2: a valid empty items list is an accepted no-match",
           H.lookup_cid("POUL", H.BASE, sr(items=[])) is None)
-    check("1005g g-2: missing data or null items is a no-match",
-          H.lookup_cid("POUL", H.BASE, sr(raw={})) is None and H.lookup_cid("POUL", H.BASE, sr(items=None)) is None)
+    for label, raw in (("an empty object", {}), ("data null", {"data": None}), ("companies null", {"data": {"companies": None}}),
+                       ("items null", {"data": {"companies": {"items": None}}}), ("data missing", {"x": 1}),
+                       ("companies missing", {"data": {}}), ("items missing", {"data": {"companies": {}}}),
+                       ("top level not an object", [])):
+        try:
+            H.lookup_cid("POUL", H.BASE, sr(raw=raw)); raised = False
+        except OSError:
+            raised = True
+        check("1005h g-2: a missing or null level (%s) raises OSError, not a no-match" % label, raised)
+    # main(): a ticker with a missing level is incomplete (exit 3), not omitted with exit 0
+    import contextlib, io
+    o_get = H.http_get
+    H.http_get = lambda url, **k: {}
+    d = tempfile.mkdtemp()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _b:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"])
+    finally:
+        H.http_get = o_get
+    check("1005h g-2: main returns 3 with the ticker INCOMPLETE for a {} search response", rc == 3 and "INCOMPLETE tickers (1): POUL" in _b.getvalue(), "%s %s" % (rc, _b.getvalue()))
     check("1005g g-2: a valid CASE match is still selected",
           H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
 
