@@ -97,6 +97,12 @@ def run():
     check("manifest: splice dates not asserted, window rule and holiday limitation recorded",
           "No roll date is asserted" in d["metals_proxy_roll_dates"] and "roll_window=1" in d["metals_proxy_roll_dates"]
           and "NOT sourced" in d["metals_roll_window_rule"] and "ALL 12" in d["metals_roll_window_rule"])
+    rule = d["metals_roll_window_rule"]
+    check("990j j-1: business day is defined with exchange_holidays(), not as weekdays only, and no holiday-absorbing margin is claimed",
+          "exchange_holidays()" in rule and "Business day = weekday:" not in rule and "absorbs" not in rule
+          and "RULE-BASED" in rule and "NOT sourced" in rule and "25-" not in rule[:0] and "No margin is claimed" in rule, rule)
+    check("990j j-1: the manifest lists the holidays exchange_holidays() applies",
+          all(w in rule for w in ("New Year", "Good Friday", "Juneteenth", "Thanksgiving", "Christmas")))
     D = F.datetime.date
     check("last trade = third last weekday (CME rule); matches published GCZ6/GCG7/GCQ6 dates",
           F.last_trade_date(2026, 12) == D(2026, 12, 29) and F.last_trade_date(2027, 2) == D(2027, 2, 24)
