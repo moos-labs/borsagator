@@ -28,6 +28,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
 import score_qrf_centre_91plus as S  # noqa: E402
+import score_asymmetric_band_91plus as AS  # noqa: E402
 
 R, A, bs, ens_mod = S.R, S.A, S.bs, S.ens_mod
 HORIZONS, SEED, REPS = S.HORIZONS, S.SEED, S.REPS
@@ -93,8 +94,7 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
+    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006c c-1: both cell bounds BEFORE the rerun dedup
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
     ex = ["excluded: %s" % g for g in gaps] + dropped

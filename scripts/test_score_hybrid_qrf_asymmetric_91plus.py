@@ -27,7 +27,7 @@ def row(h="day", real=0.0, v2=0.02, t="AAA"):
 def main():
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     up, dn = 1.15 * 0.03 * 100, 1.15 * 0.01 * 100   # 3.45, 1.15
     for h, sq in (("day", 1), ("week", 5), ("month", 21)):
         k = M.ens_mod.V2_BAND_K[h]
@@ -76,5 +76,34 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1006c_c2_repairs_apart():
+    import contextlib, io
+    class _Stop(Exception):
+        pass
+    gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
+            "/r/cell91/2025-08-15/BBB: scoring failed: x"]
+    saved = (M.A.find_captures, M.AS.build, M.S.evaluate)
+    M.A.find_captures = lambda roots, mc=None: ["/r/cell91/2025-08-15/AAA"]
+    M.AS.build = lambda caps: ([], gaps, {})
+    def stop(*a, **k):
+        raise _Stop()
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", "x"])
+            except _Stop:
+                pass
+    finally:
+        M.A.find_captures, M.AS.build, M.S.evaluate = saved
+    out = buf.getvalue()
+    ok = ("exclusions=1" in out and "REPAIRS (rows still scored, listed separately from exclusions): 1" in out
+          and "repaired: " + gaps[0] in out and "excluded: " + gaps[1] in out and "excluded: " + gaps[0] not in out)
+    print(("ok" if ok else "FAIL") + ": 1006c c-2: a rebuilt window is a repair, not an exclusion", "" if ok else out[-700:])
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1006c_c2_repairs_apart()
     sys.exit(main())

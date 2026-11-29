@@ -60,22 +60,22 @@ def main():
     # shifted_centres and the band
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     rows = [row(h) for h in ("day", "week", "month")]
     for h, sq in (("day", 1), ("week", 5), ("month", 21)):
-        c1, info = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+        c1, info = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
         want_sh = 0.25 * 0.4 * 0.02 * math.sqrt(sq) * 100
         check("centre = q50 + shift %s" % h, abs(c1[("AAA", "2025-08-15", h)] - (0.5 + want_sh)) < 1e-9)
-    c0, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.0)
+    c0, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.0)
     check("lam 0 leaves every centre as stored", c0 == cen)
-    c2, _ = M.shifted_centres(rows, cen, sg, {1: None}, 0.25)
+    c2, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): None}, 0.25)
     check("no M leaves centres as stored", c2 == cen)
-    c3, _ = M.shifted_centres(rows, {}, sg, {1: 0.4}, 0.25)
+    c3, _ = M.shifted_centres(rows, {}, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     check("a missing stored centre gets no shifted centre", c3 == {})
-    c4, _ = M.shifted_centres(rows, cen, {1: None}, {1: 0.4}, 0.25)
+    c4, _ = M.shifted_centres(rows, cen, {(1, "2025-08-15", "AAA"): None}, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     check("a missing sigma gets no shift", c4 == cen)
     # widths unchanged, edges move with the centre
-    c1, _ = M.shifted_centres(rows, cen, sg, {1: 0.4}, 0.25)
+    c1, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     a0 = M.HA.hybrid_pairs(rows, want, cen, sg)[0][0]
     a1 = M.HA.hybrid_pairs(rows, want, c1, sg)[0][0]
     check("widths are unchanged by the shift", a0["half_up"] == a1["half_up"] and a0["half_down"] == a1["half_down"])
@@ -96,5 +96,30 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1006c_c5_per_capture_keys():
+    """Two captures share cell 91 (different cutoffs): each row gets its own location mean and sigma."""
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]
+    saved = (M.bs.load_json, M.R.read_ohlc, M.location_mean)
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.location_mean = lambda ohlc: 0.4 if ohlc.endswith("AAA") else -0.4
+    try:
+        mom = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc, M.location_mean = saved
+    kA, kB = (91, "2025-08-15", "AAA"), (91, "2025-08-22", "BBB")
+    ok1 = mom == {kA: 0.4, kB: -0.4}
+    rows = [{"cell": 91, "ticker": "AAA", "as_of": "2025-08-15", "horizon": "day"},
+            {"cell": 91, "ticker": "BBB", "as_of": "2025-08-22", "horizon": "day"}]
+    cen = {("AAA", "2025-08-15", "day"): 0.0, ("BBB", "2025-08-22", "day"): 0.0}
+    sg = {kA: (0.02, 0.03, 0.01, 30, 30, []), kB: (0.04, 0.03, 0.01, 30, 30, [])}
+    c1, info = M.shifted_centres(rows, cen, sg, mom, 0.25)
+    a = c1[("AAA", "2025-08-15", "day")]; b = c1[("BBB", "2025-08-22", "day")]
+    ok2 = abs(a - 0.25 * 0.4 * 0.02 * 100) < 1e-9 and abs(b - 0.25 * -0.4 * 0.04 * 100) < 1e-9
+    print(("ok" if ok1 and ok2 else "FAIL") + ": 1006c c-5: each capture of a shared cell keeps its own location mean and sigma", mom, a, b)
+    assert ok1 and ok2
+
+
 if __name__ == "__main__":
+    test_1006c_c5_per_capture_keys()
     sys.exit(main())

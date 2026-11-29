@@ -203,8 +203,28 @@ def test_boot_and_refusals():
         check("refuses %s" % name, rc == 2 and "refusing" in buf.getvalue())
 
 
+def test_1006c_c4_cpi_at_cutoff():
+    """as_of Friday 2025-08-15 with the last bar Thursday 2025-08-14: a CPI published on Friday is used;
+    a cutoff that is a bar date is unchanged."""
+    cpi = [{"published": "2025-05-15", "value": 1.0}, {"published": "2025-06-15", "value": 2.0},
+           {"published": "2025-07-15", "value": 3.0}, {"published": "2025-08-15", "value": 5.0}]
+    feat = {"d5": 1, "d21": 2, "r21": 3, "regime": 0, "since_dec": 4, "cpi": 3.0, "cpi_chg": 2.0}
+    o_lb, o_df = S.load_bars, S.dense_features
+    S.load_bars = lambda store, t: [("2025-08-13", 10.0), ("2025-08-14", 10.5)]
+    S.dense_features = lambda cb, dates, decisions, c: [dict(feat), dict(feat)]
+    try:
+        v_fri, _ = S.scored_vector("st", "AAA", "2025-08-15", {"AAA": {}}, [], cpi)
+        v_thu, _ = S.scored_vector("st", "AAA", "2025-08-14", {"AAA": {}}, [], cpi)
+    finally:
+        S.load_bars, S.dense_features = o_lb, o_df
+    check("1006c c-4: a Friday release is used at the Friday cutoff (cpi 5.0, change 4.0)", v_fri[5:] == [5.0, 4.0], str(v_fri))
+    check("1006c c-4: a bar-date cutoff uses the release published by then (cpi 3.0, no 4th release so change MISSING)",
+          v_thu[5] == 3.0 and v_thu[6] == Q.MISSING, str(v_thu))
+
+
 def main():
     test_dense_equals_build_features()
+    test_1006c_c4_cpi_at_cutoff()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_1006a_f9_cache_fingerprint()

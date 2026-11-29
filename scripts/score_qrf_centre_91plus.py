@@ -165,6 +165,10 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     if i < 0:
         return None, "no bar on or before as_of"
     f = dense_features(counts_by_bar(counts[t], dates), dates, decisions, cpi)[i]
+    # 1006c c-4: disclosure windows stay aligned to the last bar, but the CPI release and its change
+    # are those published by the scored cutoff (as_of), not by the last bar: a release on a day with
+    # no bar (as_of Friday, last bar Thursday) is included. as_of equal to the bar date changes nothing.
+    f["cpi"], f["cpi_chg"] = Q.cpi_at(cpi, as_of)
     v = Q.to_vector(f)
     if v is None:
         return None, "feature undefined: " + ",".join(

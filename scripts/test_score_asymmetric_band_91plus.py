@@ -76,7 +76,7 @@ def main():
     s6 = M.side_sigmas(bars(["d"] * 60))
     check("no prior bar: first window bar has no direction", s6[3] + s6[4] == 59, str(s6))
     # pairs
-    sg = {1: (0.02, 0.03, 0.01, 30, 30, [])}
+    sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
     row = lambda real, h="day": {"cell": 1, "ticker": "AAA", "as_of": "2025-08-15", "horizon": h,
                                  "real": real, "mult": 1.0, "v2_sigma": 0.02, "naive_half": 3.0}
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
@@ -128,5 +128,23 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1006c_c5_build_keyed_by_capture_and_accepted_only():
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB", "/r/cell91/2025-08-29/BAD"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"},
+                                    {"cell": 91, "as_of": "2025-08-22", "ticker": "BBB"}], ["BAD: scoring failed: x"])
+    M.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.side_sigmas = lambda ohlc: ("sig-" + ohlc.rsplit("/", 1)[-1],)
+    try:
+        _, _, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    ok = sig == {(91, "2025-08-15", "AAA"): ("sig-AAA",), (91, "2025-08-22", "BBB"): ("sig-BBB",)}
+    print(("ok" if ok else "FAIL") + ": 1006c c-5: sigmas keyed by capture; a rejected capture is not enriched", "" if ok else sig)
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1006c_c5_build_keyed_by_capture_and_accepted_only()
     sys.exit(main())

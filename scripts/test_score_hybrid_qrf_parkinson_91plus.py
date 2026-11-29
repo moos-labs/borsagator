@@ -66,5 +66,34 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1006c_c3_repairs_apart():
+    import contextlib, io
+    class _Stop(Exception):
+        pass
+    gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
+            "/r/cell91/2025-08-15/BBB: scoring failed: x"]
+    saved = (M.A.find_captures, M.R.build_rows, M.S.evaluate)
+    M.A.find_captures = lambda roots, mc=None: ["/r/cell91/2025-08-15/AAA"]
+    M.R.build_rows = lambda caps, c2: ([], gaps)
+    def stop(*a, **k):
+        raise _Stop()
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", "x"])
+            except _Stop:
+                pass
+    finally:
+        M.A.find_captures, M.R.build_rows, M.S.evaluate = saved
+    out = buf.getvalue()
+    ok = ("exclusions=1" in out and "REPAIRS (rows still scored, listed separately from exclusions): 1" in out
+          and "repaired: " + gaps[0] in out and "excluded: " + gaps[1] in out and "excluded: " + gaps[0] not in out)
+    print(("ok" if ok else "FAIL") + ": 1006c c-3: a rebuilt window is a repair, not an exclusion", "" if ok else out[-700:])
+    assert ok
+
+
 if __name__ == "__main__":
+    test_1006c_c3_repairs_apart()
     sys.exit(main())

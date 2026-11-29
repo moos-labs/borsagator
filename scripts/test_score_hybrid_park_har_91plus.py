@@ -57,5 +57,34 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1006c_c1_bounds_before_dedup():
+    import tempfile, contextlib, io
+    with tempfile.TemporaryDirectory() as root:
+        def cap(run, cutoff, tk):
+            dd = os.path.join(root, "2026-01-01", run, cutoff, tk)
+            os.makedirs(os.path.join(dd, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(dd, f), "w").write("{}")
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write("{}")
+            return dd
+        c91 = cap("a-cell91", "2025-08-15", "A")
+        cap("z-cell103", "2025-08-15", "A")
+        seen = []
+        o = H.L.build_rows
+        H.L.build_rows = lambda caps, c2: (seen.append(list(caps)) or ([], []))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    H.main(["--captures", root])
+                except Exception:
+                    pass
+        finally:
+            H.L.build_rows = o
+        ok = seen == [[c91]]
+        print(("ok" if ok else "FAIL") + ": 1006c c-1: a later cell-103 rerun does not hide the cell-91 capture", "" if ok else seen)
+        assert ok
+
+
 if __name__ == "__main__":
+    test_1006c_c1_bounds_before_dedup()
     sys.exit(main())
