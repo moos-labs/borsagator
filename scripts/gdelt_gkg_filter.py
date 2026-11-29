@@ -520,7 +520,19 @@ def fetch(url, timeout=90):
     # while data keeps arriving), its socket timeout is cut to the time left,
     # and the deadline is checked after EVERY read including the final empty
     # one, so an EOF that arrives after the deadline is not accepted.
-    with _urlopen_approved(req, ALLOWED_HOST, min(timeout, _remaining())) as r:
+    try:
+        _resp = _urlopen_approved(req, ALLOWED_HOST, min(timeout, _remaining()))
+    except HTTPError as _he:
+        # 959au au-1: a 404 that arrives after the archive deadline is not a verdict on the file
+        # (the open's timeout is not a total deadline): retryable TimeoutError, error response closed.
+        if _he.code == 404 and time.monotonic() >= deadline:
+            try:
+                _he.close()
+            except Exception:
+                pass
+            raise TimeoutError(f"archive download exceeded the {ARCHIVE_DEADLINE_S}s deadline") from None
+        raise
+    with _resp as r:
         _one_read = getattr(r, "read1", None) or r.read
         while total <= MAX_FILE_BYTES:
             rem = _remaining()

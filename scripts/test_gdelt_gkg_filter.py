@@ -2925,6 +2925,45 @@ def test_959ar_1_duplicate_winner_is_order_independent():
     check("959ar ar-1: the winner is the smaller canonical JSON (-1.5)", "-1.5" in e1["matches.csv"] and "2.5" not in e1["matches.csv"], e1["matches.csv"][:300])
 
 
+def test_959au_1_late_404_is_retryable():
+    """au-1: a direct 404 after the archive deadline is a TimeoutError (retryable) and the error
+    response is closed; an in-time direct 404 stays an HTTPError 404 (eligible for absence)."""
+    import urllib.error as _ue
+    clock = [0.0]
+    closed = []
+    class _E(_ue.HTTPError):
+        def close(self):
+            closed.append(1)
+    o_ua, o_mono, o_dl = G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S
+    G.time.monotonic = lambda: clock[0]
+    G.ARCHIVE_DEADLINE_S = 10
+    url = "http://" + G.ALLOWED_HOST + "/gdeltv2/20240515000000.gkg.csv.zip"
+    def run(cost, code=404):
+        def opener(req, host, timeout):
+            clock[0] += cost
+            raise _E(req.full_url, code, "nf", None, None)
+        G._urlopen_approved = opener
+        clock[0] = 0.0
+        del closed[:]
+        try:
+            G.fetch(url)
+            return "returned"
+        except TimeoutError:
+            return "Timeout"
+        except _ue.HTTPError as e:
+            return "HTTP%d" % e.code
+    try:
+        late, late_closed = run(11), len(closed)
+        inT = run(1)
+        late500 = run(11, 500)
+    finally:
+        G._urlopen_approved, G.time.monotonic, G.ARCHIVE_DEADLINE_S = o_ua, o_mono, o_dl
+    check("959au au-1: a 404 after the deadline is a TimeoutError", late == "Timeout", late)
+    check("959au au-1: the error response is closed when replaced", late_closed == 1, str(late_closed))
+    check("959au au-1: an in-time direct 404 stays HTTP 404", inT == "HTTP404", inT)
+    check("959au au-1: a late non-404 error is unchanged", late500 == "HTTP500", late500)
+
+
 def test_959at_filter():
     """at-1 (incomplete macro mark ignored with themes off), at-2 (URL breaks sort ties),
     at-3 (malformed field types are corrupt, export continues)."""
@@ -3072,7 +3111,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
