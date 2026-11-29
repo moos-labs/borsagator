@@ -241,10 +241,44 @@ def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
-              test_995a_overlap_only_coverage):
+              test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
+
+
+def test_995b_scorer_gaps_propagate():
+    """995b: a capture the scorer rejects (identity mismatch) shows the scorer's reason in the
+    report text and in the JSON gaps; a capture that scores is unchanged."""
+    import json
+    d = tempfile.mkdtemp()
+    bad = _mk_capture(d, "a", 91, "2026-01-05", "ETEL")
+    good = _mk_capture(d, "b", 92, "2026-01-06", "COMI")
+    why = "ETEL: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped"
+    naive = {"entrant": "naive-range", "status": "matured", "dividend_gap": None, "ticker": "COMI",
+             "as_of": "2026-01-06", "horizon": "day", "realized_move_pct": 1.0,
+             "range_low_pct": -2.0, "range_high_pct": 2.0}
+    def fake_score(staged):
+        if os.sep + "ETEL" in staged or staged.rstrip(os.sep).endswith("ETEL") or "ETEL" in staged:
+            return [], [why]
+        return [dict(naive)], ["noise on a valid capture"]
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json)
+    R.bs.score_capture = fake_score
+    R.A._stage = lambda cap, mode, tmp: cap
+    R._extend_realised = lambda staged, px: False
+    R.sigmas = lambda ohlc: {"s60": 0.01, "ewma94": 0.011}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01", "sigma60_daily": 0.01}
+    try:
+        rows, gaps = R.build_rows([bad, good], [])
+        c, ex, other, res, cond, info = E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json = saved
+    check("995b: the rejected capture's reason is in the build_rows gaps", why in gaps, str(gaps))
+    check("995b: a capture that scores adds no scorer gap and keeps its row",
+          "noise on a valid capture" not in gaps and [r["ticker"] for r in rows] == ["COMI"], str((gaps, rows)))
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("995b: the text report shows the reason for the rejected capture", "capture gap: " + why in out, out)
+    check("995b: the JSON gaps carry it", why in info["gaps"] and why in json.dumps({"gaps": info["gaps"]}), str(info["gaps"]))
 
 
 if __name__ == "__main__":
