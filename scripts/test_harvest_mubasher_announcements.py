@@ -3570,6 +3570,41 @@ def test_981ae_ae5_report_base():
     check("981ae ae-5: main passes the requested base to the report read (ticker incomplete, rc 3)", rc == 3, str(rc))
 
 
+def test_981ae_ae6_other_drive():
+    import unittest.mock as um
+    d = tempfile.mkdtemp()
+    open(os.path.join(d, "POUL.jsonl"), "w").write("")
+    other = tempfile.mkdtemp()
+    link = os.path.join(other, "rep.tsv")
+    os.symlink(os.path.join(d, "POUL.jsonl"), link)
+    plain = os.path.join(other, "plain.tsv")
+    def bad_rel(*a, **k):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+    with um.patch.object(os.path, "relpath", bad_rel):
+        try:
+            r_plain = H.table_path_conflict(d, ["POUL"], plain)
+        except ValueError:
+            r_plain = "ValueError"
+        try:
+            r_link = H.table_path_conflict(d, ["POUL"], link)
+        except ValueError:
+            r_link = "ValueError"
+    check("981ae ae-6: a report on another drive (relpath ValueError) is outside the namespace and allowed", r_plain is None, str(r_plain))
+    d2 = tempfile.mkdtemp()
+    target = os.path.join(other, "real_archive.jsonl")
+    open(target, "w").write("")
+    os.symlink(target, os.path.join(d2, "POUL.jsonl"))
+    with um.patch.object(os.path, "relpath", bad_rel):
+        try:
+            r_al = H.table_path_conflict(d2, ["POUL"], target)
+        except ValueError:
+            r_al = "ValueError"
+    check("981ae ae-6: a report that IS the real file behind a symlinked archive (other drive) is refused by the alias check",
+          isinstance(r_al, str) and r_al.startswith("the harvest file"), str(r_al))
+    check("981ae ae-6: a symlink on another drive that resolves to a harvest file is still refused (resolved alias)",
+          isinstance(r_link, str) and r_link != "ValueError", str(r_link))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3582,6 +3617,7 @@ def main():
         _guard(test_981ae_ae3_skip_paths)
         _guard(test_981ae_ae4_earliest_legacy_cutoff)
         _guard(test_981ae_ae5_report_base)
+        _guard(test_981ae_ae6_other_drive)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)

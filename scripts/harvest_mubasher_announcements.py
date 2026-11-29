@@ -1050,7 +1050,12 @@ def table_path_conflict(out_dir, syms, table):
     # 981z z-3: the FIRST component under --out ending in .jsonl is archive namespace, whether the
     # report is that component or sits anywhere below it (main() would create it as a directory,
     # blocking that ticker's later archive even when the ticker is not in this run).
-    _rel = os.path.relpath(rt, ro)
+    try:
+        _rel = os.path.relpath(rt, ro)
+    except ValueError:
+        # 981ae ae-6: another Windows drive has no relative path. It is outside the archive
+        # namespace; the resolved-alias checks below still run (a symlink may point at a harvest file).
+        _rel = os.curdir
     if _rel != os.curdir and not _rel.startswith(os.pardir + os.sep) and _rel != os.pardir:
         if _rel.split(os.sep)[0].lower().endswith(".jsonl"):
             return "under a .jsonl path directly in --out (ticker archive namespace)"
