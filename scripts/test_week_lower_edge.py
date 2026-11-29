@@ -1,4 +1,5 @@
 import contextlib, io, json, os, sys, tempfile, unittest
+from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "benchmarks"))
@@ -266,10 +267,26 @@ def test_969d_m2_incomplete_reason_kept():
         W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_reasons = saved
 
 
+def test_969g_g1_width_tolerance():
+    check("969g G1: [0.70, 0.85] (registered width 0.15) passes", W.width_ok(0.70, 0.85))
+    check("969g G1: exactly 0.15 passes", W.width_ok(0.0, 0.15))
+    check("969g G1: width 0.150001 still fails", not W.width_ok(0.70, 0.850001))
+    check("969g G1: a clearly wider interval fails", not W.width_ok(0.6, 0.85))
+
+
+def test_969g_docs():
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "round100_index_event_check_and_parked_gaps.md").read_text().split("\n")
+    i = next(k for k, l in enumerate(doc) if l.startswith("EGX30, EGX70 EWI, EGX100 EWI, EGX33 and EGX35-LV full tables"))
+    check("969g G2: a blank line separates the table from the Feb 2026 paragraph", doc[i - 1] == "" and doc[i - 2].startswith("|"), repr(doc[i - 1][:40]))
+    r = next(l for l in doc if l.startswith("By construction the route is counts-only"))
+    check("969g G3: the Reading totals are qualified as observed in the inspected sources only",
+          "in the inspected sources only" in r and "MSCI" in r and r.index("in the inspected sources only") < r.index("6 cell-name index events") + 400, r[:200])
+
+
 def run_all():
     for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_969f_n1_ten_cluster_boundary_scores_mature_only, test_refusals,
                test_969b_g1_cell_bounds_before_dedup, test_969b_g3_incomplete_capture_stays_intended,
-               test_969b_g4_empty_week_describe, test_969c_m1_m2, test_969d_m2_incomplete_reason_kept):
+               test_969b_g4_empty_week_describe, test_969c_m1_m2, test_969d_m2_incomplete_reason_kept, test_969g_g1_width_tolerance, test_969g_docs):
         fn()
 
 

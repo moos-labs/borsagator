@@ -23,6 +23,14 @@ A, R = T.A, T.R
 GRID = T.GRID
 MIN_COVERED = 100
 MIN_CLUSTERS = 10
+WIDTH_MAX = 0.15
+WIDTH_TOL = 1e-9   # 969g G1: float noise only (0.85 - 0.70 = 0.15000000000000002)
+
+
+def width_ok(c_lo, c_hi):
+    """Registered width bound <= 0.15 with a narrow float tolerance on this
+    comparison only; a width of 0.150001 is still refused."""
+    return (c_hi - c_lo) <= WIDTH_MAX + WIDTH_TOL
 SCORE_CELLS = (91, 10 ** 6)
 SEED = A.DEFAULT_SEED
 
@@ -152,7 +160,7 @@ def main(argv=None):
     if a.mode == "score":
         d_lo = res["delta_ci_cutoff"][0]
         c_lo, c_hi = res["cov_ci_cutoff"]
-        rules = [d_lo > 0, c_hi >= 0.75 and c_lo <= 0.85, (c_hi - c_lo) <= 0.15, len(mature) >= MIN_CLUSTERS]
+        rules = [d_lo > 0, c_hi >= 0.75 and c_lo <= 0.85, width_ok(c_lo, c_hi), len(mature) >= MIN_CLUSTERS]
         print("KEEP RULE (all four): RS-diff lower bound > 0: %s; coverage CI overlaps [0.75, 0.85]: %s; "
               "width <= 0.15: %s; >= 10 mature clusters: %s" % tuple(rules))
     if a.json:
