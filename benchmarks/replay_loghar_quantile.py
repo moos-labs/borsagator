@@ -89,12 +89,70 @@ def pinball(points, a, b, tau=TAU):
     return t
 
 
+TIE_REL = 1e-12
+
+
+def _better(k, best):
+    """k = (loss, |b - 1|, a). Strictly lower loss beyond TIE_REL wins; within
+    TIE_REL it is a tie, decided by |b - 1| then a."""
+    tol = TIE_REL * max(abs(k[0]), abs(best[0]))
+    if k[0] < best[0] - tol:
+        return True
+    if k[0] > best[0] + tol:
+        return False
+    return (k[1], k[2]) < (best[1], best[2])
+
+
+class _Near:
+    """1037a a-1: order-independent selection. Collects (loss, |b - 1|, a, b) candidates and keeps
+    only those that can still be within TIE_REL of the GLOBAL minimum loss (a candidate is dropped
+    once it is beyond the tolerance of the running minimum, which can only fall, so a dropped one is
+    never eligible at the end). result() is the eligible candidate with the smallest |b - 1|, then
+    the smaller a (then b), whatever the enumeration order. This replaces the pairwise scan against
+    a moving best, whose tolerance band moved with the best and so made the pick order-dependent."""
+
+    def __init__(self):
+        self.lmin = None
+        self.cands = []
+        self._seen = set()   # 1037b: exact (loss, db, a, b) tuples already retained
+
+    @staticmethod
+    def _ok(loss, lmin):
+        return loss <= lmin + TIE_REL * max(abs(loss), abs(lmin))
+
+    def add(self, loss, db, a, b):
+        if self.lmin is None or loss < self.lmin:
+            self.lmin = loss
+            self.cands = [c for c in self.cands if self._ok(c[0], loss)]
+            self._seen = set(self.cands)
+        if self._ok(loss, self.lmin):
+            # 1037b: an exact duplicate of a retained tuple adds nothing (result() ranks by
+            # (db, a, b), so the winner and the tie-break are unchanged); exact-line inputs give
+            # the same zero-loss tuple for every pair and would otherwise keep all C(n, 2)
+            t = (loss, db, a, b)
+            if t not in self._seen:
+                self._seen.add(t)
+                self.cands.append(t)
+
+    def result(self):
+        if self.lmin is None:
+            return None
+        # invariant kept by add(): every kept candidate is within the tolerance of the current minimum
+        return min(self.cands, key=lambda c: (c[1], c[2], c[3]))
+
+
 def fit_quantile(points, tau=TAU):
     """Exact line QR for (x, y) points: the pinball optimum passes
-    through two points. Ties: smaller |b - 1|, then smaller a."""
+    through two points. Candidates are ranked by the unrounded pinball loss
+    (944h, no 9-place rounding, so it is scale-free). Two losses count as tied
+    when they differ by at most TIE_REL of the larger one (float noise: two
+    mathematically tied lines differ in the last bits); a tie goes to the
+    smaller |b - 1|, then the smaller a. 1037a: the tie is measured against the GLOBAL minimum loss,
+    so the pick does not depend on enumeration order. The stored "loss" is rounded to 9
+    places for display only and never enters the ranking."""
     if len(points) < MIN_TRAIN_ROWS:
         return None
-    best = None
+    best = _Near()
     for i in range(len(points)):
         for j in range(i + 1, len(points)):
             x1, y1 = points[i]
@@ -103,18 +161,20 @@ def fit_quantile(points, tau=TAU):
                 continue
             b = (y2 - y1) / (x2 - x1)
             a = y1 - b * x1
-            key = (round(pinball(points, a, b, tau), 9), abs(b - 1.0), a)
-            if best is None or key < best[0]:
-                best = (key, a, b)
-    if best is None:
+            best.add(pinball(points, a, b, tau), abs(b - 1.0), a, b)
+    top = best.result()
+    if top is None:
         # No two distinct x (constant unit): the slope is not identified.
         # Fix b = 1 (width proportional to unit) and fit the intercept
         # alone: the tau pinball optimum of y - x, ties to the smaller a.
         res = sorted({y - x for x, y in points})
-        cand = [(round(pinball(points, a, 1.0, tau), 9), a) for a in res]
-        loss, a = min(cand)
-        return {"a": a, "b": 1.0, "loss": loss, "n": len(points)}
-    return {"a": best[1], "b": best[2], "loss": best[0][0], "n": len(points)}
+        near = _Near()
+        for a in res:
+            near.add(pinball(points, a, 1.0, tau), 0.0, a, 1.0)
+        top = near.result()
+        loss, a = top[0], top[2]
+        return {"a": a, "b": 1.0, "loss": round(loss, 9), "n": len(points)}
+    return {"a": top[2], "b": top[3], "loss": round(top[0], 9), "n": len(points)}
 
 
 def unit_pct(row):

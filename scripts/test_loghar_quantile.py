@@ -455,13 +455,139 @@ def test_944e_fitted_keys_excluded_from_clean_scoring():
         Q.H.build_rows, Q.fit, Q.fit_report, Q.R.evaluate, Q.score_rows = saved
 
 
+def test_944h_exact_unrounded_pinball_ranking():
+    # 944h: a fixed 10-point set scaled by 1e-9. Every candidate loss is below
+    # 1e-8, so a 9-place rounded ranking cannot separate them; the exact loss can.
+    base = [(0.0, 0.1), (1.0, 0.3), (2.0, 0.2), (3.0, 0.9), (4.0, 0.5),
+            (5.0, 1.4), (6.0, 0.8), (7.0, 1.0), (8.0, 2.2), (9.0, 1.1)]
+    sc = 1e-9
+    f0 = Q.fit_quantile(base)
+    f = Q.fit_quantile([(x * sc, y * sc) for x, y in base])
+    check("944h: scaled data keeps the same optimum (b and a/scale)",
+          abs(f["b"] - f0["b"]) < 1e-9 and abs(f["a"] / sc - f0["a"]) < 1e-6, str((f, f0)))
+    pts = [(x * sc, y * sc) for x, y in base]
+    check("944h: chosen line has the minimum exact loss over every two-point line",
+          all(Q.pinball(pts, f["a"], f["b"]) <= Q.pinball(pts, y2 - ((y2 - y1) / (x2 - x1)) * x2, (y2 - y1) / (x2 - x1)) + 1e-24
+              for i, (x1, y1) in enumerate(pts) for (x2, y2) in pts[i + 1:] if x1 != x2))
+    check("944h: stored loss is rounded to 9 places for display only",
+          f["loss"] == round(Q.pinball(pts, f["a"], f["b"]), 9), str(f["loss"]))
+    flat = [(1.0, y * sc) for y in (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)]
+    g = Q.fit_quantile(flat)
+    check("944h: constant-unit path ranks exactly too (a is the 0.8 quantile of y - x)",
+          g["b"] == 1.0 and abs(g["a"] - (7.0 * sc - 1.0)) < 1e-18, str(g))
+
+
+def test_1037b_exact_line_retains_a_bounded_candidate_set():
+    # exact line y = 2 + 0.5 x on 60 integer x (all float-exact): every one of the C(60,2) = 1770 pairs
+    # yields the same zero-loss (a, b)
+    pts = [(float(x), 2.0 + 0.5 * x) for x in range(60)]
+    made = []
+    orig = Q._Near
+    class Spy(orig):
+        def __init__(self):
+            super().__init__()
+            made.append(self)
+    Q._Near = Spy
+    try:
+        f = Q.fit_quantile(pts)
+    finally:
+        Q._Near = orig
+    check("1037b: the fit still recovers the exact line", f is not None and f["a"] == 2.0 and f["b"] == 0.5 and f["loss"] == 0.0, str(f))
+    check("1037b: exact-line pairs keep ONE candidate, not C(n,2)", len(made) >= 1 and len(made[0].cands) == 1, str([len(m.cands) for m in made]))
+    n = orig()
+    for _ in range(1000):
+        n.add(0.0, 0.5, 2.0, 0.5)
+    check("1037b: 1000 identical tuples retain one", len(n.cands) == 1 and n.result() == (0.0, 0.5, 2.0, 0.5), str(len(n.cands)))
+    # distinct tuples and the tie-break are unchanged: equal loss, db 1.0 vs 0.5 -> smaller db; equal db -> smaller a
+    n = orig()
+    for t in ((1.0, 1.0, 5.0, 2.0), (1.0, 0.5, 3.0, 1.5), (1.0, 0.5, 3.0, 1.5), (1.0, 0.5, 2.0, 1.5), (2.0, 0.0, 0.0, 1.0)):
+        n.add(*t)
+    check("1037b: distinct tied tuples are all kept, the winner is the smaller |b-1| then a", len(n.cands) == 3 and n.result() == (1.0, 0.5, 2.0, 1.5), str((n.cands, n.result())))
+    # a lower loss prunes the kept set and a later duplicate of a pruned tuple is not resurrected wrongly
+    n = orig()
+    n.add(1.0, 0.5, 3.0, 1.5)
+    n.add(0.5, 0.9, 4.0, 1.9)
+    n.add(1.0, 0.5, 3.0, 1.5)
+    check("1037b: a duplicate of a pruned tuple is judged against the new minimum (stays out)", n.cands == [(0.5, 0.9, 4.0, 1.9)], str(n.cands))
+    check("1037b: the dedup set is re-seeded on pruning, so it stays the size of the kept set (bounded memory)",
+          n._seen == set(n.cands), str(n._seen))
+
+
+def test_944h_tie_rule_order():
+    # tie = losses within TIE_REL; then smaller |b - 1| first, then smaller a
+    check("944h: tied loss, closer-to-1 slope wins even with larger a",
+          Q._better((2.0, 0.0, 0.9), (2.0, 0.5, 0.1)) and not Q._better((2.0, 0.5, 0.1), (2.0, 0.0, 0.9)))
+    check("944h: tied loss and slope distance, smaller a wins",
+          Q._better((2.0, 0.5, 0.1), (2.0, 0.5, 0.9)) and not Q._better((2.0, 0.5, 0.9), (2.0, 0.5, 0.1)))
+    check("944h: a loss lower beyond the tolerance wins over a better tie-break",
+          Q._better((1.9, 0.9, 0.9), (2.0, 0.0, 0.1)))
+    check("944h: a loss differing by float noise (1e-15 relative) is a tie",
+          Q._better((2.0 * (1 + 1e-15), 0.0, 0.9), (2.0, 0.5, 0.1)))
+
+
+def test_1037a_pick_is_order_independent():
+    """1037a a-1: the tie is measured against the global minimum loss, so the pick does not depend on
+    enumeration order. The review's input: three candidates, (a=0, b=0) at 3.2, (1, -1) at 3.2 - 0.8d
+    and (~1, ~1) at 3.2 + 0.8d (d = 3e-12 scaled); the old moving-best scan returned the last one
+    for the input order and (0, 0) for the reverse."""
+    import itertools
+    d = 3e-12
+    pts = [(1.0, 0.0)] * 4 + [(-1.0, 0.0)] * 4 + [(-1.0, 2.0), (1.0 - d, 2.0)]
+    orders = [pts, pts[::-1], pts[3:] + pts[:3], pts[5:] + pts[:5], sorted(pts), sorted(pts, reverse=True)]
+    got = [Q.fit_quantile(o) for o in orders]
+    check("1037a: the review input gives (a=0, b=0) in every point order",
+          all(abs(g["a"]) < 1e-9 and abs(g["b"]) < 1e-9 for g in got), str(got))
+    lmin = min(Q.pinball(pts, y1 - ((y2 - y1) / (x2 - x1)) * x1, (y2 - y1) / (x2 - x1))
+               for i, (x1, y1) in enumerate(pts) for (x2, y2) in pts[i + 1:] if x1 != x2)
+    chosen = Q.pinball(pts, got[0]["a"], got[0]["b"])
+    check("1037a: the chosen line is within TIE_REL of the global minimum loss",
+          chosen <= lmin + Q.TIE_REL * max(abs(chosen), abs(lmin)), "%r %r" % (chosen, lmin))
+    # the selector on its own, every enumeration order of the three candidates
+    cands = [(3.2, 1.0, 0.0, 0.0), (3.2 - 2.4e-12, 2.0, 1.0, -1.0), (3.2 + 2.4e-12, 0.0, 1.0, 1.0)]
+    res = set()
+    for perm in itertools.permutations(cands):
+        n = Q._Near()
+        for c in perm:
+            n.add(*c)
+        res.add(n.result())
+    check("1037a: _Near returns one candidate for all 6 orders, within tolerance of the minimum, not the outranked one",
+          res == {cands[0]}, str(res))
+    n = Q._Near()
+    for c in (cands[2], cands[1]):
+        n.add(*c)
+    check("1037a: a candidate outranked beyond TIE_REL by the global minimum is never returned",
+          n.result() == cands[1], str(n.result()))
+    n = Q._Near()
+    n.add(3.0, 0.0, 0.0, 1.0)
+    n.add(2.0, 0.0, 0.0, 1.0)
+    check("1037a: a candidate beyond the tolerance of a new lower minimum is dropped (kept set stays bounded)",
+          len(n.cands) == 1 and n.cands[0][0] == 2.0, str(n.cands))
+    n = Q._Near()
+    n.add(2.0, 0.0, 0.9, 1.0)
+    n.add(2.0, 0.5, 0.1, 1.5)
+    check("1037a: among tied candidates the smaller |b - 1| wins even with the larger a", n.result()[2] == 0.9)
+    old_min = Q.MIN_TRAIN_ROWS
+    Q.MIN_TRAIN_ROWS = 2
+    try:
+        tp = [(4.0, 4.0), (3.0, 1.0), (2.0, 1.0), (3.0, 3.0)]   # tied optima: (a=0, b=1) and (a=-3, b=2)
+        tg = [Q.fit_quantile(o) for o in (tp, tp[::-1], tp[2:] + tp[:2])]
+    finally:
+        Q.MIN_TRAIN_ROWS = old_min
+    check("1037a: through fit_quantile, exactly tied optima go to the slope closest to 1 in every order",
+          all(abs(g["a"]) < 1e-9 and abs(g["b"] - 1.0) < 1e-9 for g in tg), str(tg))
+    check("1037a: _Near with no candidate returns None", Q._Near().result() is None)
+    flat = [(1.0, float(y)) for y in (1, 2, 3, 4, 5, 6, 7, 8)]
+    check("1037a: the constant-unit path still gives b = 1", Q.fit_quantile(flat)["b"] == 1.0)
+
+
 def run_all():
-    for fn in (test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
+    for fn in (test_1037a_pick_is_order_independent, test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
                test_tie_break, test_tie_break_smaller_a, test_constant_unit_and_overflow,
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
                test_944b_fit_excludes_cell0, test_944c_counts_only_output, test_944f_empty_fitted_keys_refuse,
+               test_944h_exact_unrounded_pinball_ranking, test_944h_tie_rule_order, test_1037b_exact_line_retains_a_bounded_candidate_set,
                test_944d_window_before_dedup_real_order, test_944e_fitted_keys_excluded_from_clean_scoring):
         fn()
 
