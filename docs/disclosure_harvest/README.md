@@ -55,11 +55,18 @@ Command: `harvest_mubasher_announcements.py --tickers POUL --out ann2 --force`
 - **2022-2023 disclosures for POUL: 65** (2022: 29, 2023: 36), 65 distinct ids.
 - Files: `docs/disclosure_harvest/ann2/POUL.jsonl` (158 rows, 2022-01-01
   onward) and `ann2/_state/POUL.json`.
-- Stop-rule check (measured): a separate full pull of POUL with no
-  `--since` read 9 pages and 813 rows, equal to the API `totalElements`,
-  oldest 2008-11-09, newest 2026-11-12, newest-first order held on every
-  page, and the rows dated 2022-01-01 or later were the same 158 ids as the
-  stopped pull. This checks the stop rule for POUL only.
+- Stop-rule check (full-history pull). `--since` defaults to 2022-01-01, so
+  a run without `--since` is bounded and is not a full pull. The full-history
+  check needs an explicit earlier cutoff and a separate output directory, so
+  the bounded archive above stays unchanged:
+  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 1900-01-01 --out /tmp/poul-full --force`.
+  Compare its row count with the API `totalElements` (813 in the COUNTS
+  line above), check newest-first order, and check that the rows dated
+  2022-01-01 or later are the same 158 ids as in the bounded pull. An earlier
+  version of this file reported 9 pages, 813 rows and oldest 2008-11-09 for a
+  pull described as having no `--since`; that description was wrong, and I
+  have not re-run the pull with this command, so those figures are not
+  claimed here. This checks the stop rule for POUL only.
 - Of the 65 rows for 2022-2023, 53 carry at least one attachment link and
   none has empty text.
 
