@@ -4713,7 +4713,11 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
         return None
     run_path, names = picked
     state_dir, out_dir = Path(state_dir), Path(out_dir)
-    out_abs = os.path.abspath(str(out_dir))
+    # 959ae-7: abspath does not resolve symlinks, and the filter binds the
+    # realpath. Resolve the parent and append the leaf the swap will install,
+    # so the restored config's out matches the canonical path the
+    # compatibility check and the filter use.
+    out_abs = os.path.join(os.path.realpath(str(out_dir.parent)), out_dir.name)
     stage = Path(tempfile.mkdtemp(prefix=".gdelt-restore-",
                                   dir=str(state_dir.parent)))
     keep_stage = False
@@ -5025,7 +5029,8 @@ def _gdelt_refusal_marked(stdout_text):
     return "gkg-filter-refusal" in lines
 GDELT_INCOMPLETE = ("budget-exhausted", "timeout", "unfinished",
                     "master-download-failed", "checkpoint-io-incomplete")
-def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None):
+def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None,
+                              check_done_pairs=True):
     """959v F7: True only when the state dir holds a readable config.json or
     macro_config.json and every config present carries this job's window.
     959y F13: and every config present carries the CURRENT input digest
@@ -5064,6 +5069,27 @@ def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None)
                 return False
             if has_rows and not (Path(state_dir) / cfg_name).exists():
                 return False
+    # 959ae-8: the restore rule per channel (959ad-7 / 959ac-11): completion
+    # markers need the channel's config AND its matches file (a present
+    # zero-byte matches file is fine when the config is valid). Applied here so
+    # every publication check refuses what restore would refuse, including the
+    # timeout path. check_done_pairs=False leaves the case to the master-failure
+    # caller, whose own check returns its distinct -unrestorable code.
+    for done_fn, cfg_name, fn in ((
+            ("done.txt", "config.json", "matches.jsonl"),
+            ("macro_done.txt", "macro_config.json", "macro_matches.jsonl"))
+            if check_done_pairs else ()):
+        try:
+            dp = Path(state_dir) / done_fn
+            if not (dp.exists() and dp.read_text(encoding="utf-8").split()):
+                continue
+            if not (Path(state_dir) / cfg_name).exists():
+                return False
+            if out_dir is not None \
+                    and not (Path(out_dir) / fn).exists():
+                return False
+        except (OSError, ValueError):
+            return False
     return bool(bounds) and all(b == (str(start), str(end)) for b in bounds)
 
 
@@ -5424,7 +5450,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             except OSError:
                 _st_has_files = True
             if _st_has_files and not _gdelt_state_window_bound(
-                    state_dir, start, end, out_dir=out_dir):
+                    state_dir, start, end, out_dir=out_dir,
+                    check_done_pairs=False):
                 try:
                     (run_dir / "gdelt-fetch.log").write_text(
                         "master-download-unbound: state has no window-bound "
@@ -5435,11 +5462,15 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             # 959ad-4: the restore-side completed-file-to-matches rule, applied
             # BEFORE anything is written for publication.
             try:
-                for _dn, _mn in (("done.txt", "matches.jsonl"),
-                                 ("macro_done.txt", "macro_matches.jsonl")):
+                for _dn, _mn, _cn in (("done.txt", "matches.jsonl", "config.json"),
+                                      ("macro_done.txt", "macro_matches.jsonl",
+                                       "macro_config.json")):
                     _dp = state_dir / _dn
+                    # 959ae-8: completion markers need the channel's config
+                    # too (an empty matches file is fine when the config is valid).
                     if _dp.exists() and _dp.read_text(encoding="utf-8").split() \
-                            and not (out_dir / _mn).exists():
+                            and not ((out_dir / _mn).exists()
+                                     and (state_dir / _cn).exists()):
                         try:
                             (run_dir / "gdelt-fetch.log").write_text(
                                 "master-download-failed-unrestorable: %s lists "
@@ -5573,10 +5604,25 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         try:
             # (d) Copy filter outputs into workdir so publish() archives them.
             # Do NOT copy raw GKG zips (script doesn't keep them).
+            # 959ae-9: a timed-out filter can leave an unterminated last
+            # record. Stage the copy, drop that partial tail from the STAGED
+            # copy only (the local checkpoint keeps it for the filter's own
+            # recovery), and publish and count only complete records.
+            _staged_lines = {}
             for fn in ("matches.jsonl", "macro_matches.jsonl"):
                 src = out_dir / fn
                 if src.exists():
-                    _gdelt_copy_matches(src, run_dir / fn)
+                    import tempfile
+                    _tmpd = tempfile.mkdtemp(prefix=".gdelt-stage-")
+                    try:
+                        _stg = Path(_tmpd) / fn
+                        shutil.copy2(src, _stg)
+                        _truncate_tail_bytes(_stg)
+                        _gdelt_copy_matches(_stg, run_dir / fn)
+                        with open(_stg, "rb") as _sf:
+                            _staged_lines[fn] = sum(1 for _ in _sf)
+                    finally:
+                        shutil.rmtree(_tmpd, ignore_errors=True)
                 else:
                     (run_dir / fn).unlink(missing_ok=True)   # no stale copy
                     _gdelt_drop_parts(run_dir, fn)
@@ -5605,8 +5651,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 with open(p, "rb") as f:
                     return sum(1 for _ in f)
 
-            matches = _lines(out_dir / "matches.jsonl")
-            macro_matches = _lines(out_dir / "macro_matches.jsonl")
+            matches = _staged_lines.get("matches.jsonl", 0)
+            macro_matches = _staged_lines.get("macro_matches.jsonl", 0)
 
             # state config
             state_summary = {}
@@ -6713,8 +6759,14 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
     claim = BUS / "queue" / "claims" / f"{job_id}.json"
     rel = f"queue/claims/{job_id}.json"
     try:
-        if only_own:
-            # A deferred cleanup may only remove the claim THIS host placed.
+        # 959ae-10: build the deletion on the FETCHED origin/queue revision
+        # (a stale local branch makes the push non-fast-forward). A rejected
+        # push is retried after a fresh fetch and a recheck that the claim is
+        # still the one this call set out to remove; a replacement claim is
+        # never removed.
+        snapshot = None
+        pushed = False
+        for _try in range(3):
             f0 = git_bus("fetch origin queue", timeout=120)
             if f0.returncode != 0:
                 raise RuntimeError("fetch failed")
@@ -6727,16 +6779,35 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
             r1 = git_bus("show origin/queue:" + shlex.quote(rel), timeout=60)
             if r1.returncode != 0:
                 raise RuntimeError("show failed")
-            rc1 = json.loads(r1.stdout or "{}")
+            try:
+                rc1 = json.loads(r1.stdout or "{}")
+            except ValueError:
+                if only_own:
+                    raise
+                rc1 = {}
+            if not isinstance(rc1, dict):
+                rc1 = {}
             owner = rc1.get("worker")
-            if owner != os.uname().nodename:
-                return True                       # another worker's claim: leave it
-            if expect_attempt is not False and rc1.get("attempt") != expect_attempt:
-                # 959m F11: same host, but a LATER attempt's claim (or one
-                # we cannot attribute): the replayed cleanup must not remove it.
-                return True
-        claim.unlink(missing_ok=True)
-        push_bus(f"release claim {job_id} (incomplete run)")
+            if only_own:
+                # A deferred cleanup may only remove the claim THIS host placed.
+                if owner != os.uname().nodename:
+                    return True                   # another worker's claim: leave it
+                if expect_attempt is not False and rc1.get("attempt") != expect_attempt:
+                    # 959m F11: same host, but a LATER attempt's claim (or one
+                    # we cannot attribute): the replayed cleanup must not remove it.
+                    return True
+            ident = (owner, rc1.get("attempt"))
+            if snapshot is None:
+                snapshot = ident
+            elif ident != snapshot:
+                return True                       # replaced while retrying: leave it
+            rr = git_bus("reset --hard origin/queue", timeout=60)
+            if rr.returncode != 0:
+                raise RuntimeError("reset failed")
+            claim.unlink(missing_ok=True)
+            if push_bus(f"release claim {job_id} (incomplete run)"):
+                pushed = True
+                break
         # A fresh remote observation is required: a failed fetch would leave
         # a stale ref (and an empty ls-tree could fake a confirmation).
         f1 = git_bus("fetch origin queue", timeout=120)
@@ -7851,7 +7922,7 @@ def _gdelt_candidate_clear(job_id):
 
 def _gdelt_candidate_landed(job_id):
     """959ac-13: reconcile a retained candidate against the REMOTE archive
-    BEFORE any re-acquisition. Returns (status, tip_sha) when the job's own
+    BEFORE any re-acquisition. Returns (status, tip_sha, verified gdelt_fetch total) when the job's own
     published run already carries the candidate's done.txt (the publication
     landed), else None (no record, not landed, or the lookup failed: the
     normal path, whose own restore reports archive-check-failed)."""
@@ -7898,7 +7969,9 @@ def _gdelt_candidate_landed(job_id):
         if not isinstance(pstatus, str) or pstatus != str(rec.get("status")):
             return None
         tip = _git_out(arch, "rev-parse", GDELT_RESTORE_REF).decode().strip()
-        return pstatus, tip
+        # 959ae-11: also return the verified manifest's gdelt_fetch total, so the
+        # caller records real progress and not a stall with total 0.
+        return pstatus, tip, _gdelt_total_done(pm.get("gdelt_fetch"))
     except Exception:
         return None
 
@@ -8235,11 +8308,11 @@ def _execute_body(job):
             # 959ac-13: the earlier "unconfirmed" publication DID land. Do not
             # re-download the masters (a failure there would publish
             # master-download-failed over the completed run): finish it.
-            _lstatus, _ltip = _landed
+            _lstatus, _ltip, _ltotal = _landed
             _gdelt_candidate_clear(job["id"])
             if _lstatus in GDELT_INCOMPLETE:
                 released = _gdelt_release_intent(job["id"], _ltip)
-                _gdelt_note_incomplete(job["id"], 0)
+                _gdelt_note_incomplete(job["id"], _ltotal)   # 959ae-11
                 if not released:
                     return None
                 return "incomplete"

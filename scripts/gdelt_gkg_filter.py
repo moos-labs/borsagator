@@ -598,6 +598,12 @@ def makedirs_durable(path):
         if nxt == p:
             break
         p = nxt
+    if created:
+        # 959ae-1: confirm the parent that will hold the new entry can be
+        # synced BEFORE creating anything. A denial then leaves no directory
+        # behind, so a retry cannot find one and treat it as pre-provisioned
+        # (created == []) and report success without a durable parent entry.
+        fsync_dir(p)
     os.makedirs(path, exist_ok=True)
     for d in created:
         fsync_dir(d)
@@ -693,7 +699,11 @@ def _has_marks(path):
     """True when the checkpoint file exists and lists at least one name."""
     try:
         with open(path, encoding="utf-8") as f:
-            return bool(f.read().split())
+            data = f.read()
+        # 959ae-2: only newline-terminated, nonblank records count; an
+        # unterminated tail is a partial write that the repair removes.
+        done = data[:data.rfind("\n") + 1]
+        return any(l.strip() for l in done.split("\n"))
     except FileNotFoundError:
         return False   # 959ab B: ONLY a missing file means "no marks"; any other OSError propagates
 

@@ -1615,8 +1615,10 @@ def test_959y_f12_redirects():
             return "followed"
         except urllib.error.HTTPError:
             return "refused"
-    check("959y F12: an http hop on the approved host is refused", hop("http://data.gdeltproject.org/b.zip") == "refused")
-    check("959y F12: an https hop to another host is refused", hop("https://evil.example/b.zip") == "refused")
+    # 959ae-3: both negative hops use the SAME archive name (a.zip), so only the
+    # scheme/host check can refuse them; the different-name case is separate below.
+    check("959y F12: an http hop on the approved host is refused", hop("http://data.gdeltproject.org/a.zip") == "refused")
+    check("959y F12: an https hop to another host is refused", hop("https://evil.example/a.zip") == "refused")
     check("959y F12: an https same-name hop on the approved host is followed", hop("https://data.gdeltproject.org/alt/a.zip") == "followed")
     check("959ad-1: an https hop to a DIFFERENT archive name on the approved host is refused", hop("https://data.gdeltproject.org/b.zip") == "refused")
     check("959ad-1: a same-name hop with a query is followed, a different name with the same query is refused",
@@ -1936,14 +1938,57 @@ def test_959ad_filter():
         o_fetch = G.fetch
         G.fetch = lambda url, timeout=90: fetched.append(url) or b""
         try:
+            exit_msg = None
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     G.run_fetch(a)
-            except SystemExit:
-                pass
+            except SystemExit as e:
+                exit_msg = str(e.code)
         finally:
             G.fetch = o_fetch
         check("959ad-N1: an offline run attempts no fetch", fetched == [], str(fetched))
+        check("959ae-4: the offline run exits with the --offline refusal",
+              exit_msg is not None and "--offline" in exit_msg and "refusing" in exit_msg, repr(exit_msg))
+
+def test_959ae_filter():
+    G = load("gdelt_gkg_filter_ae", "gdelt_gkg_filter.py")
+    # 959ae-1: a directory left by a FAILED first call is never taken as pre-provisioned
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "a"))
+        new = os.path.join(d, "a", "b", "c")
+        o_fs = G.fsync_dir
+        def deny(path):
+            if os.path.abspath(path) == os.path.join(d, "a"):
+                raise PermissionError("search-only")
+            return o_fs(path)
+        G.fsync_dir = deny
+        res = []
+        try:
+            for _ in range(2):
+                try:
+                    G.makedirs_durable(new); res.append("ok")
+                except PermissionError:
+                    res.append("denied")
+        finally:
+            G.fsync_dir = o_fs
+        check("959ae-1: the first call fails and the retry fails too (not success on a left-over directory)",
+              res == ["denied", "denied"], str(res))
+        check("959ae-1: the failed first call left no directory behind", not os.path.exists(os.path.join(d, "a", "b")))
+        G.makedirs_durable(new)
+        check("959ae-1: with the parent syncable the directory is created", os.path.isdir(new))
+    # 959ae-2: an unterminated partial record is not a completed mark
+    with tempfile.TemporaryDirectory() as d:
+        def marks(txt):
+            p = os.path.join(d, "m.txt")
+            open(p, "w").write(txt)
+            return G._has_marks(p)
+        check("959ae-2: an unterminated partial tail alone is not a mark", marks("20240515091700.gkg.cs") is False)
+        check("959ae-2: a terminated record counts", marks("20240515091700.gkg.csv.zip\n") is True)
+        check("959ae-2: a terminated record plus a partial tail counts", marks("a.zip\nb.z") is True)
+        check("959ae-2: blank terminated lines do not count", marks("\n  \n") is False)
+        check("959ae-2: an empty file is not a mark", marks("") is False)
+        check("959ae-2: a missing file is not a mark", G._has_marks(os.path.join(d, "none")) is False)
+
 
 def test_959ab_filter_a_b():
     H = "http://data.gdeltproject.org/gdeltv2/"
@@ -2051,7 +2096,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
