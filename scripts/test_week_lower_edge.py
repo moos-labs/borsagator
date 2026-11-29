@@ -52,7 +52,7 @@ def test_score_counts_only_below_ten():
     saved = (W.load, )
     caps = ["/x/c/2026-0%d-01/A.CA" % i for i in range(1, 4)]
     rows = [mk(base="2026-0%d-01" % i, tk="A.CA") for i in range(1, 4)]
-    W.load = lambda roots, lo, hi, d: (caps, rows, [])
+    W.load = lambda roots, lo, hi, d: (caps, rows, [], [])
     with tempfile.TemporaryDirectory() as d:
         af = os.path.join(d, "a.json")
         json.dump({"a": 0.1}, open(af, "w"))
@@ -104,7 +104,7 @@ def test_969b_g3_incomplete_capture_stays_intended():
         _cap(root, "run-cell48", "2026-02-01", "A.CA")
         _cap(root, "run-cell48", "2026-02-01", "B.CA")
         closes = os.path.join(root, "ohlcv"); os.makedirs(closes)
-        caps, _, _ = W.load([root], 48, 90, closes)
+        caps, _, _, _ = W.load([root], 48, 90, closes)
         names = sorted((os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps)
         check("969b G3: load returns the incomplete B.CA among the intended captures",
               ("2026-01-01", "B.CA") in names and len(names) == 4, str(names))
@@ -116,7 +116,7 @@ def test_969b_g3_incomplete_capture_stays_intended():
 
 def test_969b_g4_empty_week_describe():
     saved = W.load
-    W.load = lambda roots, lo, hi, d: ([], [], [])
+    W.load = lambda roots, lo, hi, d: ([], [], [], [])
     with tempfile.TemporaryDirectory() as d:
         af = os.path.join(d, "a.json"); json.dump({"a": 0.1}, open(af, "w"))
         buf = io.StringIO()
@@ -132,10 +132,66 @@ def test_969b_g4_empty_week_describe():
           rc == 0 and "COUNTS ONLY: no week rows" in out and "RangeSkill" not in out, str((rc, out)))
 
 
+def test_969c_m1_m2():
+    note = W.T.REBUILD_NOTE
+    # M1: a rebuild notice is reported as a rebuilt window, a rejection stays an exclusion
+    rows = [mk(tk="A") for _ in range(100)]
+    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps
+    W.R.build_rows = lambda caps, *a, **k: (rows, ["A 2024-12-01 week: %s" % note, "B 2024-12-01 week: bad capture"])
+    W.T.cell_caps = lambda roots, lo, hi: (None, ["/x/c/2024-12-01/A.CA"])
+    W.T.prepare = lambda rws, closes: (rws, [])
+    W.T.incomplete_caps = lambda roots, lo, hi: []
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            _, _, ex, rebuilt = W.load(["x"], 1, 47, d)
+            check("969c M1: rebuild notice is not in excluded", not any(note in e for e in ex) and len(ex) == 1 and "bad capture" in ex[0], str(ex))
+            check("969c M1: rebuild notice is returned as a rebuilt window", len(rebuilt) == 1 and note in rebuilt[0], str(rebuilt))
+            # CLI and JSON
+            jf = os.path.join(d, "fit.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = W.main(["fit", "--captures", "x", "--ohlcv-dir", d, "--json", jf])
+            out = buf.getvalue(); js = json.load(open(jf))
+            head, _, tail = out.partition("EXCLUSIONS")
+            check("969c M1: CLI lists the rebuilt window under its own heading, not under EXCLUSIONS",
+                  rc == 0 and "REBUILT WINDOWS (scored, not exclusions)" in head and note in head and note not in tail, out)
+            check("969c M1: JSON excluded holds only genuine rejections; rebuilt_windows is separate",
+                  len(js["excluded"]) == 1 and "bad capture" in js["excluded"][0] and len(js["rebuilt_windows"]) == 1, str(js))
+    finally:
+        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps = saved
+    # M2: crossed rows under the frozen a are disclosed in the fit output and JSON; a is unchanged
+    good = [mk(tk="G%d" % i, real=0.0, q=(-0.5, 0.5), half=2.0) for i in range(100)]   # fits a = 0
+    # lower edge goes above the upper edge only for a > 0 here: q_lo above half
+    cross = mk(tk="X", real=0.0, q=(5.0, 6.0), half=2.0, base="2024-12-02")
+    W.T.row_scores  # exists
+    onfreeze = mk(tk="F", real=0.0, q=(5.0, 6.0), half=2.0, base="2024-12-03", rdate=W.T.FREEZE)   # not a training row
+    rows2 = good + [cross, onfreeze]
+    saved = W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps
+    W.R.build_rows = lambda caps, *a, **k: (rows2, [])
+    W.T.cell_caps = lambda roots, lo, hi: (None, ["/x/c/2024-12-01/A.CA"])
+    W.T.prepare = lambda rws, closes: (rws, [])
+    W.T.incomplete_caps = lambda roots, lo, hi: []
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            jf = os.path.join(d, "fit.json"); buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = W.main(["fit", "--captures", "x", "--ohlcv-dir", d, "--json", jf])
+            out = buf.getvalue(); js = json.load(open(jf))
+            a_ref = W.fit_a(rows2)[2]
+            xs = [r for r in rows2 if W.T.row_scores(r, a_ref, 1.0)[2]]
+            check("969c M2: fixture has one covered crossed row plus one crossed row on the freeze date", len(xs) == 2 and a_ref is not None, str((a_ref, len(xs))))
+            check("969c M2: the crossed key is printed with the inherited reason",
+                  "X 2024-12-02 week (reason: crossed edges under the frozen a, v2 interval used)" in out and "covered rows: 1 of 101" in out, out)
+            check("969c M2: the crossed key is in the fit JSON and a is the same as fit_a gives",
+                  js["crossed_rows"] == ["X 2024-12-02 week (reason: crossed edges under the frozen a, v2 interval used)"] and js["a"] == a_ref, str(js))
+    finally:
+        W.R.build_rows, W.T.cell_caps, W.T.prepare, W.T.incomplete_caps = saved
+
+
 def run_all():
     for fn in (test_fit, test_maturity, test_score_counts_only_below_ten, test_refusals,
                test_969b_g1_cell_bounds_before_dedup, test_969b_g3_incomplete_capture_stays_intended,
-               test_969b_g4_empty_week_describe):
+               test_969b_g4_empty_week_describe, test_969c_m1_m2):
         fn()
 
 

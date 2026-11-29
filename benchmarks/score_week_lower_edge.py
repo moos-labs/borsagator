@@ -63,7 +63,10 @@ def load(roots, lo, hi, ohlcv_dir):
     usable, ex = T.prepare(rows, closes)
     # 969b G3: incomplete capture directories stay intended (maturity only);
     # scoring uses the loadable caps. The first return is the intended set.
-    return caps + T.incomplete_caps(roots, lo, hi), usable, ["excluded: %s" % g for g in gaps] + ex
+    # 969c M1: a successful window rebuild keeps the capture scored, so it is
+    # reported apart from exclusions (as the shrinkage scorer's split_gaps does).
+    gex, rebuilt = T.split_gaps(gaps)
+    return caps + T.incomplete_caps(roots, lo, hi), usable, ["excluded: %s" % g for g in gex] + ex, rebuilt
 
 
 def main(argv=None):
@@ -80,16 +83,28 @@ def main(argv=None):
         print("refusing: --reps must be %d and --seed %d" % (A.DEFAULT_REPS, SEED))
         return 2
     lo, hi = {"fit": T.FIT_CELLS, "describe": T.DESC_CELLS, "score": SCORE_CELLS}[a.mode]
-    caps, usable, ex = load(a.captures, lo, hi, a.ohlcv_dir)
+    caps, usable, ex, rebuilt = load(a.captures, lo, hi, a.ohlcv_dir)
     if a.mode == "fit":
         n, fx, fa = fit_a(usable)
         print("COUNTS cells %d-%d, %d usable rows, pooled covered rows=%d (gate %d)" % (lo, hi, len(usable), n, MIN_COVERED))
+        print("REBUILT WINDOWS (scored, not exclusions)")
+        print("\n".join(rebuilt))
         print("EXCLUSIONS (every one listed)")
         print("\n".join(ex + fx))
         print("FROZEN a (b=1 fixed): %s" % json.dumps(fa))
+        # 969c M2: disclosure only. Training rows whose edges cross under the
+        # frozen a (covered rows, the rows the fit used); the scorer uses the v2
+        # interval for them. The fit and a are unchanged.
+        crossed_tr = []
+        if fa is not None:
+            crossed_tr = ["%s (reason: crossed edges under the frozen a, v2 interval used)" % r["key"]
+                          for r in usable if r["rdate"] < T.FREEZE and T.row_scores(r, fa, 1.0)[2]]
+            print("CROSSED-EDGE ROWS UNDER THE FROZEN a, cells %d-%d, covered rows: %d of %d" % (lo, hi, len(crossed_tr), n))
+            print("\n".join(crossed_tr))
         if a.json:
             with open(a.json, "w", encoding="utf-8") as fh:
-                json.dump({"a": fa, "covered": n}, fh)
+                json.dump({"a": fa, "covered": n, "crossed_rows": crossed_tr,
+                           "rebuilt_windows": rebuilt, "excluded": ex + fx}, fh)
         return 0
     if not a.a_file:
         print("refusing: %s needs --a-file from a fit run" % a.mode)
@@ -107,6 +122,8 @@ def main(argv=None):
         print("%s: rows=%d cutoff clusters=%d%s" % (h, len(hp), len({r["base"] for r in hp}),
               "" if h == "week" else " (counts only, not KEEP-eligible)"))
     print("week fully mature cutoff clusters=%d of %d" % (len(mature), len(allcl)))
+    print("REBUILT WINDOWS (scored, not exclusions)")
+    print("\n".join(rebuilt))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     if a.mode == "score" and len(mature) < MIN_CLUSTERS:
