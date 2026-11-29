@@ -758,6 +758,7 @@ def _done_or_pending(job_id):
     after claim reclamation whether or not this host survives - the
     gate protects this host only."""
     _gdelt_retry_cleanup(job_id)
+    _gdelt_reconcile_at_admission(job_id)   # 959ag-8
     return (done(job_id) or job_id in _UNDELIVERED
             or job_id in _VERIFIED_DONE
             or _intent_path(job_id).exists()
@@ -4464,16 +4465,52 @@ def _gdelt_drop_parts(dirpath, fn):
         q.unlink()
 
 
-def _gdelt_copy_matches_trimmed(src, dst):
+def _gdelt_done_names(state_dir, done_fn):
+    """959ag-10: the set of completed archive names in state_dir/done_fn (empty
+    when the marker file is absent), as the filter reads done.txt."""
+    p = Path(state_dir) / done_fn
+    try:
+        return {l.strip() for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip()}
+    except FileNotFoundError:
+        return set()
+
+
+def _gdelt_reconcile_staged(path, done_names):
+    """959ag-10: the filter's reconcile_orphan_rows rule applied to a STAGED
+    copy: drop every row whose string `file` is not in done_names (the filter
+    writes rows BEFORE the marker, so a row can lack one). Unparseable lines and
+    non-string identities are kept. Returns the number of rows dropped."""
+    dropped = 0
+    tmp = str(path) + ".rec"
+    with open(path, "rb") as f, open(tmp, "wb") as out:
+        for raw in f:
+            try:
+                nm = json.loads(raw.decode("utf-8")).get("file")
+            except (ValueError, AttributeError):
+                nm = None
+            if isinstance(nm, str) and nm not in done_names:
+                dropped += 1
+                continue
+            out.write(raw)
+    os.replace(tmp, path)
+    return dropped
+
+
+def _gdelt_copy_matches_trimmed(src, dst, done_names=None):
     """959af-8: stage a copy of `src`, drop an unterminated last record from the
     STAGED copy only (the local checkpoint keeps it for the filter's own
-    recovery), copy the staged file to `dst` and return its line count."""
+    recovery), copy the staged file to `dst` and return its line count.
+    959ag-10: with `done_names` (a set), rows whose archive has no completion
+    marker are dropped from the staged copy too, before copying and counting."""
     import tempfile
     _tmpd = tempfile.mkdtemp(prefix=".gdelt-stage-")
     try:
         _stg = Path(_tmpd) / Path(src).name
         shutil.copy2(src, _stg)
         _truncate_tail_bytes(_stg)
+        if done_names is not None:
+            _gdelt_reconcile_staged(_stg, done_names)
         _gdelt_copy_matches(_stg, dst)
         with open(_stg, "rb") as _sf:
             return sum(1 for _ in _sf)
@@ -4527,15 +4564,9 @@ def _gdelt_join_parts(dirpath, fn):
         q.unlink()
 
 
-def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
-    """The latest PUBLISHED run for src_id on the fetched origin/archive tree
-    (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as
-    (run_path, names), or None when there is none. The run's recorded mode
-    (gdelt/gdelt_fetch.json) must equal `mode`: a different recorded mode
-    raises GdeltRestoreMismatch, so a live job never restores fixture
-    state (or the reverse). A run with no recorded mode is accepted for
-    the job's own id (same plan) and rejected when strict (a
-    --resume-from predecessor)."""
+def _gdelt_job_runs(arch, src_id):
+    """Every published run dir for src_id on the fetched origin/archive tree
+    (worker-runs/DATE/RUN__<job-id>), oldest first in PUBLICATION order."""
     def ls(path):
         raw = _git_out(arch, "ls-tree", "--name-only", GDELT_RESTORE_REF,
                        path.rstrip("/") + "/")
@@ -4571,6 +4602,39 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
         order = {}
     runs.sort(key=lambda p: (p in order, order.get(p, 0),
                              p.split("/")[-2], p.split("/")[-1]))
+    return runs
+
+
+def _gdelt_run_progress(arch, run_path):
+    """959ag-9: completed archives of a published run: the non-blank lines of
+    its gdelt-state/done.txt plus macro_done.txt (0 when a file is absent)."""
+    n = 0
+    for fn in ("done.txt", "macro_done.txt"):
+        try:
+            raw = _git_out(arch, "show", "%s:%s/gdelt-state/%s" % (GDELT_RESTORE_REF, run_path, fn))
+        except RuntimeError:
+            continue
+        n += sum(1 for l in raw.decode("utf-8", "replace").splitlines() if l.strip())
+    return n
+
+
+def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
+    """The latest PUBLISHED run for src_id on the fetched origin/archive tree
+    (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as
+    (run_path, names), or None when there is none. The run's recorded mode
+    (gdelt/gdelt_fetch.json) must equal `mode`: a different recorded mode
+    raises GdeltRestoreMismatch, so a live job never restores fixture
+    state (or the reverse). A run with no recorded mode is accepted for
+    the job's own id (same plan) and rejected when strict (a
+    --resume-from predecessor)."""
+    runs = _gdelt_job_runs(arch, src_id)
+    # 959ag-9: restore-point selection by checkpoint PROGRESS. Completed-file
+    # sets are append-only, so a stale attempt whose publication landed late
+    # (it is the newest run) must not displace a run with more completed
+    # files for the same job. The most progressed run wins; a tie goes to the
+    # latest published one. No publication is ever blocked: only the restore
+    # point differs.
+    _cands = []
     for run_path in reversed(runs):
         files = _git_out(arch, "ls-tree", "-r", "--name-only",
                          GDELT_RESTORE_REF, run_path + "/gdelt-state",
@@ -4583,33 +4647,40 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
                   if x and _GDELT_PART_RE.match(x.rsplit("/", 1)[-1])]
         if not any(n.startswith(run_path + "/gdelt-state/") for n in names):
             continue
+        _cands.append((_gdelt_run_progress(arch, run_path), run_path, names))
+    if not _cands:
+        return None
+    _best = _cands[0]
+    for _c in _cands[1:]:
+        if _c[0] > _best[0]:
+            _best = _c
+    _prog, run_path, names = _best
+    recorded = None
+    rec_window = None
+    try:
+        raw = _git_out(arch, "show", "%s:%s/gdelt/gdelt_fetch.json"
+                       % (GDELT_RESTORE_REF, run_path))
+        rec = json.loads(raw.decode("utf-8", "replace"))
+        if isinstance(rec, dict) and isinstance(rec.get("mode"), str):
+            recorded = rec["mode"]
+        if isinstance(rec, dict) and "start" in rec and "end" in rec:
+            rec_window = (str(rec["start"]), str(rec["end"]))
+    except Exception:
         recorded = None
-        rec_window = None
-        try:
-            raw = _git_out(arch, "show", "%s:%s/gdelt/gdelt_fetch.json"
-                           % (GDELT_RESTORE_REF, run_path))
-            rec = json.loads(raw.decode("utf-8", "replace"))
-            if isinstance(rec, dict) and isinstance(rec.get("mode"), str):
-                recorded = rec["mode"]
-            if isinstance(rec, dict) and "start" in rec and "end" in rec:
-                rec_window = (str(rec["start"]), str(rec["end"]))
-        except Exception:
-            recorded = None
-        # 959m F9: a predecessor that recorded a different window must not
-        # be restored (its matches would be published under the current
-        # plan's bounds if the filter never starts to refuse it).
-        if window is not None and rec_window is not None \
-                and rec_window != (str(window[0]), str(window[1])):
-            raise GdeltRestoreMismatch(
-                "predecessor %s recorded window %s..%s, job window %s..%s"
-                % (run_path, rec_window[0], rec_window[1], window[0], window[1]))
-        if (recorded is not None and recorded != mode) or \
-                (recorded is None and strict):
-            raise GdeltRestoreMismatch(
-                "predecessor %s recorded mode %r, job mode %r"
-                % (run_path, recorded, mode))
-        return run_path, names
-    return None
+    # 959m F9: a predecessor that recorded a different window must not
+    # be restored (its matches would be published under the current
+    # plan's bounds if the filter never starts to refuse it).
+    if window is not None and rec_window is not None \
+            and rec_window != (str(window[0]), str(window[1])):
+        raise GdeltRestoreMismatch(
+            "predecessor %s recorded window %s..%s, job window %s..%s"
+            % (run_path, rec_window[0], rec_window[1], window[0], window[1]))
+    if (recorded is not None and recorded != mode) or \
+            (recorded is None and strict):
+        raise GdeltRestoreMismatch(
+            "predecessor %s recorded mode %r, job mode %r"
+            % (run_path, recorded, mode))
+    return run_path, names
 
 
 def _gdelt_binding(state_dir):
@@ -5152,17 +5223,17 @@ def _validate_master_file(path, label="", stream=None, window=None):
             # fetch() requests), as in the filter. A '#' fragment or '?' tail
             # that makes the text after the last slash look like a GKG name
             # (or hides the path's own name) is refused.
+            _raw = fld[2].rsplit("/", 1)[-1]
             try:
                 _pu = urlsplit(fld[2])
                 base = _pu.path.rsplit("/", 1)[-1]
+                _ref_base = base   # the fragment-refusal check keeps its own input
             except ValueError:
-                base = fld[2].rsplit("/", 1)[-1]
-            _raw = fld[2].rsplit("/", 1)[-1]
-            _ref_base = base   # the fragment-refusal check keeps its own input
-            if _ref_base == _raw:
-                # 959ad-8: the unparseable-URL fallback strips the query and
-                # fragment before taking the basename, as the filter's url_name.
-                base = _raw.split("#", 1)[0].split("?", 1)[0]
+                # 959ag-6: the unparseable-URL fallback strips the query and
+                # fragment from the FULL URL first, then takes the basename (the
+                # filter's url_name order), so a query ending in /x is not the name.
+                base = fld[2].split("#", 1)[0].split("?", 1)[0].rsplit("/", 1)[-1]
+                _ref_base = _raw   # as before: the fragment check does not fire here
             # 959af-6: a trailing "#/" leaves _raw empty, so the parsed basename
             # decides: a recognised GKG name carrying any fragment is refused.
             _gkg_named = (_ref_base.endswith(".gkg.csv.zip")
@@ -5507,11 +5578,16 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             except (OSError, ValueError):
                 return {"gdelt-fetch": "checkpoint-io-failed"}
             try:
-                for fn in ("matches.jsonl", "macro_matches.jsonl"):
+                _mf_staged = {}
+                for fn, _dfn in (("matches.jsonl", "done.txt"),
+                                 ("macro_matches.jsonl", "macro_done.txt")):
                     if (out_dir / fn).exists():
                         # 959af-8: the same staged trim as the timeout path: a
                         # partial tail is dropped from the staged copy only.
-                        _gdelt_copy_matches_trimmed(out_dir / fn, run_dir / fn)
+                        # 959ag-10: and only rows with a completion marker stay.
+                        _mf_staged[fn] = _gdelt_copy_matches_trimmed(
+                            out_dir / fn, run_dir / fn,
+                            _gdelt_done_names(state_dir, _dfn))
                     else:
                         (run_dir / fn).unlink(missing_ok=True)   # no stale copy
                         _gdelt_drop_parts(run_dir, fn)
@@ -5545,8 +5621,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     "macro_files_done": _nonblank(state_dir / "macro_done.txt"),
                     "absent_files": _gdelt_absent_count(state_dir),
                     "transient_files": _distinct(state_dir / "transient.txt"),
-                    "matches": _rawlines(out_dir / "matches.jsonl"),
-                    "macro_matches": _rawlines(out_dir / "macro_matches.jsonl"),
+                    # 959ag-7: the counts of what was staged for the archive
+                    # (trimmed and reconciled), zero when the source is absent.
+                    "matches": _mf_staged.get("matches.jsonl", 0),
+                    "macro_matches": _mf_staged.get("macro_matches.jsonl", 0),
                     "error": "master-download-failed",
                 }, indent=1))
                 return {"gdelt-fetch": "master-download-failed"}
@@ -5636,10 +5714,13 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             # copy only (the local checkpoint keeps it for the filter's own
             # recovery), and publish and count only complete records.
             _staged_lines = {}
-            for fn in ("matches.jsonl", "macro_matches.jsonl"):
+            for fn, _dfn in (("matches.jsonl", "done.txt"),
+                             ("macro_matches.jsonl", "macro_done.txt")):
                 src = out_dir / fn
                 if src.exists():
-                    _staged_lines[fn] = _gdelt_copy_matches_trimmed(src, run_dir / fn)
+                    # 959ag-10: only rows whose archive has a completion marker
+                    _staged_lines[fn] = _gdelt_copy_matches_trimmed(
+                        src, run_dir / fn, _gdelt_done_names(state_dir, _dfn))
                 else:
                     (run_dir / fn).unlink(missing_ok=True)   # no stale copy
                     _gdelt_drop_parts(run_dir, fn)
@@ -7554,7 +7635,11 @@ def _execute(job):
     # Never clear it just because the body returned/raised: failures
     # can follow partial effects. Only verified completion clears it.
     if _begin_execution(job):
-        return _execute_body(job)
+        _GDELT_INFLIGHT.add(job.get("id") if isinstance(job, dict) else None)   # 959ag-8
+        try:
+            return _execute_body(job)
+        finally:
+            _GDELT_INFLIGHT.discard(job.get("id") if isinstance(job, dict) else None)
 
 
 def _record_publish_failure(job):
@@ -7948,60 +8033,126 @@ def _gdelt_candidate_clear(job_id):
         pass
 
 
-def _gdelt_candidate_landed(job_id):
-    """959ac-13: reconcile a retained candidate against the REMOTE archive
-    BEFORE any re-acquisition. Returns (status, tip_sha, verified gdelt_fetch total) when the job's own
-    published run already carries the candidate's done.txt (the publication
-    landed), else None (no record, not landed, or the lookup failed: the
-    normal path, whose own restore reports archive-check-failed)."""
+def _gdelt_candidate_probe(job_id):
+    """959ag-8: reconcile a recorded candidate against the REMOTE archive.
+    Returns one of
+      ("none",)                          no usable candidate record,
+      ("landed", status, tip, total)     the candidate's OWN publication is on
+                                         the remote (matched by its publication
+                                         id, done.txt digest and status),
+      ("absent",)                        the lookup succeeded and the
+                                         candidate's publication is not there,
+      ("unknown",)                       the remote could not be read.
+    The record itself is never changed here."""
     try:
         rec = json.loads(_gdelt_candidate_path(job_id).read_text())
         want = rec["done_sha256"]
         want_pub = rec["publication_id"]
         if not isinstance(want_pub, str) or not want_pub:
-            return None   # a record with no publication id cannot be confirmed
+            return ("none",)   # a record with no publication id cannot be confirmed
     except (OSError, ValueError, KeyError, TypeError):
-        return None
+        return ("none",)
     arch = ROOT / "archive-push"
     try:
         if not arch.exists():
-            return None
+            return ("unknown",)
         fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
                 "+refs/heads/archive:refs/remotes/origin/archive", timeout=180)
         if fr.returncode != 0:
-            return None
-        picked = _gdelt_pick_published(arch, job_id, rec.get("mode"))
-        if picked is None:
-            return None
+            return ("unknown",)
+        # 959ag-8: the candidate's own run is found by its publication id among
+        # the job's runs (not as "the latest run", which a later or stale
+        # publication for the same job could be).
+        mine = None
+        for run_path in reversed(_gdelt_job_runs(arch, job_id)):
+            try:
+                pm = json.loads(_git_out(arch, "show", "%s:%s/manifest.json"
+                                         % (GDELT_RESTORE_REF, run_path)).decode("utf-8"))
+            except (RuntimeError, ValueError):
+                continue
+            if isinstance(pm, dict) and pm.get("publication_id") == want_pub:
+                mine = (run_path, pm)
+                break
+        if mine is None:
+            return ("absent",)
+        run_path, pm = mine
         try:
             raw = _git_out(arch, "show",
-                           "%s:%s/gdelt-state/done.txt" % (GDELT_RESTORE_REF, picked[0]))
+                           "%s:%s/gdelt-state/done.txt" % (GDELT_RESTORE_REF, run_path))
         except RuntimeError:
             raw = b""
         if _gdelt_done_digest(raw) != want:
-            return None
-        # 959ad-9: the done.txt digest alone cannot tell two attempts apart (an
-        # older incomplete run and a newer final one can share it). Confirm
-        # only the attempt itself: the picked run's published manifest must
-        # carry this attempt's publication id AND the candidate's status, and
-        # the status returned is the PICKED run's recorded one.
-        try:
-            pm = json.loads(_git_out(arch, "show", "%s:%s/manifest.json"
-                                     % (GDELT_RESTORE_REF, picked[0])).decode("utf-8"))
-        except (RuntimeError, ValueError):
-            return None
-        if not isinstance(pm, dict) or pm.get("publication_id") != want_pub:
-            return None
+            return ("absent",)
         ptools = pm.get("tools")
         pstatus = ptools.get("gdelt-fetch") if isinstance(ptools, dict) else None
         if not isinstance(pstatus, str) or pstatus != str(rec.get("status")):
-            return None
+            return ("absent",)
         tip = _git_out(arch, "rev-parse", GDELT_RESTORE_REF).decode().strip()
         # 959ae-11: also return the verified manifest's gdelt_fetch total, so the
         # caller records real progress and not a stall with total 0.
-        return pstatus, tip, _gdelt_total_done(pm.get("gdelt_fetch"))
+        return ("landed", pstatus, tip, _gdelt_total_done(pm.get("gdelt_fetch")))
     except Exception:
+        return ("unknown",)
+
+
+def _gdelt_candidate_landed(job_id):
+    """959ac-13: (status, tip_sha, verified gdelt_fetch total) when the job's
+    retained candidate publication already landed on the remote, else None (no
+    record, not landed, or the lookup failed: the normal path)."""
+    r = _gdelt_candidate_probe(job_id)
+    return r[1:] if r[0] == "landed" else None
+
+
+# 959ag-8: jobs whose gdelt-fetch body is running in THIS process; admission
+# must not reconcile their pre-push candidate while the attempt is live.
+_GDELT_INFLIGHT = set()
+
+
+def _gdelt_reconcile_at_admission(job_id):
+    """959ag-8: a candidate recorded before the push and an intent still on
+    disk mean the worker stopped somewhere between the push and the intent
+    release. Reconcile that exact candidate against the remote instead of
+    leaving the job blocked on this host:
+      landed + final status   -> done (no re-download), intent released by the
+                                 done marker, candidate cleared;
+      landed + incomplete     -> intent released, progress noted, candidate
+                                 cleared; the job resumes from that run;
+      absent (remote read, nothing landed) -> candidate cleared, intent
+                                 released; the local state republishes on retry;
+      unknown (remote unreadable) -> everything retained, retried at the next
+                                 admission, the job is NOT treated as done.
+    Returns None when there was nothing to reconcile."""
+    if job_id in _GDELT_INFLIGHT:
         return None
+    if not _gdelt_candidate_path(job_id).exists() or not _intent_path(job_id).exists():
+        return None
+    try:
+        intent = json.loads(_intent_path(job_id).read_text())
+        jobtext = intent.get("job") if isinstance(intent, dict) else None
+    except (OSError, ValueError):
+        return ("unknown",)
+    if not isinstance(jobtext, str) or plan_mode_of({"id": job_id, "job": jobtext}) is None \
+            and parse_gdelt_fetch_job(jobtext) is None:
+        return None   # not a gdelt-fetch intent
+    r = _gdelt_candidate_probe(job_id)
+    if r[0] == "landed":
+        _st, tip, total = r[1], r[2], r[3]
+        _gdelt_candidate_clear(job_id)
+        if _st in GDELT_INCOMPLETE:
+            _gdelt_note_incomplete(job_id, total)
+            if not _gdelt_release_intent(job_id, tip):
+                return ("unknown",)
+        else:
+            _mark_done({"id": job_id, "job": jobtext}, tip)
+            _gdelt_progress_clear(job_id)
+        return r
+    if r[0] == "absent":
+        _gdelt_candidate_clear(job_id)
+        _gdelt_note_incomplete(job_id, 0)
+        if not _gdelt_release_intent(job_id):
+            return ("unknown",)
+        return r
+    return r
 
 
 def _gdelt_cleanup_marker(job_id):
@@ -8411,6 +8562,14 @@ def _execute_body(job):
                       "remote); nothing published", flush=True)
                 archive_sha = None
             else:
+                # 959ag-8: the publication identity is recorded durably BEFORE
+                # the push, so a stop after the archive accepted it (before
+                # publish() returned, or before the intent release) leaves a
+                # candidate that admission reconciles against the remote.
+                _gdelt_candidate_retain(job["id"], workdir,
+                                        manifest["tools"].get("gdelt-fetch"),
+                                        plan_mode_of(job),
+                                        manifest.get("publication_id"))
                 archive_sha = publish(job, workdir, manifest)
         except (subprocess.TimeoutExpired, OSError):
             # 959q F3: an OSError is NOT proof the push did not land; same

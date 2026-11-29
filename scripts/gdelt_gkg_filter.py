@@ -988,7 +988,11 @@ def run_fetch(a):
 
                 def _completed():
                     for _fu in as_completed(futs):
-                        yield futs[_fu], _fu.result()
+                        # 959ag-1: pop the consumed entry so the row lists are
+                        # released as each archive is handled; the listing entry
+                        # stays paired with its result (404 records use its URL).
+                        _li = futs.pop(_fu)
+                        yield _li, _fu.result()
                 for _it, (name, stream, nbytes, rows, mrows, bad, need_c, need_m, err) in _completed():
                     if err:
                         # NOT marked done either way: retried on the next run.

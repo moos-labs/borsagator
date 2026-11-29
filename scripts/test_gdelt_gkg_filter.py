@@ -790,7 +790,8 @@ def test_absent_persisted_and_skipped():
         o1, f1 = _run_fetch_with(st, out, names, fake, budget=1e-9)
         ab = open(os.path.join(st, "absent.txt")).read().split()
         check("run 1 fetched only the first batch", len(f1) == 8, str(f1))
-        check("all 8 absent identities persisted", ab == ["%s.gkg.csv.zip" % n for n in names[:8]], str(ab))
+        # 959ag-2: as_completed() yields in completion order, not submission order
+        check("all 8 absent identities persisted", sorted(ab) == sorted("%s.gkg.csv.zip" % n for n in names[:8]), str(ab))
         check("budget message printed", "budget exhausted" in o1)
         check("nothing done in run 1", not os.path.exists(os.path.join(st, "done.txt"))
               or open(os.path.join(st, "done.txt")).read() == "")
@@ -817,22 +818,69 @@ def test_absent_persisted_and_skipped():
         n = url.rsplit("/", 1)[-1][:-len(".gkg.csv.zip")]
         if n in names[:2]:
             raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
-        raise Boom()
+        return good
     with tempfile.TemporaryDirectory() as d:
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
+        # 959ag-3: the crash is injected in the checkpoint writer, right after
+        # the SECOND absent.txt record has synced, so it cannot fire before the
+        # two 404 records exist whatever order the futures complete in.
+        real_fsync, hits, crashed = os.fsync, [], []
+        absent_path = os.path.join(st, "absent.txt")
+
+        def crash_fsync(fd):
+            real_fsync(fd)
+            s = os.fstat(fd)
+            if (s.st_dev, s.st_ino) == _ident(absent_path):
+                hits.append(1)
+                if len(hits) == 2:
+                    crashed.append(1)
+                    raise Boom()
+        os.fsync = crash_fsync
         try:
             _run_fetch_with(st, out, names, fake2)
         except Boom:
             pass
-        ab = open(os.path.join(st, "absent.txt")).read().split()
-        check("absent files recorded before a mid-run crash", ab == ["%s.gkg.csv.zip" % n for n in names[:2]], str(ab))
+        finally:
+            os.fsync = real_fsync
+        check("the injected crash occurred after the second absent record", len(crashed) == 1 and len(hits) == 2, str(hits))
+        ab = open(absent_path).read().split()
+        check("absent files recorded before a mid-run crash", sorted(ab) == sorted("%s.gkg.csv.zip" % n for n in names[:2]), str(ab))
         # a crash-truncated tail line is dropped, not glued
         with open(os.path.join(st, "absent.txt"), "a") as f:
             f.write("2024051501")
         o, f4 = _run_fetch_with(st, out, names, lambda u: good)
         ab = open(os.path.join(st, "absent.txt")).read().split()
         check("incomplete absent tail truncated", "truncated" in o and all(x.endswith(".gkg.csv.zip") for x in ab), str(ab))
+
+
+def test_consumed_futures_are_released():
+    """959ag-1: each consumed future's entry is popped from the batch dict, and
+    a 404 still records the URL of ITS listing entry."""
+    import urllib.error
+    names = ["202405150%02d000" % i for i in range(3)]
+    seen = []
+    real_ac = G.as_completed
+
+    def spy(futs):
+        seen.append(futs)
+        return real_ac(futs)
+    G.as_completed = spy
+
+    def fake(url):
+        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            _run_fetch_with(st, out, names, fake)
+            bind = open(os.path.join(st, "absent_urls.txt")).read().splitlines()
+    finally:
+        G.as_completed = real_ac
+    check("each 404 binding pairs the name with its own listing URL",
+          sorted(bind) == sorted("%s.gkg.csv.zip https://x/%s.gkg.csv.zip" % (n, n) for n in names), str(bind))
+    check("one batch dict was iterated", len(seen) == 1, str(len(seen)))
+    check("every consumed future was popped", seen and len(seen[0]) == 0, str(seen and len(seen[0])))
 
 
 def _ident(path):
@@ -2194,7 +2242,7 @@ def main():
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
-               test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
+               test_unfinished_vs_absent, test_consumed_futures_are_released, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
                test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones):
         fn()
