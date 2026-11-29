@@ -3345,6 +3345,30 @@ def test_981ae_ae1_directory_fsync_platform_aware():
           load_as("nt")._DIR_FSYNC is False and load_as("posix")._DIR_FSYNC is True)
 
 
+def test_981ae_ae2_generation_lock_without_fcntl():
+    import threading
+    d = tempfile.mkdtemp()
+    old_f, old_w = H.fcntl, H.LOCK_WAIT_S
+    H.fcntl = None
+    try:
+        got = []
+        ths = [threading.Thread(target=lambda: got.append(H.next_generation(d))) for _ in range(8)]
+        for t in ths: t.start()
+        for t in ths: t.join()
+        check("981ae ae-2: 8 concurrent reservations with no fcntl are distinct and consecutive", sorted(got) == list(range(1, 9)), str(sorted(got)))
+        check("981ae ae-2: the lock file is removed afterwards", not os.path.exists(os.path.join(d, "_state", "_generation.lock.excl")))
+        open(os.path.join(d, "_state", "_generation.lock.excl"), "w").close()
+        H.LOCK_WAIT_S = 0.2
+        try:
+            H.next_generation(d); raised = False
+        except OSError:
+            raised = True
+        check("981ae ae-2: a held lock makes next_generation fail with OSError, not proceed unlocked", raised)
+        check("981ae ae-2: the counter is unchanged after the refusal", open(os.path.join(d, "_state", "_generation")).read().strip() == "8")
+    finally:
+        H.fcntl, H.LOCK_WAIT_S = old_f, old_w
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3352,6 +3376,7 @@ def main():
     with _um.patch.object(tempfile, "mkdtemp", _tracked_mkdtemp):
         _guard(test_parse_and_text)
         _guard(test_981ae_ae1_directory_fsync_platform_aware)
+        _guard(test_981ae_ae2_generation_lock_without_fcntl)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)

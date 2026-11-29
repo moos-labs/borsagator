@@ -583,10 +583,20 @@ def next_generation(out_dir):
     # fsync, os.replace, fsync of the directory), so it always holds a COMPLETE old or
     # new value and never a half-written, decreased one. os.replace swaps the inode, so
     # the exclusive lock lives on a separate, never-replaced lock file.
-    lfd = os.open(cpath + ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+    # 981ae ae-2: the read/increment/replace is serialised by an exclusively created lock file
+    # (O_CREAT|O_EXCL, atomic on every platform), the same mechanism everywhere, not flock.
+    lpath = cpath + ".lock.excl"
+    deadline = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            lfd = os.open(lpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise OSError("another run holds the generation lock (%s); not reserving a "
+                              "generation. Remove the file if no run is active." % lpath)
+            time.sleep(0.01)
     try:
-        if fcntl is not None:
-            fcntl.flock(lfd, fcntl.LOCK_EX)
         try:
             with open(cpath, "rb") as _cf:
                 raw = _cf.read(64).decode("ascii", "replace").strip()
@@ -653,6 +663,10 @@ def next_generation(out_dir):
         _sync_directory(sdir)
     finally:
         os.close(lfd)
+        try:
+            os.remove(lpath)
+        except FileNotFoundError:
+            pass
     return gen
 
 
