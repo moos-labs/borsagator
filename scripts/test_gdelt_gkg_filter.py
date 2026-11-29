@@ -2964,6 +2964,46 @@ def test_959au_1_late_404_is_retryable():
     check("959au au-1: a late non-404 error is unchanged", late500 == "HTTP500", late500)
 
 
+def test_959au_3_fetch_refuses_part_files_without_whole():
+    """au-3: --out holding matches.jsonl.partNNNN and no whole file is refused before any config is written;
+    a whole-file resume is not refused by this check."""
+    class A:
+        pass
+    def attempt(d_out, d_state, themes=None):
+        a = A(); a.out = d_out; a.state = d_state; a.start = "20240515"; a.end = "20240516"
+        a.aliases = os.path.join(d_out, "no-such-aliases.csv"); a.themes = themes
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                G.run_fetch(a)
+            return "returned"
+        except SystemExit as e:
+            return str(e.code)
+        except Exception as e:
+            return "EXC " + type(e).__name__
+    with tempfile.TemporaryDirectory() as base:
+        out, st = os.path.join(base, "out"), os.path.join(base, "st")
+        os.makedirs(out); os.makedirs(st)
+        open(os.path.join(out, "matches.jsonl.part0000"), "w").write("{}\n")
+        r = attempt(out, st)
+        check("959au au-3: parts without a whole matches.jsonl are refused", "part files" in r and "fresh --out" in r, r)
+        check("959au au-3: no config is written and no whole file is created",
+              not os.path.exists(os.path.join(st, "config.json")) and not os.path.exists(os.path.join(out, "matches.jsonl")), str(os.listdir(st)))
+        out2, st2 = os.path.join(base, "out2"), os.path.join(base, "st2")
+        os.makedirs(out2); os.makedirs(st2)
+        open(os.path.join(out2, "matches.jsonl"), "w").write("")
+        open(os.path.join(out2, "matches.jsonl.part0000"), "w").write("{}\n")
+        r2 = attempt(out2, st2)
+        check("959au au-3: a whole file present is not refused by the part-file check", "part files" not in r2, r2)
+        out3, st3 = os.path.join(base, "out3"), os.path.join(base, "st3")
+        os.makedirs(out3); os.makedirs(st3)
+        open(os.path.join(out3, "macro_matches.jsonl.part0000"), "w").write("{}\n")
+        r3 = attempt(out3, st3, themes="x.csv")
+        check("959au au-3: macro parts without a whole macro file are refused when themes are on", "macro_matches.jsonl part files" in r3, r3)
+        r4 = attempt(out3, st3, themes=None)
+        check("959au au-3: macro parts are ignored when themes are off", "part files" not in r4, r4)
+
+
 def test_959at_filter():
     """at-1 (incomplete macro mark ignored with themes off), at-2 (URL breaks sort ties),
     at-3 (malformed field types are corrupt, export continues)."""
@@ -3111,7 +3151,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

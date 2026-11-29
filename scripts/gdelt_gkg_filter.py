@@ -817,6 +817,13 @@ def run_fetch(a):
     with ck_setup():
         makedirs_durable(a.state)
         makedirs_durable(a.out)
+    # 959au au-3: a published --out holds <channel>.jsonl.partNNNN with no whole file. Refuse BEFORE any
+    # config is written or any output opened (a later --finalize refuses whole file plus parts).
+    for _nm in ("matches.jsonl",) + (("macro_matches.jsonl",) if getattr(a, "themes", None) else ()):
+        _op = os.path.join(a.out, _nm)
+        if not os.path.exists(_op) and glob.glob(glob.escape(_op) + ".part[0-9][0-9][0-9][0-9]"):
+            sys.exit(f"{a.out} has {_nm} part files but no whole {_nm}; reassemble the parts into "
+                     f"{_nm} to resume a verified checkpoint, or use a fresh --out directory")
     a.start = a.start.ljust(14, "0")
     a.end = a.end.ljust(14, "9")
     aliases_sha = hashlib.sha256(open(a.aliases, "rb").read()).hexdigest()
