@@ -284,6 +284,8 @@ def build_rows(capture_dirs, ref_dirs=None):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
+        if not isinstance(ens, dict):     # 1006e e-1: a non-object ensemble.json counts as missing
+            ens = None
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))
         v2sig = A._sigma60(ens or {})

@@ -161,7 +161,42 @@ def test_refuses_seen_cells():
     check("refuses cells below 73", rc == 2)
 
 
+def test_1006e_e1_non_object_ensemble_is_missing():
+    """e-1: a list-valued ensemble.json must not raise AttributeError in build_rows."""
+    import json
+    import tempfile
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    json.dump({"ticker": "AAA", "cutoff": "2025-08-15"}, open(os.path.join(cap, "manifest.json"), "w"))
+    saved = (R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised)
+    seen = []
+    R.A._stage = lambda cap_, v, tmp: cap_
+    R.price_reference = lambda refs: {}
+    R._extend_realised = lambda s_, p_: False
+    R.bs.score_capture = lambda s_: ([{"entrant": "naive-range", "status": "matured", "ticker": "AAA", "as_of": "2025-08-15",
+                                       "horizon": "day", "realized_move_pct": 1.0, "range_high_pct": 2.0, "range_low_pct": -2.0}], [])
+    R.read_ohlc = lambda cap_, base: seen.append(base) or [(10.0, 11.0, 9.0, 10.0)] * 70
+    try:
+        for name, payload in (("list", [1, 2]), ("string", "x"), ("number", 5), ("null", None)):
+            json.dump(payload, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+            err = None
+            try:
+                rows, gaps = R.build_rows([cap], [cap])
+            except AttributeError as e:
+                rows, gaps, err = None, None, e
+            check("e-1: a %s ensemble.json raises nothing in build_rows (treated as missing)" % name, err is None, str(err))
+        # the same fixture with an object ensemble still reads the OHLC cut at its base_date
+        json.dump({"sigma60_daily": 0.02, "base_date": "2025-08-15"}, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+        del seen[:]
+        R.build_rows([cap], [cap])
+        check("e-1: an object ensemble is unchanged (cut at its base_date)", seen == ["2025-08-15"], str(seen))
+    finally:
+        R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised = saved
+
+
 if __name__ == "__main__":
+    test_1006e_e1_non_object_ensemble_is_missing()
     test_estimators()
     test_fit_k()
     test_keep_rule()
