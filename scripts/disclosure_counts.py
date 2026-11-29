@@ -204,6 +204,11 @@ def load_counts(directory):
         t = os.path.splitext(fn)[0].upper()
         ticker = t if t == "NVDA" or "." in t else t + ".CA"
         seen, per = set(), TickerCounts()
+        # 1006k M-minor: a publication marker means the JSONL and state are mid-publication (an
+        # interrupted store()): the ticker is unmeasured, not zero, so it is skipped like an unreadable
+        # file and annotate_rows leaves its rows unannotated.
+        if os.path.exists(os.path.join(directory, "_state", os.path.splitext(fn)[0] + ".inprogress")):
+            continue
         snap = _snapshot(directory, os.path.splitext(fn)[0])
         if snap is None:
             continue

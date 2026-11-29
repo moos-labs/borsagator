@@ -280,6 +280,12 @@ def store(out_dir, sym, new_rows, meta, since):
     # claiming a --since the archive no longer holds, so the next run with the
     # old --since refetches the ticker instead of skipping it.
     state_path = os.path.join(out_dir, "_state", sym + ".json")
+    # 1006k M-minor: an in-progress marker is written (durably) BEFORE the old state is removed and
+    # cleared only AFTER the new state is written. An interruption in between leaves the marker, so a
+    # reader knows the JSONL/state pair is mid-publication (unmeasured) rather than a stateless file
+    # that would read as measured with no bounds (zero counts).
+    marker_path = os.path.join(out_dir, "_state", sym + ".inprogress")
+    write_atomic(marker_path, json.dumps({"symbol": sym, "started": dt.datetime.now(dt.timezone.utc).isoformat()}))
     try:
         os.remove(state_path)
     except FileNotFoundError:
@@ -290,6 +296,11 @@ def store(out_dir, sym, new_rows, meta, since):
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
                  json.dumps(st, indent=1))
+    try:
+        os.remove(marker_path)
+    except FileNotFoundError:
+        pass
+    _fsync_dir(os.path.dirname(marker_path))
     return ordered, st
 
 

@@ -254,6 +254,20 @@ def test_1006a_f1_f2():
         H.write_atomic = o_wa
     check("1006a F1: the interrupted narrowing run raised", raised)
     check("1006a F1: no completion state survives the interruption", not os.path.exists(sp))
+    # 1006k M-minor: the interruption leaves a recoverable in-progress marker, and the stateless
+    # JSONL does not read as measured zero counts
+    mp = os.path.join(d, "_state", "POUL.inprogress")
+    check("1006k M-minor: an interrupted publication leaves the in-progress marker", os.path.exists(mp))
+    import disclosure_counts as _DC
+    _cnt = _DC.load_counts(d)
+    _rows = [{"ticker": "POUL.CA", "as_of": "2023-01-02"}]
+    _n = _DC.annotate_rows(_rows, _cnt)
+    check("1006k M-minor: the mid-publication ticker is unmeasured: no counts entry, row not annotated (never zero)",
+          "POUL.CA" not in _cnt and _n == 0 and "news_count" not in _rows[0], str((_cnt, _rows)))
+    d2 = tempfile.mkdtemp()
+    H.store(d2, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    check("1006k M-minor: a completed store leaves no marker and the ticker is measured",
+          not os.path.exists(os.path.join(d2, "_state", "POUL.inprogress")) and "POUL.CA" in _DC.load_counts(d2))
     calls = []
     o_ht, o_get = H.harvest_ticker, H.http_get
     H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ([], {"cid": None})
