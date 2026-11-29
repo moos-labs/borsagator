@@ -92,7 +92,7 @@ def _fake_rows(n_clusters, per=2):
 
 def _run_with(rows, descriptive, reps=200):
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
+    R.build_rows = lambda caps, refs=None, dropped=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
     d = tempfile.mkdtemp()
     for n in (91, 92):
         p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
@@ -229,7 +229,7 @@ def test_out_of_range_cells_not_read():
         open(os.path.join(p, f), "w").write("{}")
     seen = []
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: seen.append(list(caps)) or ([], [])
+    R.build_rows = lambda caps, refs=None, dropped=None: seen.append(list(caps)) or ([], [])
     try:
         E.run([d], "cells", 48, 90, True, 10, 1)
     finally:
@@ -274,18 +274,60 @@ def test_995f_nonfinite_interval_score():
     check("995f: the remaining pairs give a finite RangeSkill that serialises as standard JSON", sk == sk and json.dumps(sk, allow_nan=False) is not None)
 
 
-def _mk_sweep(d, date, run, ticker=None, files=("manifest.json", "realised.json"), ohlc=True, ens=None):
+def _mk_sweep(d, date, run, ticker=None, files=("manifest.json", "realised.json"), ohlc=True, ens=None, cutoff="same"):
     p = os.path.join(d, "sweeps", date, run)
     os.makedirs(p)
     import json
     with open(os.path.join(p, "ensemble.json"), "w") as fh:
         fh.write(ens if ens is not None else json.dumps({"ticker": ticker, "base_date": date}))
     for f in files:
-        open(os.path.join(p, f), "w").write("{}")
+        # 995k k-1: a sweep manifest carries its forecast cutoff (default: the directory date)
+        body = "{}"
+        if f == "manifest.json" and cutoff is not None:
+            body = json.dumps({"ticker": ticker, "cutoff": date if cutoff == "same" else cutoff})
+        open(os.path.join(p, f), "w").write(body)
     if ohlc:
         os.makedirs(os.path.join(p, "collected", "pandas-ta"))
         open(os.path.join(p, "collected", "pandas-ta", "indicators.csv"), "w").write("Date,Open,High,Low,Close\n")
     return p
+
+
+def test_995k_manifest_cutoff_identity():
+    """995k k-1: a sweep is keyed, staged and scored under its MANIFEST forecast cutoff, not the archive
+    directory date (a sweep finished after midnight UTC sits in the next day's directory)."""
+    import json
+    d = tempfile.mkdtemp()
+    late = _mk_sweep(d, "2026-11-22", "0005__sweep-a", "AAA.CA", cutoff="2026-11-21T20:00:00")
+    sweeps, excl = E.select_ledger_sweeps([d])
+    check("k-1: kept identity is the manifest cutoff (2026-11-21), not the directory date",
+          [(s[0], s[1]) for s in sweeps] == [("2026-11-21", "AAA.CA")] and excl == [], str((sweeps, excl)))
+    tmp = tempfile.mkdtemp()
+    staged = E.stage_ledger(sweeps, tmp)
+    check("k-1: staged under <manifest cutoff>/<TICKER>",
+          len(staged) == 1 and os.path.relpath(staged[0], tmp) == os.path.join("2026-11-21", "AAA.CA"), str(staged))
+    _rows, gaps = E.R.bs.score_capture(staged[0])
+    check("k-1: the shared scorer's identity gate accepts the staged capture",
+          not any("manifest ticker/cutoff" in str(g) for g in gaps), str(gaps))
+    # same manifest cutoff and ticker in two directories: one kept, the other superseded
+    dup = _mk_sweep(d, "2026-11-21", "2300__sweep-b", "AAA.CA", cutoff="2026-11-21")
+    sweeps2, excl2 = E.select_ledger_sweeps([d])
+    check("k-1: dedup is by manifest cutoff and ticker (two sweeps, one kept, one superseded)",
+          len(sweeps2) == 1 and len(excl2) == 1 and "superseded" in excl2[0][1], str((sweeps2, excl2)))
+    # a manifest with no valid cutoff, an unreadable one and a compact date are excluded with a reason
+    d3 = tempfile.mkdtemp()
+    nocut = _mk_sweep(d3, "2026-11-23", "r1", "BBB.CA", cutoff=None)
+    open(os.path.join(nocut, "manifest.json"), "w").write("{}")
+    bad = _mk_sweep(d3, "2026-11-24", "r2", "CCC.CA", cutoff="not-a-date")
+    compact = _mk_sweep(d3, "2026-11-25", "r3", "DDD.CA", cutoff="20261125")
+    slash = _mk_sweep(d3, "2026-11-27", "r5", "FFF.CA", cutoff="2026/11/27")
+    month13 = _mk_sweep(d3, "2026-11-28", "r6", "GGG.CA", cutoff="2026-13-01")
+    junk = _mk_sweep(d3, "2026-11-26", "r4", "EEE.CA")
+    open(os.path.join(junk, "manifest.json"), "w").write("[not json")
+    sweeps3, excl3 = E.select_ledger_sweeps([d3])
+    why = dict(excl3)
+    check("k-1: no/invalid/compact/slash/month-13/unreadable manifest cutoff: all six excluded, none kept",
+          sweeps3 == [] and len(excl3) == 6 and "valid forecast cutoff" in why[slash] and "valid forecast cutoff" in why[month13] and "valid forecast cutoff" in why[nocut] and "valid forecast cutoff" in why[bad]
+          and "valid forecast cutoff" in why[compact] and "unreadable manifest.json" in why[junk], str(excl3))
 
 
 def test_995i_findings():
@@ -301,7 +343,7 @@ def test_995i_findings():
     check("i-1: without the bound the old capture is kept (select_captures default unchanged)", old in E.select_captures([d], 91)[0])
     seen = {}
     saved = R.build_rows
-    R.build_rows = lambda caps, refs=None: (seen.setdefault("k", list(caps)) and [], [])
+    R.build_rows = lambda caps, refs=None, dropped=None: (seen.setdefault("k", list(caps)) and [], [])
     try:
         E.run([d], "cells", 91, None, False, 10, 1)
     finally:
@@ -334,7 +376,7 @@ def test_995i_findings():
     check("i-2: the cells layout is not discovered as a ledger sweep", E.select_ledger_sweeps([d3]) == ([], []))
     # run(): the ledger source stages the layout the scorer reads and reports counts, never an empty silent list
     seen2 = {}
-    R.build_rows = lambda caps, refs=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
+    R.build_rows = lambda caps, refs=None, dropped=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
     try:
         c, ex, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
     finally:
@@ -373,7 +415,7 @@ def main():
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
-              test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker):
+              test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995k_manifest_cutoff_identity, test_995k_dropped_rows_accounted):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
@@ -411,6 +453,66 @@ def test_995b_scorer_gaps_propagate():
     out = E.render("cells", False, info, c, ex, other, res, cond)
     check("995b: the text report shows the reason for the rejected capture", "capture gap: " + why in out, out)
     check("995b: the JSON gaps carry it", why in info["gaps"] and why in json.dumps({"gaps": info["gaps"]}), str(info["gaps"]))
+
+
+def test_995k_dropped_rows_accounted():
+    """995k k-2: a day row build_rows drops after scoring (pending, invalid, dividend gap) is listed as an
+    excluded row with its reason, even when the capture kept other rows; other horizons and other
+    entrants are not day rows; build_rows without a dropped list is unchanged."""
+    d = tempfile.mkdtemp()
+    cap = _mk_capture(d, "a", 91, "2026-01-06", "COMI")
+    def nr(**k):
+        r = {"entrant": "naive-range", "status": "matured", "dividend_gap": None, "ticker": "COMI",
+             "as_of": "2026-01-06", "horizon": "day", "realized_move_pct": 1.0,
+             "range_low_pct": -2.0, "range_high_pct": 2.0}
+        r.update(k)
+        return r
+    scored = [nr(),
+              nr(status="pending", as_of="2026-01-07"),
+              nr(dividend_gap="2026-01-08", as_of="2026-01-08"),
+              nr(status="invalid", invalid_reason="split inside the horizon", as_of="2026-01-09"),
+              nr(status="pending", horizon="week", as_of="2026-01-10"),
+              nr(entrant="other", status="pending", as_of="2026-01-11")]
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json)
+    R.bs.score_capture = lambda staged: ([dict(x) for x in scored], [])
+    R.A._stage = lambda c, mode, tmp: c
+    R._extend_realised = lambda staged, px: False
+    R.sigmas = lambda ohlc: {"s60": 0.01, "ewma94": 0.011}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01", "sigma60_daily": 0.01}
+    try:
+        rows0, gaps0 = R.build_rows([cap], [])
+        lst = []
+        rows1, gaps1 = R.build_rows([cap], [], lst)
+        c, ex, other, res, cond, info = E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json = saved
+    check("k-2: build_rows without a list: same rows and gaps as with one", rows0 == rows1 and gaps0 == gaps1, str((rows0, rows1)))
+    check("k-2: build_rows lists the pending, dividend-gap, invalid and week rows (4), not the other entrant",
+          sorted((x["as_of"], x["horizon"]) for x in lst) == [("2026-01-07", "day"), ("2026-01-08", "day"),
+                                                              ("2026-01-09", "day"), ("2026-01-10", "week")], str(lst))
+    day = {e["as_of"]: e["reason"] for e in ex}
+    check("k-2: run reports exactly the three dropped DAY rows as excluded rows, with reasons",
+          sorted(day) == ["2026-01-07", "2026-01-08", "2026-01-09"]
+          and "not matured (status pending)" == day["2026-01-07"]
+          and "dividend gap" in day["2026-01-08"]
+          and day["2026-01-09"] == "not matured (status invalid: split inside the horizon)", str(ex))
+    check("k-2: the kept matured row is still scored", c["rows"] == 1, str(c))
+    # the ledger path passes the same list
+    dl = tempfile.mkdtemp()
+    _mk_sweep(dl, "2026-11-21", "r1", "AAA.CA")
+    orig = E.R.build_rows
+    def stub(caps, refs=None, dropped=None):
+        if dropped is not None:
+            dropped.append({"cell": None, "ticker": "AAA.CA", "as_of": "2026-11-21", "horizon": "day", "reason": "not matured (status pending)"})
+        return [], []
+    E.R.build_rows = stub
+    try:
+        _c, exl, _o, _r, _cd, _i = E.run([dl], "ledger", 1, None, False, 10, 1)
+    finally:
+        E.R.build_rows = orig
+    check("k-2: the ledger path reports the dropped day row too", [e["reason"] for e in exl] == ["not matured (status pending)"], str(exl))
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("k-2: the text report counts and lists them", "day rows excluded 3" in out and out.count("excluded row: COMI") == 3, out)
 
 
 def test_995d_d3_descriptive_bounds():

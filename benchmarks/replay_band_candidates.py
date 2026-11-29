@@ -259,9 +259,13 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
-def build_rows(capture_dirs, ref_dirs=None):
+def build_rows(capture_dirs, ref_dirs=None, dropped=None):
     """One row per matured, non-gap (capture, horizon) with realised
-    move, naive band, v2 sigma, and each candidate's daily sigma."""
+    move, naive band, v2 sigma, and each candidate's daily sigma.
+    995k k-2: when `dropped` is a list, every naive-range row that is NOT
+    turned into a row (not matured, or a dividend gap) is appended to it as
+    {"cell", "ticker", "as_of", "horizon", "reason"}, so a caller can account
+    for it. With None (the default) nothing changes."""
     rows, gaps = [], []
     prices = price_reference(ref_dirs if ref_dirs is not None
                              else capture_dirs)
@@ -296,6 +300,15 @@ def build_rows(capture_dirs, ref_dirs=None):
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
             continue
         for r in scored:
+            if r.get("entrant") == "naive-range" and dropped is not None and (
+                    r.get("status") != "matured" or r.get("dividend_gap")):
+                if r.get("status") != "matured":
+                    why = "not matured (status %s%s)" % (
+                        r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
+                else:
+                    why = "dividend gap inside the horizon"
+                dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"),
+                                "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": why})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):

@@ -45,6 +45,7 @@ Usage:
       --captures DIR ... --min-cell 48 --max-cell 90
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -128,6 +129,25 @@ def _unsafe_ticker(tk):
     return ".." in tk.replace("\\", "/").split("/") or tk in (".", "..")
 
 
+def _manifest_cutoff(dp):
+    """995k k-1: (manifest cutoff as YYYY-MM-DD, None) or (None, reason). The cutoff is the first 10
+    characters of manifest.json "cutoff", the same slice bs.score_capture compares to the directory."""
+    mp = os.path.join(dp, "manifest.json")
+    try:
+        with open(mp, encoding="utf-8") as fh:
+            man = json.load(fh)
+    except (OSError, ValueError) as e:
+        return None, "unreadable manifest.json: %s" % type(e).__name__
+    c = man.get("cutoff") if isinstance(man, dict) else None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(c)[:10])   # canonical text only, on every Python version
+    try:
+        if m:
+            return datetime.date(*(int(g) for g in m.groups())).isoformat(), None
+    except ValueError:
+        pass
+    return None, "manifest.json has no valid forecast cutoff"
+
+
 def select_ledger_sweeps(roots):
     """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
     at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
@@ -164,6 +184,14 @@ def select_ledger_sweeps(roots):
         if missing:
             excl.append((dp, "sweep lacks %s (not scorable: the realised outcome is not stored in the sweep)"
                          % ", ".join(missing)))
+            continue
+        # 995k k-1: the scoring identity is the sweep's MANIFEST forecast cutoff, not the archive
+        # directory date. bs.score_capture requires manifest cutoff == the staged directory name, so a
+        # sweep finished after midnight UTC (directory date = the next day) must be staged and keyed
+        # under its manifest cutoff, or it is skipped as a mismatch and never scored.
+        date, why = _manifest_cutoff(dp)
+        if date is None:
+            excl.append((dp, why))
             continue
         key = (date, tk.strip().upper())
         if key in kept:
@@ -306,21 +334,25 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
 
 def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
     tmp = None
+    dropped = []
     if source == "ledger":
         sweeps, excl = select_ledger_sweeps(captures)
         tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
         try:
             kept = stage_ledger(sweeps, tmp)
             allc = len(kept) + len(excl)
-            rows, gaps = R.build_rows(kept, kept)
+            rows, gaps = R.build_rows(kept, kept, dropped)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
         kept, excl = select_captures(captures, min_cell, max_cell,
                                      None if descriptive else HOLDOUT_AFTER)
         allc = len(kept) + len(excl)
-        rows, gaps = R.build_rows(kept, kept)
+        rows, gaps = R.build_rows(kept, kept, dropped)
     pairs, excluded, other = score_rows(rows)
+    # 995k k-2: a day row R.build_rows dropped after scoring (pending, invalid or dividend-gap) is an
+    # excluded row too, listed with its reason, never silently absent when the capture kept other rows.
+    excluded = [d for d in dropped if d["horizon"] == HORIZON] + excluded
     c = counts(pairs)
     res = cond = None
     if pairs and (descriptive or c["clusters"] >= MIN_CLUSTERS):
