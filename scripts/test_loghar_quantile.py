@@ -331,12 +331,96 @@ def test_944d_window_before_dedup_real_order():
                             Q.main(mode_args)
                     except Exception:
                         pass     # only the capture selection passed to build_rows matters here
-                    check("944d %s: the in-window cell102 capture is kept, the cell47 rerun does not displace it" % mode_args[0],
-                          seen and seen[0][0] == [c102], str(seen))
+                    # 944e: describe keeps the cell102 capture; score now drops it,
+                    # because the same (cutoff, ticker) was fitted on in cell 47
+                    # (the pre-944e expectation [c102] for score encoded the leak).
+                    want_caps = [c102] if mode_args[0] == "describe" else []
+                    check("944d %s: the in-window cell102 capture is selected, the cell47 rerun does not displace it%s"
+                          % (mode_args[0], "" if mode_args[0] == "describe" else " (944e: then dropped as fitted)"),
+                          seen and seen[0][0] == want_caps, str(seen))
             finally:
                 Q.R.evaluate, Q.score_rows, Q.control_eval = saved_eval, saved_score, saved_ctl
     finally:
         Q.H.build_rows, Q.fit, Q.fit_report = saved
+
+
+def test_944e_fitted_keys_excluded_from_clean_scoring():
+    import tempfile, json as _json
+    saved = (Q.H.build_rows, Q.fit, Q.fit_report, Q.R.evaluate, Q.score_rows)
+    seen = []
+
+    def spy(caps, allc):
+        seen.append(list(caps))
+        return [], None
+    Q.H.build_rows = spy
+    Q.R.evaluate = lambda rows, reps: {h: {"n": 0, "cutoffs": 0, "v2": {"coverage": 0.0, "range_skill": 0.0}} for h in Q.HORIZONS}
+    Q.score_rows = lambda rows, fz: []
+    try:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as out:
+            c47 = _mk_cap(root, "r1__cell47", "2025-06-30", "AAA.CA")      # fitted
+            c91 = _mk_cap(root, "r2__cell91", "2025-06-30", "AAA.CA")      # rerun of the fitted key, clean window
+            c95 = _mk_cap(root, "r3__cell95", "2025-09-30", "CCC.CA")      # never fitted
+            body = {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
+                    "plain_k_control": {h: 1.0 for h in Q.HORIZONS}, "fit_cells": [1, 47]}
+            fp = os.path.join(out, "f.json"); _json.dump({"frozen": body}, open(fp, "w"))   # committed shape: no fit_keys
+            jp = os.path.join(out, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                Q.main(["score", "--frozen", fp, "--captures", root, "--reps", "5", "--json", jp])
+            check("944e: committed-shape frozen (no fit_keys): the cell91 rerun of a fitted key never reaches build_rows",
+                  seen and seen[-1] == [c95], str(seen))
+            check("944e: the dropped capture is listed with its reason and the keys came from the rebuild",
+                  "rebuilt from cells 1-47" in buf.getvalue() and "dropped 2025-06-30 AAA.CA" in buf.getvalue()
+                  and "1 scored capture(s) dropped" in buf.getvalue(), buf.getvalue())
+            check("944e: the reason names the fitted window", "fitted on in cells 1-47" in buf.getvalue(), buf.getvalue())
+            check("944e: --json lists the excluded key", _json.load(open(jp)).get("excluded_fitted") == [["2025-06-30", "AAA.CA"]],
+                  str(_json.load(open(jp))))
+            # recorded keys are authoritative even when the cell-47 captures are not on disk
+            with tempfile.TemporaryDirectory() as root2:
+                d91 = _mk_cap(root2, "r2__cell91", "2025-06-30", "AAA.CA")
+                d95 = _mk_cap(root2, "r3__cell95", "2025-09-30", "CCC.CA")
+                body2 = dict(body, fit_keys=[["2025-06-30", "AAA.CA"]])
+                fp2 = os.path.join(out, "f2.json"); _json.dump({"frozen": body2}, open(fp2, "w"))
+                seen.clear()
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    Q.main(["score", "--frozen", fp2, "--captures", root2, "--reps", "5"])
+                check("944e: recorded fit_keys exclude the fitted key and keep the other",
+                      seen and seen[-1] == [d95] and "frozen fit_keys" in buf.getvalue(), str((seen, buf.getvalue())))
+            # the key is case-insensitive on the ticker, as windowed_captures dedups it
+            with tempfile.TemporaryDirectory() as root3:
+                _mk_cap(root3, "r1__cell47", "2025-06-30", "AAA.CA")
+                e91 = _mk_cap(root3, "r2__cell91", "2025-06-30", "aaa.ca")
+                seen.clear()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    Q.main(["score", "--frozen", fp, "--captures", root3, "--reps", "5"])
+                check("944e: a lower-case ticker dir for the same key is still dropped", seen and seen[-1] == [], str(seen))
+            # fit mode records the fitted keys
+            Q.H.build_rows = lambda caps, allc: ([], None)
+            Q.fit = lambda rows: {"fit_cells": [1, 47]}
+            Q.fit_report = lambda rows, fz, reps: []
+            op = os.path.join(out, "fit.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                Q.main(["fit", "--captures", root, "--out", op])
+            check("944e: fit records the fitted (cutoff, ticker) keys in the frozen file",
+                  _json.load(open(op))["frozen"].get("fit_keys") == [["2025-06-30", "AAA.CA"]], str(_json.load(open(op))))
+            # describe still runs end to end with fit_keys present (real evaluate and score_rows)
+            Q.R.evaluate, Q.score_rows = saved[3], saved[4]
+            trows = _train_rows(("day", "week", "month"))
+            Q.H.build_rows = lambda caps, allc: (trows, None)
+            body3 = dict(body, fit_keys=[["2025-06-30", "AAA.CA"]], plain_k_control={"day": 1.2, "week": 1.4, "month": 1.1})
+            fp3 = os.path.join(out, "f3.json"); _json.dump({"frozen": body3}, open(fp3, "w"))
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = Q.main(["describe", "--frozen", fp3, "--captures", root, "--reps", "5"])
+                crashed = None
+            except Exception as e:
+                rc, crashed = None, e
+            check("944e: describe mode does not crash on a frozen file with fit_keys and still reports",
+                  crashed is None and rc == 0 and "DESCRIPTIVE ONLY" in buf.getvalue(), repr(crashed))
+    finally:
+        Q.H.build_rows, Q.fit, Q.fit_report, Q.R.evaluate, Q.score_rows = saved
 
 
 def run_all():
@@ -346,7 +430,7 @@ def run_all():
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
                test_944b_fit_excludes_cell0, test_944c_counts_only_output,
-               test_944d_window_before_dedup_real_order):
+               test_944d_window_before_dedup_real_order, test_944e_fitted_keys_excluded_from_clean_scoring):
         fn()
 
 

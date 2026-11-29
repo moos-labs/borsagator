@@ -62,6 +62,20 @@ def windowed_captures(roots, lo, hi=None):
     return [found[k] for k in sorted(found)]
 
 
+def cap_key(dp):
+    """(cutoff, TICKER) of a capture dir: the observation key windowed_captures dedups on."""
+    return (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
+
+
+def exclude_fitted(caps, fitted):
+    """944e: split caps into (kept, dropped) where dropped are the captures whose
+    (cutoff, ticker) was fitted on. The same realised outcome sits inside the
+    frozen coefficients' fit set, so such a row is not out-of-sample."""
+    fitted = {tuple(k) for k in fitted}
+    kept = [c for c in caps if cap_key(c) not in fitted]
+    return kept, [c for c in caps if cap_key(c) in fitted]
+
+
 TRAIN_MAX_CELL = 47
 CLEAN_MIN_CELL = 91
 KEY = H.KEY
@@ -245,6 +259,8 @@ def main(argv=None):
         caps = windowed_captures(a.captures, 1, TRAIN_MAX_CELL)
         rows, _g = H.build_rows(caps, allc)
         fz = fit(rows)
+        # 944e: the fitted (cutoff, ticker) keys travel with the frozen values
+        fz["fit_keys"] = sorted([list(cap_key(c)) for c in caps])
         print("\n".join(fit_report(rows, fz, a.reps)))
         with open(a.out, "w", encoding="utf-8") as fh:
             json.dump({"frozen": fz}, fh, indent=1)
@@ -252,6 +268,21 @@ def main(argv=None):
     fz = json.load(open(a.frozen))["frozen"]
     hi = a.max_cell if a.mode == "describe" else 10 ** 9
     caps = windowed_captures(a.captures, a.min_cell, hi if a.mode == "describe" else None)
+    fitted_dropped = []
+    if a.mode == "score":
+        # 944e: a (cutoff, ticker) that was fitted on is not clean. Newer frozen
+        # files record fit_keys; the committed file has none, so the fit-window
+        # keys are rebuilt from the captures with the same windowed_captures rule.
+        if fz.get("fit_keys") is not None:
+            fitted, src = fz["fit_keys"], "frozen fit_keys"
+        else:
+            fitted = [cap_key(c) for c in windowed_captures(a.captures, 1, TRAIN_MAX_CELL)]
+            src = "rebuilt from cells 1-%d" % TRAIN_MAX_CELL
+        caps, fitted_dropped = exclude_fitted(caps, fitted)
+        print("FITTED-KEY EXCLUSION (%s): %d fitted keys, %d scored capture(s) dropped as not clean"
+              % (src, len(fitted), len(fitted_dropped)))
+        for c in fitted_dropped:
+            print("  dropped %s %s: this (cutoff, ticker) was fitted on in cells 1-%d" % (cap_key(c) + (TRAIN_MAX_CELL,)))
     rows, _g = H.build_rows(caps, allc)
     res = R.evaluate(score_rows(rows, fz), a.reps)
     if a.mode == "describe":
@@ -280,7 +311,8 @@ def main(argv=None):
         if a.json:
             json.dump({"results": {h: {"n": res[h]["n"], "cutoffs": res[h]["cutoffs"]}
                                    for h in HORIZONS},
-                       "verdict": v, "reasons": why},
+                       "verdict": v, "reasons": why,
+                       "excluded_fitted": [list(cap_key(c)) for c in fitted_dropped]},
                       open(a.json, "w", encoding="utf-8"), indent=1)
         return 0
     for h in HORIZONS:
@@ -288,7 +320,8 @@ def main(argv=None):
             R._f(res[h]["v2"]["coverage"]), R._f(res[h]["v2"]["range_skill"])))
     print("LOOP BAR: %s%s" % (v, " (" + "; ".join(why) + ")" if why else ""))
     if a.json:
-        json.dump({"results": res, "verdict": v, "reasons": why},
+        json.dump({"results": res, "verdict": v, "reasons": why,
+                   "excluded_fitted": [list(cap_key(c)) for c in fitted_dropped]},
                   open(a.json, "w", encoding="utf-8"), indent=1)
     return 0
 
