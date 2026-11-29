@@ -157,8 +157,42 @@ def test_995c_nan_draw_refused():
     check("a NaN draw alone is refused (min/max would hide it)", rc == 4 and "draws" in out and not os.path.exists(out_path), out)
 
 
+def test_995l_l3_screen_pairs_parity_nonempty_history():
+    """995l l-3: on a fixed nonempty history the canonical rows (screen_rows scored by the day scorer) and the
+    screen's own screen_pairs (post regime, ewma94, day) describe the same pairs: same tickers and cutoffs,
+    and the same interval score for the challenger band."""
+    import csv
+    import datetime as dt
+    with tempfile.TemporaryDirectory() as d:
+        day = dt.date(2022, 1, 3)
+        rows = []
+        i = 0
+        while len(rows) < 300:
+            if day.weekday() not in (4, 5):               # Egyptian sessions: Sun-Thu
+                c = 20.0 + 0.05 * i + (0.6 if i % 3 == 0 else -0.4 if i % 3 == 1 else 0.1) + (1.5 if i % 17 == 0 else 0.0)
+                rows.append((day.isoformat(), c, c + 0.3, c - 0.3, c))
+                i += 1
+            day += dt.timedelta(days=1)
+        with open(os.path.join(d, "AAA.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Date", "Open", "High", "Low", "Close"])
+            for r in rows:
+                w.writerow([r[0], r[1], r[2], r[3], r[4]])
+        canon = M.screen_rows(d)
+        pairs, excluded, other = M.E.score_rows(canon)
+        scr = [p for p in M.S.screen_pairs(M.S.load(d, []), regime="post")["ewma94"] if p["horizon"] == "day"]
+        check("995l l-3: premise: the history yields several post-regime day pairs", len(scr) >= 3, str(len(scr)))
+        check("995l l-3: the canonical rows and the screen pairs cover the same (ticker, cutoff) set",
+              [(r["ticker"], r["as_of"]) for r in canon] == [(p["ticker"], p["as_of"]) for p in scr],
+              str(([(r["ticker"], r["as_of"]) for r in canon][:3], [(p["ticker"], p["as_of"]) for p in scr][:3])))
+        check("995l l-3: every canonical row is scored (none excluded)", len(pairs) == len(canon) and not excluded, str(excluded))
+        by = {(p["ticker"], p["as_of"]): p for p in pairs}
+        worst = max(abs(by[(p["ticker"], p["as_of"])]["is_ch"] - p["is_ch"]) for p in scr)
+        check("995l l-3: the challenger interval score matches the screen's, row by row", worst < 1e-9, str(worst))
+
+
 def main():
-    for t in (test_skill_and_draws, test_screen_rows_shape, test_995a_sampling_preconditions, test_995c_non_finite_refused, test_995c_allow_nan_second_guard, test_995c_nan_draw_refused):
+    for t in (test_skill_and_draws, test_screen_rows_shape, test_995a_sampling_preconditions, test_995c_non_finite_refused, test_995c_allow_nan_second_guard, test_995c_nan_draw_refused, test_995l_l3_screen_pairs_parity_nonempty_history):
         t()
     print("test_reconcile_ewma94_canonical: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

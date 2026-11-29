@@ -410,12 +410,57 @@ def test_995j_unsafe_ledger_ticker():
     check("j-1: helper refuses a drive path and a drive-relative name", E._unsafe_ticker("C:\\x") and E._unsafe_ticker("C:x"))
 
 
+def test_995l_l1_fit_and_score_report_dropped_rows():
+    """995l l-1: replay_band_candidates main() fit and score pass a dropped list to build_rows and report each
+    dropped row with its reason (print and JSON). The scoring inputs are unchanged."""
+    import json as _j
+    import unittest.mock as um
+    seen = {}
+    drop = [{"cell": 91, "ticker": "AAA", "as_of": "2026-01-05", "horizon": "day", "reason": "not matured (status pending)"},
+            {"cell": 91, "ticker": "BBB", "as_of": "2026-01-05", "horizon": "day", "reason": "dividend gap inside the horizon"}]
+    def fake_build(caps, ref=None, dropped=None):
+        seen["dropped"] = dropped
+        if dropped is not None:
+            dropped.extend(dict(x) for x in drop)
+        return [{"r": 1}], ["g1"]
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "fit.json")
+        frz = os.path.join(d, "frozen.json")
+        _j.dump({"frozen": {"k": 1}}, open(frz, "w"))
+        sj = os.path.join(d, "score.json")
+        with um.patch.object(R, "build_rows", fake_build), um.patch.object(R.A, "find_captures", lambda c, m: ["capA"]), \
+                um.patch.object(R, "select", lambda rows: ({"k": 1}, [])), um.patch.object(R, "render_fit", lambda f, t: "FIT"), \
+                um.patch.object(R, "score_rows", lambda rows, frozen: rows), um.patch.object(R, "evaluate", lambda p, reps, seed: {"p": p}), \
+                um.patch.object(R, "render_score", lambda *a: "SCORE"), um.patch.object(R, "keep_verdict", lambda res: ("v", [])):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = R.main(["fit", "--captures", d, "--out", out])
+            fit_out = buf.getvalue()
+            check("995l l-1: fit passes a dropped list to build_rows (not None)", isinstance(seen["dropped"], list))
+            check("995l l-1: fit prints every dropped row with its reason",
+                  "dropped: cell 91 AAA 2026-01-05 day: not matured (status pending)" in fit_out
+                  and "dropped: cell 91 BBB 2026-01-05 day: dividend gap inside the horizon" in fit_out and rc == 0, fit_out)
+            check("995l l-1: fit JSON carries the dropped rows", _j.load(open(out))["dropped"] == drop)
+            seen.clear()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                R.main(["score", "--frozen", frz, "--captures", d, "--json", sj])
+            sc_out = buf.getvalue()
+            check("995l l-1: score passes a dropped list to build_rows (not None)", isinstance(seen["dropped"], list))
+            check("995l l-1: score prints every dropped row with its reason",
+                  "dropped: cell 91 AAA 2026-01-05 day: not matured (status pending)" in sc_out
+                  and "dropped: cell 91 BBB 2026-01-05 day: dividend gap inside the horizon" in sc_out, sc_out)
+            check("995l l-1: score JSON carries the dropped rows and the unchanged results",
+                  _j.load(open(sj))["dropped"] == drop and _j.load(open(sj))["results"] == {"p": [{"r": 1}]})
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
-              test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995k_manifest_cutoff_identity, test_995k_dropped_rows_accounted):
+              test_995f_nonfinite_interval_score, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995k_manifest_cutoff_identity, test_995k_dropped_rows_accounted,
+              test_995l_l1_fit_and_score_report_dropped_rows):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

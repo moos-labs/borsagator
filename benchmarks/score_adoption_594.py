@@ -399,12 +399,21 @@ def evaluate(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED):
         cell["cutoff_cluster"]["v2_minus_v1_ci"] = [dlo, dhi]
         lo, hi = percentile_ci(draws["diff"])
         cell["v2_minus_v1_skill"] = {
-            "point": (None if not hp else
-                      (range_skill(hp, "v2") or 0) -
-                      (range_skill(hp, "v1") or 0)),
+            "point": _skill_diff(hp),
             "ci": [lo, hi], "draws": len(draws["diff"])}
         res[h] = cell
     return res
+
+
+def _skill_diff(hp):
+    """995l l-2: v2 minus v1 RangeSkill, or None when there are no pairs or EITHER skill is undefined
+    (an undefined skill must not become a measured-looking 0 difference). A defined 0.0 stays 0.0."""
+    if not hp:
+        return None
+    v2, v1 = range_skill(hp, "v2"), range_skill(hp, "v1")
+    if v2 is None or v1 is None:
+        return None
+    return v2 - v1
 
 
 # --------------------------------------------------------------- output

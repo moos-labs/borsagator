@@ -306,7 +306,25 @@ def test_no_pycache_written():
     check("no pycache artefacts", not bad, repr(bad[:3]))
 
 
+def test_995l_l2_undefined_skill_gives_null_difference():
+    def pr(n, v1, v2):
+        return {"is_naive": n, "is_v1": v1, "is_v2": v2}
+    ok = [pr(2.0, 1.5, 1.0), pr(2.0, 1.5, 1.0)]       # v1 skill 0.25, v2 skill 0.5
+    check("995l l-2: defined skills give their difference, unchanged", abs(A._skill_diff(ok) - 0.25) < 1e-12, str(A._skill_diff(ok)))
+    zero = [pr(2.0, 1.0, 1.0)]                        # both skills 0.5: a DEFINED zero difference stays 0.0
+    check("995l l-2: a defined zero difference stays 0.0, not None", A._skill_diff(zero) == 0.0, str(A._skill_diff(zero)))
+    z1 = [pr(2.0, 2.0, 1.0)]                          # v1 skill exactly 0.0 is DEFINED: difference 0.5, not None
+    check("995l l-2: a defined skill of exactly 0.0 is not treated as undefined", A._skill_diff(z1) == 0.5, str(A._skill_diff(z1)))
+    v1u = [pr(2.0, float("inf"), 1.0)]                # v1 undefined (non-finite sum), v2 defined
+    v2u = [pr(2.0, 1.0, float("inf"))]
+    check("995l l-2: premise: the undefined skill is None", A.range_skill(v1u, "v1") is None and A.range_skill(v1u, "v2") is not None)
+    check("995l l-2: an undefined v1 skill gives a null point, not v2 - 0", A._skill_diff(v1u) is None, str(A._skill_diff(v1u)))
+    check("995l l-2: an undefined v2 skill gives a null point, not 0 - v1", A._skill_diff(v2u) is None, str(A._skill_diff(v2u)))
+    check("995l l-2: no pairs gives a null point", A._skill_diff([]) is None)
+
+
 if __name__ == "__main__":
+    test_995l_l2_undefined_skill_gives_null_difference()
     test_winkler_and_skill()
     test_995g_nonfinite_sums()
     test_frozen_v2_band()

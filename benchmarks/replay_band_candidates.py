@@ -530,6 +530,13 @@ def render_score(res, frozen, descriptive):
     return "\n".join(L)
 
 
+def dropped_lines(dropped):
+    """995l l-1: one report line per dropped row (never a count alone), same fields as the day scorer's
+    excluded rows: cell, ticker, as_of, horizon and the reason."""
+    return ["dropped: cell %s %s %s %s: %s" % (d.get("cell"), d.get("ticker"), d.get("as_of"),
+                                              d.get("horizon"), d.get("reason")) for d in dropped]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.
@@ -551,15 +558,18 @@ def main(argv=None):
     if a.mode == "fit":
         caps = [c for c in A.find_captures(a.captures, None)
                 if (A.cell_number(c) or 0) <= a.max_cell]
-        rows, gaps = build_rows(caps, A.find_captures(a.captures, None))
+        dropped = []    # 995l l-1: every naive-range row build_rows drops after scoring, with its reason
+        rows, gaps = build_rows(caps, A.find_captures(a.captures, None), dropped)
         frozen, table = select(rows)
         print(render_fit(frozen, table))
         for g in gaps:
             print("gap: " + g)
+        for line in dropped_lines(dropped):
+            print(line)
         if frozen is None:
             return 1
         with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump({"frozen": frozen, "table": table}, fh, indent=1)
+            json.dump({"frozen": frozen, "table": table, "dropped": dropped}, fh, indent=1)
         return 0
     if a.min_cell < 73 and not a.descriptive:
         print("refusing: cells below 73 were seen; pass --descriptive")
@@ -567,14 +577,17 @@ def main(argv=None):
     with open(a.frozen, encoding="utf-8") as fh:
         frozen = json.load(fh)["frozen"]
     caps = A.find_captures(a.captures, a.min_cell)
-    rows, gaps = build_rows(caps, A.find_captures(a.captures, None))
+    dropped = []        # 995l l-1
+    rows, gaps = build_rows(caps, A.find_captures(a.captures, None), dropped)
     res = evaluate(score_rows(rows, frozen), a.reps, a.seed)
     print(render_score(res, frozen, a.descriptive))
     for g in gaps:
         print("gap: " + g)
+    for line in dropped_lines(dropped):
+        print(line)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"frozen": frozen, "results": res,
+            json.dump({"frozen": frozen, "results": res, "dropped": dropped,
                        "verdict": keep_verdict(res)[0],
                        "descriptive": a.descriptive}, fh, indent=1)
     return 0
