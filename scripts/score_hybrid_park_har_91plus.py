@@ -97,7 +97,7 @@ def main(argv=None):
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -110,6 +110,8 @@ def main(argv=None):
         print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, a.reps, a.seed)
     ratio = {h: mean_ratio(pairs, h) for h in HORIZONS}
     print("HYBRID Parkinson-log-HAR width, k = frozen v2 k %s, %d reps seed %d, "
@@ -127,7 +129,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

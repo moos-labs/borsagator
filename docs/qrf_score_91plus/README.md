@@ -16,3 +16,8 @@ file in the store, so GOUR is not in the training pool (listed in the output). F
 stream and both enter training.
 
 v2 half-width source: the frozen v2 half-width on every row is computed from the stored `v2_sigma` of the capture (a row with a missing or zero `v2_sigma` is dropped and listed), not from a re-derived sigma60. The size of this choice versus main's adoption scorer is about 0.0003 RangeSkill (Moos's figure, relayed, not re-measured in this PR).
+
+
+## STALE after 1005i i-2 (r21 denominator)
+
+The files in this directory were produced with the earlier r21 denominator (21 x the mean daily count over the preceding 250 sessions). The registration (docs/round175_qrf_design_prereg.md, line 20) defines it as the ticker's mean 21-session count over the preceding 250 sessions, and the code now computes that (`qrf_centre.mean_21_session_count`, also used by `score_qrf_centre_91plus.dense_features`). The two differ whenever daily counts are not uniform. These artefacts are NOT regenerated in this change and are marked stale: do not read their numbers as results of the current code. Regeneration needs the harvest and capture inputs and a dated amendment decision, and is not part of this commit.

@@ -72,6 +72,20 @@ def test_harvest():
     # boundary: exactly at since is kept
     rows, _ = run([[item(1, "01-Jan-2022 00:00")]])
     check("item exactly at since kept", list(rows) == ["1"])
+    # 1005i i-1: a non-boolean isLast fails the ticker; Boolean false keeps paging, true completes
+    for bad in ("false", "true", 0, 1, None, [], {}):
+        def get_bad(url, bad=bad):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 9, "isLast": bad}}
+        try:
+            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get_bad, sleep=lambda s_: None)
+            raised = False
+        except OSError:
+            raised = True
+        check("1005i i-1: isLast=%r is refused (OSError, no completion)" % (bad,), raised)
+    rows, m = run([[item(1, "01-Jan-2023 09:00")], [item(2, "01-Jan-2023 08:00")]])
+    check("1005i i-1: Boolean false pages on, Boolean true completes", m["pages_read"] == 2 and m["stopped"] == "isLast" and sorted(rows) == ["1", "2"], str(m))
     # isLast and empty
     rows, m = run([[item(1, "01-Jan-2023 09:00")]])
     check("isLast stops", m["stopped"] == "isLast" and m["pages_read"] == 1)

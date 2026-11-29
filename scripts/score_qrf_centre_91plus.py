@@ -121,7 +121,7 @@ def dense_features(cb, dates, decisions, cpi):
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
         if i >= Q.HIST and dates[i - Q.HIST] >= Q.DATA_START:
-            m = (pre[i] - pre[i - Q.HIST]) / float(Q.HIST) * 21.0
+            m = Q.mean_21_session_count(pre, i)   # 1005i i-2: same registered denominator as build_features
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]

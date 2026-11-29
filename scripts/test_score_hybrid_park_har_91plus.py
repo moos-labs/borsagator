@@ -53,6 +53,28 @@ def main():
     check("refuses other reps", H.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", H.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", H.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    # 1005i i-3/i-4: a rebuilt-window note is a repair (kept, scored), not an exclusion.
+    import contextlib, io, json as _json, tempfile
+    _saved = [(obj, getattr(obj, attr)) for obj, attr in [(H.A,"find_captures"),(H.L,"build_rows"),(H,"hybrid_pairs")]]
+    H.A.find_captures = lambda *a, **k: []
+    H.L.build_rows = lambda caps, c2: ([], ["x: realised window rebuilt (n)", "y: no price file"])
+    H.hybrid_pairs = lambda rows, want: ([], ["excluded row z: missing or zero v2_sigma"])
+    try:
+        with tempfile.TemporaryDirectory() as _d:
+            _jp = os.path.join(_d, "o.json")
+            _buf = io.StringIO()
+            with contextlib.redirect_stdout(_buf):
+                _rc = H.main(["--captures", "x", "--json", _jp])
+            _out, _js = _buf.getvalue(), _json.load(open(_jp))
+    finally:
+        for (_o, _a), _v in zip([(H.A,"find_captures"),(H.L,"build_rows"),(H,"hybrid_pairs")], _saved):
+            setattr(_o, _a, _v)
+    check("1005i i-3/4 (park_har): the repair is printed apart and not counted as an exclusion",
+          _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
+          and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
+    check("1005i i-3/4 (park_har): the JSON carries repairs apart from excluded",
+          _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
+          and "excluded: y: no price file" in _js["excluded"])
     print("test_score_hybrid_park_har_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

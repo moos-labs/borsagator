@@ -65,6 +65,17 @@ def test_dense_equals_build_features():
           dense[100]["r21"] is None and dense[400]["r21"] is not None)
 
 
+def test_1005i_2_dense_r21_registered_denominator():
+    dates = Q.make_sessions("2022-01-03", "2023-12-29")
+    k = len(dates) - 1
+    cb = {dates[k - 1]: 1}
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    check("1005i i-2: dense r21 uses the registered rolling-mean denominator (250, not 250/21)",
+          dense[k]["r21"] is not None and abs(dense[k]["r21"] - 250.0) < 1e-9, str(dense[k]["r21"]))
+    ref = Q.build_features(cb, dates, k, DEC, CPI)["r21"]
+    check("1005i i-2: dense and build_features agree on it", ref == dense[k]["r21"], "%s %s" % (ref, dense[k]["r21"]))
+
+
 def test_1005b_1_dense_since_non_session_day():
     sess = Q.make_sessions("2023-06-01", "2023-06-30")
     fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
@@ -258,6 +269,7 @@ def test_1005e_4_fit_info_current_run_only():
 def main():
     test_dense_equals_build_features()
     test_1005b_1_dense_since_non_session_day()
+    test_1005i_2_dense_r21_registered_denominator()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_1005a_9_dividend_windows_excluded()

@@ -60,6 +60,35 @@ def main():
     finally:
         (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
          M.SH.shifted_centres, M.HA.hybrid_pairs) = saved
+    # 1005i i-3/i-4/i-6: repairs are reported apart from exclusions; target keys that reach neither
+    # pairs nor a dropped line are listed. Fixed synthetic gaps; the real 179-row target file.
+    saved = (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
+             M.SH.shifted_centres, M.HA.hybrid_pairs)
+    M.HA.load_centres = lambda: {}
+    M.SH.A.find_captures = lambda roots, lo, hi=None: []
+    M.SH.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
+    M.SH.build_mom = lambda caps: {}
+    M.SH.shifted_centres = lambda *a, **k: ({}, None)
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            jp = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--captures", "x", "--json", jp])
+            out, js = buf.getvalue(), json.load(open(jp))
+            check("1005i i-3/4: the repair is not an exclusion (printed apart, counted apart)",
+                  rc == 0 and "exclusions=2" in out and "repaired: x: realised window rebuilt (n)" in out
+                  and "excluded: x: realised window rebuilt" not in out and "excluded: y: no price file" in out, out[:600])
+            check("1005i i-4: the JSON carries repairs apart from excluded",
+                  js["repairs"] == ["x: realised window rebuilt (n)"]
+                  and "excluded: y: no price file" in js["excluded"] and not any("rebuilt" in e for e in js["excluded"]))
+            nt = len({(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(open(M.HA.ROWS_JSON))["rows"]})
+            check("1005i i-6: every target key with no scored pair is printed and serialised (all %d, none scored)" % nt,
+                  nt > 0 and out.count("not scored from the 179 set:") == nt and len(js["not_scored"]) == nt, str(len(js["not_scored"])))
+    finally:
+        (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom,
+         M.SH.shifted_centres, M.HA.hybrid_pairs) = saved
     print("test_score_shift_plus_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

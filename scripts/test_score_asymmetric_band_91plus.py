@@ -58,7 +58,7 @@ def test_1005g_3_repairs_reported_apart():
     out = buf.getvalue()
     ok = ("exclusions=2" in out and "REPAIRS" in out and "repaired: x: realised window rebuilt (n)" in out
           and "excluded: x: realised window rebuilt" not in out and "excluded: y: no price file" in out)
-    print(("ok" if ok else "FAIL") + ": 1005g g-3: a rebuilt-window gap is a repair, not an exclusion", "" if ok else out[-600:])
+    check("1005g g-3: a rebuilt-window gap is a repair, not an exclusion", ok, "" if ok else out[-600:])   # 1005i i-5: a failure fails the command
 
 
 def main():

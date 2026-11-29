@@ -229,7 +229,13 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             # can still carry newer items, so paging goes on instead.
             meta["stopped"] = "reached before --since"
             break
-        if d.get("isLast"):
+        # 1005i i-1: isLast is a JSON boolean. A string such as "false" is truthy and
+        # would end paging early and write completion state for an incomplete archive;
+        # any non-boolean value fails the ticker (OSError path). Absent still means "keep paging".
+        _last = d.get("isLast", False)
+        if not isinstance(_last, bool):
+            raise OSError("malformed announcements page %d for %s: isLast is not a boolean" % (p, sym))
+        if _last:
             meta["stopped"] = "isLast"
             break
         sleep(pause)

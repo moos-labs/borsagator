@@ -89,6 +89,34 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     check("refuses cell below 91", M.main(["--captures", "x", "--min-cell", "90"]) == 2)
+    # 1005i i-3/i-4: a rebuilt-window note is a repair (kept, scored), not an exclusion.
+    import contextlib, io, json as _json, tempfile
+    _saved = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda roots, lo, hi=None: []
+    M.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
+    M.build_mom = lambda caps: {}
+    M.shifted_centres = lambda *a, **k: ({}, {})
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
+    try:
+        with tempfile.TemporaryDirectory() as _d:
+            _jp = os.path.join(_d, "o.json")
+            _buf = io.StringIO()
+            with contextlib.redirect_stdout(_buf):
+                _rc = M.main(["--captures", "x", "--json", _jp])
+            _out, _js = _buf.getvalue(), _json.load(open(_jp))
+    finally:
+        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved):
+            setattr(_o, _a, _v)
+    check("1005i i-3/4 (range_location_shift): the repair is printed apart and not counted as an exclusion",
+          _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
+          and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
+    _nt = len({(r["ticker"], r["as_of"], r["horizon"]) for r in _json.load(open(M.HA.ROWS_JSON))["rows"]})
+    check("1005i i-6 (range_location_shift): every unscored target key is printed and serialised (%d)" % _nt,
+          _nt > 0 and _out.count("not scored from the 179 set:") == _nt and len(_js["not_scored"]) == _nt, str(len(_js.get("not_scored", []))))
+    check("1005i i-3/4 (range_location_shift): the JSON carries repairs apart from excluded",
+          _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
+          and "excluded: y: no price file" in _js["excluded"])
     print("test_score_range_location_shift_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

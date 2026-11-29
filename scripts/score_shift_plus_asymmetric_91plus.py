@@ -54,7 +54,7 @@ def main(argv=None):
     mom = SH.build_mom(caps)
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
     print("COUNTS (printed before any statistic), cells %d-%d" % (o.min_cell, o.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
@@ -62,8 +62,13 @@ def main(argv=None):
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs 10 clusters per horizon: not met)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
+    unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    for u in unscored:
+        print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, o.reps, o.seed)
     out = {}
     print("SHIFT (lambda %s cap %s lookback %d) + ASYMMETRIC width, k = frozen v2 k %s, %d reps seed %d, "
@@ -91,7 +96,7 @@ def main(argv=None):
     if o.json:
         with open(o.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "lambda": SH.LAMBDA, "cap": SH.CAP, "lookback": SH.LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "results": out, "rows": pairs},
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": out, "rows": pairs},
                       fh, indent=1, allow_nan=False)
     return 0
 

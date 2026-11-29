@@ -108,7 +108,7 @@ def main(argv=None):
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0
     c1, info = shifted_centres(rows, centres, sig, mom, LAMBDA)
     pairs, _ = HA.hybrid_pairs(rows, want, c1, sig)                    # A, lam 0.25
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
@@ -121,8 +121,13 @@ def main(argv=None):
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
+    unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    for u in unscored:
+        print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("SHIFT per row (pp): M, shift, 186 centre, A centre")
     for p in pairs:
         key = (p["ticker"], p["as_of"], p["horizon"])
@@ -152,7 +157,7 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "results": res,
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": res,
                        "results_186": res0, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 

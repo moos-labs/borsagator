@@ -90,9 +90,19 @@ def test_features():
           Q.build_features(counts, sessions, 100, dec, cpi)["r21"] is None)
     check("r21 defined at 2023-06-15 with history and nonzero mean", f["r21"] is not None)
     k = len(sessions) - 1
-    per = {s: 1 for s in sessions[k - 250:k + 1]}
+    per = {s: 1 for s in sessions[k - 270:k + 1]}   # 1005i i-2: every one of the 250 windows is full
     h = Q.build_features(per, sessions, k, dec, cpi)
-    check("r21 = d21 / own 250-session mean x21", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    check("r21 = d21 / mean 21-session count over the preceding 250 sessions (constant counts give 1)",
+          abs(h["r21"] - 1.0) < 1e-9, h["r21"])
+    # 1005i i-2: a NON-uniform count tells the registered definition from 21 x mean daily count.
+    # One announcement at session k-1: d21 = 1; only the window ending at k-1 holds it, so the mean
+    # 21-session count is 1/250 and r21 = 250. The scaled-daily reading would give 250/21.
+    one = {sessions[k - 1]: 1}
+    h1 = Q.build_features(one, sessions, k, dec, cpi)
+    check("r21 follows the registered rolling-mean denominator (one announcement: 250, not 250/21)",
+          abs(h1["r21"] - 250.0) < 1e-9 and abs(h1["r21"] - 250.0 / 21.0) > 1.0, h1["r21"])
+    check("mean_21_session_count equals 1/250 for that fixture and 21c for constant counts",
+          abs(Q.mean_21_session_count([0] + [sum(1 for t in sessions[:n + 1] if t == sessions[k - 1]) for n in range(len(sessions))], k) - 1 / 250.0) < 1e-12)
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])

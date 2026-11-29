@@ -211,6 +211,20 @@ def cpi_at(cpi, as_of):
     return ok[-1]["value"], chg
 
 
+def mean_21_session_count(pre, i):
+    """1005i i-2: the registered r21 denominator (docs/round175_qrf_design_prereg.md line 20):
+    the ticker's own MEAN 21-SESSION COUNT over the preceding HIST sessions, i.e. the mean over
+    the sessions j = i-HIST .. i-1 of the count in the 21 sessions ending at j. (It is NOT
+    21 x the mean daily count: the two differ whenever counts are not uniform.) `pre` is the
+    prefix sum of per-session counts. Only full 21-session windows (j >= 20) are averaged, so a
+    constant daily count c gives exactly 21c; when i < HIST + 20 fewer than HIST windows are
+    full and the mean is over those (design choice of the editor, flagged). 0 when none."""
+    js = [j for j in range(i - HIST, i) if j >= 20]
+    if not js:
+        return 0.0
+    return sum(pre[j + 1] - pre[j - 20] for j in js) / float(len(js))
+
+
 def build_features(counts_by_session, sessions, i, decisions, cpi):
     """Feature dict for session position i, point in time. Each value is a
     number or None (listed, never filled). counts_by_session is
@@ -224,7 +238,7 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
     d5, d21 = win(5), win(21)
     r21 = None
     if i >= HIST and sessions[i - HIST] >= DATA_START:
-        m = (pre[i] - pre[i - HIST]) / float(HIST) * 21.0
+        m = mean_21_session_count(pre, i)
         if m > 0 and d21 is not None:
             r21 = d21 / m
     as_of = sessions[i]
