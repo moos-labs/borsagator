@@ -386,7 +386,12 @@ def main(argv=None):
     incomplete = []
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
-        if not a.force and os.path.exists(sp):
+        # 1006l F2: a ticker with an unfinished-publication marker is never skipped: the process
+        # stopped after writing the new state but before clearing the marker, and
+        # disclosure_counts.load_counts() still excludes it, so only a refetch (a successful store()
+        # clears the marker) makes its counts available. A completed publication (no marker) still skips.
+        if not a.force and os.path.exists(sp) \
+                and not os.path.exists(os.path.join(a.out, "_state", sym + ".inprogress")):
             try:
                 _st = json.load(open(sp))
                 # 981 F2: a state that stopped at max_pages is incomplete

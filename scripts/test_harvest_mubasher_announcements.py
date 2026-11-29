@@ -277,6 +277,36 @@ def test_1006a_f1_f2():
     finally:
         H.harvest_ticker, H.http_get = o_ht, o_get
     check("1006a F1: the next run with the old --since refetches the ticker", calls == ["POUL"], str(calls))
+    # 1006l F2: a state AND an unfinished-publication marker (stop after the new state, before the
+    # marker was removed) is refetched; a completed publication without a marker is still skipped
+    d3 = tempfile.mkdtemp()
+    H.store(d3, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    mp3 = os.path.join(d3, "_state", "POUL.inprogress")
+    sp3 = os.path.join(d3, "_state", "POUL.json")
+    calls = []
+    H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ([], {"cid": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _b0:
+            H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+        skipped_clean = calls == [] and "skipped" in _b0.getvalue()
+        open(mp3, "w").write("{}")
+        check("1006l F2 premise: the state exists and the marker blocks counts", "POUL.CA" not in _DC.load_counts(d3), "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006l F2: a completed publication without a marker is still skipped", skipped_clean)
+    check("1006l F2: a state plus an unfinished-publication marker is refetched, not skipped", calls == ["POUL"], str(calls))
+    # the real refetch clears the marker and the counts become available
+    o_get2 = H.http_get
+    H.http_get = fake([[item(9, "10-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc3 = H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.http_get = o_get2
+    check("1006l F2: the refetch succeeds, clears the marker and the ticker is measured again",
+          rc3 == 0 and not os.path.exists(mp3) and "POUL.CA" in _DC.load_counts(d3), str((rc3, os.path.exists(mp3))))
     # F2: an all-fail run exits non-zero and lists the tickers
     def fail(sym, *a_, **k_):
         raise OSError("network down")
