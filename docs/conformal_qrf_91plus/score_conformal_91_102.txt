@@ -1,49 +1,9 @@
 COUNTS (printed before any statistic), scored cells 91-102, history cells 1-90
-target rows=30 scored=30 of 30 in the 179 set; history rows built=267 with a centre=222; exclusions=85
+target rows=30 scored=30 of 30 in the 179 set; history rows built=267 with a centre=222; exclusions=45
 day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters); history rows with a centre=74
 week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters); history rows with a centre=74
 month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters); history rows with a centre=74
-EXCLUSIONS (every one listed, before any statistic)
-excluded: /tmp/arch/worker-runs/2026-11-23/150649__run-backtest-2023-12-29-etel-ca__w5-backtest-436-cell2-r2/backtest/2023-12-29/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/181052__run-backtest-2023-12-29-hrho-ca__w5-backtest-436-cell15/backtest/2023-12-29/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/151256__run-backtest-2023-12-29-nvda__w5-backtest-436-cell5/backtest/2023-12-29/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/180453__run-backtest-2023-12-29-swdy-ca__w5-backtest-436-cell14/backtest/2023-12-29/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/144417__run-backtest-2023-12-29-tmgh-ca__w5-backtest-436-cell4/backtest/2023-12-29/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/171428__run-backtest-2024-03-31-comi-ca__w5-backtest-436-cell6/backtest/2024-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/172038__run-backtest-2024-03-31-etel-ca__w5-backtest-436-cell7/backtest/2024-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/224052__run-backtest-2024-03-31-hrho-ca__w5-backtest-436-cell21/backtest/2024-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/173308__run-backtest-2024-03-31-nvda__w5-backtest-436-cell9/backtest/2024-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/223457__run-backtest-2024-03-31-swdy-ca__w5-backtest-436-cell20/backtest/2024-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/172649__run-backtest-2024-03-31-tmgh-ca__w5-backtest-436-cell8/backtest/2024-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/175853__run-backtest-2024-06-30-nvda__w5-backtest-436-cell13/backtest/2024-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/221114__run-backtest-2024-09-30-comi-ca__w5-backtest-436-cell16/backtest/2024-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/221711__run-backtest-2024-09-30-etel-ca__w5-backtest-436-cell17/backtest/2024-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/005017__run-backtest-2024-09-30-hrho-ca__w5-backtest-436-cell29/backtest/2024-09-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/222859__run-backtest-2024-09-30-nvda__w5-backtest-436-cell19/backtest/2024-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/003359__run-backtest-2024-09-30-swdy-ca__w5-backtest-436-cell28/backtest/2024-09-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-23/222311__run-backtest-2024-09-30-tmgh-ca__w5-backtest-436-cell18/backtest/2024-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-24/232820__run-backtest-2024-12-31-comi-ca__w5-backtest-436-cell24/backtest/2024-12-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-24/234451__run-backtest-2024-12-31-etel-ca__w5-backtest-436-cell25/backtest/2024-12-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/012245__run-backtest-2024-12-31-hrho-ca__w5-backtest-436-cell31/backtest/2024-12-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/001731__run-backtest-2024-12-31-nvda__w5-backtest-436-cell27/backtest/2024-12-31/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/010614__run-backtest-2024-12-31-swdy-ca__w5-backtest-436-cell30/backtest/2024-12-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/000122__run-backtest-2024-12-31-tmgh-ca__w5-backtest-436-cell26/backtest/2024-12-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/032434__run-backtest-2025-03-31-comi-ca__w5-backtest-436-cell32/backtest/2025-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/034041__run-backtest-2025-03-31-etel-ca__w5-backtest-436-cell33/backtest/2025-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/044617__run-backtest-2025-03-31-hrho-ca__w5-backtest-436-cell37/backtest/2025-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/041309__run-backtest-2025-03-31-nvda__w5-backtest-436-cell35/backtest/2025-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/042939__run-backtest-2025-03-31-swdy-ca__w5-backtest-436-cell36/backtest/2025-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/035655__run-backtest-2025-03-31-tmgh-ca__w5-backtest-436-cell34/backtest/2025-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/050234__run-backtest-2025-06-30-comi-ca__w5-backtest-436-cell38/backtest/2025-06-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/051826__run-backtest-2025-06-30-etel-ca__w5-backtest-436-cell39/backtest/2025-06-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/084143__run-backtest-2025-06-30-hrho-ca__w5-backtest-436-cell43/backtest/2025-06-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/080847__run-backtest-2025-06-30-nvda__w5-backtest-436-cell41/backtest/2025-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/082523__run-backtest-2025-06-30-swdy-ca__w5-backtest-436-cell42/backtest/2025-06-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/075236__run-backtest-2025-06-30-tmgh-ca__w5-backtest-436-cell40/backtest/2025-06-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/085755__run-backtest-2025-09-30-comi-ca__w5-backtest-436-cell44/backtest/2025-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/091419__run-backtest-2025-09-30-etel-ca__w5-backtest-436-cell45/backtest/2025-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/094630__run-backtest-2025-09-30-nvda__w5-backtest-436-cell47/backtest/2025-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv
-excluded: /tmp/arch/worker-runs/2026-11-25/093011__run-backtest-2025-09-30-tmgh-ca__w5-backtest-436-cell46/backtest/2025-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+EXCLUSIONS (rows or captures actually removed; every one listed, before any statistic)
 excluded row NVDA 2023-12-29 day: no disclosure file
 excluded row NVDA 2023-12-29 month: no disclosure file
 excluded row NVDA 2023-12-29 week: no disclosure file
@@ -89,13 +49,55 @@ excluded row NVDA 2026-08-14 week: no disclosure file
 excluded row NVDA 2026-09-30 day: no disclosure file
 excluded row NVDA 2026-09-30 month: no disclosure file
 excluded row NVDA 2026-09-30 week: no disclosure file
+NOT SCORED from the 179 set (scope, not row removals): 0
+REBUILT CAPTURES (realised window rebuilt to 21 sessions; completed rebuilds whose rows remain subject to eligibility checks, not calibration inclusions and not exclusions): 40
+rebuilt: /tmp/arch/worker-runs/2026-11-23/150649__run-backtest-2023-12-29-etel-ca__w5-backtest-436-cell2-r2/backtest/2023-12-29/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/181052__run-backtest-2023-12-29-hrho-ca__w5-backtest-436-cell15/backtest/2023-12-29/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/151256__run-backtest-2023-12-29-nvda__w5-backtest-436-cell5/backtest/2023-12-29/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/180453__run-backtest-2023-12-29-swdy-ca__w5-backtest-436-cell14/backtest/2023-12-29/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/144417__run-backtest-2023-12-29-tmgh-ca__w5-backtest-436-cell4/backtest/2023-12-29/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/171428__run-backtest-2024-03-31-comi-ca__w5-backtest-436-cell6/backtest/2024-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/172038__run-backtest-2024-03-31-etel-ca__w5-backtest-436-cell7/backtest/2024-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/224052__run-backtest-2024-03-31-hrho-ca__w5-backtest-436-cell21/backtest/2024-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/173308__run-backtest-2024-03-31-nvda__w5-backtest-436-cell9/backtest/2024-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/223457__run-backtest-2024-03-31-swdy-ca__w5-backtest-436-cell20/backtest/2024-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/172649__run-backtest-2024-03-31-tmgh-ca__w5-backtest-436-cell8/backtest/2024-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/175853__run-backtest-2024-06-30-nvda__w5-backtest-436-cell13/backtest/2024-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/221114__run-backtest-2024-09-30-comi-ca__w5-backtest-436-cell16/backtest/2024-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/221711__run-backtest-2024-09-30-etel-ca__w5-backtest-436-cell17/backtest/2024-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/005017__run-backtest-2024-09-30-hrho-ca__w5-backtest-436-cell29/backtest/2024-09-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/222859__run-backtest-2024-09-30-nvda__w5-backtest-436-cell19/backtest/2024-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/003359__run-backtest-2024-09-30-swdy-ca__w5-backtest-436-cell28/backtest/2024-09-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-23/222311__run-backtest-2024-09-30-tmgh-ca__w5-backtest-436-cell18/backtest/2024-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-24/232820__run-backtest-2024-12-31-comi-ca__w5-backtest-436-cell24/backtest/2024-12-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-24/234451__run-backtest-2024-12-31-etel-ca__w5-backtest-436-cell25/backtest/2024-12-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/012245__run-backtest-2024-12-31-hrho-ca__w5-backtest-436-cell31/backtest/2024-12-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/001731__run-backtest-2024-12-31-nvda__w5-backtest-436-cell27/backtest/2024-12-31/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/010614__run-backtest-2024-12-31-swdy-ca__w5-backtest-436-cell30/backtest/2024-12-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/000122__run-backtest-2024-12-31-tmgh-ca__w5-backtest-436-cell26/backtest/2024-12-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/032434__run-backtest-2025-03-31-comi-ca__w5-backtest-436-cell32/backtest/2025-03-31/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/034041__run-backtest-2025-03-31-etel-ca__w5-backtest-436-cell33/backtest/2025-03-31/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/044617__run-backtest-2025-03-31-hrho-ca__w5-backtest-436-cell37/backtest/2025-03-31/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/041309__run-backtest-2025-03-31-nvda__w5-backtest-436-cell35/backtest/2025-03-31/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/042939__run-backtest-2025-03-31-swdy-ca__w5-backtest-436-cell36/backtest/2025-03-31/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/035655__run-backtest-2025-03-31-tmgh-ca__w5-backtest-436-cell34/backtest/2025-03-31/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/050234__run-backtest-2025-06-30-comi-ca__w5-backtest-436-cell38/backtest/2025-06-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/051826__run-backtest-2025-06-30-etel-ca__w5-backtest-436-cell39/backtest/2025-06-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/084143__run-backtest-2025-06-30-hrho-ca__w5-backtest-436-cell43/backtest/2025-06-30/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/080847__run-backtest-2025-06-30-nvda__w5-backtest-436-cell41/backtest/2025-06-30/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/082523__run-backtest-2025-06-30-swdy-ca__w5-backtest-436-cell42/backtest/2025-06-30/SWDY.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/075236__run-backtest-2025-06-30-tmgh-ca__w5-backtest-436-cell40/backtest/2025-06-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/085755__run-backtest-2025-09-30-comi-ca__w5-backtest-436-cell44/backtest/2025-09-30/COMI.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/091419__run-backtest-2025-09-30-etel-ca__w5-backtest-436-cell45/backtest/2025-09-30/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/094630__run-backtest-2025-09-30-nvda__w5-backtest-436-cell47/backtest/2025-09-30/NVDA: realised window rebuilt to 21 sessions from price.csv
+rebuilt: /tmp/arch/worker-runs/2026-11-25/093011__run-backtest-2025-09-30-tmgh-ca__w5-backtest-436-cell46/backtest/2025-09-30/TMGH.CA: realised window rebuilt to 21 sessions from price.csv
 ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)
-  2025-08-15 day: q_a 1.051 alpha_a 0.200 | q_r 1.014 alpha_r 0.203
-  2025-08-15 month: q_a 0.992 alpha_a 0.210 | q_r 0.833 alpha_r 0.220
-  2025-08-15 week: q_a 0.949 alpha_a 0.200 | q_r 1.092 alpha_r 0.187
-  2025-11-14 day: q_a 1.018 alpha_a 0.210 | q_r 0.900 alpha_r 0.213
-  2025-11-14 month: q_a 0.876 alpha_a 0.220 | q_r 0.833 alpha_r 0.222
-  2025-11-14 week: q_a 0.949 alpha_a 0.200 | q_r 1.028 alpha_r 0.197
+  2025-08-15 day: q_a 1.051 alpha_a 0.200 | q_r 0.900 alpha_r 0.210
+  2025-08-15 month: q_a 0.992 alpha_a 0.210 | q_r 0.833 alpha_r 0.210
+  2025-08-15 week: q_a 0.949 alpha_a 0.200 | q_r 1.257 alpha_r 0.190
+  2025-11-14 day: q_a 1.018 alpha_a 0.210 | q_r 0.824 alpha_r 0.220
+  2025-11-14 month: q_a 0.876 alpha_a 0.220 | q_r 0.769 alpha_r 0.220
+  2025-11-14 week: q_a 0.949 alpha_a 0.200 | q_r 1.092 alpha_r 0.200
 ARM (a) QRF centre + ACI (conformal-QRF), 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
 day: n=10, 2 cutoffs, 5 tickers
   arm: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.016 CI cutoff [-0.029, 0.059]
@@ -111,14 +113,14 @@ month: n=10, 2 cutoffs, 5 tickers
   arm minus v2 RangeSkill: -0.060 CI cutoff [-0.089, -0.020]
 ARM (r) reference: frozen v2 centre + ACI, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
 day: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.035 CI cutoff [-0.057, 0.091]
+  arm: coverage 0.500 CI cutoff [0.200, 0.800] RangeSkill -0.050 CI cutoff [-0.081, 0.133]
   frozen v2: coverage 0.700 RangeSkill -0.008
-  arm minus v2 RangeSkill: -0.027 CI cutoff [-0.030, -0.013]
+  arm minus v2 RangeSkill: -0.042 CI cutoff [-0.055, 0.029]
 week: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.700 CI cutoff [0.400, 1.000] RangeSkill -0.004 CI cutoff [-0.054, 0.019]
+  arm: coverage 0.700 CI cutoff [0.400, 1.000] RangeSkill -0.024 CI cutoff [-0.213, 0.062]
   frozen v2: coverage 0.600 RangeSkill -0.001
-  arm minus v2 RangeSkill: -0.003 CI cutoff [-0.053, 0.019]
+  arm minus v2 RangeSkill: -0.024 CI cutoff [-0.212, 0.063]
 month: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill -0.019 CI cutoff [-0.097, 0.088]
+  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill -0.043 CI cutoff [-0.139, 0.088]
   frozen v2: coverage 0.800 RangeSkill 0.013
-  arm minus v2 RangeSkill: -0.031 CI cutoff [-0.089, 0.048]
+  arm minus v2 RangeSkill: -0.055 CI cutoff [-0.131, 0.048]

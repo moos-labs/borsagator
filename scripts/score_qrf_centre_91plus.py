@@ -32,6 +32,7 @@ than 20261125. Cells 1-90 are never scored.
 import argparse
 import bisect
 import csv
+import hashlib
 import datetime as dt
 import json
 import math
@@ -51,6 +52,7 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
+import backtest as BT  # noqa: E402   (986k k-3: the one EGX_CLOSE_REPAIRS table)
 
 MIN_CELL, MAX_CELL = 91, 102
 HORIZONS = A.HORIZONS
@@ -60,28 +62,52 @@ REPS = A.DEFAULT_REPS
 BAR_START = "2021-12-01"
 
 
+class MissingSession(ValueError):
+    """986k k-3: a session the repair table KNOWS the price feed lost is absent."""
+
+
 def load_bars(store, ticker):
     """[(date, adjclose)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START;
-    bars with a missing or non-positive adjclose are skipped."""
+    bars with a missing or non-positive adjclose are skipped.
+    986k k-3: a skipped bar must not silently shift the session count (forward
+    returns use bar offsets). A date in scripts/backtest.py EGX_CLOSE_REPAIRS
+    for this ticker (2024-05-01, 2024-07-01), inside the file's date range but
+    without a usable bar, is refused loudly (MissingSession). Design choice
+    (mine): refuse, do not repair, because the repair table holds RAW closes and
+    this series is adjclose, so inserting one would mix price bases. No other
+    date is treated as missing."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
         return None
     out = []
+    seen = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
+            seen.append(r.get("date"))
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
                 continue
             if r["date"] >= BAR_START and math.isfinite(v) and v > 0:
                 out.append((r["date"], v))
+    have = {d for d, _ in out}
+    seen = [d for d in seen if d]
+    key = ticker.upper()
+    for d in sorted(BT.EGX_CLOSE_REPAIRS):
+        if (key in BT.EGX_CLOSE_REPAIRS[d] and d >= BAR_START and d not in have
+                and seen and min(seen) < d < max(seen)):
+            raise MissingSession(
+                "%s has no usable bar for %s, a session the price feed is known to have lost "
+                "(scripts/backtest.py EGX_CLOSE_REPAIRS); refusing: offsets over the gap would "
+                "shift every forward return" % (ticker, d))
     return out
 
 
 def counts_by_bar(counts, dates):
     """Move session-date counts onto bar dates (first bar on or after)."""
-    out = {}
+    out = DC.TickerCounts()
+    out.start = getattr(counts, "start", None)   # 986i: keep the harvest start
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
@@ -96,14 +122,22 @@ def dense_features(cb, dates, decisions, cpi):
     pre = [0]
     for s in dates:
         pre.append(pre[-1] + cb.get(s, 0))
+    # 986c P2: prefix of the prefix sums, so the mean trailing-21 count over
+    # [i-HIST, i) is O(1) per bar (integer sums, exact).
+    pp = [0]
+    for v in pre:
+        pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
+    start = Q.effective_start(cb)   # 986i: measured history, not the constant alone
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        if i >= Q.HIST and dates[i - Q.HIST] >= Q.DATA_START:
-            m = (pre[i] - pre[i - Q.HIST]) / float(Q.HIST) * 21.0
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= start:
+            a_, b_ = i - Q.HIST, i
+            tot = (pp[b_ + 1] - pp[a_ + 1]) - (pp[b_ - 20] - pp[a_ - 20])   # sum of pre[j+1] - pre[j-20], j in [a_, b_)
+            m = tot / float(Q.HIST)
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
@@ -112,7 +146,7 @@ def dense_features(cb, dates, decisions, cpi):
         since = None
         if prior:
             last = max(d["published_date"] for d in prior)
-            since = i - bisect.bisect_left(dates, last)
+            since = i - bisect.bisect_right(dates, last) + 1   # 986e B: as qrf_centre.build_features
         cv, cc = Q.cpi_at(cpi, as_of)
         out.append({"d5": d5, "d21": d21, "r21": r21,
                     "regime": None if reg is None else Q.REGIMES[reg],
@@ -165,14 +199,46 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
-def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
-            cache=None, save=None):
-    """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
-    cache {"a h": {"n": training rows, "c": {ticker: centre}}} lets a run
-    that hit a time limit resume: a (cutoff, horizon) whose tickers are all
-    cached is not refitted. The cached value is the same deterministic
-    prediction a fresh fit gives (fixed seed); save(cache) persists it."""
-    cache = {} if cache is None else cache
+def _fp(obj):
+    return hashlib.sha256(json.dumps(
+        obj, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _model_code_id():
+    """Hash of the model source (scripts/qrf_centre.py): a model change must
+    not reuse predictions cached under the old code."""
+    with open(Q.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def train_identity(tr, n_trees, extra=None):
+    """959x/986a G7: identity of one cached fit. Covers the model settings
+    (n_trees, seed, extra such as quantile levels, the model source) and the
+    EFFECTIVE training inputs (every (vector, target) row)."""
+    return _fp({"n_trees": n_trees, "seed": SEED, "extra": extra,
+                "model": _model_code_id(),
+                "tr": [[list(v), y] for v, y in tr]})
+
+
+def vector_identity(x):
+    """Identity of one scored feature vector."""
+    return _fp(list(x))
+
+
+def stale_tickers(ent, tid, need, field):
+    """Tickers of `need` ({ticker: vector}) whose cached value is not valid
+    for this fit identity: no entry, or the entry or the scored vector was
+    built from other inputs (missing fingerprints count as mismatched)."""
+    if not isinstance(ent, dict) or ent.get("id") != tid:
+        return sorted(need)
+    vals, xs = ent.get(field) or {}, ent.get("xs") or {}
+    return sorted(t for t, x in need.items()
+                  if t not in vals or xs.get(t) != vector_identity(x))
+
+
+def usable_rows(rows, store, counts, decisions, cpi):
+    """([(row, as_of, horizon, vector)], dropped lines). A row is scorable
+    when it has a v2 sigma and a usable feature vector."""
     usable, dropped = [], []
     for r in rows:
         a, h = str(r["as_of"])[:10], r["horizon"]
@@ -185,20 +251,54 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             dropped.append("excluded row %s: %s" % (tag, why))
             continue
         usable.append((r, a, h, x))
+    return usable, dropped
+
+
+def needs_fit(a, h, need, pool, cache, n_trees=100, field="c", extra=None):
+    """986a G5: True when scoring (a, h) would still have to fit. No scorable
+    ticker, or no training rows (nothing can be fitted), means complete."""
+    if not need:
+        return False
+    tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+    if not tr:
+        return False
+    return bool(stale_tickers(cache.get("%s %s" % (a, h)),
+                              train_identity(tr, n_trees, extra), need, field))
+
+
+def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
+            cache=None, save=None):
+    """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
+    cache {"a h": {"n": training rows, "id": fit identity, "c": {ticker:
+    centre}, "xs": {ticker: vector identity}}} lets a run that hit a time
+    limit resume. 986a G7: an entry is reused only when its identity (model
+    settings, training inputs) and the ticker's scored vector match; anything
+    else, including an entry with no fingerprints, is refitted. The cached
+    value is the same deterministic prediction a fresh fit gives (fixed
+    seed); save(cache) persists it."""
+    cache = {} if cache is None else cache
+    usable, dropped = usable_rows(rows, store, counts, decisions, cpi)
     keys = sorted({(a, h) for _, a, h, _ in usable})
     for a, h in keys:
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
-        ent = cache.setdefault(key, {"n": None, "c": {}})
-        if ent["n"] is not None and all(t in ent["c"] for t in need):
-            continue
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        tid = train_identity(tr, n_trees)
+        ent = cache.get(key)
+        if not isinstance(ent, dict) or ent.get("id") != tid:
+            ent = cache[key] = {"n": None, "id": tid, "c": {}, "xs": {}}
+        ent.setdefault("c", {})
+        ent.setdefault("xs", {})
+        stale = stale_tickers(ent, tid, need, "c")
+        if not stale and ent["n"] is not None:
+            continue
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=SEED).fit(
                 [v for v, _ in tr], [y for _, y in tr])
-            for t, x in need.items():
-                ent["c"][t] = model.quantile(x, 0.5)
+            for t in stale:
+                ent["c"][t] = model.quantile(need[t], 0.5)
+                ent["xs"][t] = vector_identity(need[t])
         if save:
             save(cache)
     pairs = []
@@ -217,7 +317,10 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             "is_ch": bs.winkler_is(r["real"], c - v2h, c + v2h),
             "in_v2": abs(r["real"]) <= v2h,
             "in_ch": abs(r["real"] - c) <= v2h})
-    fit_info = {k: v["n"] for k, v in cache.items()}
+    # 986-3: only the fits of THIS run's keys; inactive cache entries stay in
+    # `cache` for resume but are not reported as contributing.
+    fit_info = {("%s %s" % (a, h)): cache["%s %s" % (a, h)]["n"]
+                for a, h in keys if ("%s %s" % (a, h)) in cache}
     return pairs, dropped, fit_info
 
 
@@ -266,6 +369,14 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_gaps(gaps):
+    """986c P3: (rebuild notes, removed gap notes). A rebuilt capture stays in
+    scoring, so it is not an exclusion. Told apart by record type
+    (R.RebuildNote), as the width scorer does."""
+    return ([g for g in gaps if isinstance(g, R.RebuildNote)],
+            [g for g in gaps if not isinstance(g, R.RebuildNote)])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -290,7 +401,7 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None
             and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
@@ -307,7 +418,8 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pairs, dropped, fit_info = centres(rows, pool, a.store, counts, decisions,
                                        cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    rebuilt, removed = split_gaps(gaps)
+    ex = ["excluded: %s" % g for g in removed] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
@@ -321,6 +433,8 @@ def main(argv=None):
     print("TRAINING TICKERS (usable feature rows)")
     for t in sorted(tinfo):
         print("  %s: %s" % (t, tinfo[t]))
+    print("REBUILT WINDOWS (realised window rebuilt to 21 sessions; scored, not exclusions): %d" % len(rebuilt))
+    print("\n".join("rebuilt: %s" % g for g in rebuilt))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     res = evaluate(pairs, a.reps, a.seed)
@@ -337,7 +451,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex,
+            json.dump({"descriptive": True, "results": res, "rebuilt_captures": [str(g) for g in rebuilt], "excluded": ex,
                        "training_rows": fit_info, "training_tickers": tinfo,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
