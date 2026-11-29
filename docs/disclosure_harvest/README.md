@@ -34,6 +34,18 @@ not measured by me; everything marked "measured" was run in this task.
   refresh the old completion marker is removed before the new one is published, so after such a loss
   neither the old nor the new file (or marker) is guaranteed to be present. A rerun re-harvests from
   whatever survived (a missing marker is not a completed run).
+- **Recovery when only the JSONL survives (981ah ah-7)**: three states are different.
+  (1) The marker is gone but `_state/<TICKER>.source.json` survives: a rerun re-harvests the ticker and
+  merges into the archive, because the source record proves which source and company id wrote it.
+  (2) Both the marker and the source record are gone and only `<TICKER>.jsonl` survives: its source is
+  unknown, so a rerun still fetches the ticker but the store REFUSES to merge into that archive
+  (`SourceMismatch`: "no readable state or source record ... not merged"), the ticker is incomplete and
+  the run exits 3. `--force` only bypasses the skip decision; it does not bypass this refusal (the
+  refusal is in the store, which `--force` does not reach). What to do: keep the surviving JSONL
+  untouched and harvest into a FRESH `--out`, or restore a matching `<TICKER>.source.json` (and the
+  marker) from a backup, then retry in place. Do not delete the JSONL to force a merge. This is the
+  conservative path: an archive of unknown provenance is never merged.
+  (3) The JSONL is gone: a surviving marker is stale, and the run re-harvests the ticker.
 - **Dedup**: by `id` within a ticker; a re-run merges with the existing
   file by id. Corrupt existing lines are skipped on load.
 - **Session-date rule**: not applied at harvest. The store keeps the raw

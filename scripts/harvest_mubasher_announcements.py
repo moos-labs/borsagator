@@ -241,7 +241,10 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
                 raise OSError("HTTP %d for %s (permanent client error, not retried)" % (e.code, url))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
-                http.client.IncompleteRead, RecursionError) as e:
+                http.client.HTTPException, RecursionError) as e:
+            # 981ah ah-4: http.client.HTTPException (BadStatusLine, RemoteDisconnected, IncompleteRead
+            # ...) is a transport failure: retried, then this ticker fails, not the batch. HTTPError
+            # (a URLError) keeps its own branch above, so 401/403/404 still stop the batch.
             # 981ag ag-1: a body nested past the decoder's depth limit is a decode failure like
             # any other (retried, then the OSError below fails this ticker, not the batch)
             last = e
@@ -415,8 +418,18 @@ def _makedirs_synced(path):
             break
         p = up
     os.makedirs(path, exist_ok=True)
+    synced = set()
     for q in reversed(missing):
         _sync_directory(os.path.dirname(q))
+        synced.add(os.path.dirname(q))
+    # 981ah ah-5: ALWAYS sync the parent of `path`, also when `path` already exists. If an earlier
+    # call created it and its parent sync failed, a retry finds nothing missing; without this the
+    # entry that names `path` is never persisted although later writes report success. Residual
+    # (stated, mine): ancestors above the parent that an earlier failed call created are not
+    # re-synced; only the directory's own parent is.
+    par = os.path.dirname(os.path.abspath(path))
+    if par not in synced:
+        _sync_directory(par)
 
 
 def write_atomic(path, text):
@@ -627,9 +640,37 @@ def _utf8_ok(s):
 LOCK_STALE_S = 300   # 981af af-3: an exclusive-create lock file older than this with no live owner is stale
 
 
+def _pid_alive_windows(pid, k32=None):
+    """981ah ah-2: Windows liveness probe that cannot signal or terminate the owner (os.kill on
+    Windows can fall through to TerminateProcess). OpenProcess with the query-only right, then
+    GetExitCodeProcess: STILL_ACTIVE (259) means alive. True/False, or None when it cannot be
+    answered (no ctypes, an access denied, any other failure): the caller then treats the owner
+    as not provably dead. `k32` is injectable for tests."""
+    try:
+        if k32 is None:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+        import ctypes
+        h = k32.OpenProcess(0x1000, False, int(pid))    # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            err = k32.GetLastError()
+            return False if err == 87 else None          # ERROR_INVALID_PARAMETER: no such pid
+        try:
+            code = ctypes.c_ulong(0)
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return None
+            return code.value == 259                      # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return None
+
+
 def _pid_alive(pid):
     """True/False when the process `pid` on this host can be probed, None when it cannot be
     (no os.kill semantics, or the probe is not permitted to answer)."""
+    if os.name == "nt":
+        return _pid_alive_windows(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -667,32 +708,33 @@ def _lock_is_stale(lpath):
 
 
 def _recover_stale_lock(lpath, token):
-    """Remove a lock file judged stale. The file is first renamed to a unique name (atomic, so
-    exactly one recoverer wins) and the renamed file is checked to be the one that was judged;
-    if it is a different (newer) lock it is put back with an exclusive link. Residual race
-    (design choice, mine, stated): another run can create the lock between the rename and the
-    put-back; the put-back then fails and that run keeps its lock, the recoverer retries."""
-    side = "%s.stale.%s" % (lpath, os.urandom(4).hex())
+    """Remove a lock file judged stale; True when the lock entry is gone (removed here or already
+    absent), False when it stands (a different lock, or it could not be removed).
+    981ah ah-1: NO rename. The file is read again IMMEDIATELY before removal and removed only if
+    its (mtime_ns, content) token is exactly the one judged stale and it is still judged stale;
+    anything else (a newer lock, an unreadable file, a live owner) leaves the entry in place.
+    Nothing is ever moved aside or put back, so a live lock cannot be displaced. Residual (stated,
+    mine): a lock created between the re-read and the remove is removed; that window is the gap
+    between two adjacent system calls and needs the stale lock to be replaced in exactly it."""
     try:
-        os.rename(lpath, side)
-    except OSError:
-        return
-    try:
-        st = os.stat(side)
-        with open(side, "rb") as f:
+        st = os.stat(lpath)
+        with open(lpath, "rb") as f:
             body = f.read(64)
-        if (st.st_mtime_ns, body) != token:
-            try:
-                os.link(side, lpath)     # a live lock was taken in between: restore it
-            except OSError:
-                pass
+    except FileNotFoundError:
+        return True
     except OSError:
-        pass
-    finally:
-        try:
-            os.remove(side)
-        except OSError:
-            pass
+        return False
+    if (st.st_mtime_ns, body) != token:
+        return False
+    if not _lock_is_stale(lpath)[0]:
+        return False
+    try:
+        os.remove(lpath)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _acquire_generation_lock(sdir):
@@ -728,9 +770,10 @@ def _acquire_generation_lock(sdir):
             break
         except FileExistsError:
             stale, token = _lock_is_stale(lpath)
-            if stale:
-                _recover_stale_lock(lpath, token)
-                continue
+            if stale and _recover_stale_lock(lpath, token):
+                continue        # the stale entry is gone: take the lock at once
+            # 981ah ah-3: a stale lock that could not be removed (or a live holder) falls through
+            # to the deadline and the back-off; recovery that makes no progress never spins.
             if time.monotonic() >= deadline:
                 raise OSError("another run holds the generation lock (%s); not reserving a "
                               "generation." % lpath)
@@ -1637,12 +1680,19 @@ def main(argv=None):
         # read lock. An unchanged publication still passes; anything else marks the ticker incomplete.
         try:
             with read_lock(a.out, sym):
-                with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
-                    _cur = json.load(_f)
-                _ok = (isinstance(_cur, dict) and _cur.get("since") == a.since
-                       and _stored_base(_cur) == a.base
-                       and _cur.get("stopped") in DONE_STOPS
-                       and os.path.isfile(os.path.join(a.out, sym + ".jsonl")))
+                def _final_ok():
+                    with open(os.path.join(a.out, "_state", sym + ".json"), encoding="utf-8") as _f:
+                        _cur = json.load(_f)
+                    return (isinstance(_cur, dict) and _cur.get("since") == a.since
+                            and _stored_base(_cur) == a.base
+                            and _cur.get("stopped") in DONE_STOPS)
+                # 981ah ah-6: marker, archive, then the marker AGAIN (the _skip_decision recheck,
+                # without a second skip message). Without fcntl another run can replace the archive
+                # between the first marker read and the archive check; the decision then rests on a
+                # marker read taken after the archive check it authorizes.
+                _ok = (_final_ok()
+                       and os.path.isfile(os.path.join(a.out, sym + ".jsonl"))
+                       and _final_ok())
         except (OSError, ValueError, RecursionError):
             _ok = False
         if not _ok:

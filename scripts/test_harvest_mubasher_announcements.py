@@ -3636,15 +3636,29 @@ def test_981ae_ae5_report_base():
     with contextlib.redirect_stdout(io.StringIO()):
         H.write_table(d, ["POUL"], os.path.join(d, "rep2.tsv"), None, "2022-01-01", unpub2, H.BASE)
     check("981ae ae-5: a matching base is not unpublished", unpub2 == {}, str(unpub2))
-    o_sd = H._skip_decision
+    # 981ah ah-8: the publication matches the requested base through the final skip recheck; its
+    # base changes just before the REAL report read. The row must then carry no counts and the source
+    # mismatch, which only happens when main forwards the requested base to write_table.
+    o_sd, o_wt = H._skip_decision, H.write_table
     H._skip_decision = lambda a_, sym, sp: True
+    def swap_then_write(out_dir, syms, path, failed=None, since=None, unpublished=None, base=None):
+        spx = os.path.join(out_dir, "_state", "POUL.json")
+        st_ = json.load(open(spx))
+        st_["base"] = "https://other.example/api"       # another run published from another source
+        json.dump(st_, open(spx, "w"))
+        return o_wt(out_dir, syms, path, failed, since, unpublished, base)
+    since_dt = since
+    H.write_table = swap_then_write
+    tsv = os.path.join(d, "rep3.tsv")
     try:
         with contextlib.redirect_stdout(io.StringIO()) as buf:
             rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01",
-                         "--base", "https://other.example/api", "--table", os.path.join(d, "rep3.tsv")])
+                         "--base", H.BASE, "--table", tsv])
     finally:
-        H._skip_decision = o_sd
-    check("981ae ae-5: main passes the requested base to the report read (ticker incomplete, rc 3)", rc == 3, str(rc))
+        H._skip_decision, H.write_table = o_sd, o_wt
+    ttxt = open(tsv, encoding="utf-8").read()
+    check("981ah ah-8: main forwards the requested base at report time (rc 3, row reason-only, source mismatch)",
+          rc == 3 and "source differs" in ttxt and "rows_since_2022" not in ttxt.split("\n")[1:2].__str__() , str((rc, ttxt[:300], buf.getvalue()[-300:])))
 
 
 def test_981ae_ae6_other_drive():
@@ -3736,7 +3750,10 @@ def test_981af_findings():
         H._sync_directory = orig_sync
     check("981af af-2: a fresh ann2/_state syncs ROOT (the parent of ann2) and ann2 (the parent of _state), in order",
           first == [os.path.abspath(root), os.path.abspath(os.path.join(root, "ann2"))], str(first))
-    check("981af af-2: an existing directory is not synced again", again == [], str(again))
+    # 981ah ah-5 changed this check: an existing directory is not itself synced again, but its
+    # PARENT is (the entry naming it may never have been persisted if an earlier sync failed)
+    check("981af af-2 / 981ah ah-5: an existing directory is not synced itself; only its parent is",
+          again == [os.path.abspath(os.path.join(root, "ann2"))], str(again))
     check("981af af-2: a fresh store() into ROOT/ann2 syncs ROOT",
           os.path.abspath(root2) in stored[:2], str(stored[:4]))
 
@@ -4052,14 +4069,194 @@ def test_981ag_findings():
     r5 = H.count_row(d4, "POUL", None, "2022-01-01", H.BASE)
     check("981ag ag-3: an archive that opens and is zero bytes still reports zero", r5.get("rows_since_2022") == 0 and r5.get("cid") == 62, str(r5))
 
+def test_981ah_findings():
+    import contextlib, io, http.client, time, unittest.mock as um
+    meta = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    # ah-4: protocol errors are retried, then fail the ticker (OSError), never escape
+    calls = []
+    def boom_factory(exc):
+        def boom(req, timeout=30):
+            calls.append(1)
+            raise exc
+        return boom
+    o_op = H._OPENER
+    try:
+        for exc in (http.client.BadStatusLine("x"), http.client.RemoteDisconnected("gone")):
+            del calls[:]
+            H._OPENER = Opener(boom_factory(exc))
+            try:
+                H.http_get("https://x.example/a", retries=3, sleep=lambda n: None)
+                got = None
+            except OSError as e:
+                got = e
+            check("981ah ah-4: %s is retried 3 times then fails the request as OSError" % type(exc).__name__,
+                  isinstance(got, OSError) and not isinstance(got, H.Fatal) and len(calls) == 3 and "giving up" in str(got), str((got, len(calls))))
+        del calls[:]
+        import urllib.error
+        H._OPENER = Opener(boom_factory(urllib.error.HTTPError("https://x.example/a", 404, "nf", {}, None)))
+        try:
+            H.http_get("https://x.example/a", retries=3, sleep=lambda n: None)
+            fat = False
+        except H.Fatal:
+            fat = True
+        check("981ah ah-4: a 404 still stops the batch at once (Fatal, one call)", fat and len(calls) == 1, str(len(calls)))
+    finally:
+        H._OPENER = o_op
+    # ah-1: recovery removes only an exact-token, still-stale file, and never renames
+    d = tempfile.mkdtemp()
+    lp = os.path.join(d, "_generation.lock.excl")
+    def mk(pid_text, age):
+        with open(lp, "w") as f:
+            f.write(pid_text)
+        t = time.time() - age
+        os.utime(lp, (t, t))
+    mk("999999999\n", 10)
+    stale, tok = H._lock_is_stale(lp)
+    with um.patch.object(H.os, "rename", side_effect=AssertionError("rename used")):
+        r_ok = H._recover_stale_lock(lp, tok)
+    check("981ah ah-1: a dead-owner lock with the judged token is removed without any rename", stale and r_ok is True and not os.path.exists(lp), str((stale, r_ok)))
+    mk("999999999\n", 10)
+    stale, tok = H._lock_is_stale(lp)
+    with open(lp, "w") as f:
+        f.write("%d\n" % os.getpid())     # a live run replaced it after the judgement
+    r_live = H._recover_stale_lock(lp, tok)
+    check("981ah ah-1: a lock replaced after the judgement (token differs) is left in place intact",
+          r_live is False and open(lp).read() == "%d\n" % os.getpid(), str(r_live))
+    mk("999999999\n", 10)
+    stale, tok = H._lock_is_stale(lp)
+    with open(lp, "w") as f:
+        f.write("999999998\n")     # replaced by ANOTHER stale-looking lock: the token differs, so it is not the one judged
+    t_ = time.time() - 10
+    os.utime(lp, (t_, t_))
+    check("981ah ah-1: a different lock that also looks stale is not removed on the old token (exact match only)",
+          H._lock_is_stale(lp)[0] and H._recover_stale_lock(lp, tok) is False and os.path.exists(lp))
+    mk("%d\n" % os.getpid(), 10)
+    tok_live = (os.stat(lp).st_mtime_ns, open(lp, "rb").read(64))
+    check("981ah ah-1: a live owner with an exact token match is still not removed", H._recover_stale_lock(lp, tok_live) is False and os.path.exists(lp))
+    mk("999999999\n", 10)
+    stale, tok = H._lock_is_stale(lp)
+    with um.patch.object(H.os, "remove", side_effect=PermissionError("no")):
+        r_fail = H._recover_stale_lock(lp, tok)
+    check("981ah ah-1: a removal that fails reports no progress (False) and the file stands", r_fail is False and os.path.exists(lp), str(r_fail))
+    os.remove(lp)
+    check("981ah ah-1: an absent lock counts as gone (True)", H._recover_stale_lock(lp, (1, b"x")) is True)
+    # ah-3: no progress from recovery still ends at the deadline
+    sd = tempfile.mkdtemp()
+    mk2 = os.path.join(sd, "_generation.lock.excl")
+    with open(mk2, "w") as f:
+        f.write("999999999\n")
+    t0 = time.monotonic()
+    with um.patch.object(H, "fcntl", None), um.patch.object(H, "LOCK_WAIT_S", 0.3), \
+            um.patch.object(H, "_recover_stale_lock", lambda lp_, tk: False):
+        try:
+            H._acquire_generation_lock(sd)
+            got3 = None
+        except OSError as e:
+            got3 = e
+    check("981ah ah-3: an unrecoverable stale lock ends in OSError at the deadline, not a spin",
+          isinstance(got3, OSError) and 0.25 <= time.monotonic() - t0 < 5, str((got3, time.monotonic() - t0)))
+    with um.patch.object(H, "fcntl", None):
+        rel = H._acquire_generation_lock(sd)
+    check("981ah ah-3: when recovery removes the stale entry the lock is taken at once", callable(rel) and os.path.exists(mk2))
+    rel()
+    # ah-2: Windows probe cannot signal; fake kernel32
+    import ctypes
+    class K32:
+        def __init__(s, handle=1, err=0, ok=True, code=259):
+            s.handle, s.err, s.ok, s.code, s.closed, s.rights = handle, err, ok, code, 0, None
+        def OpenProcess(s, rights, inherit, pid):
+            s.rights = rights
+            return s.handle
+        def GetLastError(s): return s.err
+        def GetExitCodeProcess(s, h, ref):
+            ref._obj.value = s.code
+            return s.ok
+        def CloseHandle(s, h):
+            s.closed += 1
+            return 1
+    k = K32()
+    check("981ah ah-2: STILL_ACTIVE means alive, with the query-only right, handle closed",
+          H._pid_alive_windows(5, k) is True and k.rights == 0x1000 and k.closed == 1)
+    check("981ah ah-2: a process that exited with a non-zero code is dead (only 259 is alive)",
+          H._pid_alive_windows(5, K32(code=1)) is False)
+    k = K32(code=0)
+    check("981ah ah-2: an exited process is dead", H._pid_alive_windows(5, k) is False and k.closed == 1)
+    check("981ah ah-2: no such pid (invalid parameter) is dead", H._pid_alive_windows(5, K32(handle=0, err=87)) is False)
+    check("981ah ah-2: access denied is unknown (None), never dead", H._pid_alive_windows(5, K32(handle=0, err=5)) is None)
+    k = K32(ok=False)
+    check("981ah ah-2: a failed exit-code query is unknown and still closes the handle", H._pid_alive_windows(5, k) is None and k.closed == 1)
+    class Bad:
+        def OpenProcess(self, *a): raise RuntimeError("x")
+    check("981ah ah-2: any probe failure is unknown", H._pid_alive_windows(5, Bad()) is None)
+    with um.patch.object(H.os, "name", "nt"), um.patch.object(H.os, "kill", side_effect=AssertionError("os.kill used")), \
+            um.patch.object(H, "_pid_alive_windows", lambda pid, k32=None: True):
+        wa = H._pid_alive(4242)
+    check("981ah ah-2: on Windows _pid_alive uses the probe and never os.kill", wa is True)
+    # ah-5: the output directory's parent is synced on a retry, even when the directory exists
+    base = tempfile.mkdtemp()
+    out = os.path.join(base, "ann2")
+    synced = []
+    state = {"fail": True}
+    def fake_sync(path):
+        synced.append(path)
+        if state["fail"] and path == os.path.abspath(base):
+            raise OSError("sync failed")
+    with um.patch.object(H, "_sync_directory", fake_sync):
+        try:
+            H._makedirs_synced(out)
+            first = None
+        except OSError as e:
+            first = e
+        del synced[:]
+        state["fail"] = False
+        H._makedirs_synced(out)
+    check("981ah ah-5: the first call fails on the parent sync, the retry (directory exists) syncs the parent",
+          isinstance(first, OSError) and os.path.abspath(base) in synced, str((first, synced)))
+    sy2 = []
+    with um.patch.object(H, "_sync_directory", sy2.append):
+        H._makedirs_synced(os.path.join(base, "n1", "n2"))
+    check("981ah ah-5: a fresh nested creation syncs each new directory's parent once, no duplicates",
+          sorted(sy2) == sorted(set(sy2)) and os.path.abspath(base) in sy2 and os.path.join(os.path.abspath(base), "n1") in sy2, str(sy2))
+    # ah-6: the final check re-reads the marker after the archive check
+    d6 = tempfile.mkdtemp()
+    H.store(d6, "POUL", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, meta, since, H.BASE)
+    arch = os.path.join(d6, "POUL.jsonl")
+    sp = os.path.join(d6, "_state", "POUL.json")
+    real_isfile = os.path.isfile
+    def republish(pth):
+        r_ = real_isfile(pth)
+        if pth == arch:
+            st_ = json.load(open(sp))
+            st_["since"] = "2023-01-01"
+            json.dump(st_, open(sp, "w"))
+        return r_
+    def run6(patch_isfile):
+        o_sd = H._skip_decision
+        H._skip_decision = lambda a_, sym, sp_: True
+        try:
+            ctx = um.patch.object(os.path, "isfile", republish) if patch_isfile else contextlib.nullcontext()
+            with ctx, contextlib.redirect_stdout(io.StringIO()) as b:
+                rc_ = H.main(["--tickers", "POUL", "--out", d6, "--pause", "0", "--since", "2022-01-01", "--base", H.BASE])
+        finally:
+            H._skip_decision = o_sd
+        return rc_, b.getvalue()
+    rc_ok, _o = run6(False)
+    check("981ah ah-6: an unchanged publication still completes (rc 0)", rc_ok == 0, str((rc_ok, _o[-200:])))
+    rc_chg, o_chg = run6(True)
+    check("981ah ah-6: a marker republished for another cutoff after the archive check makes the ticker incomplete (rc 3)",
+          rc_chg == 3 and "no longer matches" in o_chg, str((rc_chg, o_chg[-300:])))
+
+
 
 def main():
-    _guard(test_981ag_findings)
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
     # this module leaves tempfile.mkdtemp untouched.
     with _um.patch.object(tempfile, "mkdtemp", _tracked_mkdtemp):
         _guard(test_parse_and_text)
+        _guard(test_981ag_findings)   # 981ah ah-9: inside the tracking scope, so its dirs are removed
+        _guard(test_981ah_findings)
         _guard(test_981ae_ae1_directory_fsync_platform_aware)
         _guard(test_981ae_ae2_generation_lock_without_fcntl)
         _guard(test_981ae_ae3_recursion_markers)
