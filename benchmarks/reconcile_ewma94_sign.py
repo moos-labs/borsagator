@@ -38,6 +38,8 @@ def variant_pairs(rows, naive, mult_on):
         v2s = r.get("v2_sigma")
         if r["horizon"] != "day" or not se or not v2s:
             continue
+        if R.bs.fnum(r.get("real")) is None:    # 995f: the canonical E.score_rows population (no missing or non-finite realised move)
+            continue
         if naive == "s60" and not s60:    # 995d d-1: only the s60 naive reads s60; the row baseline does not
             continue
         m = r["mult"] if mult_on else 1.0

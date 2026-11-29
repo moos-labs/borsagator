@@ -256,11 +256,30 @@ def test_995e_non_finite_realised_move():
     check("995e e-2: a double-bad row is listed once", pairs2 == [] and len(ex2) == 1)
 
 
+def test_995f_nonfinite_interval_score():
+    import json
+    rows = [row("OK", "2026-01-01", 0.5, 0.01, 0.01), row("BIG", "2026-01-02", 1e308, 0.01, 0.01),
+            row("NEG", "2026-01-03", -1e308, 0.01, 0.01), row("OK2", "2026-01-04", 3.0, 0.01, 0.01)]
+    rows += [row("NAIVEOK", "2026-01-05", 2e307, 0.01, 0.01, naive=2e307),       # naive finite, challenger and v2 overflow
+             row("CHOK", "2026-01-06", 2e307, 2e305, 2e305)]                    # challenger and v2 finite, naive overflows
+    pairs, ex, _o = E.score_rows(rows)
+    check("995f: a row is excluded when ANY one of the three scores is non-finite (naive-only or challenger-only finite)",
+          {"NAIVEOK", "CHOK"} <= {e["ticker"] for e in ex} and not ({"NAIVEOK", "CHOK"} & {p["ticker"] for p in pairs}), str((ex, pairs)))
+    ex = [e for e in ex if e["ticker"] not in ("NAIVEOK", "CHOK")]
+    check("995f: finite realised moves whose scores overflow are excluded; ordinary rows are kept", [p["ticker"] for p in pairs] == ["OK", "OK2"], str(pairs))
+    check("995f: each is listed with identity and the reason", sorted((e["ticker"], e["as_of"], e["reason"]) for e in ex) ==
+          [("BIG", "2026-01-02", "non-finite interval score"), ("NEG", "2026-01-03", "non-finite interval score")], str(ex))
+    check("995f: ordinary finite scores are unchanged (is_naive equals row_is)", abs(pairs[0]["is_naive"] - E.R.row_is(rows[0], 2.0)) < 1e-12)
+    sk = E.A.range_skill(pairs, "ch")
+    check("995f: the remaining pairs give a finite RangeSkill that serialises as standard JSON", sk == sk and json.dumps(sk, allow_nan=False) is not None)
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
-              test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate):
+              test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,
+              test_995f_nonfinite_interval_score):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

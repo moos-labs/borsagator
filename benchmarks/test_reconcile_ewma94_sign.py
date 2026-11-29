@@ -30,6 +30,18 @@ def row(t, d, real, mult=1.0, naive=2.0, h="day", se=0.01, s60=0.02, v2=0.02):
             "mult": mult, "v2_sigma": v2, "sig": {"ewma94": se, "s60": s60}}
 
 
+def test_995f_nonfinite_real_skipped():
+    nan, inf = float("nan"), float("inf")
+    rows = [row("A", "d1", 1.0), row("B", "d1", nan), row("C", "d1", inf), row("D", "d1", None), row("E", "d1", -inf)]
+    for naive in ("row", "s60"):
+        for mult in (True, False):
+            got = [p["ticker"] for p in M.variant_pairs(rows, naive, mult)]
+            check("995f: only the finite realised move is paired (%s, mult %s)" % (naive, mult), got == ["A"], str(got))
+    sm = M.summary(M.variant_pairs(rows, "row", True))
+    check("995f: summary is not poisoned: rows 1, coverage from the finite row, skills defined or None by the finite rule",
+          sm["rows"] == 1 and sm["cov_ch"] in (0.0, 1.0) and sm["rs_ch"] is not None, str(sm))
+
+
 def test_variants():
     r = [row("A", "d1", 1.0, mult=1.5)]
     pm = M.variant_pairs(r, "row", True)[0]
@@ -180,7 +192,7 @@ def test_995e_finite_skill():
 def main():
     test_995d_d1_d2()
     test_995e_finite_skill()
-    for t in (test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
+    for t in (test_995f_nonfinite_real_skipped, test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
         t()
     print("test_reconcile_ewma94_sign: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

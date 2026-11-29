@@ -42,6 +42,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -139,10 +140,20 @@ def score_rows(rows):
             continue
         ch = R.half_pct(se, HORIZON, k, r["mult"])
         v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
+        # 995f: the interval scores are computed BEFORE the pair is appended; a finite realised move
+        # such as 1e308 can overflow every Winkler score to infinity (RangeSkill would be inf/inf = NaN
+        # and reach the JSON), so a non-finite score excludes the row with a reason.
+        try:
+            sc = (R.row_is(r, r["naive_half"]), R.row_is(r, v2), R.row_is(r, ch))
+        except (OverflowError, ValueError):
+            sc = (float("nan"),)
+        if not all(math.isfinite(x) for x in sc) or len(sc) != 3:
+            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                             "cell": r.get("cell"), "reason": "non-finite interval score"})
+            continue
         pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
                       "horizon": HORIZON,
-                      "is_naive": R.row_is(r, r["naive_half"]),
-                      "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
+                      "is_naive": sc[0], "is_v2": sc[1], "is_ch": sc[2],
                       "in_naive": abs(r["real"]) <= r["naive_half"],
                       "in_v2": abs(r["real"]) <= v2,
                       "in_ch": abs(r["real"]) <= ch})
