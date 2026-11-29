@@ -281,7 +281,46 @@ def test_1005e_4_fit_info_current_run_only():
     check("1005e e-4: the other cache entries stay in the cache", "2025-08-15 day" in cache and cache["2025-08-15 day"]["n"] == 5)
 
 
+def test_1005q_unmeasurable_close_and_rejected_rows():
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        base_pool, base_info = S.training_pool(d, counts, DEC, CPI)
+        path = os.path.join(d, "AAA_CA.csv")
+        lines = open(path).read().split("\n")
+        hdr = lines[0].split(",")
+        ci = hdr.index("close")
+        bad = 400
+        parts = lines[1 + bad].split(",")
+        check("q-1 fixture: bar %d is dated %s" % (bad, dates[bad]), parts[0] == dates[bad])
+        parts[ci] = ""
+        lines[1 + bad] = ",".join(parts)
+        open(path, "w").write("\n".join(lines))
+        rej = []
+        pool, info = S.training_pool(d, counts, DEC, CPI, rej)
+        drop = {h: len(base_pool[h]) - len(pool[h]) for h in S.SESSIONS}
+        exp = {h: 2 for h in S.SESSIONS}   # endpoint i or i+k is the bad bar: two windows per horizon
+        check("q-1: windows with the bad bar as either endpoint leave every horizon's pool (2 each)", drop == exp, str(drop))
+        key = "AAA.CA windows with an unmeasurable close excluded from the labels"
+        check("q-1: the exclusion is counted per ticker (6 windows)", info.get(key) == 6, str(info))
+        check("q-1: a stored blank close is not read as free of adjustments (unmeasurable_adjustment)",
+              S.unmeasurable_adjustment((dates[0], 1.0, None), (dates[1], 1.0, 1.0))
+              and S.unmeasurable_adjustment((dates[0], 1.0, 1.0), (dates[1], 1.0, None))
+              and not S.unmeasurable_adjustment((dates[0], 1.0, 1.0), (dates[1], 1.0, 1.0)))
+        check("q-2: rejected rows are recorded with ticker, date and missing features",
+              len(rej) > 0 and rej[0][0] == "AAA.CA" and rej[0][1] == dates[0]
+              and "d5" in rej[0][2] and all(set(m) <= set(S.FEATURES) and m for _, _, m in rej), str(rej[:2]))
+        n_used = info["AAA.CA"]
+        check("q-2: every bar is either a used row or a recorded rejection", n_used + len(rej) == len(dates), str((n_used, len(rej), len(dates))))
+        check("q-2: r21 is among the missing features for a bar before the history is complete",
+              any("r21" in m and "d5" not in m and "d21" not in m for _, dd, m in rej if dd == dates[100]))
+        check("q-2 default: omitting the list works as before", S.training_pool(d, counts, DEC, CPI)[1] == info)
+
+
 def main():
+    test_1005q_unmeasurable_close_and_rejected_rows()
     test_dense_equals_build_features()
     test_1005b_1_dense_since_non_session_day()
     test_1005i_2_dense_r21_registered_denominator()

@@ -90,11 +90,23 @@ def has_dividend_gap(b0, b1):
     between two bars, i.e. a dividend or split adjustment falls inside the
     window. The scored target is the ledger's realised move, which dividend-gap
     rows are excluded from (prereg section 4), so the training label must not
-    be an adjusted-close move for such a window. Bars with no close column
-    cannot be tested and are kept."""
+    be an adjusted-close move for such a window. A bar with no usable close
+    cannot be tested: see unmeasurable_adjustment (1005q q-1)."""
     if b0[2] is None or b1[2] is None:
         return False
     return abs((b1[1] / b1[2]) / (b0[1] / b0[2]) - 1.0) > 1e-6
+
+
+def unmeasurable_adjustment(b0, b1):
+    """1005q q-1: True when either endpoint lacks a usable close, so whether a
+    dividend or split adjustment falls inside the window cannot be measured.
+    Such a window is no training label: the adjusted-close move may differ from
+    the ledger's realised move, and treating it as free of adjustments would be
+    a guess."""
+    return b0[2] is None or b1[2] is None
+
+
+FEATURES = ("d5", "d21", "r21", "regime", "since_dec")   # the features to_vector requires
 
 
 def counts_by_bar(counts, dates):
@@ -141,8 +153,11 @@ def dense_features(cb, dates, decisions, cpi):
     return out
 
 
-def training_pool(store, counts, decisions, cpi):
-    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info)."""
+def training_pool(store, counts, decisions, cpi, rejected=None):
+    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info).
+    1005q q-2: when `rejected` is a list, one (ticker, date, missing features)
+    tuple is appended for every bar whose feature vector is undefined (and so
+    gives no training row), in ticker and bar order."""
     pool = {h: [] for h in SESSIONS}
     info = {}
     for t in sorted(counts):
@@ -155,13 +170,19 @@ def training_pool(store, counts, decisions, cpi):
                                decisions, cpi)
         n_used = 0
         n_div = 0
+        n_unm = 0
         for i, f in enumerate(feats):
             v = Q.to_vector(f)
             if v is None:
+                if rejected is not None:
+                    rejected.append((t, dates[i], tuple(x for x in FEATURES if f[x] is None)))
                 continue
             n_used += 1
             for h, k in SESSIONS.items():
                 if i + k < len(bars):
+                    if unmeasurable_adjustment(bars[i], bars[i + k]):
+                        n_unm += 1   # 1005q q-1: excluded and counted, never labelled
+                        continue
                     if has_dividend_gap(bars[i], bars[i + k]):
                         n_div += 1   # excluded and counted, never labelled
                         continue
@@ -170,6 +191,8 @@ def training_pool(store, counts, decisions, cpi):
         info[t] = n_used
         if n_div:
             info["%s dividend-gap windows excluded from the labels" % t] = n_div
+        if n_unm:
+            info["%s windows with an unmeasurable close excluded from the labels" % t] = n_unm
     return pool, info
 
 
@@ -355,7 +378,8 @@ def main(argv=None):
             if A.cell_number(c) is not None
             and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
-    pool, tinfo = training_pool(a.store, counts, decisions, cpi)
+    rejected = []
+    pool, tinfo = training_pool(a.store, counts, decisions, cpi, rejected)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -384,6 +408,8 @@ def main(argv=None):
     print("TRAINING TICKERS (usable feature rows)")
     for t in sorted(tinfo):
         print("  %s: %s" % (t, tinfo[t]))
+    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
+    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     res = evaluate(pairs, a.reps, a.seed)
@@ -402,6 +428,7 @@ def main(argv=None):
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": repairs,
                        "training_rows": fit_info, "training_tickers": tinfo,
+                       "training_rejected": [[t, d, list(m)] for t, d, m in rejected],
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 
