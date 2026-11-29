@@ -79,9 +79,11 @@ def parse_date(s):
     try:
         d, m, rest = s.strip().split("-", 2)
         y, hm = rest.split(" ")
-        if len(y) != 4:
+        if len(y) != 4 or not all(c in "0123456789" for c in y):
             # 981t t-1: the year has exactly four digits ("202" is not 0202).
-            raise ValueError("year is not four digits")
+            # 981v v-2: ASCII digits only: int() accepts "2_23" (underscore) and
+            # non-ASCII digits, which would become a wrong year.
+            raise ValueError("year is not four ASCII digits")
         hh, mm = hm.split(":")
         return dt.datetime(int(y), MON[m], int(d), int(hh), int(mm))
     except (ValueError, KeyError, AttributeError, OverflowError):
@@ -476,15 +478,23 @@ class SourceMismatch(OSError):
     """981j I7: the stored archive belongs to another company id or source."""
 
 
+_NO_BASE = object()   # 981v v-4: the committed state carries no `base` key
+
+
 class Superseded(Exception):
     """981q q-2: a newer fetch already published for this ticker.
     981s s-2/s-5: `committed_since` is the --since of the COMMITTED newer result
     (its completion state), or None when only a source record (provenance
     written before the archive is replaced, not a completed publication) is
     newer."""
-    def __init__(self, msg, committed_since=None):
+    def __init__(self, msg, committed_since=None, committed_base=_NO_BASE,
+                 committed_cid=None):
         super().__init__(msg)
         self.committed_since = committed_since
+        # 981v v-4: the committed result's source, so a success path can require
+        # the same base and company id as this run (not only the same cutoff)
+        self.committed_base = committed_base
+        self.committed_cid = committed_cid
 
 
 def _utf8_ok(s):
@@ -514,9 +524,15 @@ def next_generation(out_dir):
         except ValueError:
             cur = 0
         gen = cur + 1
+        # 981v v-3: write the new value OVER the old text first, then truncate to
+        # its length: the file is never empty during the update, so a stop between
+        # the two calls leaves a readable generation (never a restart at 1).
+        data = str(gen).encode("ascii")
         os.lseek(fd, 0, os.SEEK_SET)
-        os.ftruncate(fd, 0)
-        os.write(fd, str(gen).encode("ascii"))
+        _n = 0
+        while _n < len(data):
+            _n += os.write(fd, data[_n:])
+        os.ftruncate(fd, len(data))
         os.fsync(fd)
     finally:
         os.close(fd)
@@ -576,9 +592,13 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         _fs = _old.get("fetch_started")
         if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
                 and _fs > fetched_at):
+            _is_state = _pf == state_file
             raise Superseded("a newer fetch of %s is already published" % sym,
-                             committed_since=(_old.get("since") if _pf == state_file
-                                              and isinstance(_old.get("since"), str) else None))
+                             committed_since=(_old.get("since") if _is_state
+                                              and isinstance(_old.get("since"), str) else None),
+                             committed_base=((BASE if _old.get("base") is None else _old.get("base"))
+                                             if _is_state and "base" in _old else _NO_BASE),
+                             committed_cid=(_old.get("cid") if _is_state else None))
         # 981o: a stored null base (written by an earlier store(base=None)) means
         # the default source; a record with no `base` key at all stays legacy.
         _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
@@ -890,8 +910,16 @@ def main(argv=None):
     if a.tickers_json:
         with open(a.tickers_json, encoding="utf-8") as f:
             # 981i H7: .CA is stripped only as a suffix (AAA.CAX stays)
-            syms = [(t[:-3] if t.endswith(".CA") else t)
-                    for t in (r["ticker"].upper() for r in json.load(f)["rows"])]
+            _doc = json.load(f)
+        # 981v v-5: validate the decoded structure before normalising
+        if not isinstance(_doc, dict) or not isinstance(_doc.get("rows"), list):
+            ap.error("--tickers-json must hold an object with a 'rows' list")
+        for _i, _r in enumerate(_doc["rows"]):
+            if not isinstance(_r, dict) or not isinstance(_r.get("ticker"), str):
+                ap.error("--tickers-json rows[%d] must be an object with a string 'ticker': %r"
+                         % (_i, _r))
+        syms = [(t[:-3] if t.endswith(".CA") else t)
+                for t in (r["ticker"].upper() for r in _doc["rows"])]
     elif not a.tickers:
         ap.error("--tickers or --tickers-json is required")
     elif a.tickers.startswith("@"):
@@ -1009,8 +1037,21 @@ def main(argv=None):
             ordered, st = store(a.out, sym, rows, meta, since, a.base, fetch_started)
         except Superseded as e:
             # 981q q-2: a newer committed result stands; nothing was written.
-            if e.committed_since == a.since:
+            # 981v v-4: the success path needs the committed result to match the
+            # requested --since AND --base AND this run's company id; another
+            # source's newer result is not this run's result.
+            _same_src = (e.committed_base is not _NO_BASE
+                         and e.committed_base == (BASE if a.base is None else a.base)
+                         and e.committed_cid is not None
+                         and str(e.committed_cid) == str(meta["cid"]))
+            if e.committed_since == a.since and _same_src:
                 print("  %s: %s; this older fetch is not published" % (sym, e))
+                continue
+            if e.committed_since == a.since:
+                print("  %s: %s; the committed result is for another --base or company "
+                      "id; this older fetch is not published; INCOMPLETE" % (sym, e))
+                incomplete.append(sym)
+                failed[sym] = "superseded by a result for another base or company id"
                 continue
             # 981s s-2/s-5: either only a source record is newer (the newer
             # attempt may have stopped before or after replacing the archive;

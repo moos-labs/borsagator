@@ -94,10 +94,41 @@ def test_981s_same_destination():
         check("981s s-7: distinct destinations still work", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
 
 
+def test_981v_report_destination_is_not_an_archive():
+    import subprocess
+    sc = os.path.join(HERE, "session_count_table.py")
+    line = json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n"
+    with tempfile.TemporaryDirectory() as d:
+        arc = os.path.join(d, "AAA.jsonl")
+        with open(arc, "w") as f:
+            f.write(line)
+        out = os.path.join(d, "o.tsv")
+        for label, args in (("--summary", ["--summary", arc, "--sessions", out]),
+                            ("--sessions", ["--summary", out, "--sessions", arc])):
+            p = subprocess.run([sys.executable, sc, d] + args, capture_output=True, text=True)
+            check("981v v-6: %s naming the scanned archive is refused (exit 2) and the archive is intact" % label,
+                  p.returncode == 2 and open(arc).read() == line and not os.path.exists(out), p.stderr)
+        sym = os.path.join(d, "sym.tsv")
+        os.symlink(arc, sym)
+        p = subprocess.run([sys.executable, sc, d, "--summary", sym, "--sessions", out], capture_output=True, text=True)
+        check("981v v-6: a symlink alias of an archive is refused, archive intact",
+              p.returncode == 2 and open(arc).read() == line, p.stderr)
+        hard = os.path.join(d, "hard.tsv")
+        os.link(arc, hard)
+        p = subprocess.run([sys.executable, sc, d, "--summary", out, "--sessions", hard], capture_output=True, text=True)
+        check("981v v-6: a hard-link alias of an archive is refused, archive intact",
+              p.returncode == 2 and open(arc).read() == line, p.stderr)
+        os.remove(hard); os.remove(sym)
+        a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        p = subprocess.run([sys.executable, sc, d, "--summary", a, "--sessions", b], capture_output=True, text=True)
+        check("981v v-6: distinct report destinations stay valid", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
+
+
 def main():
     test_summarise()
     test_981r_out_of_range_session()
     test_981s_same_destination()
+    test_981v_report_destination_is_not_an_archive()
     print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

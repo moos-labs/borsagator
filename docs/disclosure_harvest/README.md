@@ -144,6 +144,15 @@ Command (one line):
 python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out docs/disclosure_harvest/full/ann2 --table docs/disclosure_harvest/full/count_table.tsv
 ```
 
+A fresh harvest sets BOTH `--out` and `--table` to paths outside the committed output. Changing only
+`--out` would still write the report to the committed `full/count_table.tsv`, and that report would then
+describe the fresh harvest while the committed archives and session tables describe the checked-in snapshot.
+The rebuild command above stays unchanged.
+
+```sh
+python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out /tmp/egx33-fresh/ann2 --table /tmp/egx33-fresh/count_table.tsv
+```
+
 - Run time: **60.4 s** for 34 tickers, 87 announcement pages plus 34 id lookups, one run, no retries
   needed, no HTTP errors, every ticker stored. (The earlier 1.5-2.5 min extrapolation was an
   overestimate; this is the measured figure.)

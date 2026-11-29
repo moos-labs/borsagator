@@ -2045,6 +2045,75 @@ def test_981r_findings():
     check("981r r-4: duplicates removed, order kept, FAIT and FAITA distinct", syms_run == ["POUL", "FAIT", "FAITA"], str(syms_run))
 
 
+def test_981v_findings():
+    import contextlib, io, unittest.mock as um
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    since = dt.datetime(2022, 1, 1)
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+    # v-2: ASCII digits only in the year
+    check("981v v-2: an underscore year is not a date", H.parse_date("10-Jun-2_23 09:00") is None)
+    check("981v v-2: a non-ASCII-digit year is not a date", H.parse_date("10-Jun-\u0662\u0660\u0662\u0663 09:00") is None)
+    check("981v v-2: a normal four-digit year stays valid", H.parse_date("10-Jun-2023 09:00") == dt.datetime(2023, 6, 10, 9, 0))
+    # v-3: the counter file is never empty during an update
+    d = tempfile.mkdtemp()
+    check("981v v-3: first generation is 1", H.next_generation(d) == 1)
+    with um.patch.object(H.os, "write", side_effect=OSError("disk full")):
+        try:
+            H.next_generation(d)
+            failed = False
+        except OSError:
+            failed = True
+    cp = os.path.join(d, "_state", "_generation")
+    check("981v v-3: a failed write raises and leaves the previous generation readable", failed and open(cp).read().strip() == "1", repr(open(cp).read()))
+    check("981v v-3: the next call continues at 2, not a restart at 1", H.next_generation(d) == 2)
+    # v-4: the Superseded success path needs the same base, company id and cutoff
+    def run(d, base_kw, meta_cid=7, gen=5, extra=()):
+        m = dict(meta, cid=meta_cid)
+        with um.patch.object(H, "harvest_ticker", lambda *a, **k: ({"1": row("1")}, dict(m))), \
+                um.patch.object(H, "next_generation", lambda out: gen):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"]
+                            + list(base_kw) + list(extra))
+        return rc, buf.getvalue()
+    for label, stored_base, run_cid, want_rc in (
+            ("another base", "https://other.example/api", 7, 3),
+            ("another company id", H.BASE, 8, 3),
+            ("the same base, cid and cutoff", H.BASE, 7, 0)):
+        d = tempfile.mkdtemp()
+        H.store(d, "POUL", {"9": row("9")}, meta, since, stored_base, 100)   # newer committed result
+        before = open(os.path.join(d, "POUL.jsonl"), "rb").read()
+        tbl = os.path.join(d, "t.tsv")
+        rc, out = run(d, [], meta_cid=run_cid, extra=["--table", tbl])
+        check("981v v-4: a newer committed result with %s: exit %d" % (label, want_rc), rc == want_rc, "%s %s" % (rc, out))
+        check("981v v-4: the newer archive is unchanged (%s)" % label, open(os.path.join(d, "POUL.jsonl"), "rb").read() == before)
+        if want_rc == 3:
+            check("981v v-4: the older run is listed INCOMPLETE (%s)" % label, "INCOMPLETE tickers (1): POUL" in out, out)
+    # v-5: ticker-list JSON structure
+    for label, doc in (("a numeric ticker", {"rows": [{"ticker": 42}]}), ("a non-object row", {"rows": ["x"]}),
+                       ("rows not a list", {"rows": "x"}), ("a non-object document", [1])):
+        d = tempfile.mkdtemp()
+        tj = os.path.join(d, "t.json")
+        json.dump(doc, open(tj, "w"))
+        code = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                H.main(["--tickers-json", tj, "--out", os.path.join(d, "o"), "--pause", "0"])
+        except SystemExit as e:
+            code = e.code
+        except Exception as e:   # a traceback is the defect
+            code = "traceback %s" % type(e).__name__
+        check("981v v-5: %s is a parser error (exit 2), not a traceback" % label, code == 2, str(code))
+    d = tempfile.mkdtemp()
+    tj = os.path.join(d, "t.json")
+    json.dump({"rows": [{"ticker": "abc.ca"}]}, open(tj, "w"))
+    seen = []
+    with um.patch.object(H, "harvest_ticker", lambda sym, *a, **k: seen.append(sym) or ({}, {"cid": None, "stopped": None})):
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers-json", tj, "--out", os.path.join(d, "o"), "--pause", "0"])
+    check("981v v-5: a valid ticker keeps its .CA handling", seen == ["ABC"], str(seen))
+
+
 def test_981u_import_leaves_tempfile():
     import subprocess
     code = ("import sys, tempfile; orig = tempfile.mkdtemp; sys.path.insert(0, %r); "
@@ -2126,13 +2195,23 @@ def test_981s_findings():
             rc = H.main(["--tickers", "POUL", "--out", d, "--table", tbl, "--pause", "0"])
     check("981s s-6: the table is written when no ticker created the out dir", rc == 0 and os.path.exists(tbl), str(rc))
     # the collision guard is kept
+    # 981v v-7: a sentinel getter keeps this test offline if the guard regresses (a
+    # request would raise, not reach the network), and the parser exit code is asserted.
+    class _Offline(AssertionError):
+        pass
+
+    def _sentinel(*a, **k):
+        raise _Offline("the collision test made an HTTP request")
+    code = None
     try:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        with um.patch.object(H, "http_get", _sentinel), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
             H.main(["--tickers", "POUL", "--out", d, "--table", os.path.join(d, "POUL.jsonl")])
-        refused = False
-    except SystemExit:
-        refused = True
-    check("981s s-6: the q-4 collision guard still refuses", refused and not os.path.exists(os.path.join(d, "POUL.jsonl")))
+    except SystemExit as e:
+        code = e.code
+    except _Offline:
+        code = "request"
+    check("981s s-6: the q-4 collision guard still refuses", code == 2 and not os.path.exists(os.path.join(d, "POUL.jsonl")), str(code))
 
     # s-8: the UTF-8 fixture is written with an explicit encoding
     src = open(os.path.abspath(__file__), encoding="utf-8").read()
@@ -2209,6 +2288,7 @@ def main():
         _guard(test_981r_findings)
         _guard(test_981s_findings)
         _guard(test_981t_findings)
+        _guard(test_981v_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

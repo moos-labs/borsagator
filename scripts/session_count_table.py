@@ -82,6 +82,22 @@ def main(argv=None):
     # write silently replace the first and still report success.
     if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
         ap.error("--summary and --sessions name the same file: %s" % a.summary)
+    # 981v v-6: a report destination must not be a scanned archive. samefile
+    # compares (device, inode), so symlink aliases and existing hard links of a
+    # DIR/<T>.jsonl are refused as well as the path itself; the check runs before
+    # either report is opened for writing.
+    try:
+        _archives = [os.path.join(a.directory, fn) for fn in sorted(os.listdir(a.directory))
+                     if fn.lower().endswith(".jsonl")]
+    except OSError:
+        _archives = []
+    for _flag, _dest in (("--summary", a.summary), ("--sessions", a.sessions)):
+        if not os.path.exists(_dest):
+            continue
+        for _arc in _archives:
+            if os.path.samefile(_dest, _arc):
+                ap.error("%s %s is the scanned archive %s (or an alias of it); "
+                         "choose a report path outside the archives" % (_flag, _dest, _arc))
     summary, sessions = summarise(a.directory)
     write_tsv(a.summary, COLS, summary)
     write_tsv(a.sessions, ["ticker", "session", "n"], sessions)
