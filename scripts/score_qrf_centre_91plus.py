@@ -97,14 +97,21 @@ def dense_features(cb, dates, decisions, cpi):
     pre = [0]
     for s in dates:
         pre.append(pre[-1] + cb.get(s, 0))
+    # 986c P2: prefix of the prefix sums, so the mean trailing-21 count over
+    # [i-HIST, i) is O(1) per bar (integer sums, exact).
+    pp = [0]
+    for v in pre:
+        pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        if i >= Q.HIST and dates[i - Q.HIST] >= Q.DATA_START:
-            m = (pre[i] - pre[i - Q.HIST]) / float(Q.HIST) * 21.0
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= Q.DATA_START:
+            a_, b_ = i - Q.HIST, i
+            tot = (pp[b_ + 1] - pp[a_ + 1]) - (pp[b_ - 20] - pp[a_ - 20])   # sum of pre[j+1] - pre[j-20], j in [a_, b_)
+            m = tot / float(Q.HIST)
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
@@ -333,6 +340,14 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_gaps(gaps):
+    """986c P3: (rebuild notes, removed gap notes). A rebuilt capture stays in
+    scoring, so it is not an exclusion. Told apart by record type
+    (R.RebuildNote), as the width scorer does."""
+    return ([g for g in gaps if isinstance(g, R.RebuildNote)],
+            [g for g in gaps if not isinstance(g, R.RebuildNote)])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -374,7 +389,8 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pairs, dropped, fit_info = centres(rows, pool, a.store, counts, decisions,
                                        cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    rebuilt, removed = split_gaps(gaps)
+    ex = ["excluded: %s" % g for g in removed] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
@@ -388,6 +404,8 @@ def main(argv=None):
     print("TRAINING TICKERS (usable feature rows)")
     for t in sorted(tinfo):
         print("  %s: %s" % (t, tinfo[t]))
+    print("REBUILT WINDOWS (realised window rebuilt to 21 sessions; scored, not exclusions): %d" % len(rebuilt))
+    print("\n".join("rebuilt: %s" % g for g in rebuilt))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     res = evaluate(pairs, a.reps, a.seed)
@@ -404,7 +422,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex,
+            json.dump({"descriptive": True, "results": res, "rebuilt_captures": [str(g) for g in rebuilt], "excluded": ex,
                        "training_rows": fit_info, "training_tickers": tinfo,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

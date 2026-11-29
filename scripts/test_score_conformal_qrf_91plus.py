@@ -170,6 +170,26 @@ def test_986a_g5_budget_blocks():
         S.scored_vector = orig
 
 
+def test_986c_p1_committed_reports_carry_the_reconciliation():
+    import json
+    d = os.path.join(HERE, "..", "docs", "conformal_qrf_91plus")
+    js = json.load(open(os.path.join(d, "score_conformal_91_102.json"), encoding="utf-8"))
+    txt = open(os.path.join(d, "score_conformal_91_102.txt"), encoding="utf-8").read().split("\n")
+    check("986c P1: committed JSON has not_scored, empty (30 of 30 scored)", js.get("not_scored") == [], str(js.keys()))
+    check("986c P1: JSON key order matches the scorer (not_scored right after excluded)",
+          list(js)[:4] == ["descriptive", "excluded", "not_scored", "rebuilt_captures"], str(list(js)[:5]))
+    check("986c P1: txt says 30 of 30 scored", any("scored=30 of 30 in the 179 set" in l for l in txt))
+    want = "NOT SCORED from the 179 set (scope, not row removals): 0"
+    pos = [n for n, l in enumerate(txt) if l == want]
+    reb = [n for n, l in enumerate(txt) if l.startswith("REBUILT CAPTURES")]
+    check("986c P1: txt has the zero-count NOT SCORED section directly before REBUILT CAPTURES",
+          len(pos) == 1 and len(reb) == 1 and pos[0] + 1 == reb[0], str((pos, reb)))
+    src = open(C.__file__, encoding="utf-8").read()
+    check("986c P1: the section text is the one the current scorer prints",
+          'print("NOT SCORED from the 179 set (scope, not row removals): %d" % len(unscored))' in src)
+
+
+
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
@@ -179,5 +199,6 @@ if __name__ == "__main__":
     test_986b_f4_unscored_keys()
     test_986a_g6_reference_arm_same_history()
     test_986a_g5_budget_blocks()
+    test_986c_p1_committed_reports_carry_the_reconciliation()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

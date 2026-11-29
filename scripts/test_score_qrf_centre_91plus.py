@@ -4,6 +4,7 @@
 import contextlib
 import datetime as dt
 import io
+import json
 import os
 import sys
 import tempfile
@@ -63,6 +64,21 @@ def test_dense_equals_build_features():
     check("dense features equal qrf_centre.build_features at sampled indices", ok)
     check("r21 undefined before 250 sessions of history, defined after",
           dense[100]["r21"] is None and dense[400]["r21"] is not None)
+
+
+def test_986c_p2_dense_matches_at_the_data_start_boundary():
+    days = [(dt.date(2021, 12, 1) + dt.timedelta(n)).isoformat() for n in range(800)]
+    kd = days.index(Q.DATA_START)
+    ed = Q.HIST + 20
+    cb = {days[kd + ed - 1]: 5, days[kd + ed]: 5, days[kd + ed + 1]: 2, days[kd + ed - 30]: 7}
+    dense = S.dense_features(cb, days, DEC, CPI)
+    ok = True
+    for i in (kd + ed - 1, kd + ed, kd + ed + 1):
+        if dense[i] != Q.build_features(cb, days, i, DEC, CPI):
+            ok = False
+    check("986c P2: dense equals build_features around the DATA_START boundary", ok)
+    check("986c P2: dense r21 None one bar before the boundary, defined on it",
+          dense[kd + ed - 1]["r21"] is None and dense[kd + ed]["r21"] is not None)
 
 
 def test_counts_roll():
@@ -239,13 +255,50 @@ def test_986a_g5_needs_fit():
     check("986a G5: no cache entry at all needs a fit", S.needs_fit("2025-08-15", "day", need, pool, {}) is True)
 
 
+def test_986c_p3_rebuild_notes_not_exclusions():
+    note = S.R.RebuildNote("/c/1: realised window rebuilt to 21 sessions from price.csv")
+    same_words = "/c/2: realised window rebuilt to 21 sessions from price.csv"
+    fail = "/c/3: scoring failed: boom"
+    rebuilt, removed = S.split_gaps([note, same_words, fail])
+    check("986c P3: rebuild notes split from removals by record type", rebuilt == [note] and removed == [same_words, fail], str((rebuilt, removed)))
+    saved = (S.R.build_rows, S.A.find_captures, S.A.cell_number, S.RM.load_decisions, S.Q.load_cpi,
+             S.DC.load_counts, S.training_pool, S.centres)
+    S.R.build_rows = lambda caps, *a, **k: ([], [note, fail])
+    S.A.find_captures = lambda *a, **k: ["/c/cell91/x"]
+    S.A.cell_number = lambda c: 91
+    S.RM.load_decisions = lambda p: ([], 0)
+    S.Q.load_cpi = lambda p: []
+    S.DC.load_counts = lambda p: {}
+    S.training_pool = lambda *a, **k: ({}, {})
+    S.centres = lambda *a, **k: ([], ["dropped: row Z"], {})
+    try:
+        import tempfile as _tf
+        with _tf.TemporaryDirectory() as d:
+            jf = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = S.main(["--captures", "/x", "--store", "/x", "--harvest", "/x", "--decisions", "/x", "--cpi", "/x", "--json", jf])
+            out = buf.getvalue(); js = json.load(open(jf))
+    finally:
+        (S.R.build_rows, S.A.find_captures, S.A.cell_number, S.RM.load_decisions, S.Q.load_cpi,
+         S.DC.load_counts, S.training_pool, S.centres) = saved
+    head, _, tail = out.partition("EXCLUSIONS (every one listed")
+    check("986c P3: exclusion count counts removals only (2: one gap + one dropped row)", "exclusions=2 " in out, out)
+    check("986c P3: the rebuild note is printed under REBUILT WINDOWS, not in the exclusion list",
+          "rebuilt: /c/1" in head and "/c/1" not in tail, out)
+    check("986c P3: JSON: excluded lacks the note, rebuilt_captures has it",
+          not any("/c/1" in e for e in js["excluded"]) and len(js["excluded"]) == 2 and js["rebuilt_captures"] == [str(note)], str(js["excluded"]))
+
+
 def main():
     test_dense_equals_build_features()
+    test_986c_p2_dense_matches_at_the_data_start_boundary()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
     test_boot_and_refusals()
     test_986a_g7_cache_identity()
     test_986a_g5_needs_fit()
+    test_986c_p3_rebuild_notes_not_exclusions()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

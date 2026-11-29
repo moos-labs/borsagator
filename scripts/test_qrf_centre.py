@@ -90,12 +90,51 @@ def test_features():
           Q.build_features(counts, sessions, 100, dec, cpi)["r21"] is None)
     check("r21 defined at 2023-06-15 with history and nonzero mean", f["r21"] is not None)
     k = len(sessions) - 1
-    per = {s: 1 for s in sessions[k - 250:k + 1]}
+    per = {s: 1 for s in sessions}   # 986c P2: every trailing-21 window holds 21 (the old fixture only filled 251 sessions)
     h = Q.build_features(per, sessions, k, dec, cpi)
-    check("r21 = d21 / own 250-session mean x21", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    check("r21 = d21 / mean trailing-21 count over the 250 sessions", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])
+
+
+def test_986c_p2_r21_mean_trailing_window():
+    sessions = Q.make_sessions("2021-12-01", "2023-06-30")
+    i = sessions.index("2023-06-15")
+    dec = [{"published_date": "2023-03-30", "change_bps": 200.0, "source_url": "u", "source_name": "n"}]
+    cpi = []
+    # non-constant counts: 10 on the session just before i, 3 on i.
+    counts = {sessions[i - 1]: 10, sessions[i]: 3}
+    f = Q.build_features(counts, sessions, i, dec, cpi)
+    # trailing-21 windows ending at j in [i-250, i): only j = i-1 contains the 10,
+    # so the mean window count is 10/250 = 0.04 and r21 = d21 / 0.04 = 13 / 0.04.
+    check("986c P2: d21 is 13 here", f["d21"] == 13, f["d21"])
+    check("986c P2: r21 uses the mean trailing-21 count (13 / 0.04 = 325), not the mean x 21 (0.84)",
+          f["r21"] is not None and abs(f["r21"] - 325.0) < 1e-9, f["r21"])
+    # an event 100 sessions back sits in 21 windows: mean 210/250 = 0.84, r21 = 3 / 0.84
+    c2 = {sessions[i - 100]: 10, sessions[i]: 3}
+    g = Q.build_features(c2, sessions, i, dec, cpi)
+    check("986c P2: an event fully inside the history counts in 21 windows (r21 = 3 / 0.84)",
+          g["r21"] is not None and abs(g["r21"] - 3 / 0.84) < 1e-9, g["r21"])
+    # DATA_START guard: the earliest window starts at i - HIST - 20
+    k0 = max(n for n, x in enumerate(sessions) if x < Q.DATA_START)
+    ed = Q.HIST + 20
+    cc = {sessions[k0 + ed - 1]: 5, sessions[k0 + ed]: 5}
+    before = Q.build_features(cc, sessions, k0 + ed, dec, cpi)
+    after = Q.build_features(cc, sessions, k0 + ed + 1, dec, cpi)
+    check("986c P2: i - HIST - 20 before DATA_START -> r21 None", before["r21"] is None, before["r21"])
+    check("986c P2: i - HIST - 20 on/after DATA_START -> r21 defined", after["r21"] is not None, after["r21"])
+    # exact boundary: a calendar-day session list that contains DATA_START itself
+    import datetime as _dt
+    days = [(_dt.date(2021, 12, 1) + _dt.timedelta(n)).isoformat() for n in range(800)]
+    kd = days.index(Q.DATA_START)
+    cd = {days[kd + ed - 1]: 5, days[kd + ed]: 5}
+    on = Q.build_features(cd, days, kd + ed, dec, cpi)
+    off = Q.build_features(cd, days, kd + ed - 1, dec, cpi)
+    check("986c P2: i - HIST - 20 == DATA_START is allowed (>=), one earlier is not",
+          on["r21"] is not None and off["r21"] is None, str((on["r21"], off["r21"])))
+    check("986c P2: fewer than HIST + 20 sessions of history -> None",
+          Q.build_features(counts, sessions, Q.HIST + 19, dec, cpi)["r21"] is None)
 
 
 def test_vector():
@@ -153,7 +192,7 @@ def test_986b_f1_committed_coverage_matches_harvest():
 
 
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
+    for fn in (test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
