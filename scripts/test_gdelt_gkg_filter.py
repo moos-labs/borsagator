@@ -2318,9 +2318,12 @@ def test_959ah_stat_failures_and_offline_refusal():
 
 def test_959ai_filter():
     # ---- ai-1: one deadline over every read, EOF included ----
+    _reads = []
     class _Resp:
         def __init__(self, script): self.script = list(script)
-        def read1(self, k=-1): return self.script.pop(0)()
+        def read1(self, k=-1):
+            _reads.append(1)   # 959al-2: every read the code performs is counted
+            return self.script.pop(0)()
         read = read1
         def __enter__(self): return self
         def __exit__(self, *a): return False
@@ -2352,8 +2355,13 @@ def test_959ai_filter():
               data is None and err and "deadline" in err, str((data, err)))
         data, err = run([adv(1, b"abc")] + [adv(1, b"x")] * 30)
         check("959ai-1: data that keeps arriving past the deadline is cut", data is None and err and "deadline" in err, str((data, err)))
+        del _reads[:]
         data, err = run([adv(1, b"abc"), adv(0, b"")], open_cost=11)
         check("959ai-1: connection setup that used the whole deadline fails before any read", data is None and err and "deadline" in err, str((data, err)))
+        check("959al-2: ZERO reads happen when the open itself consumed the deadline", _reads == [], str(_reads))
+        del _reads[:]
+        data, err = run([adv(1, b"abc"), adv(20, b"")])
+        check("959al-2: the late-EOF case still reads, then checks the deadline after the reads", len(_reads) == 2 and data is None and err and "deadline" in err, str((_reads, data, err)))
         seen_to = []
         G._urlopen_approved = lambda req, host, timeout: seen_to.append(timeout) or _Resp([adv(0, b"")])
         clock[0] = 0.0
@@ -2398,8 +2406,23 @@ def test_959ai_filter():
                   open(cp).read() == tampered and isinstance(code, str) and "mismatch" in code
                   and open(os.path.join(st, "done.txt")).read().split() == ["%s.gkg.csv.zip" % names[0]], str(code))
             os.remove(cp)
+            # 959al-1: this step used to rebind fresh with the old done marker still in
+            # place (the old test encoded that bug). The channel's done ledger lists a
+            # completed archive, so a fresh bind is refused and nothing is rewritten.
+            dl = os.path.join(st, "done.txt" if chan == "company" else "macro_done.txt")
+            ledger = open(dl).read()
+            code_al1 = None
+            try:
+                _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
+            except SystemExit as e:
+                code_al1 = e.code
+            check("959al-1 (%s): a missing config with completed archives in the done ledger refuses a fresh bind" % chan,
+                  isinstance(code_al1, str) and "completed archives" in code_al1 and not os.path.exists(cp)
+                  and open(dl).read() == ledger, str(code_al1))
+            # with the ledger gone (and the matches the marker produced) it is a truly fresh channel
+            open(dl, "w").write("\n  \n")   # whitespace only: no completed archive
             _run_fetch_with(st, out, names, lambda u: good, themes=THEMES_CSV)
-            check("959ai-2 (%s): a really missing config (FileNotFoundError) still binds fresh" % chan,
+            check("959ai-2 (%s): a really missing config (FileNotFoundError) with no completed archives still binds fresh" % chan,
                   os.path.exists(cp), cfgname)
 
 

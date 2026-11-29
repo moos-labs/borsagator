@@ -758,7 +758,11 @@ def _done_or_pending(job_id):
     after claim reclamation whether or not this host survives - the
     gate protects this host only."""
     _gdelt_retry_cleanup(job_id)
-    _gdelt_reconcile_at_admission(job_id)   # 959ag-8
+    # 959al-12: a completion receipt already pending for this job belongs to the
+    # drain, whose verdict decides. Reconciling here could call _mark_done and
+    # overwrite a receipt the drain has not confirmed.
+    if not _receipt_paths(job_id):
+        _gdelt_reconcile_at_admission(job_id)   # 959ag-8
     return (done(job_id) or job_id in _UNDELIVERED
             or job_id in _VERIFIED_DONE
             or _intent_path(job_id).exists()
@@ -5747,7 +5751,9 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             print("gdelt-fetch: GDELT_FIXTURE_MASTER_DIR is not configured", flush=True)
             return {"gdelt-fetch": "fixture-master-missing"}
         if fx:
-            fxp = Path(fx)
+            # 959al-8: absolute, resolved master paths: the filter runs with
+            # another cwd, so a relative value could name a different file.
+            fxp = Path(fx).resolve()
             m = fxp / "masterfilelist.txt"
             mt = fxp / "masterfilelist-translation.txt"
             # 959ah-7: with the directory configured, BOTH master files must be
@@ -8142,6 +8148,11 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
             raw = (Path(workdir) / "gdelt-state" / "done.txt").read_bytes()
         except FileNotFoundError:
             raw = b""
+        # 959al-9: a candidate with no readable intent identity can never
+        # reconcile, so it is not recorded and the caller does not push.
+        _ident = _gdelt_intent_identity(job_id)
+        if _ident is None:
+            return False
         d = _gdelt_candidate_path(job_id)
         _ensure_durable_dir(d.parent)
         _write_receipt(d, json.dumps({
@@ -8149,7 +8160,7 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
             "status": str(status), "mode": mode,
             # 959ad-9: the unique id of THIS attempt's publication
             "publication_id": publication_id,
-            "intent": _gdelt_intent_identity(job_id),
+            "intent": _ident,
             "claim_attempt": _local_claim_attempt(job_id)}))
         return True
     except (OSError, TypeError, ValueError):
@@ -8252,6 +8263,24 @@ def _gdelt_candidate_landed(job_id):
 _GDELT_INFLIGHT = set()
 
 
+def _gdelt_persist_claim_obligation(job_id, claim_attempt):
+    """959al-11: record, durably and BEFORE the intent is removed, that the
+    producing attempt's claim still has to be released (the claim_pending
+    cleanup marker _gdelt_retry_cleanup consumes). A crash between the intent
+    removal and the claim release then leaves the obligation on disk. Returns
+    False when it could not be persisted (the caller keeps the intent)."""
+    if not isinstance(claim_attempt, str) or not claim_attempt:
+        return True       # no identity: it cannot be bound to a claim
+    try:
+        mp = _gdelt_cleanup_marker(job_id)
+        _ensure_durable_dir(mp.parent)
+        _write_synced(mp, json.dumps({"claim_pending": True,
+                                      "claim_attempt": claim_attempt}))
+        return True
+    except OSError:
+        return False
+
+
 def _gdelt_reconcile_at_admission(job_id):
     """959ag-8: a candidate recorded before the push and an intent still on
     disk mean the worker stopped somewhere between the push and the intent
@@ -8275,8 +8304,13 @@ def _gdelt_reconcile_at_admission(job_id):
         jobtext = intent.get("job") if isinstance(intent, dict) else None
     except (OSError, ValueError):
         return ("unknown",)
-    if not isinstance(jobtext, str) or plan_mode_of({"id": job_id, "job": jobtext}) is None \
-            and parse_gdelt_fetch_job(jobtext) is None:
+    # 959al-10: a gdelt-fetch command that no longer parses (for example a missing
+    # --end) can have published a terminal bad-job report; its intent must still
+    # reconcile like any other published run, or it blocks the job after a restart.
+    _is_gdelt_text = isinstance(jobtext, str) and jobtext.split()[:1] == ["gdelt-fetch"]
+    if not isinstance(jobtext, str) or (not _is_gdelt_text
+            and plan_mode_of({"id": job_id, "job": jobtext}) is None
+            and parse_gdelt_fetch_job(jobtext) is None):
         return None   # not a gdelt-fetch intent
     # 959ai-15: the candidate is bound to the intent of the attempt that
     # produced it. A leftover candidate of an earlier attempt (or a record with
@@ -8293,7 +8327,9 @@ def _gdelt_reconcile_at_admission(job_id):
         _st, tip, total = r[1], r[2], r[3]
         if _st in GDELT_INCOMPLETE:
             _gdelt_note_incomplete(job_id, total)
-            if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim):
+            if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+                return ("unknown",)
+            if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
                 return ("unknown",)
             # 959ai-17: hand off the PRODUCING attempt's claim (a replacement
             # claim is never touched), then drop the candidate.
@@ -8303,6 +8339,8 @@ def _gdelt_reconcile_at_admission(job_id):
         else:
             # 959ai-16: the candidate is the only reconcile record until a
             # durable completion receipt exists: clear it only after that.
+            if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+                return ("unknown",)
             _ok = _mark_done({"id": job_id, "job": jobtext}, tip)
             if not (_ok or _receipt_paths(job_id)):
                 return ("unknown",)
@@ -8311,7 +8349,9 @@ def _gdelt_reconcile_at_admission(job_id):
         return r
     if r[0] == "absent":
         _gdelt_note_incomplete(job_id, 0)
-        if not _gdelt_release_intent(job_id, claim_attempt=rec_claim):
+        if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+            return ("unknown",)
+        if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
             return ("unknown",)
         if not _gdelt_hand_off_claim(job_id, rec_claim):
             return ("unknown",)

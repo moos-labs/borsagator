@@ -539,6 +539,17 @@ def fetch(url, timeout=90):
         raise ValueError(f"file over {MAX_FILE_BYTES} bytes")
     return data
 
+def _ledger_has_marks(path):
+    """959al-1: True when the done ledger exists and lists at least one file.
+    A missing ledger is no marks; any other read error propagates (the caller's
+    ck_setup makes it a retryable exit 75)."""
+    try:
+        with open(path, "rb") as f:
+            return bool(f.read().split())
+    except FileNotFoundError:
+        return False
+
+
 def reconcile_orphan_rows(path, done_names):
     """Rows are fsynced BEFORE the file's done marker, so a stop between the
     two leaves rows for a file that is not done; resume re-selects that file
@@ -827,6 +838,16 @@ def run_fetch(a):
         if os.path.exists(probe) and os.path.getsize(probe) > 0:
             sys.exit(f"{probe} has rows from a previous configuration; use a "
                      f"fresh --out directory or delete it before rebinding")
+        # 959al-1: an archive can produce zero matches and still earn a done
+        # marker, so matches.jsonl alone does not prove the channel is fresh.
+        # Completed archives in the done ledger refuse a fresh bind too, or old
+        # markers would skip archives under the new configuration.
+        _dprobe = os.path.join(a.state, "done.txt")
+        with ck_setup():
+            _has_done = _ledger_has_marks(_dprobe)
+        if _has_done:
+            sys.exit(f"{_dprobe} lists completed archives from a previous configuration; use a "
+                     f"fresh --state directory or delete it before rebinding")
         # atomic publish: temp + fsync + replace, before any archive is done
         with ck_setup():
             _write_config(config_path, config)
@@ -918,6 +939,11 @@ def run_fetch(a):
             if os.path.exists(macro_matches_path) and os.path.getsize(macro_matches_path) > 0:
                 sys.exit(f"{macro_matches_path} has rows from a previous configuration; use a "
                          f"fresh --out directory or delete it before rebinding")
+            with ck_setup():   # 959al-1: the macro done ledger, same rule
+                _m_has_done = _ledger_has_marks(md_path)
+            if _m_has_done:
+                sys.exit(f"{md_path} lists completed archives from a previous configuration; use a "
+                         f"fresh --state directory or delete it before rebinding")
             with ck_setup():
                 _write_config(mcfg_path, mcfg)
         for pth in (macro_matches_path, md_path):

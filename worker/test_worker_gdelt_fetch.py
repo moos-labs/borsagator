@@ -871,6 +871,11 @@ def test_restore_ignores_unpublished_local_residue():
     _git("add", "-A", str(d), cwd=arch); _git("commit", "-m", "local only", cwd=arch)
     res, seen = _run_capture(job, worker.OUT / "t959-resid2", lambda c: _Res())
     check("restore ignores a local commit that was never pushed", seen["state_text"] == "PUBLISHED\n")
+    # 959al-3: drop the unpublished commit so it cannot ride along with the next
+    # _make_archive_run() push of HEAD:archive (the checkout is shared across tests).
+    _git("reset", "--hard", "HEAD~1", cwd=arch)
+    check("959al-3: the unpublished local commit is gone from the shared archive checkout",
+          _git("log", "-1", "--format=%s", cwd=arch).strip() != "local only")
     # a job whose only run is residue starts fresh
     _make_archive_run("2026-11-28", "110000", "x", "resid-only", "R\n", published=False)
     res, seen = _run_capture({"id": "resid-only", "job": job["job"]}, worker.OUT / "t959-resid3", lambda c: _Res())
@@ -3416,7 +3421,7 @@ def test_959u_worker():
     check("959u F6: without a pending record the old workdir is pruned", not wd6.exists())
     jid = "u-f6b"
     gone = worker.OUT / "t959u-f6-gone"
-    shutil_rm = __import__("shutil").rmtree; shutil_rm(gone, ignore_errors=True)
+    _sh.rmtree(gone, ignore_errors=True)
     ip6 = worker._intent_path(jid); ip6.write_text('{"job": "x"}')
     rec6b = qroot / (jid + ".pending.json")
     rec6b.write_text(json.dumps({"qdir": str(qd), "workdir": str(gone), "intent": worker._gdelt_intent_identity(jid)}))
@@ -3751,18 +3756,23 @@ def test_959x_worker_findings():
         (wd / "gdelt-state" / "macro_done.txt").write_text("m1\n")
         (wd / "gdelt-out").mkdir(exist_ok=True)
         (wd / "gdelt-out" / "matches.jsonl").write_text("")
+        # 959al-7: give this case a VALID macro config so the ONLY defect is the missing
+        # macro_matches.jsonl (otherwise the missing config alone makes it unrestorable).
+        _mk, _mv = worker._gdelt_input_digests()["macro_config.json"]
+        _mcfg = wd / "gdelt-state" / "macro_config.json"
+        _mcfg.write_text(json.dumps(
+            {_mk: _mv, "out": str(wd / "gdelt-out"), "start": "20240501000000", "end": "20240531235959"}))
         res = worker.run_gdelt_fetch({"id": "x-f6b1", "job": live}, wd)
         check("959ad-4: the macro channel is validated too (macro done marks, no macro matches)",
               res == {"gdelt-fetch": "master-download-failed-unrestorable"}, str(res))
         (wd / "gdelt-out" / "macro_matches.jsonl").write_text("")
+        _mcfg_saved = _mcfg.read_text(); _mcfg.unlink()   # the b2 case has NO macro config
         res = worker.run_gdelt_fetch({"id": "x-f6b2", "job": live}, wd)
         check("959ae-8: master failure with macro done marks, an empty macro matches file and NO macro config publishes nothing",
               res == {"gdelt-fetch": "master-download-failed-unrestorable"}, str(res))
         # 959ae-8: this fixture had macro done marks and NO macro_config.json,
         # a shape restore refuses (it encoded the bug); give it a valid macro config.
-        _mk, _mv = worker._gdelt_input_digests()["macro_config.json"]
-        (wd / "gdelt-state" / "macro_config.json").write_text(json.dumps(
-            {_mk: _mv, "out": str(wd / "gdelt-out"), "start": "20240501000000", "end": "20240531235959"}))
+        _mcfg.write_text(_mcfg_saved)
         res = worker.run_gdelt_fetch({"id": "x-f6b", "job": live}, wd)
         check("959x F6: a window-bound checkpoint is still published with the master failure",
               res == {"gdelt-fetch": "master-download-failed"}
@@ -4656,6 +4666,88 @@ def test_959ag_publication_recovery_and_restore_point():
         check("959ag-8: admission finalises the landed run (marked done with the remote tip) without re-running",
               marked == [(jid, tip)] and not ran, str((marked, ran)))
         check("959ag-8: the candidate is cleared once reconciled", not worker._gdelt_candidate_path(jid).exists())
+        # 959al-12: a landed candidate for a job that already holds a PENDING completion
+        # receipt is not reconciled at admission (no second _mark_done over the receipt).
+        jid12 = "al12-receipt"
+        worker.run_gdelt_fetch = run_stub
+        worker.publish = crash_after_push
+        try:
+            worker._execute({"id": jid12, "job": fix})
+        except _Crash:
+            pass
+        rdir = worker._completion_dirs()[0]
+        rdir.mkdir(parents=True, exist_ok=True)
+        rcp = rdir / (jid12 + ".json")
+        rcp.write_text('{"pending": "receipt"}')
+        marked.clear()
+        worker.publish = lambda job, wd, m: None
+        try:
+            worker._done_or_pending(jid12)
+            check("959al-12: a pending receipt keeps admission from reconciling or re-marking (no _mark_done)",
+                  marked == [] and rcp.read_text() == '{"pending": "receipt"}'
+                  and worker._gdelt_candidate_path(jid12).exists() and worker._intent_path(jid12).exists(),
+                  str((marked, rcp.read_text())))
+            rcp.unlink()
+            worker._done_or_pending(jid12)
+            check("959al-12: without the receipt the same admission reconciles the landed run as before",
+                  len(marked) == 1 and marked[0][0] == jid12, str(marked))
+        finally:
+            rcp.unlink(missing_ok=True)
+            worker._gdelt_candidate_clear(jid12)
+            worker._intent_path(jid12).unlink(missing_ok=True)
+        marked.clear()
+        # 959al-11: the claim-handoff obligation is on disk BEFORE the intent is removed,
+        # on the absent and the landed-incomplete paths (simulate a stop right after).
+        class _StopHere(Exception):
+            pass
+        o_probe, o_hand = worker._gdelt_candidate_probe, worker._gdelt_hand_off_claim
+        incomplete_status = sorted(worker.GDELT_INCOMPLETE)[0]
+        for label, probe in (("absent", ("absent",)),
+                             ("landed incomplete", ("landed", incomplete_status, "tipsha", 1))):
+            j11 = "al11-" + label.split()[0]
+            worker._intent_path(j11).parent.mkdir(parents=True, exist_ok=True)
+            worker._write_receipt(worker._intent_path(j11), json.dumps({"job": fix, "started": "x"}))
+            c11 = worker._gdelt_candidate_path(j11); c11.parent.mkdir(parents=True, exist_ok=True)
+            c11.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok",
+                                       "mode": "fixtures", "publication_id": "pid-11",
+                                       "intent": worker._gdelt_intent_identity(j11), "claim_attempt": "att-11"}))
+            def _stop(jid_, att_):
+                raise _StopHere()
+            worker._gdelt_candidate_probe = lambda jid_, _p=probe: _p
+            worker._gdelt_hand_off_claim = _stop
+            try:
+                try:
+                    worker._gdelt_reconcile_at_admission(j11)
+                except _StopHere:
+                    pass
+            finally:
+                worker._gdelt_candidate_probe, worker._gdelt_hand_off_claim = o_probe, o_hand
+            mk = worker._gdelt_cleanup_marker(j11)
+            mrec = json.loads(mk.read_text()) if mk.exists() else None
+            check("959al-11 (%s): after a stop with the intent gone, the claim-handoff obligation is durable" % label,
+                  not worker._intent_path(j11).exists() and mrec == {"claim_pending": True, "claim_attempt": "att-11"}, str(mrec))
+            mk.unlink(missing_ok=True); c11.unlink(missing_ok=True)
+        # 959al-10: a gdelt-fetch intent whose command no longer parses (no --end) and whose
+        # published report was the terminal bad-job one is reconciled after a restart.
+        badjob = "gdelt-fetch --start 20240501000000 --mode fixtures"
+        j10 = "al10-badjob"
+        check("959al-10: the fixture job text really fails the gdelt-fetch parse", worker.parse_gdelt_fetch_job(badjob) is None)
+        worker._intent_path(j10).parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(worker._intent_path(j10), json.dumps({"job": badjob, "started": "x"}))
+        c10 = worker._gdelt_candidate_path(j10); c10.parent.mkdir(parents=True, exist_ok=True)
+        c10.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b""), "status": "bad-job",
+                                   "mode": None, "publication_id": "pid-10",
+                                   "intent": worker._gdelt_intent_identity(j10), "claim_attempt": None}))
+        marked.clear()
+        worker._gdelt_candidate_probe = lambda jid_: ("landed", "bad-job", "tip10", 0)
+        try:
+            r10 = worker._gdelt_reconcile_at_admission(j10)
+        finally:
+            worker._gdelt_candidate_probe = o_probe
+        check("959al-10: a published bad-job report is marked done at admission (terminal evidence)",
+              r10 is not None and marked == [(j10, "tip10")] and not c10.exists(), str((r10, marked)))
+        worker._intent_path(j10).unlink(missing_ok=True); c10.unlink(missing_ok=True)
+        marked.clear()
         # unknown remote: everything retained, nothing marked done
         jid2 = "ag8-unknown"
         worker._intent_path(jid2).parent.mkdir(parents=True, exist_ok=True)
@@ -4685,8 +4777,11 @@ def test_959ag_publication_recovery_and_restore_point():
         jid3 = "ag8-inflight"
         worker._write_receipt(worker._intent_path(jid3), json.dumps({"job": fix, "started": "x"}))
         cp3 = worker._gdelt_candidate_path(jid3)
+        # 959al-4: the candidate carries the REAL intent digest, so only the in-flight guard
+        # (not the missing-identity check) can leave it alone.
         cp3.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok",
-                                   "mode": "fixtures", "publication_id": "pid-live"}))
+                                   "mode": "fixtures", "publication_id": "pid-live",
+                                   "intent": worker._gdelt_intent_identity(jid3)}))
         worker._GDELT_INFLIGHT.add(jid3)
         try:
             b4 = worker._done_or_pending(jid3)
@@ -4791,7 +4886,7 @@ def test_959ai_worker_findings():
         (st / "done.txt").write_text("f1\n")
         return {"gdelt-fetch": "ok"}
     def failing_receipt(path, text):
-        if "candidate" in str(path) or str(path) == str(worker._gdelt_candidate_path("ai13")):
+        if str(path) == str(worker._gdelt_candidate_path("ai13")):   # 959al-5: only the candidate write faults
             raise OSError("disk full")
         return o_wr(path, text)
     worker.publish = lambda job, wd, m: pushed.append(1) or "deadbeef"
@@ -4805,6 +4900,15 @@ def test_959ai_worker_findings():
     check("959ai-13: when the candidate cannot be retained nothing is pushed", pushed == [], str(pushed))
     check("959ai-13: the pre-publication failure takes the retry path (incomplete, intent released)",
           r13 == "incomplete" and not worker._intent_path("ai13").exists(), str(r13))
+    # ---- al-9: no readable intent identity -> the candidate is not retained (caller must not push) ----
+    worker._intent_path("al9").unlink(missing_ok=True)
+    worker._gdelt_candidate_clear("al9")
+    r_al9 = worker._gdelt_candidate_retain("al9", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1")
+    check("959al-9: retain returns False and writes no record when the intent cannot be read",
+          r_al9 is False and not worker._gdelt_candidate_path("al9").exists(), str(r_al9))
+    intent("al9b")
+    check("959al-9: with a readable intent the retain still succeeds",
+          worker._gdelt_candidate_retain("al9b", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1") is True)
     check("959ai-13: a durable retain succeeds and records the producing attempt's intent",
           (lambda jid: (intent(jid), worker._gdelt_candidate_retain(jid, Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1"),
                         json.loads(worker._gdelt_candidate_path(jid).read_text()).get("intent") == worker._gdelt_intent_identity(jid))[2])("ai13b"))
@@ -5201,6 +5305,18 @@ def test_959ah_worker_findings():
         res, seen = _run_capture({"id": "ah7-both", "job": fix}, worker.OUT / "t959ah-7-both", lambda c: ran.append(c) or _Res())
         check("959ah-7: both master files present passes both flags to the filter",
               ran and "--master " in ran[0] and "--master-translation" in ran[0], str(ran))
+        # ---- al-8: a RELATIVE master dir is passed to the filter as an absolute, resolved path ----
+        _cwd = os.getcwd()
+        try:
+            os.chdir(str(fxd.parent))
+            os.environ["GDELT_FIXTURE_MASTER_DIR"] = fxd.name   # relative value
+            ran = []
+            res, seen = _run_capture({"id": "al8", "job": fix}, worker.OUT / "t959al-8", lambda c: ran.append(c) or _Res())
+        finally:
+            os.chdir(_cwd)
+        _want = str(fxd.resolve() / "masterfilelist.txt")
+        check("959al-8: a relative fixture master dir reaches the filter as an absolute path",
+              bool(ran) and ("--master %s " % _want) in ran[0] + " " and "--master-translation %s" % (fxd.resolve() / "masterfilelist-translation.txt") in ran[0], str(ran))
     finally:
         if prev is None:
             os.environ.pop("GDELT_FIXTURE_MASTER_DIR", None)
