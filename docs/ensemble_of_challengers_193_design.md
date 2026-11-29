@@ -36,7 +36,7 @@ Facts about the inputs that shape the design (from the code docstrings on those 
   the sigma split by up and down days. Their edges are close to each other by construction.
 - The QRF q50 centres are stored only for cells 91-102 (docs/dynamic_lambda_cap_191/README.md on
   ins/improve-192-dynamic-lambda-cap: "cells 1-47 have no stored QRF q50"). H and S therefore have
-  no stored edges on cells 1-47 or 48-90. See section 4 for what that does to the fit.
+  no stored edges on cells 1-47 or 48-90. See section 4: no describe run on 48-90 is part of this design.
 
 ## 2. Combination rule
 
@@ -46,7 +46,7 @@ edges and hi = mean of the four hi edges. No parameter is fitted. **(mine)**
 Why this and not the alternatives:
 - Median of edges: with 4 nested components it is the mean of the middle two, so it throws away
   half the information and is not smoother. Not chosen.
-- Winkler-optimal weights (E2, section 3): they have free parameters per horizon, and the only
+- Winkler-optimal fitted weights (not an arm of this design): they have free parameters per horizon, and the only
   fit sample is small. The 192 fit on cells 1-47 had 46 captures, 132 rows, 8 cutoffs and 6
   tickers (numbers from the 02:59 dispatch text, relayed by the cycle) and collapsed to its null.
   Weights fitted on 8 cutoffs are more likely to track the sample than the process.
@@ -65,35 +65,27 @@ Why this and not the alternatives:
 
 - E1 (primary): weight 1/4 on each of P, A, H, S for day, week and month. Same weights on every
   horizon. Nothing to fit.
-- E2 (secondary, only if the cycle wants a fitted arm): per-horizon weights on the 4-simplex,
-  grid step 0.25 (35 points), ties go to the point nearest equal weights, then lexicographic.
-  **(mine)** Objective: mean Winkler interval score (alpha 0.2) on cells 1-47 rows of that
-  horizon, as in 190 and 192. Null collapse, as in 192: if the fitted per-horizon best is not below
-  the E1 Winkler mean by more than the 192 margin (ratio of fitted to equal-weight mean above
-  0.995), E2 is set equal to E1 for that horizon and reported as collapsed.
+- No fitted-weight arm. A fitted-weight variant (E2) is removed from this
+  design; nothing in this document fits a weight.
 - Leave-one-out arms (descriptive, no fit): E1 without P, without A, without H, without S. They
   answer "what does each part add" and cost nothing.
 - Frozen v2 and each of the four components are always reported on the same rows as comparators.
 
 ## 4. Fit protocol
 
-1. Fit (E2 only): cells 1-47 ONLY. Cells 48-90 and 91+ are never loaded in the fit run.
-2. Describe: cells 48-90, the fitted (or E1) weights fixed, counts first.
+1. No fit: E1 has equal fixed weights, so no cell is used to fit anything.
+2. Reading: 91-102 only, E1 weights fixed. No describe run on cells 48-90 (the H and S centres do not
+   exist there as stored files, and this design does not regenerate them).
 3. Score: cells 91-102, once, 5000 reps, seed 20261125, cutoff-clustered bootstrap, one run, no
    refit, no second pass after seeing the output.
-4. Refuse reps other than 5000, a seed other than 20261125, any fit outside 1-47, any score outside
+4. Refuse reps other than 5000, a seed other than 20261125, any fit at all, any score outside
    91-102, as 190 and 192 do.
 
-Open dependency the cycle must settle before any implementation (I do not settle it): the QRF
-centres for H and S do not exist for cells 1-47 or 48-90 as stored files.
-- Option 1: regenerate walk-forward q50 for those cells with scripts/qrf_centre.py. This is the
-  same code PR #986 review finding P2 changes (r21 feature). The 91-102 stored q50 was made with
-  the old feature, so H and S numbers already scored on 91-102 would not match a regenerated
-  centre. This is the scored-once question already flagged in 986c.
-- Option 2: E1 needs no fit, so only the describe run (48-90) needs those centres; the score run
-  uses the stored 91-102 q50 as 185 and 188 did.
-- Option 3: drop H and S (K = 2 centre-0 components) and keep a design with no QRF dependency.
-My pick: Option 2 with E1 as the primary arm, and E2 only after the cycle decides Option 1.
+Dependency: the QRF centres for H and S exist as stored files for 91-102 only (the q50 that 185 and
+188 used). E1 is scored on those stored centres and no centre is regenerated, so nothing here depends
+on PR #986's r21 change. Dropping H and S (K = 2 centre-0 components) stays an alternative if the cycle
+prefers a design with no QRF dependency; I do not settle it.
+My pick: E1 only, scored on the stored 91-102 centres.
 
 ## 5. Keep rule
 
@@ -120,7 +112,7 @@ Consequences stated now:
   scored, frozen, with no refit of lambda or cap and no new shift term. If "no centre drift" was
   meant to exclude S too, the design becomes P, A, H (K = 3): confirm.
 - No component added after any result is seen. No component with a parameter refitted here.
-- No QRF, 48-90 or 91+ row in the E2 fit. No re-score of 91-102 for any reason.
+- No fit of any kind, so no QRF, 48-90 or 91+ row is used to fit. No re-score of 91-102 for any reason.
 - Closed routes stay closed (conformal, dynamic lambda/cap 192, day-k calibration is not a
   component here).
 
@@ -132,9 +124,10 @@ ensemble stays day-negative:
   the three components read have day -0.003, -0.033 and -0.039. The ensemble can beat that mean
   only by the convexity gap, and the gap is small when the components nearly coincide, as nested
   bands do.
-- The ensemble does not move any centre or any day-k scale, so it does not address the day
-  under-coverage the components show (coverage 0.400 for each arm read) either; the weights
-  cannot fix a bias every part shares.
+- The ensemble does not move any centre or any day-k scale, so my expectation (not verified here) is
+  that it does not address the day under-coverage the components show (coverage 0.400 for each arm
+  read); weights cannot fix a bias every part shares. A same-side-miss count over the component
+  rows (how often all four edges miss on the same side) would settle it if cheap; it is not run here.
 - What the ensemble adds that the parts lack: only (a) the non-negative convexity gap, reported per
   horizon, and (b) averaging out component-specific estimation noise in the edges (the 60-bar
   sigma, the QRF centre). Both are small by design, and (b) is not measurable at 2 clusters.
