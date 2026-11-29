@@ -2,6 +2,7 @@
 """Tests for benchmarks/characterise_ewma94_contribution_dates.py
 (INS-IMPROVE-169). Fixed synthetic inputs, stdlib only, main guard."""
 import importlib.util
+import json
 import math
 import os
 import sys
@@ -59,6 +60,20 @@ def test_stats():
     xm, nm = C.xs_mean_abs(mix, "2026-01-01")
     check("1025b b-1: a directory of only dot-suffixed .CA tickers reports xs_n=2, not 0", nd == 2 and abs(xd - 10.0) < 1e-9, str((xd, nd)))
     check("1025b b-1: mixed dot and underscore forms both count; 'XCA' (no separator) does not", nm == 2 and abs(xm - 10.0) < 1e-9, str((xm, nm)))
+    # 1025c c-1: an overflowing ratio gives an unavailable mean, never inf in the JSON
+    ov = {"A_CA": bars([0.5, 1e308, 1e308]), "B_CA": bars([10, 11, 12])}
+    xo, no = C.xs_mean_abs(ov, "2026-01-01")
+    check("1025c c-1: a next close of 1e308 after 0.5 makes the mean unavailable (None), series count kept", xo is None and no == 2, str((xo, no)))
+    row_ov = {"xs_mean_abs": xo}
+    check("1025c c-1: unavailable mean prints n/a and serialises as strict-JSON null",
+          C._f(xo, 2) == "n/a" and json.loads(json.dumps(row_ov, allow_nan=False))["xs_mean_abs"] is None)
+    tbl, _tot = C.date_table([{"ticker": "A_CA", "as_of": "2026-01-01", "is_naive": 5.0, "is_ch": 3.0}], ov, [("2026-01-01", 1.0)])
+    check("1025c c-1: date_table rows with an overflowed mean serialise as strict JSON (null) and the summary still works",
+          json.loads(json.dumps(tbl, allow_nan=False))[0]["xs_mean_abs"] is None and C.summary(tbl, tbl)["xs_mean_abs"] is None)
+    xn, nn = C.xs_mean_abs({"A_CA": bars([float("inf"), float("inf"), 1.0])}, "2026-01-01")
+    check("1025c c-1: a NaN mean (inf over inf) is unavailable too", xn is None and nn == 1, str((xn, nn)))
+    xf, nf = C.xs_mean_abs({"A_CA": bars([10, 11, 12]), "B_CA": bars([10, 9, 9])}, "2026-01-01")
+    check("1025c c-1: a finite mean is unchanged", xf is not None and abs(xf - 10.0) < 1e-9 and nf == 2, str((xf, nf)))
     check("date with no next bar for a series drops it", C.xs_mean_abs(by_t, "2026-01-03") == (None, 0))
     check("median odd and even", C.median([3, 1, 2]) == 2 and C.median([4, 1, 2, 3]) == 2.5 and C.median([None]) is None)
     check("percentile rank counts <= the value", C.pct_rank(2, [1, 2, 3, 4]) == 0.5)

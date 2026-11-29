@@ -75,7 +75,13 @@ def xs_mean_abs(by_t, d):
                 if i + 1 < len(bars) and bars[i][4] > 0:
                     vals.append(abs(100.0 * (bars[i + 1][4] / bars[i][4] - 1.0)))
                 break
-    return (sum(vals) / len(vals), len(vals)) if vals else (None, 0)
+    if not vals:
+        return None, 0
+    # 1025c c-1: a finite but extreme next close (0.5 to 1e308) overflows a ratio to inf, so the mean
+    # is not finite; json.dump would write a bare Infinity. A non-finite mean is unavailable (None,
+    # n/a in text), like the no-series case; xs_n keeps the number of series that were tried.
+    m = sum(vals) / len(vals)
+    return (m if math.isfinite(m) else None), len(vals)
 
 
 def median(v):
