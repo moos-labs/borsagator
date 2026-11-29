@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_day_k_calibration_190.py (INS-IMPROVE-190). Stdlib only,
+fixed synthetic rows."""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_day_k_calibration_190 as M  # noqa: E402
+
+N = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    N["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL", name, detail)
+
+
+K = M.ens_mod.V2_BAND_K["day"]
+# side sigmas tuple: (all, up, down, n_up, n_down, fallback)
+S0 = (0.01, 0.012, 0.008, 20, 20, [])
+
+
+def frow(real, s=S0, mult=1.0):
+    return {"real": real, "s": s, "mult": mult, "k": K, "tag": "A.CA 2024-01-01 day"}
+
+
+def test_grid_and_halves():
+    check("grid is 0.80..1.60 step 0.05 (17 values)", M.GRID[0] == 0.8 and M.GRID[-1] == 1.6 and len(M.GRID) == 17
+          and all(abs((b - a) - 0.05) < 1e-9 for a, b in zip(M.GRID, M.GRID[1:])), str(M.GRID))
+    u1, d1 = M.day_halves(S0, K, 1.0, 1.0)
+    u2, d2 = M.day_halves(S0, K, 1.0, 1.5)
+    check("m_day scales both halves of the asymmetric band linearly",
+          abs(u2 - 1.5 * u1) < 1e-12 and abs(d2 - 1.5 * d1) < 1e-12, str((u1, d1, u2, d2)))
+    check("up half uses sigma_up and down half sigma_down", u1 > d1 > 0, str((u1, d1)))
+    expect_up = K * 0.012 * 100
+    check("day half = k x sigma x sqrt(1) x mult x 100 at m = 1", abs(u1 - expect_up) < 1e-9, str((u1, expect_up)))
+
+
+def test_fit_rule():
+    check("no rows: no fit", M.fit_m([]) == (None, {}))
+    tight = [frow(0.0) for _ in range(5)]
+    check("real always 0 picks the narrowest m (grid edge 0.80)", M.fit_m(tight)[0] == 0.8)
+    wide = [frow(50.0) for _ in range(5)]
+    check("real far outside picks the widest m (grid edge 1.60)", M.fit_m(wide)[0] == 1.6)
+    orig = M.mean_is
+    try:
+        M.mean_is = lambda rows, m: 1.0
+        check("all tied: m closest to 1 is 1.00", M.fit_m([frow(0.0)])[0] == 1.0)
+        M.mean_is = lambda rows, m: 5.0 if m not in (0.95, 1.05) else 0.0
+        check("tie between 0.95 and 1.05 (equal distance from 1): the smaller m", M.fit_m([frow(0.0)])[0] == 0.95)
+        M.mean_is = lambda rows, m: 0.0 if m in (0.9, 1.1) else 5.0
+        check("tie between 0.90 and 1.10 goes to the smaller", M.fit_m([frow(0.0)])[0] == 0.9)
+        M.mean_is = lambda rows, m: 0.0 if m in (0.85, 1.05) else 5.0
+        check("tie between 0.85 and 1.05: the one closest to 1", M.fit_m([frow(0.0)])[0] == 1.05)
+    finally:
+        M.mean_is = orig
+    u, d = M.day_halves(S0, K, 1.0, 1.0)
+    check("mean interval score of one inside row is the band width (up + down)",
+          abs(M.mean_is([frow(0.0), frow(0.0)], 1.0) - (u + d)) < 1e-9, str(M.mean_is([frow(0.0)], 1.0)))
+    m, table = M.fit_m([frow(0.5), frow(-0.4), frow(3.0)])
+    check("fit returns the minimiser of the table", table[m] == min(table.values()))
+
+
+def test_fit_rows_exclusions():
+    rows = [{"horizon": "day", "ticker": "A", "as_of": "2024-01-01", "cell": 1, "real": 0.1, "mult": 1.0},
+            {"horizon": "day", "ticker": "B", "as_of": "2024-01-01", "cell": 2, "real": 0.1, "mult": 1.0},
+            {"horizon": "week", "ticker": "A", "as_of": "2024-01-01", "cell": 1, "real": 0.1, "mult": 1.0}]
+    out, ex = M.fit_rows(rows, {1: S0, 2: None})
+    check("week rows never enter the day fit; a capture under 60 bars is listed",
+          len(out) == 1 and len(ex) == 1 and "B 2024-01-01 day" in ex[0] and "under 60 valid bars" in ex[0], str((out, ex)))
+
+
+def test_score_pairs():
+    def row(t, a, h="day", v2=0.01, real=0.5, cell=91):
+        return {"ticker": t, "as_of": a, "horizon": h, "cell": cell, "real": real, "mult": 1.0,
+                "v2_sigma": v2, "naive_half": 2.0}
+    rows = [row("A", "2026-01-01"), row("B", "2026-01-01"), row("C", "2026-01-01", v2=0),
+            row("A", "2026-01-01", h="week"), row("D", "2026-01-01", cell=92), row("E", "2026-01-01")]
+    want = {("A", "2026-01-01", "day"), ("B", "2026-01-01", "day"), ("C", "2026-01-01", "day"),
+            ("D", "2026-01-01", "day")}
+    pairs, dropped = M.score_pairs(rows, want, {91: S0, 92: None}, 0.85)
+    check("only in-set day rows with v2_sigma and bars are scored", [p["ticker"] for p in pairs] == ["A", "B"], str(pairs))
+    check("a day row outside the 179 set is not scored and is listed",
+          "E" not in [p["ticker"] for p in pairs] and any("outside the 179 row set: E 2026-01-01 day" in d for d in dropped), str(dropped))
+    check("the dropped rows are each listed with a reason",
+          not any("week" in d for d in dropped)     # week rows are outside D1, never listed or scored
+          and any("excluded row C 2026-01-01 day: missing or zero v2_sigma" in d for d in dropped)
+          and any("excluded row D 2026-01-01 day: under 60 valid bars" in d for d in dropped), str(dropped))
+    u, d = M.day_halves(S0, K, 1.0, 0.85)
+    check("the scored arm half widths are the m-scaled asymmetric halves",
+          abs(pairs[0]["half_up"] - u) < 1e-12 and abs(pairs[0]["half_down"] - d) < 1e-12)
+    v2 = M.R.half_pct(0.01, "day", K, 1.0)
+    check("the frozen v2 half is untouched by m_day", abs(pairs[0]["half_v2"] - v2) < 1e-12)
+    check("above/below flags follow the arm edges", pairs[0]["above"] == (0.5 > u) and pairs[0]["below"] is False)
+
+
+def test_refusals():
+    buf = io.StringIO()
+    with tempfile.TemporaryDirectory() as d:
+        mf = os.path.join(d, "m.json")
+        with contextlib.redirect_stdout(buf):
+            r1 = M.main(["fit", "--captures", d, "--m-file", mf, "--reps", "10"])
+            r2 = M.main(["fit", "--captures", d, "--m-file", mf, "--seed", "3"])
+            r3 = M.main(["score", "--captures", d])
+            json.dump({"m_day": None}, open(mf, "w"))
+            r4 = M.main(["score", "--captures", d, "--m-file", mf])
+    out = buf.getvalue()
+    check("reps and seed refused", r1 == 2 and r2 == 2)
+    check("score needs --m-file", r3 == 2 and "--m-file is required" in out)
+    check("score refuses a fit with no m_day", r4 == 2 and "no m_day" in out)
+    check("cell ranges are the fit 1-47 and score 91-102", M.FIT_CELLS == (1, 47) and M.SCORE_CELLS == (91, 102))
+
+
+def test_caps_in_ranges_before_dedup():
+    with tempfile.TemporaryDirectory() as root:
+        def cap(run, cutoff, tk):
+            d = os.path.join(root, "2026-01-01", run, cutoff, tk)
+            os.makedirs(os.path.join(d, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(d, f), "w").write("{}")
+            open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+            return d
+        c40 = cap("x-cell40", "2025-01-01", "A")
+        cap("x-cell95", "2025-01-01", "A")      # lexically later rerun, other range
+        fit = M.caps_in([root], 1, 47)
+        sc = M.caps_in([root], 91, 102)
+        check("a cell-95 capture does not hide the cell-40 capture in the fit range", fit == [c40], str(fit))
+        check("the score range sees only its own capture", len(sc) == 1 and "cell95" in sc[0], str(sc))
+        check("cells 48-90 are in neither range", M.caps_in([root], 48, 90) == [])
+
+
+def main():
+    for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_score_pairs,
+               test_refusals, test_caps_in_ranges_before_dedup):
+        fn()
+    print("test_score_day_k_calibration_190: %d passed, %d failed" % (N["pass"], N["fail"]))
+    return 1 if N["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
