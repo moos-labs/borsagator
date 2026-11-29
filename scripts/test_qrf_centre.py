@@ -411,30 +411,29 @@ def test_986b_f1_committed_coverage_matches_harvest():
           sum(1 for r in rows if r.get("has_harvest")) > 29)
 
 
-def test_986d_p1_committed_coverage_is_regenerated():
-    """986d P1: the committed coverage .json and .txt equal what the README command prints today
-    (cells 1-90 only; reads no returns). Cell 1 stays under the arithmetic bound of 37 harvest files x
-    249 eligible day positions = 9213 day rows."""
-    import contextlib, io, tempfile
+def test_986d_p1_committed_coverage_recorded_contract():
+    """986d P1, revised by 1005v v-7. docs/qrf_fit/README.md records that the committed coverage
+    artefacts were produced with the earlier r21 denominator and are NOT regenerated (marked
+    stale, pending a dated amendment decision). So this test no longer asserts that they equal
+    today's regenerated output; it pins the contract the README records for them: the counts it
+    states (70 of 85 cell rows with a harvest file, 70 usable vectors, defined[cpi_chg] 59 of 70),
+    the .txt summary agreeing with the .json, and the cell-1 arithmetic bounds (37 harvest files x
+    249 eligible day positions = 9213 day rows; reads no returns)."""
     root = os.path.dirname(HERE)
-    cells = os.path.join(root, "backtest", "cells")
-    ann = os.path.join(root, "docs", "disclosure_harvest", "full", "ann2")
-    dec = os.path.join(root, "evaluation", "macro_series", "cbe_decisions.json")
-    cpi = os.path.join(root, "evaluation", "macro_series", "cpi_annual_urban_headline.csv")
-    if not all(os.path.exists(p) for p in (cells, ann, dec, cpi)):
-        check("986d P1: regeneration inputs present", False, "missing repo files")
-        return
-    with tempfile.TemporaryDirectory() as d:
-        jf = os.path.join(d, "c.json")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            Q.main(["--cells", cells, "--harvest", ann, "--decisions", dec, "--cpi", cpi, "--json", jf])
-        new_json = json.load(open(jf, encoding="utf-8"))
-    old_json = json.load(open(os.path.join(root, "docs", "qrf_fit", "coverage_cells_1_90.json"), encoding="utf-8"))
-    old_txt = open(os.path.join(root, "docs", "qrf_fit", "coverage_cells_1_90.txt"), encoding="utf-8").read()
-    check("986d P1: the committed coverage JSON equals the regenerated one, every row", old_json == new_json)
-    check("986d P1: the committed coverage .txt equals the regenerated output", old_txt == buf.getvalue())
-    c1 = [r for r in old_json["rows"] if r["cell"] == 1][0]["train_rows"]
+    fit = os.path.join(root, "docs", "qrf_fit")
+    old_json = json.load(open(os.path.join(fit, "coverage_cells_1_90.json"), encoding="utf-8"))
+    old_txt = open(os.path.join(fit, "coverage_cells_1_90.txt"), encoding="utf-8").read()
+    rows = old_json["rows"]
+    check("986d P1: the committed coverage has the README's 85 cell rows", len(rows) == 85, str(len(rows)))
+    check("986d P1: 70 rows have a harvest file and 70 a usable vector, as the README records",
+          sum(1 for r in rows if r["has_harvest"]) == 70 and sum(1 for r in rows if r.get("usable_vector")) == 70)
+    n_chg = sum(1 for r in rows if r.get("usable_vector") and (r.get("feature_defined") or {}).get("cpi_chg"))
+    check("986d P1: defined[cpi_chg] is 59 of 70, as the README records", n_chg == 59, str(n_chg))
+    for line in ("cells_covered_rows=85 (cell,ticker,as_of) cells 1-90 only; cells >= 91 not opened",
+                 "rows_with_harvest_file=70 rows_without=15", "rows_with_usable_feature_vector=70 rows_without=0",
+                 "defined[cpi_chg]=59 of 70"):
+        check("986d P1: the .txt carries '%s'" % line.split("=")[0], line in old_txt.split("\n"), line)
+    c1 = [r for r in rows if r["cell"] == 1][0]["train_rows"]
     check("986d P1: cell 1 day/week/month are under their bounds (9213 / 9065 / 8473)",
           c1["day"] <= 9213 and c1["week"] <= 9065 and c1["month"] <= 8473, str(c1))
 
@@ -456,7 +455,7 @@ def test_986e_b_friday_decision_counts_one_on_next_session():
 
 
 def main():
-    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_986i_r21_gated_on_measured_history, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest, test_1005t_t1_coverage_cpi_at_cutoff, test_1005a_cpi_calendar_month, test_1005l_decision_proximity, test_1005r_review_r3_cpi_observation_month_validated_at_load):
+    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_recorded_contract, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_986i_r21_gated_on_measured_history, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest, test_1005t_t1_coverage_cpi_at_cutoff, test_1005a_cpi_calendar_month, test_1005l_decision_proximity, test_1005r_review_r3_cpi_observation_month_validated_at_load):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

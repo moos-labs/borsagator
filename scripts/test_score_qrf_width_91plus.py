@@ -213,6 +213,44 @@ def test_1005f_f4_repairs_not_exclusions():
     check("1005f f-4: the repair is not listed as excluded", "excluded: POUL" not in out and "repaired: POUL" in out, out)
 
 
+def test_1005v_v4_repair_only_for_scored_rows():
+    kept = "/x/cell91/2025-08-15/AAA.CA: realised window rebuilt to 21 sessions from price.csv"
+    gone = "/x/cell91/2025-08-15/BBB.CA: realised window rebuilt to 21 sessions from price.csv"
+    pairs = [{"ticker": "AAA.CA", "as_of": "2025-08-15", "horizon": "day"}]
+    check("v-4: a repaired capture with a scored row keeps its notice",
+          W.scored_repairs([kept, gone], pairs) == [kept], str(W.scored_repairs([kept, gone], pairs)))
+    check("v-4: a notice that names no capture path is kept",
+          W.scored_repairs(["POUL x: realised window rebuilt"], []) == ["POUL x: realised window rebuilt"])
+    saved = (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+             W.S.training_pool, W.band_pairs, W.S.evaluate)
+    class _Stop(Exception):
+        pass
+    def stop(*a, **k):
+        raise _Stop()
+    W.S.RM.load_decisions = lambda p: ({}, 0)
+    W.Q.load_cpi = lambda p, s=None: {}
+    W.S.DC.load_counts = lambda p: {}
+    W.A.find_captures = lambda c, lo, hi: []
+    W.R.build_rows = lambda a, b: ([], [kept, gone])
+    W.S.training_pool = lambda *a: ({}, {})
+    W.band_pairs = lambda *a, **k: (pairs, [], ["excluded row BBB.CA 2025-08-15 day: no training rows"], {})
+    W.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                W.main(["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+            except _Stop:
+                pass
+    finally:
+        (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+         W.S.training_pool, W.band_pairs, W.S.evaluate) = saved
+    out = buf.getvalue()
+    check("v-4: main prints one repair (the scored AAA capture) and none for the dropped BBB capture",
+          "REPAIRS (rows kept and scored; not exclusions): 1" in out and "repaired: %s" % kept in out and "repaired: %s" % gone not in out, out)
+    check("v-4: the dropped capture is still an exclusion", "excluded row BBB.CA 2025-08-15 day" in out and "exclusions=1" in out, out)
+
+
 def test_1005r_width_records_rejected_rows():
     import tempfile
     rej = [("AAA.CA", "2024-01-02", ("d5", "r21")), ("BBB.CA", "2024-01-03", ("r21",))]
@@ -261,6 +299,7 @@ if __name__ == "__main__":
     test_1005b_7_fit_info_is_this_runs_keys()
     test_guards()
     test_1005f_f4_repairs_not_exclusions()
+    test_1005v_v4_repair_only_for_scored_rows()
     test_1005r_width_records_rejected_rows()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

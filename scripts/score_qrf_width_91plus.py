@@ -29,6 +29,7 @@ NVDA dropped). A row the QRF cannot score is listed. Refuses reps other than
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -124,6 +125,21 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
     return pa, pb, dropped, {"%s %s" % k: cache["%s %s" % k]["n"] for k in keys}
 
 
+def scored_repairs(repairs, pairs):
+    """1005v v-4: a repair notice stands only for a capture whose rows reach scoring. A notice names
+    its capture as .../<cutoff>/<TICKER>: it is kept when a scored pair has that (ticker, as_of), so a
+    repaired capture later dropped in band_pairs (no v2_sigma, no vector, no training quantiles)
+    leaves no notice (it is listed as an exclusion instead). A notice that does not name a capture
+    path is kept, never silently lost."""
+    keys = {(str(p["ticker"]).upper(), str(p["as_of"])[:10]) for p in pairs}
+    out = []
+    for g in repairs:
+        m = re.search(r"/(\d{4}-\d{2}-\d{2})/([^/:]+): realised window rebuilt", g)
+        if m is None or (m.group(2).upper(), m.group(1)) in keys:
+            out.append(g)
+    return out
+
+
 def mean_ratio(pairs, h):
     hp = [p for p in pairs if p["horizon"] == h]
     if not hp:
@@ -179,6 +195,7 @@ def main(argv=None):
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
     repairs, ex = S.gap_report(gaps, dropped)
+    repairs = scored_repairs(repairs, pa)   # 1005v v-4: only for rows that reach scoring
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"

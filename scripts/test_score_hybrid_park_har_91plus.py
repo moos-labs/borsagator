@@ -24,7 +24,52 @@ def row(h="day", har=0.02, v2=0.02, real=1.0, mult=1.0, t="AAA", a="2025-08-15")
             "v2_sigma": v2, "sigma_har": har, "naive_half": 3.0}
 
 
+def _v1_tree(root):
+    """A cell91 tree: AAA complete, BBB incomplete (no realised.json), plus an incomplete capture
+    in cell103 (out of range). Returns (bad in-range dir, out-of-range dir)."""
+    def cap(cell, ticker, files):
+        dp = os.path.join(root, "cell%d" % cell, "2025-08-15", ticker)
+        os.makedirs(os.path.join(dp, "digest"))
+        for n in files:
+            open(os.path.join(dp, n), "w").write("{}")
+        return dp
+    cap(91, "AAA", ["manifest.json", "realised.json", "digest/ensemble.json"])
+    bad = cap(91, "BBB", ["manifest.json", "digest/ensemble.json"])
+    out = cap(103, "CCC", ["manifest.json", "digest/ensemble.json"])
+    return bad, out
+
+
+def test_1005v_v1_incomplete_capture_listed():
+    import contextlib, io, tempfile
+    with tempfile.TemporaryDirectory() as root:
+        bad, far = _v1_tree(root)
+        class _Stop(Exception):
+            pass
+        def stop(*a, **k):
+            raise _Stop()
+        saved = (H.L.build_rows, H.hybrid_pairs, H.S.evaluate)
+        H.L.build_rows = lambda caps, c2: ([], [])
+        H.hybrid_pairs = lambda rows, want: ([], [])
+        H.S.evaluate = stop
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                try:
+                    H.main(["--captures", root])
+                except _Stop:
+                    pass
+        finally:
+            H.L.build_rows, H.hybrid_pairs, H.S.evaluate = saved
+        out = buf.getvalue()
+    check("1005v v-1: an incomplete in-range capture appears in the exclusion report with its reason",
+          "excluded: incomplete capture %s: missing realised.json" % bad in out, out[-700:])
+    check("1005v v-1: it is counted in exclusions and the complete capture is the one scored",
+          "captures=1 " in out and "exclusions=1" in out, out[-700:])
+    check("1005v v-1: an out-of-range incomplete capture is not listed", far not in out, out[-700:])
+
+
 def main():
+    test_1005v_v1_incomplete_capture_listed()
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     sess = {"day": 1, "week": 5, "month": 21}
     # k is frozen v2's per horizon

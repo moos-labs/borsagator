@@ -52,8 +52,8 @@ def run_main(mod_main, argv, A, stop_after_roots=None):
     calls = []
     real = A.find_captures
 
-    def rec(roots, min_cell=None, max_cell=None):
-        res = real(roots, min_cell, max_cell)
+    def rec(roots, min_cell=None, max_cell=None, rejects=None):   # 1005v v-1: the callers now pass a rejects list
+        res = real(roots, min_cell, max_cell, rejects)
         calls.append((min_cell, max_cell, res))
         if stop_after_roots is None or list(roots) == list(stop_after_roots):
             raise Stop()

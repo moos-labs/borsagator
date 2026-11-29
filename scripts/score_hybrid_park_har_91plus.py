@@ -101,11 +101,13 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
+    rejects = []   # 1005v v-1: incomplete in-range captures, listed with their reason
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
     repairs, ex = S.gap_report(drop_har_duplicates(gaps), dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    ex = ["excluded: %s" % r for r in rejects] + ex   # 1005v v-1: counted and listed with the other exclusions
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
