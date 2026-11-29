@@ -134,7 +134,38 @@ def test_1004e_incomplete_captures_listed():
           "exclusions=1" in text and far not in text, text[-700:])
 
 
+def test_1004f_build_mom_unusable_cutoff():
+    """f-4: the review's case. 60 pre-cutoff bars close at the low (M = -1), 20 later bars close at the high
+    (M would be +1). A capture without a usable base_date gets no momentum; a dated one reads only pre-cutoff bars."""
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = {}
+    for t in ("AAA", "BBB", "CCC"):
+        cap = os.path.join(d, "a-cell91", "2025-03-01", t)
+        os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+        os.makedirs(os.path.join(cap, "digest"))
+        with open(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), "w") as f:
+            f.write("Date,Open,High,Low,Close\n")
+            for i in range(60):
+                f.write("2024-%02d-%02d,10,12,8,8\n" % (1 + i // 28, 1 + i % 28))
+            for i in range(20):
+                f.write("2025-06-%02d,10,12,8,12\n" % (1 + i))
+        caps[t] = cap
+    ens = {"AAA": {"date": "2025-03-01"}, "BBB": {"date": "2025-03-01", "base_date": "garbage"}, "CCC": {"base_date": "2025-03-01"}}
+    saved = M.bs.load_json
+    M.bs.load_json = lambda path: ens[os.path.basename(path.split(os.sep + "digest")[0])]
+    try:
+        mom = M.build_mom(list(caps.values()))
+    finally:
+        M.bs.load_json = saved
+    check("1004f f-4: captures without a usable base_date get no momentum (no post-cutoff +1)",
+          M.AS.cap_key(caps["AAA"]) not in mom and M.AS.cap_key(caps["BBB"]) not in mom, str(mom))
+    check("1004f f-4: the dated capture keeps the pre-cutoff mean M = -1 (post-cutoff bars not read)",
+          mom == {M.AS.cap_key(caps["CCC"]): -1.0}, str(mom))
+
+
 def main():
+    test_1004f_build_mom_unusable_cutoff()
     test_1004b_build_mom_non_object_and_identity()
     test_1004e_incomplete_captures_listed()
     # location_mean: close at the high = +1, at the low = -1, mid = 0

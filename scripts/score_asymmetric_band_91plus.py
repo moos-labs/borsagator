@@ -93,8 +93,16 @@ def build(caps):
             # 1003a: R.build_rows already rejected this capture and kept the reason in gaps; a
             # non-object ensemble.json must not abort scoring of the other captures
             continue
-        ohlc = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
-        sig[cap_key(cap)] = side_sigmas(ohlc)
+        cut = R.cutoff_date(ens)
+        if cut is None:
+            # 1004f f-1: an unusable base_date never reaches read_ohlc (an empty cutoff takes post-cutoff
+            # bars). The side sigma stays unavailable; R.build_rows already listed the capture, and a
+            # reason is added here only if it has not been (no double listing).
+            if not any(str(g).startswith(cap + ":") for g in gaps):
+                gaps.append("%s: ensemble.json has no usable base_date (%r), side sigma unavailable"
+                            % (cap, ens.get("base_date")))
+            continue
+        sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, cut))
     return rows, gaps, sig
 
 

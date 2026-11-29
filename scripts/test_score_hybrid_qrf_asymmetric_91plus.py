@@ -98,7 +98,44 @@ def test_1004d_exclusions_and_repairs():
           "REPAIRS (rows still scored, listed separately from exclusions): 1" in out and "repaired: " + str(note) in out, out)
 
 
+def test_1004f_unusable_base_date_listed():
+    """f-3: a capture whose ensemble has no usable base_date is listed as an exclusion before any statistic, and
+    never reaches read_ohlc with an empty cutoff (the validation is inside AS.build, which this scorer calls)."""
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    pth = os.path.join(d, "a-cell91", "2025-08-15", "AAA")
+    os.makedirs(os.path.join(pth, "digest"))
+    for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(pth, f), "w").write("{}")
+    reads = []
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    saved = (M.AS.R.build_rows, M.AS.bs.load_json, M.AS.R.read_ohlc, M.S.evaluate)
+    M.AS.R.build_rows = lambda cs, refs: ([], [])
+    M.AS.bs.load_json = lambda path: {"date": "2025-08-15"}
+    M.AS.R.read_ohlc = lambda cap, base: (reads.append(base), [])[1]
+    M.S.evaluate = fake_eval
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.AS.R.build_rows, M.AS.bs.load_json, M.AS.R.read_ohlc, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004f f-3: read_ohlc is never called with an empty cutoff", reads == [], str(reads))
+    check("1004f f-3: the capture is an exclusion with its reason, counted",
+          "excluded: %s: ensemble.json has no usable base_date (None), side sigma unavailable" % pth in text and "exclusions=1" in text, text[-700:])
+
+
 def main():
+    test_1004f_unusable_base_date_listed()
     test_1004c_max_cell_applies_before_dedup()
     test_1004d_exclusions_and_repairs()
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}

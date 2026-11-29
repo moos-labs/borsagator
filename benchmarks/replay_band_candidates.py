@@ -60,6 +60,7 @@ Usage:
 """
 import argparse
 import csv
+import datetime
 import json
 import math
 import os
@@ -184,6 +185,21 @@ def sigmas(ohlc):
     out["park60"] = _park(ohlc)
     out["gk60"] = _gk(ohlc)
     return out
+
+
+def cutoff_date(ens):
+    """1004f: the forecast cutoff of a capture, ensemble `base_date` as YYYY-MM-DD, or None when the
+    ensemble is not an object or the date is missing or not a real calendar date. read_ohlc with an empty
+    cutoff takes every bar (post-cutoff look-ahead), so callers must not pass it a None-derived ""."""
+    d = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
+    try:
+        # one check: a real calendar date that round-trips to exactly YYYY-MM-DD (newer Pythons also accept
+        # 20240101 or 2024-W01-1, which would break the string comparison read_ohlc makes)
+        if datetime.date.fromisoformat(d).isoformat() != d:
+            return None
+    except ValueError:
+        return None
+    return d
 
 
 def read_ohlc(capture, base_date):
@@ -359,8 +375,14 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
         # ("no matured row (status invalid: split inside the horizon ...)"),
         # so no second line is added for the same row.
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
-                                        or "")[:10]))
+        cut = cutoff_date(ens)
+        if cut is None:
+            # 1004f f-3: no usable base_date, so no pre-cutoff bound for the OHLC history: the capture is
+            # listed with its reason and never reaches read_ohlc with an empty cutoff
+            gaps.append("%s: ensemble.json has no usable base_date (%r), no pre-cutoff OHLC history"
+                        % (cap, (ens or {}).get("base_date") if isinstance(ens, dict) else None))
+            continue
+        sig = sigmas(read_ohlc(cap, cut))
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)

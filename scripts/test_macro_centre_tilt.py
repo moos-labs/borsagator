@@ -196,7 +196,8 @@ def test_reps_and_order():
 
 def test_build_rows_gaps_and_repairs():
     R = T.R
-    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.price_reference, R.read_ohlc, R.sigmas)
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.price_reference, R.read_ohlc, R.sigmas, R.bs.load_json)
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01"}   # 1004f: build_rows now needs a usable cutoff
     R.bs.score_capture = lambda staged: ([], ["cap-rejected: manifest ticker/cutoff differs from cell path"])
     R.A._stage = lambda cap, variant, tmp: cap
     R.price_reference = lambda dirs: {}
@@ -242,7 +243,7 @@ def test_build_rows_gaps_and_repairs():
         check("repairs=None, rebuilt window, then score_capture rejection: gaps hold only the rejection reason (958s)",
               gaps2 == ["cap-rejected: manifest ticker/cutoff differs from cell path"], str(gaps2))
     finally:
-        (R.bs.score_capture, R.A._stage, R._extend_realised, R.price_reference, R.read_ohlc, R.sigmas) = saved
+        (R.bs.score_capture, R.A._stage, R._extend_realised, R.price_reference, R.read_ohlc, R.sigmas, R.bs.load_json) = saved
 
 
 def test_non_finite_values_rejected():
@@ -324,7 +325,7 @@ def test_958p_notices_follow_retention():
     R._extend_realised = lambda staged, px: True
     R.read_ohlc = lambda cap, d: []
     R.A._sigma60 = lambda ens: 0.02
-    R.bs.load_json = lambda path: {}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01"}   # 1004f: build_rows now needs a usable cutoff
     cap = ["/x/cell60/2026-01-01/AAA.CA"]
     try:
         # retained: repair and info both emitted, once, no gap
@@ -422,7 +423,7 @@ def test_958l_short_row_coverage_and_gaps():
     R.read_ohlc = lambda cap, d: []
     R.sigmas = lambda ohlc: {"s60": 0.01}
     R.A._sigma60 = lambda ens: 0.02
-    R.bs.load_json = lambda path: {}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01"}   # 1004f: build_rows now needs a usable cutoff
     try:
         rows, gaps = R.build_rows(["/x/cell60/2026-01-01/AAA.CA"], None)
     finally:

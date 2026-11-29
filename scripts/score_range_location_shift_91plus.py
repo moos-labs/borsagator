@@ -75,8 +75,12 @@ def build_mom(caps):
             # read. AS.build skipped this capture and R.build_rows recorded the rejection in gaps,
             # so no row of it exists; it gets no location mean and must not abort the other captures.
             continue
-        ohlc = R.read_ohlc(cap, str(ens.get("base_date") or "")[:10])
-        mom[AS.cap_key(cap)] = location_mean(ohlc)
+        cut = R.cutoff_date(ens)
+        if cut is None:
+            # 1004f f-4: no usable cutoff, no momentum: the capture is rejected upstream (R.build_rows, AS.build
+            # list it) and read_ohlc never gets an empty cutoff, so no post-cutoff bar can enter the location mean
+            continue
+        mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, cut))
     return mom
 
 

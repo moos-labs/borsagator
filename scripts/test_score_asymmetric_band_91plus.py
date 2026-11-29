@@ -130,6 +130,30 @@ def test_1004b_sigmas_keyed_by_capture_identity():
           and by["AAA"]["half_up"] != by["BBB"]["half_up"], str(pairs))
 
 
+def test_1004f_unusable_base_date_no_side_sigma():
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB", "/r/c-cell93/2025-08-15/CCC"]
+    ens = {"AAA": {"date": "2025-08-15"}, "BBB": {"base_date": "not-a-date"}, "CCC": {"base_date": "2025-08-15"}}
+    reads = []
+    listed = "/r/c-cell93/2025-08-15/CCC: ensemble.json has no usable base_date (None), no pre-cutoff OHLC history"
+    M.R.build_rows = lambda cs, refs: ([], [])
+    M.bs.load_json = lambda path: ens[os.path.basename(path.split("/digest")[0])]
+    M.R.read_ohlc = lambda cap, base: (reads.append((os.path.basename(cap), base)), bars("ud" * 40))[1]
+    try:
+        rows, gaps, sg = M.build(caps)
+        M.R.build_rows = lambda cs, refs: ([], [caps[0] + ": already listed upstream"])
+        rows2, gaps2, sg2 = M.build(caps[:1])
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    check("1004f f-1: only the capture with a usable base_date is read, with that bound", reads == [("CCC", "2025-08-15")], str(reads))
+    check("1004f f-1: unusable base_dates leave no side sigma; the valid capture keeps its sigma",
+          list(sg) == [M.cap_key(caps[2])], str(list(sg)))
+    check("1004f f-1: each unusable capture is reported with its reason",
+          len(gaps) == 2 and "AAA: ensemble.json has no usable base_date (None), side sigma unavailable" in gaps[0]
+          and "BBB: ensemble.json has no usable base_date ('not-a-date'), side sigma unavailable" in gaps[1], str(gaps))
+    check("1004f f-1: a capture already listed by build_rows is not listed twice", gaps2 == [caps[0] + ": already listed upstream"] and sg2 == {}, str((gaps2, sg2)))
+
+
 def test_1004e_incomplete_captures_listed():
     """1004e: an in-range capture with realised.json and digest/ensemble.json but no manifest.json is
     listed in the exclusions (and counted), kept out of build, and a complete capture is unchanged."""
@@ -176,6 +200,7 @@ def test_1004e_incomplete_captures_listed():
 
 def main():
     test_1004b_sigmas_keyed_by_capture_identity()
+    test_1004f_unusable_base_date_no_side_sigma()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))

@@ -127,7 +127,50 @@ def test_1001a_one_har_exclusion_per_row():
     check("1001a: two captures give two HAR exclusions in total", sum("log-HAR under" in e for e in ex) == 2, str(ex))
 
 
+def test_1004f_incomplete_captures_listed():
+    """f-2: find_captures rejects (an in-range capture without manifest.json) are listed in the EXCLUSIONS
+    report and counted; an out-of-range one is not."""
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    def mkcap(root, cell, ticker, files):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", ticker)
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in files:
+            open(os.path.join(pth, f), "w").write("{}")
+        return pth
+    full = ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))
+    good = mkcap("a", 91, "AAA", full)
+    bad = mkcap("a", 92, "BBB", ("realised.json", os.path.join("digest", "ensemble.json")))
+    far = mkcap("z", 103, "CCC", ("realised.json", os.path.join("digest", "ensemble.json")))
+    seen = {}
+    class Stop(Exception):
+        pass
+    def fake_eval(*a, **k):
+        raise Stop()
+    def fake_build(cs, refs):
+        seen["caps"] = list(cs)
+        return [], []
+    saved = (H.L.build_rows, H.S.evaluate)
+    H.L.build_rows, H.S.evaluate = fake_build, fake_eval
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                H.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        H.L.build_rows, H.S.evaluate = saved
+    text = buf.getvalue()
+    check("1004f f-2: the incomplete capture stays out of the build, the complete one is built", seen.get("caps") == [good], str(seen))
+    check("1004f f-2: the incomplete capture is an exclusion naming its path and the missing file, counted, out-of-range not listed",
+          "excluded: incomplete capture %s: missing manifest.json" % bad in text and "exclusions=1" in text and far not in text, text[-700:])
+
+
 def main():
+    test_1004f_incomplete_captures_listed()
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     sess = {"day": 1, "week": 5, "month": 21}
     # k is frozen v2's per horizon

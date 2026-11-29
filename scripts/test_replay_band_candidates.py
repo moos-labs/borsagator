@@ -253,7 +253,40 @@ def test_986h_h1_capture_level_gaps():
     check("986k k-2: one entry per invalidated row", len(gaps) == 2, str(gaps))
 
 
+def test_1004f_cutoff_date_and_build_rows():
+    cd = R.cutoff_date
+    check("1004f: cutoff_date keeps a real date and the first 10 characters of a timestamp",
+          cd({"base_date": "2024-02-29"}) == "2024-02-29" and cd({"base_date": "2024-01-01T00:00:00"}) == "2024-01-01")
+    check("1004f: cutoff_date is None for missing, empty, null, malformed, impossible dates and non-objects",
+          all(cd(e) is None for e in ({}, {"base_date": ""}, {"base_date": None}, {"base_date": "garbage"},
+                                      {"base_date": "2024-13-45"}, {"base_date": "2023-02-29"}, ["x"], None,
+                                      {"base_date": "20240101"}, {"base_date": "2024-W01-1"})))
+    row = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "AAA",
+           "as_of": "2024-01-01", "horizon": "day", "realized_move_pct": 1.0, "range_high_pct": 2.0, "range_low_pct": -2.0}
+    for label, ens in (("missing", {"risk": {}}), ("unreadable", {"base_date": "2024-13-45", "risk": {}}),
+                       ("non-object", ["bad"])):
+        calls = []
+        def go():
+            R.read_ohlc = lambda cap, base: (calls.append(base), [(100.0, 101.0, 99.0, 100.0)] * 70)[1]
+            R.sigmas = lambda bars: {"s60": 0.01}
+            R.bs.load_json = lambda path: ens
+            return R.build_rows(["/cap/2024-01-01/AAA"], [])
+        rows, gaps = _stubbed(lambda staged: ([row], []), go)
+        check("1004f f-3: a %s base_date never reaches read_ohlc and gives no row" % label, calls == [] and rows == [], str((calls, rows)))
+        check("1004f f-3: the capture is listed with its reason (%s)" % label,
+              len(gaps) == 1 and gaps[0].startswith("/cap/2024-01-01/AAA: ") and "no usable base_date" in gaps[0], str(gaps))
+    calls = []
+    def go_ok():
+        R.read_ohlc = lambda cap, base: (calls.append(base), [(100.0, 101.0, 99.0, 100.0)] * 70)[1]
+        R.sigmas = lambda bars: {"s60": 0.01}
+        R.bs.load_json = lambda path: {"base_date": "2024-01-01", "risk": {}}
+        return R.build_rows(["/cap/2024-01-01/AAA"], [])
+    rows, gaps = _stubbed(lambda staged: ([row], []), go_ok)
+    check("1004f f-3: a valid cutoff keeps scoring and reads the bounded history", len(rows) == 1 and calls == ["2024-01-01"] and gaps == [], str((rows, calls, gaps)))
+
+
 if __name__ == "__main__":
+    test_1004f_cutoff_date_and_build_rows()
     test_986_1_identity_skip_gaps_kept()
     test_986h_h1_capture_level_gaps()
     test_estimators()
