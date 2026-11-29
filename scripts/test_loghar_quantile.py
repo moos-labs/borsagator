@@ -489,8 +489,63 @@ def test_944h_tie_rule_order():
           Q._better((2.0 * (1 + 1e-15), 0.0, 0.9), (2.0, 0.5, 0.1)))
 
 
+def test_1037a_pick_is_order_independent():
+    """1037a a-1: the tie is measured against the global minimum loss, so the pick does not depend on
+    enumeration order. The review's input: three candidates, (a=0, b=0) at 3.2, (1, -1) at 3.2 - 0.8d
+    and (~1, ~1) at 3.2 + 0.8d (d = 3e-12 scaled); the old moving-best scan returned the last one
+    for the input order and (0, 0) for the reverse."""
+    import itertools
+    d = 3e-12
+    pts = [(1.0, 0.0)] * 4 + [(-1.0, 0.0)] * 4 + [(-1.0, 2.0), (1.0 - d, 2.0)]
+    orders = [pts, pts[::-1], pts[3:] + pts[:3], pts[5:] + pts[:5], sorted(pts), sorted(pts, reverse=True)]
+    got = [Q.fit_quantile(o) for o in orders]
+    check("1037a: the review input gives (a=0, b=0) in every point order",
+          all(abs(g["a"]) < 1e-9 and abs(g["b"]) < 1e-9 for g in got), str(got))
+    lmin = min(Q.pinball(pts, y1 - ((y2 - y1) / (x2 - x1)) * x1, (y2 - y1) / (x2 - x1))
+               for i, (x1, y1) in enumerate(pts) for (x2, y2) in pts[i + 1:] if x1 != x2)
+    chosen = Q.pinball(pts, got[0]["a"], got[0]["b"])
+    check("1037a: the chosen line is within TIE_REL of the global minimum loss",
+          chosen <= lmin + Q.TIE_REL * max(abs(chosen), abs(lmin)), "%r %r" % (chosen, lmin))
+    # the selector on its own, every enumeration order of the three candidates
+    cands = [(3.2, 1.0, 0.0, 0.0), (3.2 - 2.4e-12, 2.0, 1.0, -1.0), (3.2 + 2.4e-12, 0.0, 1.0, 1.0)]
+    res = set()
+    for perm in itertools.permutations(cands):
+        n = Q._Near()
+        for c in perm:
+            n.add(*c)
+        res.add(n.result())
+    check("1037a: _Near returns one candidate for all 6 orders, within tolerance of the minimum, not the outranked one",
+          res == {cands[0]}, str(res))
+    n = Q._Near()
+    for c in (cands[2], cands[1]):
+        n.add(*c)
+    check("1037a: a candidate outranked beyond TIE_REL by the global minimum is never returned",
+          n.result() == cands[1], str(n.result()))
+    n = Q._Near()
+    n.add(3.0, 0.0, 0.0, 1.0)
+    n.add(2.0, 0.0, 0.0, 1.0)
+    check("1037a: a candidate beyond the tolerance of a new lower minimum is dropped (kept set stays bounded)",
+          len(n.cands) == 1 and n.cands[0][0] == 2.0, str(n.cands))
+    n = Q._Near()
+    n.add(2.0, 0.0, 0.9, 1.0)
+    n.add(2.0, 0.5, 0.1, 1.5)
+    check("1037a: among tied candidates the smaller |b - 1| wins even with the larger a", n.result()[2] == 0.9)
+    old_min = Q.MIN_TRAIN_ROWS
+    Q.MIN_TRAIN_ROWS = 2
+    try:
+        tp = [(4.0, 4.0), (3.0, 1.0), (2.0, 1.0), (3.0, 3.0)]   # tied optima: (a=0, b=1) and (a=-3, b=2)
+        tg = [Q.fit_quantile(o) for o in (tp, tp[::-1], tp[2:] + tp[:2])]
+    finally:
+        Q.MIN_TRAIN_ROWS = old_min
+    check("1037a: through fit_quantile, exactly tied optima go to the slope closest to 1 in every order",
+          all(abs(g["a"]) < 1e-9 and abs(g["b"] - 1.0) < 1e-9 for g in tg), str(tg))
+    check("1037a: _Near with no candidate returns None", Q._Near().result() is None)
+    flat = [(1.0, float(y)) for y in (1, 2, 3, 4, 5, 6, 7, 8)]
+    check("1037a: the constant-unit path still gives b = 1", Q.fit_quantile(flat)["b"] == 1.0)
+
+
 def run_all():
-    for fn in (test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
+    for fn in (test_1037a_pick_is_order_independent, test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
                test_tie_break, test_tie_break_smaller_a, test_constant_unit_and_overflow,
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,

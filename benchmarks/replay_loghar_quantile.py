@@ -103,17 +103,48 @@ def _better(k, best):
     return (k[1], k[2]) < (best[1], best[2])
 
 
+class _Near:
+    """1037a a-1: order-independent selection. Collects (loss, |b - 1|, a, b) candidates and keeps
+    only those that can still be within TIE_REL of the GLOBAL minimum loss (a candidate is dropped
+    once it is beyond the tolerance of the running minimum, which can only fall, so a dropped one is
+    never eligible at the end). result() is the eligible candidate with the smallest |b - 1|, then
+    the smaller a (then b), whatever the enumeration order. This replaces the pairwise scan against
+    a moving best, whose tolerance band moved with the best and so made the pick order-dependent."""
+
+    def __init__(self):
+        self.lmin = None
+        self.cands = []
+
+    @staticmethod
+    def _ok(loss, lmin):
+        return loss <= lmin + TIE_REL * max(abs(loss), abs(lmin))
+
+    def add(self, loss, db, a, b):
+        if self.lmin is None or loss < self.lmin:
+            self.lmin = loss
+            self.cands = [c for c in self.cands if self._ok(c[0], loss)]
+        if self._ok(loss, self.lmin):
+            self.cands.append((loss, db, a, b))
+
+    def result(self):
+        if self.lmin is None:
+            return None
+        # invariant kept by add(): every kept candidate is within the tolerance of the current minimum
+        return min(self.cands, key=lambda c: (c[1], c[2], c[3]))
+
+
 def fit_quantile(points, tau=TAU):
     """Exact line QR for (x, y) points: the pinball optimum passes
     through two points. Candidates are ranked by the unrounded pinball loss
     (944h, no 9-place rounding, so it is scale-free). Two losses count as tied
     when they differ by at most TIE_REL of the larger one (float noise: two
     mathematically tied lines differ in the last bits); a tie goes to the
-    smaller |b - 1|, then the smaller a. The stored "loss" is rounded to 9
+    smaller |b - 1|, then the smaller a. 1037a: the tie is measured against the GLOBAL minimum loss,
+    so the pick does not depend on enumeration order. The stored "loss" is rounded to 9
     places for display only and never enters the ranking."""
     if len(points) < MIN_TRAIN_ROWS:
         return None
-    best = None
+    best = _Near()
     for i in range(len(points)):
         for j in range(i + 1, len(points)):
             x1, y1 = points[i]
@@ -122,22 +153,20 @@ def fit_quantile(points, tau=TAU):
                 continue
             b = (y2 - y1) / (x2 - x1)
             a = y1 - b * x1
-            key = (pinball(points, a, b, tau), abs(b - 1.0), a)
-            if best is None or _better(key, best[0]):
-                best = (key, a, b)
-    if best is None:
+            best.add(pinball(points, a, b, tau), abs(b - 1.0), a, b)
+    top = best.result()
+    if top is None:
         # No two distinct x (constant unit): the slope is not identified.
         # Fix b = 1 (width proportional to unit) and fit the intercept
         # alone: the tau pinball optimum of y - x, ties to the smaller a.
         res = sorted({y - x for x, y in points})
-        best_c = None
+        near = _Near()
         for a in res:
-            c = (pinball(points, a, 1.0, tau), 0.0, a)
-            if best_c is None or _better(c, best_c):
-                best_c = c
-        loss, a = best_c[0], best_c[2]
+            near.add(pinball(points, a, 1.0, tau), 0.0, a, 1.0)
+        top = near.result()
+        loss, a = top[0], top[2]
         return {"a": a, "b": 1.0, "loss": round(loss, 9), "n": len(points)}
-    return {"a": best[1], "b": best[2], "loss": round(best[0][0], 9), "n": len(points)}
+    return {"a": top[2], "b": top[3], "loss": round(top[0], 9), "n": len(points)}
 
 
 def unit_pct(row):
