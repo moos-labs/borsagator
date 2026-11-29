@@ -270,7 +270,7 @@ def build_partial_rows(caps):
         p = by.get(key(r))
         if p is None:
             continue
-        s = sig[r["cell"]]
+        s = sig[AS.row_key(r)]   # 1009a F7: sig is keyed by the capture identity (cell, cutoff, TICKER)
         k = ens_mod.V2_BAND_K[r["horizon"]]
         hp = R.half_pct(s[0], r["horizon"], k, r["mult"])
         out.append({"base": p, "edges": {"P": (-hp, hp), "A": (-p["half_down"], p["half_up"])}})

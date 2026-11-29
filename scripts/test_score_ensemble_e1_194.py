@@ -268,6 +268,39 @@ def test_partial_describe_main():
     check("partial output has no leave-one-out arm", "ARM E1-P" not in out)
 
 
+def _partial_fixture():
+    """Rows and sig keyed like AS.build: sig by (cell, cutoff, TICKER). Two captures share cell 48."""
+    rows, sig = [], {}
+    for i, (cell, cut, t) in enumerate(((48, "2025-08-15", "T1"), (48, "2025-08-15", "T2"), (49, "2025-11-14", "T1"))):
+        sig[(cell, cut, t)] = (0.01 * (i + 1), 0.011 * (i + 1), 0.012 * (i + 1), 40, 41, False)
+        for h in HOR:
+            rows.append({"ticker": t, "as_of": cut, "horizon": h, "real": 0.4, "cell": cell, "mult": 1.0,
+                         "v2_sigma": 0.01, "naive_half": 2.0})
+    return rows, sig
+
+
+def test_partial_rows_real_function_f7():
+    rows, sig = _partial_fixture()
+    saved = E.AS.build
+    E.AS.build = lambda caps: (rows, [], sig)
+    try:
+        out, notes = E.build_partial_rows(["c"])
+    finally:
+        E.AS.build = saved
+    check("1009a F7: the real build_partial_rows works with sig keyed by (cell, cutoff, TICKER) (no KeyError)",
+          len(out) == 9 and not notes, str((len(out), notes)))
+    o0 = out[0]
+    k = E.ens_mod.V2_BAND_K[o0["base"]["horizon"]]
+    want = E.R.half_pct(sig[(48, "2025-08-15", "T1")][0], o0["base"]["horizon"], k, 1.0)
+    check("1009a F7: the P half uses the sigma of that capture, not another capture of the same cell",
+          o0["base"]["ticker"] == "T1" and o0["edges"]["P"] == (-want, want), str((o0["edges"]["P"], want)))
+    o1 = [o for o in out if o["base"]["ticker"] == "T2" and o["base"]["horizon"] == o0["base"]["horizon"]][0]
+    w2 = E.R.half_pct(sig[(48, "2025-08-15", "T2")][0], o1["base"]["horizon"], k, 1.0)
+    check("1009a F7: two captures of one cell keep their own sigmas", o1["edges"]["P"] == (-w2, w2) and w2 != want, str((o1["edges"]["P"], w2, want)))
+    arms = E.arms_from_rows(out, ("P", "A"))
+    check("1009a F7: the partial rows feed the arms", len(arms["E1"]) == 9)
+
+
 def main():
     test_edges_and_arms()
     test_convexity()
@@ -277,6 +310,7 @@ def main():
     test_row_handling()
     test_partial_describe()
     test_partial_describe_main()
+    test_partial_rows_real_function_f7()
     print("test_score_ensemble_e1_194: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
