@@ -346,6 +346,22 @@ TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
               "stop_reason"]
 
 
+def read_state(sp):
+    """1005u u-1: (state dict, None) or (None, reason). A completion state that cannot be read (OSError),
+    is not valid JSON (ValueError) or is not a JSON object (for example `[]`) is a per-ticker failure, handled
+    like a missing or corrupt marker: the batch and the table output go on."""
+    try:
+        with open(sp, encoding="utf-8") as fh:
+            st = json.load(fh)
+    except OSError as e:
+        return None, "state unreadable (%s)" % type(e).__name__
+    except ValueError as e:
+        return None, "state invalid (%s)" % type(e).__name__
+    if not isinstance(st, dict):
+        return None, "state is not a JSON object (%s)" % type(st).__name__
+    return st, None
+
+
 def count_row(out_dir, sym):
     """One count-table row from the stored state and JSONL, or a row with
     only the reason when the ticker was not stored (never a zero)."""
@@ -353,7 +369,10 @@ def count_row(out_dir, sym):
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "not stored (no CASE id or run failed)"}
-    st = json.load(open(sp, encoding="utf-8"))
+    st, why = read_state(sp)
+    if st is None:
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "%s: not counted" % why}
     if not os.path.isfile(os.path.join(out_dir, sym + ".jsonl")):
         # 1005p p-2: a state without its archive is missing data, never a zero count
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym), "cid": st.get("cid"),
@@ -427,16 +446,15 @@ def main(argv=None):
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
-            try:
-                _st = json.load(open(sp))
-                # 981 F2: a state that stopped at max_pages is incomplete
-                # history and never counts as done.
-                if (_st.get("since") == a.since and _st.get("stopped") != "max_pages"
-                        and os.path.isfile(os.path.join(a.out, sym + ".jsonl"))):   # 1005p p-2
-                    print("  %s: skipped (state exists for this --since)" % sym)
-                    continue
-            except ValueError:
-                pass
+            _st, _why = read_state(sp)    # 1005u u-1: unreadable, invalid or non-object state = no marker
+            # 981 F2: a state that stopped at max_pages is incomplete
+            # history and never counts as done.
+            if (_st is not None and _st.get("since") == a.since and _st.get("stopped") != "max_pages"
+                    and os.path.isfile(os.path.join(a.out, sym + ".jsonl"))):   # 1005p p-2
+                print("  %s: skipped (state exists for this --since)" % sym)
+                continue
+            if _st is None:
+                print("  %s: %s; treated as no completion marker, fetching again" % (sym, _why))
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
                                         lambda u: http_get(u), pause=a.pause)

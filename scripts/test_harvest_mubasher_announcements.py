@@ -682,7 +682,54 @@ def test_1005t_t2_count_table_unreadable_archive():
           rc == 3 and os.path.exists(tbl2) and "archive unreadable" in open(tbl2).read(), "rc=%r %s" % (rc, buf.getvalue()[-200:]))
 
 
+def test_1005u_invalid_state_is_per_ticker():
+    """1005u u-1: a completion state that is not an object, or cannot be read, is a per-ticker failure."""
+    import contextlib, io
+    good = json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7, "pages_read": 1})
+    def mk(kind):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "_state"))
+        open(os.path.join(d, "GOOD.jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
+        open(os.path.join(d, "_state", "GOOD.json"), "w").write(good)
+        sp = os.path.join(d, "_state", "POUL.json")
+        if kind == "list":
+            open(sp, "w").write("[]")
+        elif kind == "dir":
+            os.makedirs(sp)                       # open() raises IsADirectoryError (an OSError)
+        elif kind == "corrupt":
+            open(sp, "w").write("{")
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        return d
+    for kind, word in (("list", "not a JSON object"), ("dir", "unreadable"), ("corrupt", "invalid")):
+        d = mk(kind)
+        r = H.count_row(d, "POUL")
+        check("1005u u-1: count_row with a %s state gives a reason-only row, blank counts, no raise" % kind,
+              word in r["stop_reason"] and r.get("rows_since_2022") is None and r.get("n_2023") is None, str(r))
+        check("1005u u-1: a valid state keeps its counts", H.count_row(d, "GOOD").get("rows_since_2022") == 1)
+        seen = []
+        o_get = H.http_get
+        def get(url, seen=seen):
+            seen.append(url)
+            return fake([[item(1, "10-Jun-2023 09:00")]])(url)
+        H.http_get = get
+        tbl = os.path.join(d, "table.tsv")
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL,GOOD", "--out", d, "--pause", "0", "--since", "2022-01-01", "--table", tbl])
+        except Exception as e:                     # must not escape main
+            rc, buf = "raised %s" % type(e).__name__, io.StringIO()
+        finally:
+            H.http_get = o_get
+        out = buf.getvalue()
+        check("1005u u-1: main (%s state) does not raise, the bad ticker is treated as no marker, GOOD is skipped, the table is written" % kind,
+              isinstance(rc, int) and "GOOD: skipped" in out and "treated as no completion marker" in out and os.path.exists(tbl)
+              and "GOOD" in open(tbl).read(), "rc=%r %s" % (rc, out[-300:]))
+        check("1005u u-1: the bad ticker was fetched again (a request was made) and GOOD was not", len(seen) > 0 and all("GOOD" not in u for u in seen), str(seen[:2]))
+
+
 def main():
+    test_1005u_invalid_state_is_per_ticker()
     test_1005t_t2_count_table_unreadable_archive()
     test_1005p_findings()
     test_1005g_types_and_search_structure()
