@@ -493,7 +493,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
                                        meta.get("cid"), base))
         if "base" in _old:   # store() always writes the key (null = the default source)
             proven = True
-    if known and not proven:
+    if known and not proven and os.path.exists(path):
+        # 981n N3: the refusal protects an EXISTING archive of unprovable
+        # origin. A stale base-less marker with no archive has nothing to merge
+        # into, so the fresh harvest replaces it and writes a proven record.
         # 981m 981-1: only legacy records (none carries a `base` key) were
         # found. They can prove the cid at most, and a run for another --base
         # can resolve to the same cid, so the source is unproven and the

@@ -1188,8 +1188,11 @@ def test_981j_fixes():
     cmds = [m.group(0) for m in re.finditer(r"[^`\n]*harvest_mubasher_announcements\.py --[^`\n]*", txt)]
     check("981j I1: every harvest command starts with python3 scripts/ (found %d)" % len(cmds),
           len(cmds) >= 3 and all("python3 scripts/harvest_mubasher_announcements.py" in c for c in cmds), str(cmds))
-    check("981j I1: the POUL proof command writes to docs/disclosure_harvest/ann2",
-          any("--tickers POUL --out docs/disclosure_harvest/ann2 --force" in c for c in cmds), str(cmds))
+    # 981n N2: this encoded the bug (the documented command wrote into the committed
+    # legacy archive, which the store refuses since 981m); it now uses a fresh --out.
+    check("981j I1: the POUL proof command writes to a fresh --out, not the committed archive",
+          any("--tickers POUL --out /tmp/poul-proof --force" in c for c in cmds)
+          and not any("--tickers POUL --out docs/disclosure_harvest/ann2" in c for c in cmds), str(cmds))
     # I2/I8: a newer item on the page AFTER the first old item is still fetched
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
     check("981j I2: a cross-page newer item after the cutoff page is fetched and kept, no early stop",
@@ -1645,6 +1648,84 @@ def test_981m_findings():
     check("981m 981-3: a state that changes after the archive check is not skipped", res is False and flipped, str(res))
 
 
+def test_981n_findings():
+    import contextlib
+    import io
+    import re
+    import shutil
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    readme = open(os.path.join(root, "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    # N1: the documented retry schedule is the real one (two waits), checked against the code
+    sl = []
+    o_open = H._OPENER
+    def boom(req, timeout=None):
+        raise OSError("down")
+    H._OPENER = Opener(boom)
+    try:
+        try:
+            H.http_get("https://x/y", sleep=sl.append, pause=0, retries=3)
+        except OSError:
+            pass
+    finally:
+        H._OPENER = o_open
+    check("981n N1: three failed attempts wait twice, max(2,pause) then max(4,pause)", sl == [2, 4], str(sl))
+    check("981n N1: the README no longer claims an 8 s wait or a pages-only pause",
+          "2/4/8" not in readme and "0.5 s sleep between pages" not in readme
+          and "no 8 s wait exists" in readme and "lookup, every page request and each ticker transition" in readme)
+    # N2: the documented POUL command uses a fresh --out; the committed legacy archive refuses in place
+    m = re.search(r"Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out (\S+)", readme)
+    check("981n N2: the documented POUL command does not point at the committed archive",
+          m is not None and "disclosure_harvest/ann2" not in m.group(1), str(m and m.group(1)))
+    pages = [[item(5, "10-Mar-2023 09:00")]]
+    committed = os.path.join(root, "docs", "disclosure_harvest", "ann2")
+    scratch = os.path.join(tempfile.mkdtemp(), "ann2")
+    shutil.copytree(committed, scratch)
+    o_get = H.http_get
+    H.http_get = fake(pages)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as b1:
+            rc_old = H.main(["--tickers", "POUL", "--out", scratch, "--pause", "0", "--force"])
+        fresh = os.path.join(tempfile.mkdtemp(), "poul-proof")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc_new = H.main(["--tickers", "POUL", "--out", fresh, "--pause", "0", "--force"])
+    finally:
+        H.http_get = o_get
+    check("981n N2: in place on a copy of the committed archive the run exits 3 with the source refusal",
+          rc_old == 3 and "legacy records with no source" in b1.getvalue(), b1.getvalue()[-300:])
+    check("981n N2: against a fresh --out the same command exits 0", rc_new == 0)
+    # N3: a base-less marker with no archive does not block a fresh harvest; with an archive it still refuses
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "AAA", "cid": 1, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    row = lambda i: {str(i): H.to_row(item(i, "01-Mar-2023 09:00"))}
+    d = tempfile.mkdtemp()
+    H.store(d, "AAA", row(1), meta, since, H.BASE)
+    for n in ("AAA.json", "AAA.source.json"):
+        pth = os.path.join(d, "_state", n)
+        rec = json.load(open(pth)); rec.pop("base"); json.dump(rec, open(pth, "w"))
+    os.remove(os.path.join(d, "AAA.jsonl"))
+    try:
+        H.store(d, "AAA", row(2), meta, since, H.BASE)
+        ok = True
+    except H.SourceMismatch:
+        ok = False
+    ids = sorted(json.loads(l)["id"] for l in open(os.path.join(d, "AAA.jsonl"), encoding="utf-8")) if ok else None
+    src = json.load(open(os.path.join(d, "_state", "AAA.source.json")))
+    check("981n N3: legacy markers with no archive let a fresh harvest store, with a proven source record",
+          ok and ids == ["2"] and src.get("base") == H.BASE, str((ok, ids, src)))
+    d2 = tempfile.mkdtemp()
+    H.store(d2, "AAA", row(1), meta, since, H.BASE)
+    for n in ("AAA.json", "AAA.source.json"):
+        pth = os.path.join(d2, "_state", n)
+        rec = json.load(open(pth)); rec.pop("base"); json.dump(rec, open(pth, "w"))
+    try:
+        H.store(d2, "AAA", row(2), meta, since, H.BASE)
+        refused = False
+    except H.SourceMismatch:
+        refused = True
+    check("981n N3: legacy markers WITH an archive still refuse", refused)
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -1664,6 +1745,7 @@ def main():
     test_981k_fixes()
     test_981l_fixes()
     test_981m_findings()
+    test_981n_findings()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

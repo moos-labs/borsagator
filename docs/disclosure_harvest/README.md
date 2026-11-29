@@ -36,8 +36,11 @@ not measured by me; everything marked "measured" was run in this task.
   read as Cairo local, UNVERIFIED). The 20-item EGX NewsDetails timestamp
   comparison has not been run (Moos), so that rule stays unverified, and
   whether Mubasher id equals EGX NewsID is unverified.
-- **Rate limits**: 0.5 s sleep between pages (Moos); 3 attempts with
-  2/4/8 s backoff on 5xx or network errors; 401/403/404 stop the run
+- **Rate limits**: `--pause` (default 0.5 s) is one shared throttle: it
+  delays the lookup, every page request and each ticker transition, not only
+  pages. A failed request is retried up to 3 attempts on 5xx or network
+  errors, waiting max(2, pause) s then max(4, pause) s between them and not
+  waiting after the third failure (no 8 s wait exists); 401/403/404 stop the run
   (Fatal, never retried); a failed ticker is skipped and the run
   continues; a re-run skips tickers whose state file carries the same
   `--since`
@@ -56,7 +59,13 @@ not measured by me; everything marked "measured" was run in this task.
 
 ## 2. One-ticker proof: POUL (measured)
 
-Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out docs/disclosure_harvest/ann2 --force`
+Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out /tmp/poul-proof --force`
+
+Use a fresh `--out`. The committed `docs/disclosure_harvest/ann2` archive is
+legacy and unproven (its `_state/POUL.json` has no `base` key and there is no
+`POUL.source.json`), so since 981m the store refuses to merge into it and a run
+pointed at `ann2` exits 3 with a SourceMismatch. Do not re-harvest that archive
+in place; the figures below came from the original run into `ann2`.
 
     COUNTS
       tickers requested 1, since 2022-01-01
