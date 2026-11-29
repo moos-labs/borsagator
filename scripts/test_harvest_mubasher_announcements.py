@@ -314,28 +314,51 @@ def test_1005a_harvest():
             meta, dt.datetime(2022, 1, 1))
     state = os.path.join(d, "_state", "POUL.json")
     check("1005a-3: a completed store wrote its state", os.path.exists(state))
-    o_w = H.write_atomic
-    def killed(path, text):
-        if path.endswith("POUL.json"):
-            raise OSError("killed before the state write")
-        return o_w(path, text)
-    H.write_atomic = killed
-    try:
-        try:
-            H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
-        except OSError:
-            pass
-    finally:
-        H.write_atomic = o_w
-    check("1005a-3: the old marker is gone after the interrupted store", not os.path.exists(state))
+    arch = os.path.join(d, "POUL.jsonl")
+    state_text = open(state).read()
+    arch_text = open(arch).read()
     o_get = H.http_get
-    H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00"), item(1, "15-Jun-2022 09:00")]])
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
-    finally:
-        H.http_get = o_get
-    check("1005a-3: the next run with the old --since refetches, not skips", "skipped" not in buf.getvalue(), buf.getvalue())
+    o_w = H.write_atomic
+    def interrupted(fail_at):
+        """store() with the fail_at-th POUL.json write (1 = store-pending, 2 = final state) failing."""
+        n = [0]
+        def killed(path, text):
+            if path.endswith("POUL.json"):
+                n[0] += 1
+                if n[0] == fail_at:
+                    raise OSError("killed on state write %d" % fail_at)
+            return o_w(path, text)
+        H.write_atomic = killed
+        try:
+            try:
+                H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
+            except OSError:
+                pass
+        finally:
+            H.write_atomic = o_w
+        return n[0]
+    def rerun():
+        H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00"), item(1, "15-Jun-2022 09:00")]])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+        finally:
+            H.http_get = o_get
+        return buf.getvalue()
+    # 1005v v-5 (a): failure BEFORE the store-pending write: nothing changed, the unchanged old marker stays
+    reached = interrupted(1)
+    check("1005v v-5: the failure hit the first state write (store-pending)", reached == 1)
+    check("1005v v-5: failing before store-pending leaves the old marker and the archive unchanged",
+          os.path.exists(state) and open(state).read() == state_text and open(arch).read() == arch_text)
+    # (b): store-pending and the archive written, the FINAL state write fails
+    reached = interrupted(2)
+    check("1005v v-5: the failure hit the second state write (the final state)", reached == 2)
+    st_after = json.load(open(state))
+    check("1005v v-5: after the archive replacement the retained state is store-pending with the narrowed since",
+          st_after.get("stopped") == "store-pending" and st_after.get("since") == "2023-01-01", str(st_after))
+    check("1005v v-5: the archive was replaced (the 2022 row is gone)", open(arch).read() != arch_text and "15-Jun-2022" not in open(arch).read())
+    out_b = rerun()
+    check("1005a-3 / 1005v v-5: the next run with the old --since refetches, not skips", "skipped" not in out_b, out_b)
     # 4: an OSError for one ticker exits nonzero; full success is still 0
     d = tempfile.mkdtemp()
     def boom(url):
@@ -479,8 +502,8 @@ def test_1005f_f1():
             rc = H.main(["--tickers", "POUL,TMGH", "--out", d, "--pause", "0"])
     finally:
         H.http_get = o_get
-    check("1005f f-1: the batch continues past the malformed ticker (exit 3, INCOMPLETE lists POUL only)",
-          rc == 3 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
+    check("1005f f-1: the batch continues past the malformed ticker (OSError path: exit 4, POUL is also INCOMPLETE)",
+          rc == 4 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
     check("1005f f-1: the next ticker was stored", os.path.exists(os.path.join(d, "TMGH.jsonl")), str(os.listdir(d)))
 
 
@@ -530,7 +553,7 @@ def test_1005g_types_and_search_structure():
             rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"])
     finally:
         H.http_get = o_get
-    check("1005h g-2: main returns 3 with the ticker INCOMPLETE for a {} search response", rc == 3 and "INCOMPLETE tickers (1): POUL" in _b.getvalue(), "%s %s" % (rc, _b.getvalue()))
+    check("1005h g-2: main returns 4 with the ticker INCOMPLETE for a {} search response (OSError path)", rc == 4 and "INCOMPLETE tickers (1): POUL" in _b.getvalue(), "%s %s" % (rc, _b.getvalue()))
     for label, bad_id in (("missing", "<absent>"), ("null", None), ("bool", True), ("zero", 0), ("negative", -3),
                           ("a float", 6.5), ("a list", [62]), ("an empty string", ""), ("a non-digit string", "6x"),
                           ("a non-ASCII digit", "\u00b2")):
@@ -564,8 +587,8 @@ def test_1005g_types_and_search_structure():
             rc = H.main(["--tickers", "AAA,BBB", "--out", d, "--pause", "0", "--force", "--table", tbl])
     finally:
         H.http_get = o_get
-    check("1005j j-1: main continues after the bad id: exit 3, AAA incomplete, BBB stored, table written",
-          rc == 3 and "INCOMPLETE tickers (1): AAA" in _b.getvalue() and os.path.exists(os.path.join(d, "BBB.jsonl"))
+    check("1005j j-1: main continues after the bad id: exit 4 (OSError path), AAA incomplete, BBB stored, table written",
+          rc == 4 and "INCOMPLETE tickers (1): AAA" in _b.getvalue() and os.path.exists(os.path.join(d, "BBB.jsonl"))
           and os.path.exists(tbl), "%s %s" % (rc, _b.getvalue()))
     check("1005g g-2: a valid CASE match is still selected",
           H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
@@ -614,8 +637,8 @@ def test_1005s_store_failure_continues():
     finally:
         H.write_atomic = o_w
         H.http_get = o_get
-    check("1005s s-1: a write failure marks the ticker incomplete (rc 3) and the old marker was removed first, so a re-run retries",
-          rc3 == 3 and "store failed" in buf3.getvalue() and not os.path.exists(sp3), "rc=%r %s" % (rc3, buf3.getvalue()[-200:]))
+    check("1005s s-1 / 1005v v-5: a write failure marks the ticker incomplete (rc 3, storage-only) and, failing before store-pending, the unchanged old marker stays",
+          rc3 == 3 and "store failed" in buf3.getvalue() and json.load(open(sp3)) == {"since": "2020-01-01", "stopped": "isLast"}, "rc=%r %s" % (rc3, buf3.getvalue()[-200:]))
     # a later ticker still runs: two tickers, the first fails to store, the second is stored
     d2 = tempfile.mkdtemp()
     os.makedirs(os.path.join(d2, "POUL.jsonl"))
@@ -766,24 +789,6 @@ def test_1005u_invalid_state_is_per_ticker():
         check("1005u u-1: the bad ticker was fetched again (a request was made) and GOOD was not", len(seen) > 0 and all("GOOD" not in u for u in seen), str(seen[:2]))
 
 
-def main():
-    test_1005u_invalid_state_is_per_ticker()
-    test_1005t_t2_count_table_unreadable_archive()
-    test_1005p_findings()
-    test_1005g_types_and_search_structure()
-    test_1005e()
-    test_1005f_f1()
-    test_1005d_f6_table_in_fresh_out()
-    test_parse_and_text()
-    test_harvest()
-    test_store()
-    test_1005n_n1_store_non_ascii_digit_ids()
-    test_1005r_review_r2_year_counts_undated_row()
-    test_table()
-    test_http_guard()
-    test_981_fixes()
-    test_1005a_harvest()
-    test_1005s_store_failure_continues()
 def test_986b_f2_out_created_first():
     import contextlib
     import io
@@ -1105,6 +1110,17 @@ def main():
     _guard(test_986f_b_c)
     _guard(test_986h_findings)
     _guard(test_986i_tempdirs_removed_even_on_failure)
+    _guard(test_1005u_invalid_state_is_per_ticker)
+    _guard(test_1005t_t2_count_table_unreadable_archive)
+    _guard(test_1005p_findings)
+    _guard(test_1005g_types_and_search_structure)
+    _guard(test_1005e)
+    _guard(test_1005f_f1)
+    _guard(test_1005d_f6_table_in_fresh_out)
+    _guard(test_1005n_n1_store_non_ascii_digit_ids)
+    _guard(test_1005r_review_r2_year_counts_undated_row)
+    _guard(test_1005a_harvest)
+    _guard(test_1005s_store_failure_continues)
     left = [d for d in _MADE if os.path.exists(d)]
     check("986i-2: no temporary directory is left after the suite", not left, str(left[:3]))
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
