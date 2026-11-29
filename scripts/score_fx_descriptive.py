@@ -91,8 +91,10 @@ def load_sessions(path, holdout=HOLDOUT_START, start=TRAIN_START):
                 null_close += 1
                 continue
             c = parse_close(path, d, r["close"])
-            if c > 0:
-                bars[d] = c
+            if c <= 0:
+                # 990k k-3: only an empty (NULL) close may be dropped; a zero or negative close is a data error
+                raise DataError("non-positive close %r in %s on %s" % (r["close"], path, d))
+            bars[d] = c
     sess, merged, orphan = {}, 0, 0
     for d in sorted(bars):
         wd = datetime.date.fromisoformat(d).weekday()

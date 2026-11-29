@@ -63,7 +63,7 @@ def test_score_bucket():
     check("positive training mean: long direction, n and clusters counted", r["direction"] == 1 and r["n"] == 48 and r["clusters"] == 12, str(r))
     check("constant gain 0.5: mean and conservative edge are 0.5", abs(r["mean_gain_pct"] - 0.5) < 1e-12 and abs(r["conservative_edge_pct"] - 0.5) < 1e-12, str(r))
     check("edge 0.5 > cost 0.07 passes the rule", r["lower_gt_cost"] is True)
-    r = C.score_bucket(train_rows(0.2), hold, 0.5, reps=200)
+    r = C.score_bucket(train_rows(0.6), hold, 0.5, reps=200)   # 990k: training mean raised 0.2 -> 0.6 so the k-2 gate passes
     check("edge exactly equal to cost does NOT pass (strict >)", r["lower_gt_cost"] is False, str(r))
     check("grid labels: 0.1 and 0.5 sides", r["lower_gt_grid"]["0.1"] is True and r["lower_gt_grid"]["0.5"] is False, str(r["lower_gt_grid"]))
     r = C.score_bucket(train_rows(-0.2), hold, 0.07, reps=200)
@@ -85,6 +85,34 @@ def test_score_bucket():
     check("noisy gains: conservative edge below the mean", r["conservative_edge_pct"] < r["mean_gain_pct"] - 0.01, str(r))
 
 
+def test_990k_gate():
+    hold = hold_rows(0.5)
+    r = C.score_bucket(train_rows(0.01), hold, 0.07, reps=100)
+    check("990k k-2: 0.01% training mean vs 0.07% cost abstains with its reason, no scoring",
+          r.get("abstain") == "training_mean_not_above_cost" and "lower_gt_cost" not in r and "mean_gain_pct" not in r, str(r))
+    r = C.score_bucket(train_rows(-0.01), hold, 0.07, reps=100)
+    check("990k k-2: the gate uses the magnitude (negative mean too)", r.get("abstain") == "training_mean_not_above_cost", str(r))
+    r = C.score_bucket(train_rows(0.25), hold, 0.25, reps=100)   # exactly representable: mean == cost
+    check("990k k-2: |mean| equal to the cost abstains (strict >)", r.get("abstain") == "training_mean_not_above_cost", str(r))
+    r = C.score_bucket(train_rows(0.08), hold, 0.07, reps=100)
+    check("990k k-2: |mean| above the cost proceeds to scoring", "abstain" not in r and r["direction"] == 1 and "lower_gt_cost" in r, str(r))
+    def tri(m):
+        return [("2025-06-%02d" % (1 + i % 28), m) for i in range(40)] + [("2026-%02d-%02d" % (1 + i % 12, 1 + i // 12), 0.5) for i in range(48)]
+    t = C.score_triangle(tri(0.2), 0.2, reps=100)
+    check("990k k-2: triangle with mean 0.2 <= cycle cost 0.3 abstains, reason named, cycle cost recorded",
+          t.get("abstain") == "training_mean_not_above_cycle_cost" and abs(t["cycle_cost_pct"] - 0.3) < 1e-12 and "lower_gt_cost" not in t, str(t))
+    t = C.score_triangle(tri(0.2), 0.1, reps=100)
+    check("990k k-2: the same mean 0.2 > cycle cost 0.15 (cost 0.1 x 1.5) proceeds; 1.5x, not 1x, is the threshold",
+          "abstain" not in t and "lower_gt_cost" in t, str(t))
+    t = C.score_triangle(tri(0.75), 0.5, reps=100)   # mean == cycle cost 0.75 exactly
+    check("990k k-2: triangle |mean| equal to the cycle cost abstains (strict >)", t.get("abstain") == "training_mean_not_above_cycle_cost", str(t))
+    t = C.score_triangle(tri(-0.5), 0.2, reps=100)
+    check("990k k-2: triangle gate uses the magnitude: mean -0.5 > cycle cost 0.3 proceeds, direction -1",
+          "abstain" not in t and t["direction"] == -1, str(t))
+    t = C.score_triangle(tri(0.14), 0.1, reps=100)
+    check("990k k-2: mean 0.14 > round trip 0.1 but <= cycle cost 0.15 abstains", t.get("abstain") == "training_mean_not_above_cycle_cost", str(t))
+
+
 def test_triangles():
     series = {"A": [("2026-01-%02d" % d, 2.0) for d in range(1, 29)],
               "B": [("2026-01-%02d" % d, 3.0) for d in range(1, 29)],
@@ -99,7 +127,7 @@ def test_triangles():
     check("a divide leg uses the inverse", all(abs(v) < 1e-12 for _, v in r) and len(r) == 28)
     series["E"] = [("2026-01-%02d" % d, 9.0) for d in range(2, 29)]
     check("only dates present in all three series are used", len(C.triangle_resid(series, "E", [("A", 1), ("B", 1)])) == 27)
-    resid = [("2025-06-%02d" % (1 + i % 28), 0.2) for i in range(40)] + [("2026-%02d-%02d" % (1 + i % 12, 1 + i // 12), 0.5) for i in range(48)]
+    resid = [("2025-06-%02d" % (1 + i % 28), 0.7) for i in range(40)] + [("2026-%02d-%02d" % (1 + i % 12, 1 + i // 12), 0.5) for i in range(48)]
     t = C.score_triangle(resid, 0.2, reps=200)
     check("triangle: cycle cost is 1.5 x the class round trip, strict > rule",
           abs(t["cycle_cost_pct"] - 0.3) < 1e-12 and t["lower_gt_cost"] is True and abs(t["conservative_edge_pct"] - 0.5) < 1e-12, str(t))
@@ -222,6 +250,7 @@ def main():
     test_review_990a()
     test_slots()
     test_score_bucket()
+    test_990k_gate()
     test_triangles()
     test_constants()
     print("test_score_fx_conversion: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

@@ -102,6 +102,10 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
     if d == 0:
         rec["abstain"] = "zero_training_mean"
         return rec
+    # 990k k-2: section 6 gate, |predicted move| (training mean) must exceed the round-trip cost
+    if abs(sum(tr) / len(tr)) <= cost:
+        rec["abstain"] = "training_mean_not_above_cost"
+        return rec
     mature = [r for r in hold if r[3] is not None]
     # a month cluster is mature only when EVERY intended row in it has a realised close
     pending = {r[0][:7] for r in hold if r[3] is None}
@@ -149,8 +153,13 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
     if d == 0:
         rec["abstain"] = "zero_training_mean"
         return rec
-    rec["direction"] = d
     cycle_cost = 1.5 * cost_rt
+    # 990k k-2: section 6 gate with the section 12 cycle cost (1.5 x round trip)
+    if abs(sum(tr) / len(tr)) <= cycle_cost:
+        rec["abstain"] = "training_mean_not_above_cycle_cost"
+        rec["cycle_cost_pct"] = cycle_cost
+        return rec
+    rec["direction"] = d
     rec["cycle_cost_pct"] = cycle_cost
     if rec["n"] < MIN_N or rec["clusters"] < MIN_CLUSTERS:
         rec["counts_only"] = True

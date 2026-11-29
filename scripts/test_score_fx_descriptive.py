@@ -144,6 +144,20 @@ def test_990b():
             check("non-finite close %s refused with file and date" % bad, msg is not None and "x.csv" in msg and "2025-01-03" in msg, str(msg))
         write(p, [("2025-01-02", 1.0), ("2025-01-03", 2.0)])
         check("finite closes still load", S.load_sessions(p)[0] == [("2025-01-02", 1.0), ("2025-01-03", 2.0)])
+        # 990k k-3: zero and negative non-NULL closes raise; NULL and positive unchanged
+        for bad in ("0", "0.0", "-1.5"):
+            write(p, [("2025-01-02", 1.0), ("2025-01-05", bad), ("2025-01-06", 2.0)])
+            try:
+                S.load_sessions(p)
+                msg = None
+            except S.DataError as e:
+                msg = str(e)
+            check("990k k-3: non-positive close %s raises DataError with file and date" % bad,
+                  msg is not None and "x.csv" in msg and "2025-01-05" in msg, str(msg))
+        write(p, [("2025-01-02", 1.0), ("2025-01-03", None), ("2025-01-06", 2.0)])
+        s3, c3 = S.load_sessions(p)
+        check("990k k-3: a NULL close is still dropped and counted, positive closes load",
+              s3 == [("2025-01-02", 1.0), ("2025-01-06", 2.0)] and c3["null_close_rows_dropped_in_window"] == 1, str((s3, c3)))
         write(p, [("2025-01-02", 1.0), ("2026-01-05", "inf")])
         check("a hold-out row is dropped before parsing, so a bad hold-out close is never read", S.load_sessions(p)[0] == [("2025-01-02", 1.0)])
         for n in ("EURUSD", "USDJPY", "USDEGP"):

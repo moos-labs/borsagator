@@ -180,6 +180,15 @@ def run():
         check("score run drops the FX final bar dated today", len(usd) == 2 and usd[-1][0] == "2023-02-02", str(usd))
         check("short history refused", F.main(["--out", d, "--fx-years", "4"]) == 2)
     F.Y.fetch = o
+    # 990k k-1: the registered roll rule is the implemented business-day rule
+    import re
+    reg = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "evaluation", "pre_registration_fx_metals.md"), encoding="utf-8").read()
+    sec5 = reg[reg.index("## 5. Roll exclusion"):reg.index("## 6.")]
+    check("990k k-1: registration says third last BUSINESS day, not weekday, and names the holiday rules and the unsourced calendar",
+          "third last business day" in sec5 and "third last weekday" not in sec5.replace("first said \"third last weekday\"", "")
+          and "exchange_holidays()" in sec5 and "FROZEN_DEFINITIONS" in sec5 and "CME holiday list unsourced" in sec5, sec5[:400])
+    check("990k k-1: the rule as registered gives Nov 2025 last trade = 25 (Thanksgiving 27 excluded) and the implementation agrees",
+          F.last_trade_date(2025, 11) == D(2025, 11, 25) and "Nov 25, not Nov 26" in sec5)
     return 0 if FAIL == 0 else 1
 
 
