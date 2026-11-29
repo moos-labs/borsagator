@@ -149,12 +149,19 @@ def test_table():
 
 
 def test_http_guard():
+    # 981i H9: a sentinel opener stands in for the network; the guard must
+    # refuse before it is ever called.
+    hits = []
+    o_op = H._OPENER
+    H._OPENER = Opener(lambda *a, **k: hits.append(a) or (_ for _ in ()).throw(AssertionError("network reached")))
     try:
         H.http_get("http://english.mubasher.info/x")
         ok = False
     except H.Fatal:
         ok = True
-    check("plain http refused before any request", ok)
+    finally:
+        H._OPENER = o_op
+    check("plain http refused before any request", ok and not hits, str(hits))
 
 
 def test_981_fixes():
@@ -897,6 +904,10 @@ def test_981h_fixes():
     open(tf, "w").write("OK\nA\\B\n")
     tj = os.path.join(base, "t.json")
     json.dump({"rows": [{"ticker": "X/Y.CA"}]}, open(tj, "w"))
+    net = []
+    o_get9, o_op9 = H.http_get, H._OPENER
+    H.http_get = lambda *a, **k: net.append(a) or (_ for _ in ()).throw(AssertionError("network reached"))
+    H._OPENER = Opener(lambda *a, **k: net.append(a) or (_ for _ in ()).throw(AssertionError("network reached")))
     for argv in (["--tickers", "A/../B"], ["--tickers", "@" + tf], ["--tickers-json", tj],
                  ["--tickers", "A\x00B"]):
         try:
@@ -906,6 +917,8 @@ def test_981h_fixes():
         except SystemExit as e:
             code = e.code
         check("981h H9: %s -> parser error exit 2" % argv[:2], code == 2, str(code))
+    H.http_get, H._OPENER = o_get9, o_op9
+    check("981i H9: the ticker-validation CLI cases never reached the getter or opener", not net, str(net))
     check("981h H9: nothing created under --out", not os.path.exists(out))
     # H10: state without archive is re-harvested; empty archive is skipped
     d = tempfile.mkdtemp()
@@ -948,6 +961,193 @@ def test_981h_fixes():
           str(row))
 
 
+def test_981i_fixes():
+    import contextlib
+    import io
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    # H1: the README section 3 schema is the writer's TABLE_COLS, in order
+    txt = open(os.path.join(here, "..", "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    sec = txt.split("## 3.", 1)[1].split("\n## ", 1)[0]
+    m = re.search(r"one row per ticker: `([^`]+)`", re.sub(r"\s+", " ", sec))
+    cols = [c.strip() for c in m.group(1).split(",")] if m else []
+    check("981i H1: README section 3 lists the TABLE_COLS in order", cols == H.TABLE_COLS, str(cols))
+    # H2: to_row validates the raw id like load_existing does
+    for bad in (" ", True, 1.5, ["a"], {"x": 1}):
+        try:
+            H.to_row({"id": bad, "date": "01-Mar-2023 09:00"})
+            ok = False
+        except H.Malformed:
+            ok = True
+        check("981i H2: to_row refuses malformed id %r" % (bad,), ok)
+    check("981i H2: numeric and nonblank string ids stay valid, absent ids stay None",
+          H.to_row({"id": 5})["id"] == "5" and H.to_row({"id": "x1"})["id"] == "x1"
+          and H.to_row({"id": ""}) is None and H.to_row({}) is None)
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    H.http_get = fake([[item(1, "01-Mar-2023 09:00"), {"id": " ", "date": "02-Mar-2023 09:00"}]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--table", os.path.join(d, "t.tsv")])
+    finally:
+        H.http_get = o_get
+    check("981i H2: a blank-string id fails the ticker (exit 3), nothing stored, table has no inflated count",
+          rc == 3 and not os.path.exists(os.path.join(d, "_state", "POUL.json")), str(rc))
+    # H3: unique staging file in the destination dir, removed on failure
+    d = tempfile.mkdtemp()
+    seen = []
+    o_rep = os.replace
+    def spy(a, b):
+        seen.append(a)
+        return o_rep(a, b)
+    os.replace = spy
+    try:
+        H.write_atomic(os.path.join(d, "x.txt"), "1")
+        H.write_atomic(os.path.join(d, "x.txt"), "2")
+    finally:
+        os.replace = o_rep
+    check("981i H3: two writes to one path use different staging files in the same directory",
+          len(seen) == 2 and seen[0] != seen[1] and all(os.path.dirname(x) == d for x in seen), str(seen))
+    def boom(a, b):
+        raise OSError("replace failed")
+    os.replace = boom
+    try:
+        try:
+            H.write_atomic(os.path.join(d, "y.txt"), "1")
+            raised = False
+        except OSError:
+            raised = True
+    finally:
+        os.replace = o_rep
+    check("981i H3: a failed publish raises and leaves no staging file",
+          raised and sorted(os.listdir(d)) == ["x.txt"], str(os.listdir(d)))
+    # H4: an id like superscript two sorts without int(); decimal ids still sort numerically
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "AAA.jsonl"), "w", encoding="utf-8") as f:
+        for i in ("\u00b2", "2", "abc"):
+            f.write(json.dumps({"id": i, "date": "01-Mar-2023 09:00"}, ensure_ascii=False) + "\n")
+    new = {"10": {"id": "10", "date": "02-Mar-2023 09:00"}, "007": {"id": "007", "date": "02-Mar-2023 09:00"}}
+    try:
+        ordered, _ = H.store(d, "AAA", new, {"cid": 1, "total_elements": 1, "pages_read": 1, "order_ok": True,
+                                             "undated": 0, "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+        ids = [r["id"] for r in ordered]
+        err = None
+    except Exception as e:  # the pre-fix ValueError lands here
+        ids, err = [], repr(e)
+    check("981i H4: store survives an id whose isdigit() is true but int() raises", err is None, str(err))
+    check("981i H4: decimal ids sort numerically (10 before 007 before 2), opaque ids last",
+          ids[:3] == ["10", "007", "2"] and set(ids[3:]) == {"\u00b2", "abc"}, str(ids))
+    check("981i H4: a huge decimal id sorts without an int conversion limit",
+          hasattr(H, "_id_sort_key") and [r["id"] for r in sorted([{"id": "9" * 5000}, {"id": "1" + "0" * 5000}],
+                                                                  key=H._id_sort_key, reverse=True)][0] == "1" + "0" * 5000)
+    # H5: count_row reads state and archive under the ticker lock
+    d = tempfile.mkdtemp()
+    with contextlib.redirect_stdout(io.StringIO()):
+        o_get = H.http_get
+        H.http_get = fake([[item(1, "01-Mar-2023 09:00")]])
+        try:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.http_get = o_get
+    held = []
+    o_lock, o_load = H.ticker_lock, H.load_existing
+    @contextlib.contextmanager
+    def spylock(out_dir, sym):
+        held.append(True)
+        try:
+            yield
+        finally:
+            held.pop()
+    def spyload(path, rejected=None):
+        seen_held.append(bool(held))
+        return o_load(path, rejected)
+    seen_held = []
+    H.ticker_lock, H.load_existing = spylock, spyload
+    try:
+        r = H.count_row(d, "POUL")
+    finally:
+        H.ticker_lock, H.load_existing = o_lock, o_load
+    check("981i H5: the archive is read while the ticker lock is held", seen_held == [True] and r.get("rows_since_2022") == 1, str((seen_held, r)))
+    check("981i H5: a missing out dir is a reason-only row and creates nothing",
+          H.count_row(os.path.join(d, "nope"), "POUL")["stop_reason"].startswith("not stored")
+          and not os.path.exists(os.path.join(d, "nope")))
+    # H6: delimiters and line breaks inside a cell cannot shift columns or rows
+    d = tempfile.mkdtemp()
+    tbl = os.path.join(d, "t.tsv")
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["A\tB", "C\nD", "E\\F"], tbl, {})
+    lines = open(tbl, encoding="utf-8").read().split("\n")
+    check("981i H6: every row keeps the column count and the row count is unchanged",
+          len(lines) == 5 and lines[4] == "" and all(len(l.split("\t")) == len(H.TABLE_COLS) for l in lines[:4]), str(lines))
+    check("981i H6: escapes are backslash-t, backslash-n and a doubled backslash",
+          lines[1].split("\t")[0] == "A\\tB" and lines[2].split("\t")[0] == "C\\nD" and lines[3].split("\t")[0] == "E\\\\F", str(lines))
+    check("981i H6: numbers and blanks are unchanged", H.tsv_cell(12) == "12" and H.tsv_cell(None) == "" and H.tsv_cell(0) == "0")
+    # H7: .CA is stripped only as a suffix
+    d = tempfile.mkdtemp()
+    tj = os.path.join(d, "t.json")
+    json.dump({"rows": [{"ticker": "aaa.ca"}, {"ticker": "AAA.CAX"}, {"ticker": "B.CAB.CA"}]}, open(tj, "w"))
+    qs = []
+    def g7(url, **kw):
+        qs.append(url)
+        return {"data": {"companies": {"items": []}}}
+    o_get = H.http_get
+    H.http_get = g7
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            H.main(["--tickers-json", tj, "--out", os.path.join(d, "o"), "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    out = buf.getvalue()
+    check("981i H7: AAA.CA becomes AAA, AAA.CAX is unchanged, only the final .CA is removed",
+          "  AAA: no CASE" in out and "  AAA.CAX: no CASE" in out and "  B.CAB: no CASE" in out
+          and "tickers requested 3" in out, out)
+    # H8: a failed --force refresh keeps the old archive and says another --force is needed
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    H.http_get = fake([[item(1, "01-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        before = open(os.path.join(d, "POUL.jsonl"), encoding="utf-8").read()
+        def down(url, **kw):
+            raise OSError("network down")
+        H.http_get = down
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"])
+        out = buf.getvalue()
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            rc2 = H.main(["--tickers", "POUL", "--out", tempfile.mkdtemp(), "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("981i H8: the failed refresh is exit 3, the last good archive is untouched",
+          rc == 3 and open(os.path.join(d, "POUL.jsonl"), encoding="utf-8").read() == before, str(rc))
+    check("981i H8: the output says the refresh needs another --force",
+          "needs another --force" in out and "POUL" in out, out)
+    # hint is only for a marker a plain run would honour: same --since, archive present
+    for label, since_arg, rm_arch in (("a different --since", "2023-01-01", False), ("a missing archive", "2022-01-01", True)):
+        d = tempfile.mkdtemp()
+        H.http_get = fake([[item(1, "01-Mar-2023 09:00")]])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+            if rm_arch:
+                os.remove(os.path.join(d, "POUL.jsonl"))
+            H.http_get = down
+            bufx = io.StringIO()
+            with contextlib.redirect_stdout(bufx):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force", "--since", since_arg])
+        finally:
+            H.http_get = o_get
+        check("981i H8: no hint with %s (a plain rerun would not skip)" % label,
+              "needs another --force" not in bufx.getvalue(), bufx.getvalue())
+    check("981i H4: a non-ASCII decimal id is opaque, sorted below ASCII decimal ids",
+          H._id_sort_key({"id": "\u0663"}) < H._id_sort_key({"id": "1"}) and H._id_sort_key({"id": "\u0663"}) == H._id_sort_key({"id": "x"}))
+    check("981i H8: no hint when no old marker exists", rc2 == 3 and "needs another --force" not in buf2.getvalue(), buf2.getvalue())
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -962,6 +1162,7 @@ def main():
     test_981e_state_read_and_truncated_body()
     test_981f_malformed_payloads()
     test_981h_fixes()
+    test_981i_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

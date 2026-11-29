@@ -71,8 +71,8 @@ Command: `harvest_mubasher_announcements.py --tickers POUL --out ann2 --force`
 
 ## 3. Count-table shape and run-time estimate
 
-Count table, one row per ticker: `ticker, cid, api_total, rows_since_2022,
-n_2022, n_2023, pages_read, order_ok, undated, stop_reason`; a ticker
+Count table, one row per ticker: `ticker, lookup_symbol, cid, api_total,
+rows_since_2022, n_2022, n_2023, pages_read, order_ok, undated, stop_reason`; a ticker
 with no CASE id is listed with its reason, never as zero. A per-session
 count table (the 169 disclosure-counts input) is derived afterwards by
 `disclosure_counts.py` from these files.

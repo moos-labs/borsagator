@@ -42,6 +42,7 @@ import http.client
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -135,8 +136,13 @@ def to_row(item):
         raise Malformed("announcement item is %s, not an object"
                         % type(item).__name__)
     iid = item.get("id")
-    if iid is None or str(iid) == "":
+    if iid is None or (isinstance(iid, str) and iid == ""):
         return None
+    # 981i H2: the id is validated the way load_existing validates it, before
+    # any string conversion, so a stored row is always a row --table counts.
+    if not _valid_id(iid):
+        raise Malformed("announcement id %r is not a number or a nonblank string"
+                        % (iid,))
     # 981f G1: validate the consumed field types before using them.
     for k in ("headline", "description", "date", "dateTime"):
         v = item.get(k)
@@ -299,12 +305,23 @@ def _fsync_dir(path):
 
 
 def write_atomic(path, text):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    # 981i H3: a unique staging file in the destination directory (two runs
+    # on one path no longer share a name); removed again on any failure.
+    d = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + ".",
+                               suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     _fsync_dir(os.path.dirname(path) or ".")
 
 
@@ -368,6 +385,18 @@ def store(out_dir, sym, new_rows, meta, since):
         return _store_locked(out_dir, sym, new_rows, meta, since)
 
 
+def _id_sort_key(r):
+    """981i H4: newest-first order key. Plain ASCII decimal ids sort
+    numerically without int() (length of the zero-stripped digits, then the
+    digits); every other id, such as "\u00b2" (isdigit is true, int() raises),
+    is opaque and sorts below all decimal ids."""
+    i = r["id"]
+    if i.isascii() and i.isdecimal():
+        z = i.lstrip("0")
+        return (1, len(z), z)
+    return (0, 0, "")
+
+
 def _store_locked(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
@@ -379,8 +408,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since):
     # parseable date cannot be placed and is kept.
     merged = {k: r for k, r in merged.items()
               if (parse_date(r.get("date")) or since) >= since}
-    ordered = sorted(merged.values(), key=lambda r: int(r["id"])
-                     if r["id"].isdigit() else 0, reverse=True)
+    ordered = sorted(merged.values(), key=_id_sort_key, reverse=True)
     state_path = os.path.join(out_dir, "_state", sym + ".json")
     # 981b: the old completion state is removed (and the removal made
     # durable) BEFORE the archive is replaced. If the state write below
@@ -434,6 +462,16 @@ def count_row(out_dir, sym, failed=None):
     if failed and sym in failed:
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "failed this run: %s" % failed[sym]}
+    # 981i H5: state and archive are read under the ticker lock _store_locked
+    # holds, so a report never mixes two publications. No directory, no lock
+    # (a read must not create one).
+    if os.path.isdir(out_dir):
+        with ticker_lock(out_dir, sym):
+            return _count_row_read(out_dir, sym)
+    return _count_row_read(out_dir, sym)
+
+
+def _count_row_read(out_dir, sym):
     sp = os.path.join(out_dir, "_state", sym + ".json")
     if not os.path.exists(sp):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
@@ -467,14 +505,37 @@ def count_row(out_dir, sym, failed=None):
             "stop_reason": st.get("stopped")}
 
 
+def tsv_cell(v):
+    """981i H6: a cell value with the backslash, tab, newline and carriage
+    return escaped as backslash-backslash, backslash-t, backslash-n and backslash-r, so no value can shift a column or
+    split a row. Plain numbers and the blank for None are unchanged."""
+    if v is None:
+        return ""
+    return (str(v).replace("\\", "\\\\").replace("\t", "\\t")
+            .replace("\n", "\\n").replace("\r", "\\r"))
+
+
 def write_table(out_dir, syms, path, failed=None):
     lines = ["\t".join(TABLE_COLS)]
     for sym in syms:
         r = count_row(out_dir, sym, failed)
-        lines.append("\t".join("" if r.get(c) is None else str(r.get(c))
-                               for c in TABLE_COLS))
+        lines.append("\t".join(tsv_cell(r.get(c)) for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
+
+
+def _old_marker(out_dir, sym, since_str):
+    """981i H8: True when a state for this ticker, matching `since_str`, is
+    present with its archive and would make a plain run skip it."""
+    try:
+        with open(os.path.join(out_dir, "_state", sym + ".json"),
+                  encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return (isinstance(st, dict) and st.get("since") == since_str
+            and st.get("stopped") != "max_pages"
+            and os.path.exists(os.path.join(out_dir, sym + ".jsonl")))
 
 
 def main(argv=None):
@@ -496,8 +557,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.tickers_json:
         with open(a.tickers_json, encoding="utf-8") as f:
-            syms = [r["ticker"].upper().rsplit(".CA", 1)[0]
-                    for r in json.load(f)["rows"]]
+            # 981i H7: .CA is stripped only as a suffix (AAA.CAX stays)
+            syms = [(t[:-3] if t.endswith(".CA") else t)
+                    for t in (r["ticker"].upper() for r in json.load(f)["rows"])]
     elif not a.tickers:
         ap.error("--tickers or --tickers-json is required")
     elif a.tickers.startswith("@"):
@@ -518,6 +580,14 @@ def main(argv=None):
     incomplete = []
     failed = {}                    # 981h H11: sym -> reason, this run
     throttle = Throttle(a.pause)   # 981g H2: one throttle for the whole run
+    def stale_hint(sym):
+        # 981i H8: a failed refresh leaves the last good archive and, when it
+        # exists, an old state for this --since that a plain rerun will skip.
+        if _old_marker(a.out, sym, a.since):
+            print("  %s: the previous archive and its state for --since %s "
+                  "are kept; a plain rerun skips this ticker, so the refresh "
+                  "needs another --force" % (sym, a.since))
+
     for sym in syms:
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force and os.path.exists(sp):
@@ -555,15 +625,18 @@ def main(argv=None):
                                         throttle=throttle)
         except Fatal as e:
             print("  %s: FATAL %s; stopping" % (sym, e))
+            stale_hint(sym)
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
             failed[sym] = str(e)
+            stale_hint(sym)
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
             failed[sym] = "no CASE company id"
+            stale_hint(sym)
             continue
         if meta["stopped"] == "max_pages":
             # 981 F2: the remaining history was never fetched. Fail visibly,
@@ -573,6 +646,7 @@ def main(argv=None):
                   % (sym, meta["pages_read"]))
             incomplete.append(sym)
             failed[sym] = "max_pages reached"
+            stale_hint(sym)
             continue
         try:
             ordered, st = store(a.out, sym, rows, meta, since)
@@ -584,6 +658,7 @@ def main(argv=None):
             print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)
             failed[sym] = "store failed: %s" % e
+            stale_hint(sym)
             continue
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
