@@ -224,7 +224,8 @@ def test_ledger_loader():
     rows, ex, gaps, other = E.load_ledger_rows(lp, d)
     check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
     r = rows[0]
-    check("naive_half is half the published band", r["naive_half"] == 4.0)
+    check("991b: naive_half is the registered naive baseline 1.2816 x sigma60 x 1 x 100, not half the published band (4.0)",
+          abs(r["naive_half"] - 1.2816 * 0.02 * 100.0) < 1e-12 and r["naive_half"] != 4.0, str(r["naive_half"]))
     check("real comes from realized_move_pct", r["real"] == 1.0)
     check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
     check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
@@ -326,11 +327,75 @@ def test_991a_render_counts_only():
           "--counts-only" in buf.getvalue() and "10 cutoff clusters < 10" not in buf.getvalue(), buf.getvalue())
 
 
+def test_991b_naive_and_finite():
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    _mk_archive(d, "sw2", sigma60=None)
+    ej = os.path.join(d, "sw2", "ensemble.json")
+    e2 = json.load(open(ej))
+    e2["sigma_daily"] = 0.03
+    json.dump(e2, open(ej, "w"))
+    _mk_archive(d, "sw3", sigma60=None)
+    _mk_archive(d, "sw4", sigma60=0.0)
+    _mk_archive(d, "sw5", sigma60=-0.01)
+    inf, nan = float("inf"), float("nan")
+    det = [_lrow("A", "sw1", range_low_pct=-1.0, range_high_pct=1.0),
+           _lrow("B", "sw1", range_low_pct=-9.0, range_high_pct=9.0),
+           _lrow("C", "sw2"), _lrow("D", "sw3"),
+           _lrow("K", "sw4"), _lrow("L", "sw5"),
+           _lrow("E", "sw1", range_high_pct=inf), _lrow("F", "sw1", range_low_pct=-inf),
+           _lrow("G", "sw1", range_low_pct=nan), _lrow("H", "sw1", realized_move_pct=nan),
+           _lrow("I", "sw1", range_high_pct="x"), _lrow("J", "sw1", range_high_pct=True)]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+    got = {r["ticker"]: r["naive_half"] for r in rows}
+    check("991b: naive_half is independent of the published width (A and B equal)",
+          abs(got["A"] - got["B"]) < 1e-12 and abs(got["A"] - 1.2816 * 2.0) < 1e-12, str(got))
+    check("991b: sigma_daily fallback when sigma60_daily is absent", abs(got["C"] - 1.2816 * 3.0) < 1e-12, str(got))
+    check("991b: no sigma at all is excluded with a reason", "D" not in got and any(e["ticker"] == "D" and "sigma60" in e["reason"] for e in ex), str(ex))
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("991b: zero and negative sigma60 are excluded (the naive band would be zero width or negative)",
+          "K" not in got and "L" not in got and "sigma60" in why.get("K", "") and "sigma60" in why.get("L", ""), str(why))
+    check("991b: non-finite or non-numeric endpoints and realised moves are excluded one by one, with a reason",
+          all(t in why and "non-finite" in why[t] for t in "EFGHIJ") and not (set("EFGHIJ") & set(got)), str(why))
+    check("991b: the scored rows are exactly A, B, C", sorted(got) == ["A", "B", "C"], str(sorted(got)))
+    pairs, _x, _o = E.score_rows(rows)
+    check("991b: score_rows still scores them and the naive interval is the zero-centred band",
+          len(pairs) == 3 and pairs[0]["in_naive"] == (abs(1.0) <= got["A"]), str(pairs[0]))
+
+
+def test_991b_cutoff_after():
+    d = tempfile.mkdtemp()
+    a = _mk_capture(d, "a", 95, "2023-12-28", "AAA")
+    b = _mk_capture(d, "a", 95, "2023-12-29", "AAA")
+    c = _mk_capture(d, "a", 95, "2023-12-27", "BBB")
+    kept, excl = E.select_captures([d], 91, None, E.CLEAN_AFTER)
+    check("991b: boundary day 2023-12-28 and earlier are excluded, 2023-12-29 kept", kept == [b], str(kept))
+    check("991b: each excluded capture is listed with its cutoff reason",
+          sorted(x[0] for x in excl) == sorted([a, c]) and all("on or before 2023-12-28" in x[1] for x in excl), str(excl))
+    kept0, excl0 = E.select_captures([d], 91)
+    check("991b: with no `after` nothing is excluded by date", len(kept0) == 3 and excl0 == [], str((kept0, excl0)))
+    # the cutoff filter runs before the dedup: a later 12-28 rerun cannot displace a kept capture (different cutoff keys)
+    seen = []
+    orig = R.build_rows
+    R.build_rows = lambda caps, refs=None: seen.append([os.path.basename(os.path.dirname(x)) for x in caps]) or ([], [])
+    try:
+        E.run([d], "cells", 91, None, False, 10, 1)
+        E.run([d], "cells", 91, None, True, 10, 1)
+    finally:
+        R.build_rows = orig
+    check("991b: the pre-registered run passes only the 2023-12-29 capture; the descriptive run keeps all three",
+          seen == [["2023-12-29"], ["2023-12-27", "2023-12-28", "2023-12-29"]], str(seen))
+
+
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader,
-              test_991a_bounds_before_dedup, test_991a_render_counts_only):
+              test_991a_bounds_before_dedup, test_991a_render_counts_only,
+              test_991b_naive_and_finite, test_991b_cutoff_after):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

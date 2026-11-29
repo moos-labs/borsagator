@@ -70,8 +70,21 @@ def test_991a():
     check("991a: odd-population rel_median is the middle value", abs(M.stats(ms3)["rel_median"] - ms3[1]["rel"]) < 1e-12)
 
 
+def test_991b():
+    import json
+    exc = []
+    ok = M.measure([row("OK", -1.15, 1.15, 0.01), row("TINY", -1.15, 1.15, 1e-320)], exc)
+    check("991b: a tiny recomputed sigma whose ratio is infinite is excluded with a reason, the finite row is kept",
+          [m["ticker"] for m in ok] == ["OK"] and len(exc) == 1 and exc[0][0] == "TINY" and "non-finite derived" in exc[0][2], str((ok, exc)))
+    json.dumps({"rows": ok, "excluded": exc}, allow_nan=False)
+    check("991b: ordinary finite measurement unchanged (ratio and rel)",
+          abs(ok[0]["ratio"] - (1.15 / (K * 100.0 * 0.01))) < 1e-12)
+    check("991b: the module no longer says a zero centre means no calibration",
+          "no calibration layer" not in M.__doc__ and "band_calibration.applied" in M.__doc__)
+
+
 def main():
-    for t in (test_measure, test_stats, test_991a):
+    for t in (test_measure, test_stats, test_991a, test_991b):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

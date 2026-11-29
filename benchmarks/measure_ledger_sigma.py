@@ -8,8 +8,11 @@ half-width = (range_high_pct - range_low_pct) / 2 from the ledger row and
 RISK_MULT from the row's sweep. recomputed = the loader's v2_sigma
 (sigma60_daily else sigma_daily of the row's sweep ensemble.json).
 Rows: those the 168 loader scores (matured day, usable v2 and ewma94
-sigma). Also splits rows by published centre (0 = no calibration layer
-applied at publication, per scripts/ensemble.py #593 recentre/rescale).
+sigma). Also splits rows by published centre (zero or non-zero). The split is
+only a split: a zero centre does NOT show that calibration was not applied
+(scripts/ensemble.py can widen the half-width with b=0 and leave the centre
+at zero). Calibration status, if needed, is the publication's
+band_calibration.applied metadata (991b).
 Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
        [--json OUT]
 """
@@ -46,6 +49,8 @@ def measure(rows, excluded=None):
             why = "non-finite published band or recomputed sigma"
         elif imp <= 0:
             why = "zero-width or inverted published band (implied sigma %g)" % imp
+        elif not (math.isfinite(imp / rec) and math.isfinite(abs(rec - imp) / imp)):
+            why = "non-finite derived metric (ratio or relative difference)"
         if why:
             if excluded is not None:
                 excluded.append((r["ticker"], r["as_of"], why))

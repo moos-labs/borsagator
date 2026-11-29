@@ -42,6 +42,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -60,6 +61,12 @@ MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
 CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
+CLEAN_AFTER = "2023-12-28"   # 991b: the pre-registered 91+ evaluation scores cutoffs AFTER this date
+
+
+def _finite(x):
+    """A real, finite number (bool and strings are not)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def _is_capture(dp, fn):
@@ -73,7 +80,7 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
-def select_captures(roots, min_cell, max_cell=None):
+def select_captures(roots, min_cell, max_cell=None, after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
     995a: BOTH cell bounds are applied BEFORE the one-observation-per-(cutoff, ticker) dedup
@@ -81,7 +88,11 @@ def select_captures(roots, min_cell, max_cell=None):
     capture of the same cutoff and ticker. Every out-of-range or unnumbered capture is listed
     with its reason, and an in-range capture that loses the dedup to a later in-range rerun is
     listed as superseded. (Design choice, mine: kept local rather than editing the shared
-    A.find_captures, whose main version already takes min_cell and max_cell.)"""
+    A.find_captures, whose main version already takes min_cell and max_cell.)
+    991b: `after` (a YYYY-MM-DD string, default None = no check) excludes every capture whose dated
+    cutoff directory is on or before it, listed with its reason, BEFORE the dedup like the cell
+    bounds. The caller passes CLEAN_AFTER for the pre-registered (non-descriptive) evaluation and
+    None for the descriptive mode (my choice of the mode boundary)."""
     kept, excl, found = {}, [], []
     for root in roots:
         for dp, _dn, fn in os.walk(root):
@@ -95,6 +106,8 @@ def select_captures(roots, min_cell, max_cell=None):
             excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
         elif max_cell is not None and n > max_cell:
             excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
+        elif after is not None and os.path.basename(os.path.dirname(dp)) <= after:
+            excl.append((dp, "cutoff %s on or before %s" % (os.path.basename(os.path.dirname(dp)), after)))
         else:
             key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
             if key in kept:      # sorted ascending: the later path wins
@@ -107,8 +120,13 @@ def load_ledger_rows(ledger_path, archive):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
     horizon, not dividend_gap, with a realised move and a published band.
-    real and naive_half come from the ledger row (naive_half = half the
-    published band). The ledger row carries no sigma, so the v2 sigma, the
+    real comes from the ledger row. naive_half is the registered naive
+    baseline (991b): a band centred at zero with half-width
+    V2_NAIVE_K x sigma60 x sqrt(V2_SESSIONS[day]) x 100, from the row's sweep
+    ensemble (sigma60_daily, else sigma_daily, as backtest_score does); it is
+    NOT derived from the published band. A row whose band endpoints or
+    realised move are not finite numbers, or whose sweep gives no positive
+    finite sigma, is excluded with its reason. The ledger row carries no sigma, so the v2 sigma, the
     RISK_MULT level and the ewma94 sigma come from the row's sweep under
     `archive` (<archive>/<row.sweep>/ensemble.json and the sweep's
     indicator CSV), the same inputs build_rows reads from a capture."""
@@ -131,6 +149,10 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="missing band or realised "
                                  "move"))
             continue
+        if not (_finite(lo) and _finite(hi) and _finite(real)):
+            excluded.append(dict(who, reason="non-finite or non-numeric "
+                                 "band endpoint or realised move"))
+            continue
         sweep = r.get("sweep") or ""
         sdir = os.path.join(archive, sweep)
         if sweep not in cache:
@@ -146,10 +168,18 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))
             continue
+        sig60 = A._sigma60(ens)
+        if not (_finite(sig60) and sig60 > 0):
+            excluded.append(dict(who, reason="no positive finite sigma60 in "
+                                 "the sweep ensemble: naive baseline cannot "
+                                 "be built"))
+            continue
+        naive_half = (ens_mod.V2_NAIVE_K * sig60
+                      * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0)
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
             "horizon": HORIZON, "real": real,
-            "naive_half": (hi - lo) / 2.0,
+            "naive_half": naive_half,
             "mult": ens_mod.RISK_MULT.get(
                 (ens.get("risk") or {}).get("level"), 1.0),
             "v2_sigma": A._sigma60(ens), "sig": sig,
@@ -288,7 +318,8 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         kept, excl = [], []
         allc = 0
     else:
-        kept, excl = select_captures(captures, min_cell, max_cell)
+        kept, excl = select_captures(captures, min_cell, max_cell,
+                                     None if descriptive else CLEAN_AFTER)
         allc = len(kept) + len(excl)
         rows, gaps = R.build_rows(kept, kept)
         other0 = 0

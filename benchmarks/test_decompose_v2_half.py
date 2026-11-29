@@ -51,5 +51,12 @@ def main():
     s = D.summarise([r1, r2])["none|sigma_daily|absent"]
     check("991a: string levels keep their counts beside None", s["levels"] == {"None": 1, "shock": 1}, str(s["levels"]))
     _j.dumps(D.summarise([r1]), allow_nan=False)
+    for bad in (nan, float("inf"), "x", True):
+        e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = bad
+        c, _ = D.classify(row(-1.0, 3.0), e)
+        check("991b: expected_move_pct %r becomes None, row kept, centre flag False" % (bad,), c is not None and c["expected_move_pct"] is None and c["centre_is_expected_move"] is False, str(c))
+        _j.dumps(c, allow_nan=False)
+    e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = 1.0
+    check("991b: a finite expected move is preserved", D.classify(row(-1.0, 3.0), e)[0]["expected_move_pct"] == 1.0)
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())

@@ -48,6 +48,8 @@ def classify(row, ens):
     pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
     rec = K * sig * mult * 100.0
     ex = hz.get("expected_move_pct")
+    if not (isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex)):
+        ex = None       # 991b: a non-finite or non-numeric expected move never reaches the JSON
     return {"ticker": row["ticker"], "as_of": row["as_of"],
             "era": ens.get("formula") or "none",
             "sigma_key": "sigma60_daily" if ens.get("sigma60_daily")
