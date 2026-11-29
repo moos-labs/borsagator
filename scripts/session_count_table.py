@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,10 @@ def summarise(directory):
                     rec = json.loads(line)
                 except ValueError:
                     continue
+                # 981aa aa-5: a valid JSON line that is not an object ([] , 3, "x") is not a
+                # record: skipped before it is counted, as the harvester's own loader does.
+                if not isinstance(rec, dict):
+                    continue
                 items += 1
                 sd = DC.session_date(rec.get("date"))
                 if sd is None:
@@ -68,11 +73,63 @@ def summarise(directory):
     return summary, sessions
 
 
+def tsv_cell(v):
+    """981aa aa-9: the harvest table's cell convention (scripts/harvest_mubasher_announcements.py
+    tsv_cell): backslash, tab, newline and carriage return are escaped so no value (a ticker taken
+    from a file name) can shift a column or split a row. Plain names and numbers are unchanged."""
+    if v is None:
+        return ""
+    return (str(v).replace("\\", "\\\\").replace("\t", "\\t")
+            .replace("\n", "\\n").replace("\r", "\\r"))
+
+
 def write_tsv(path, cols, rows):
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\t".join(cols) + "\n")
-        for r in rows:
-            f.write("\t".join(str(r[c]) for c in cols) + "\n")
+    """981aa aa-8: staged in a unique temporary file in the destination directory and swapped in
+    with os.replace after the write succeeds, so a reader never sees a truncated report and a
+    failed write leaves the old report in place."""
+    text = "\t".join(tsv_cell(c) for c in cols) + "\n"
+    for r in rows:
+        text += "\t".join(tsv_cell(r[c]) for c in cols) + "\n"
+    d = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def dest_conflict(directory, dest):
+    """981aa aa-6/aa-7: a reason when the report destination would land in the harvest's own
+    namespace, else None. aa-6: the resolved _state directory and anything below it (markers,
+    source records, locks, the generation counter), plus existing aliases (hard links) of its
+    files. aa-7: a .jsonl directly in the input directory (a new one would be scanned as an
+    archive later), or anything below such a path."""
+    rt = os.path.realpath(dest)
+    rd = os.path.realpath(directory)
+    rs = os.path.realpath(os.path.join(rd, "_state"))
+    if rt == rs or rt.startswith(rs.rstrip(os.sep) + os.sep):
+        return "inside the harvest state directory %s" % rs
+    if os.path.exists(dest) and os.path.isdir(rs):
+        for root, _dirs, files in os.walk(rs):
+            for fn in files:
+                try:
+                    if os.path.samefile(dest, os.path.join(root, fn)):
+                        return "an alias of the harvest state file %s" % os.path.join(root, fn)
+                except OSError:
+                    continue
+    rel = os.path.relpath(rt, rd)
+    if rel != os.curdir and rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+        if rel.split(os.sep)[0].lower().endswith(".jsonl"):
+            return "a .jsonl path directly in the input directory (ticker archive namespace)"
+    return None
 
 
 def main(argv=None):
@@ -107,6 +164,10 @@ def main(argv=None):
             if os.path.samefile(_dest, _arc):
                 ap.error("%s %s is the scanned archive %s (or an alias of it); "
                          "choose a report path outside the archives" % (_flag, _dest, _arc))
+    for _flag, _dest in (("--summary", a.summary), ("--sessions", a.sessions)):
+        _why = dest_conflict(a.directory, _dest)
+        if _why:
+            ap.error("%s %s is %s; choose a report path outside the harvest data" % (_flag, _dest, _why))
     summary, sessions = summarise(a.directory)
     write_tsv(a.summary, COLS, summary)
     write_tsv(a.sessions, ["ticker", "session", "n"], sessions)

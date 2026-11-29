@@ -2683,20 +2683,180 @@ def test_981z_findings():
                   H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is not None)
         for rel in ("reports/ADIB.jsonl", "reports/report.tsv", "x.jsonl.d/r.tsv".replace("x.jsonl.d", "xjsonl")):
             check("981z z-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
-    # z-1 end to end: a 429 on one ticker fails only that ticker; the next ticker is harvested, the table is written
+    # z-1 end to end (981aa aa-11): the REAL H.http_get runs over a stubbed _OPENER. A 429 on BAD
+    # fails only BAD (one request, no retry); POUL is looked up, paged to its terminal page and
+    # published; the table carries POUL's numeric row and BAD's reason-only row; exit is 3.
     import urllib.error as _ue
+    import urllib.parse as _up
     d2 = tempfile.mkdtemp(); _MADE.append(d2)
-    n = []
-    def get(u, **k):
-        n.append(u)
-        if "BAD" in u or "query=BAD" in u:
-            raise OSError("HTTP 429 for x (permanent client error, not retried)")
-        return {"data": {"companies": {"items": []}}}
+    reqs = []
+
+    class _Resp:
+        def __init__(self, obj):
+            self._b = json.dumps(obj).encode("utf-8")
+        def read(self):
+            return self._b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout=30):
+        u = req.full_url
+        reqs.append(u)
+        if "/search/global" in u:
+            q = _up.parse_qs(_up.urlparse(u).query)["query"][0]
+            if q == "BAD":
+                raise _ue.HTTPError(u, 429, "Too Many Requests", {}, None)
+            return _Resp({"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}})
+        return _Resp({"data": {"content": [{"id": "9", "headline": "h", "date": "10-Jun-2023 09:00",
+                                             "description": "<div>d</div>"}],
+                               "totalElements": 1, "isLast": True}})
     tbl = os.path.join(d2, "t.tsv")
-    with um_patch(H, "http_get", get), contextlib.redirect_stdout(io.StringIO()):
-        rc = H.main(["--tickers", "BAD,POUL", "--out", d2, "--pause", "0", "--table", tbl, "--since", "2022-01-01"])
-    check("981z z-1: a failed ticker does not stop the batch; the second ticker was requested and the table written",
-          any("POUL" in u for u in n) and os.path.exists(tbl) and rc == 3, "%s %s" % (rc, n))
+    o_op = H._OPENER
+    H._OPENER = Opener(opener)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "BAD,POUL", "--out", d2, "--pause", "0", "--table", tbl, "--since", "2022-01-01"])
+    finally:
+        H._OPENER = o_op
+    check("981aa aa-11: exit 3 (BAD incomplete), BAD requested once (429 not retried)",
+          rc == 3 and sum(1 for u in reqs if "query=BAD" in u) == 1, "%s %s" % (rc, reqs))
+    check("981aa aa-11: POUL was looked up and its announcements page fetched",
+          any("query=POUL" in u for u in reqs) and any("/companyProfiles/62/announcements" in u for u in reqs), str(reqs))
+    rows = [l.split("\t") for l in open(tbl, encoding="utf-8").read().splitlines()]
+    hdr = rows[0]
+    byt = {r[0]: dict(zip(hdr, r)) for r in rows[1:]}
+    check("981aa aa-11: POUL row is numeric (cid 62, api_total 1, rows_since_2022 1, pages_read 1)",
+          byt.get("POUL", {}).get("cid") == "62" and byt["POUL"]["api_total"] == "1"
+          and byt["POUL"]["rows_since_2022"] == "1" and byt["POUL"]["pages_read"] == "1", str(byt.get("POUL")))
+    check("981aa aa-11: BAD row has no counts", byt.get("BAD", {}).get("cid", "") == "" and "rows_since_2022" in hdr
+          and byt["BAD"]["rows_since_2022"] == "", str(byt.get("BAD")))
+    check("981aa aa-11: POUL archive and state are published",
+          os.path.exists(os.path.join(d2, "POUL.jsonl")) and os.path.exists(os.path.join(d2, "_state", "POUL.json")))
+
+
+def test_981aa_findings():
+    import contextlib, io, tempfile as _tf
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+    # aa-2: an unparseable cutoff does not set state_ok; the source record's legacy cutoff stays in force
+    for fs_present in (False, True):
+        d = tempfile.mkdtemp(); _MADE.append(d)
+        H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+        sp = os.path.join(d, "_state", "POUL.json"); sf = os.path.join(d, "_state", "POUL.source.json")
+        src = json.load(open(sf)); src["archive_since"] = "2022-01-01"; src["archive_legacy"] = True
+        json.dump(src, open(sf, "w"))
+        st = json.load(open(sp)); st["since"] = "invalid"
+        if not fs_present:
+            st.pop("fetch_started", None)
+        else:
+            st["fetch_started"] = 3          # older than this run (6): not superseding
+        json.dump(st, open(sp, "w"))
+        try:
+            H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2023, 1, 1), None, 6)
+            refused = False
+        except H.Superseded:
+            refused = True
+        check("981aa aa-2: invalid-cutoff marker (fetch_started %s) falls through to the source record; narrowing refused"
+              % fs_present, refused)
+        check("981aa aa-2: the 2022 archive row is intact", "1" in H.load_existing(os.path.join(d, "POUL.jsonl")))
+    # aa-2 control: a VALID ordered marker stays authoritative over an older legacy source record
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+    sf = os.path.join(d, "_state", "POUL.source.json")
+    src = json.load(open(sf)); src["archive_since"] = "2021-01-01"; src["archive_legacy"] = True
+    json.dump(src, open(sf, "w"))
+    try:
+        H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2022, 1, 1), None, 6)
+        ok = True
+    except H.Superseded:
+        ok = False
+    check("981aa aa-2: a valid ordered marker stays authoritative (same-cutoff refresh publishes)", ok)
+    # aa-3: any descendant of the resolved _state is refused; reports/report.tsv stays valid
+    with _tf.TemporaryDirectory() as out:
+        for rel in ("_state/ADIB.json/report.tsv", "_state/sub/deep/r.tsv", "_state/x", "_state"):
+            check("981aa aa-3: %s is refused" % rel,
+                  H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is not None)
+        for rel in ("reports/report.tsv", "_statex/r.tsv", "report.tsv"):
+            check("981aa aa-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
+        link = os.path.join(out, "real_state"); os.makedirs(link)
+        os.symlink(link, os.path.join(out, "_state"))
+        check("981aa aa-3: a descendant of a symlinked _state is refused at its real location",
+              H.table_path_conflict(out, ["POUL"], os.path.join(out, "_state", "ADIB.json", "r.tsv")) is not None)
+    # aa-4: the console copy of the report survives a strict-ASCII stdout; the file keeps UTF-8
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    tbl = os.path.join(d, "t.tsv")
+    with um_patch(H, "count_row", lambda out, sym, failed=None, since=None: {"ticker": sym, "stop_reason": "caf\u00e9"}):
+        raw = io.BytesIO()
+        ascii_out = io.TextIOWrapper(raw, encoding="ascii", errors="strict", write_through=True)
+        with contextlib.redirect_stdout(ascii_out):
+            H.write_table(d, ["POUL"], tbl)
+        ascii_out.flush()
+    check("981aa aa-4: the report file keeps the UTF-8 text", "caf\u00e9" in open(tbl, encoding="utf-8").read())
+    check("981aa aa-4: strict-ASCII console copy did not raise and carries the escaped text",
+          b"caf\\xe9" in raw.getvalue(), raw.getvalue()[:200])
+    # aa-1: _generation missing with a restored marker at fetch_started 20: the next number is above it
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 20)
+    os.remove(os.path.join(d, "_state", "_generation")) if os.path.exists(os.path.join(d, "_state", "_generation")) else None
+    g = H.next_generation(d)
+    check("981aa aa-1: with the counter missing, the reservation exceeds a marker's fetch_started (21)", g == 21, str(g))
+    check("981aa aa-1: the counter is persisted and increases again", H.next_generation(d) == 22)
+    # a counter ahead of the markers is kept; a corrupt counter and a corrupt marker do not break it
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    os.makedirs(os.path.join(d, "_state"))
+    open(os.path.join(d, "_state", "_generation"), "w").write("50")
+    json.dump({"fetch_started": 7}, open(os.path.join(d, "_state", "A.json"), "w"))
+    open(os.path.join(d, "_state", "B.json"), "w").write("not json")
+    json.dump({"fetch_started": True}, open(os.path.join(d, "_state", "C.json"), "w"))
+    json.dump([20], open(os.path.join(d, "_state", "D.json"), "w"))
+    check("981aa aa-1: counter 50 ahead of marker 7 gives 51; corrupt, boolean and non-object markers are ignored",
+          H.next_generation(d) == 51)
+    # aa-1: a boolean fetch_started is not an integer generation; a source record's counts too
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    os.makedirs(os.path.join(d, "_state"))
+    json.dump({"fetch_started": True}, open(os.path.join(d, "_state", "C.json"), "w"))
+    check("981aa aa-1: counter missing and only a boolean marker: the first number is 1", H.next_generation(d) == 1)
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    os.makedirs(os.path.join(d, "_state"))
+    json.dump({"fetch_started": 30}, open(os.path.join(d, "_state", "POUL.source.json"), "w"))
+    check("981aa aa-1: a .source.json record's fetch_started also sets the floor (31)", H.next_generation(d) == 31)
+    # x-1 (981 residual): a Superseded run whose matching committed state has NO archive is INCOMPLETE;
+    # with the archive present the same run is complete
+    for have_archive in (True, False):
+        dx = tempfile.mkdtemp(); _MADE.append(dx)
+        H.store(dx, "POUL", {"1": row("1")}, dict(meta, cid=62), dt.datetime(2022, 1, 1), None, 1)
+
+        def hv_x(sym, base, since, get, _dx=dx, _have=have_archive, **k):
+            # another run reserves a LATER generation and publishes while this fetch is in flight
+            H.store(_dx, "POUL", {"3": row("3")}, dict(meta, cid=62), dt.datetime(2022, 1, 1), None, 10 ** 6)
+            if not _have:
+                os.remove(os.path.join(_dx, "POUL.jsonl"))
+            return {"2": row("2")}, dict(meta, cid=62)
+        with um_patch(H, "harvest_ticker", hv_x), contextlib.redirect_stdout(io.StringIO()) as bx:
+            rcx = H.main(["--tickers", "POUL", "--out", dx, "--pause", "0", "--force", "--since", "2022-01-01"])
+        out_x = bx.getvalue()
+        if have_archive:
+            check("981aa x-1: matching newer state with its archive present: complete (exit 0), older fetch not published",
+                  rcx == 0 and "this older fetch is not published" in out_x and "INCOMPLETE" not in out_x, "%s %s" % (rcx, out_x[-300:]))
+        else:
+            check("981aa x-1: matching newer state whose archive is missing: INCOMPLETE, exit 3",
+                  rcx == 3 and "archive is missing" in out_x and "INCOMPLETE tickers (1): POUL" in out_x, "%s %s" % (rcx, out_x[-300:]))
+    # aa-1 end to end: a forced refresh with the counter missing and a restored marker publishes its fetch
+    d3 = tempfile.mkdtemp(); _MADE.append(d3)
+    H.store(d3, "POUL", {"1": row("1")}, dict(meta, cid=62), dt.datetime(2022, 1, 1), None, 20)
+    os.remove(os.path.join(d3, "_state", "_generation")) if os.path.exists(os.path.join(d3, "_state", "_generation")) else None
+    def hv(sym, base, since, get, **k):
+        return {"2": row("2")}, dict(meta, cid=62)
+    tbl3 = os.path.join(d3, "t.tsv")
+    with um_patch(H, "harvest_ticker", hv), contextlib.redirect_stdout(io.StringIO()) as buf:
+        rc = H.main(["--tickers", "POUL", "--out", d3, "--pause", "0", "--force", "--table", tbl3, "--since", "2022-01-01"])
+    published = H.load_existing(os.path.join(d3, "POUL.jsonl"))
+    check("981aa aa-1: the forced refresh published its fetched row (not silent success without it)",
+          "2" in published and rc == 0, "%s %s %s" % (rc, sorted(published), buf.getvalue()[-300:]))
+    st3 = json.load(open(os.path.join(d3, "_state", "POUL.json")))
+    check("981aa aa-1: the new marker's generation is above the restored one", st3.get("fetch_started", 0) > 20, str(st3))
 
 
 def main():
@@ -2733,6 +2893,7 @@ def main():
         _guard(test_981x_findings)
         _guard(test_981y_findings)
         _guard(test_981z_findings)
+        _guard(test_981aa_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

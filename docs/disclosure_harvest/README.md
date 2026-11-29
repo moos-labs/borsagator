@@ -151,8 +151,12 @@ describe the fresh harvest while the committed archives and session tables descr
 The rebuild command above stays unchanged.
 
 ```sh
-python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out /tmp/egx33-fresh/ann2 --table /tmp/egx33-fresh/count_table.tsv
+ROOT=$(mktemp -d /tmp/egx33-fresh.XXXXXX)
+python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out "$ROOT/ann2" --table "$ROOT/count_table.tsv"
 ```
+
+`mktemp -d` allocates a new root each time, so a repeat run starts with no completion markers and
+fetches every ticker (a fixed directory would reuse its markers and skip the completed tickers).
 
 - Run time: **60.4 s** for 34 tickers, 87 announcement pages plus 34 id lookups, one run, no retries
   needed, no HTTP errors, every ticker stored. (The earlier 1.5-2.5 min extrapolation was an

@@ -146,7 +146,101 @@ def test_981y_hardlink_alias_between_reports():
         check("981y y-6: two distinct existing report files stay valid", p.returncode == 0 and open(one).read() != "keep\n", p.stderr)
 
 
+def test_981aa_findings():
+    import subprocess
+    sc = os.path.join(HERE, "session_count_table.py")
+    line = json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n"
+    # aa-5: non-object JSON lines are skipped before counting; the reports are written
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write("[]\n3\n\"x\"\nnull\ntrue\n" + line)
+        summary, _ = S.summarise(d)
+        check("981aa aa-5: [] 3 \"x\" null true are skipped, items counts only the object", summary[0]["items"] == 1 and summary[0]["assigned"] == 1, str(summary))
+        a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        p = subprocess.run([sys.executable, sc, d, "--summary", a, "--sessions", b], capture_output=True, text=True)
+        check("981aa aa-5: the command exits 0 and writes both reports", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
+    # aa-6 / aa-7: destinations in the harvest namespace are refused; nothing is created or changed
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        marker = os.path.join(d, "_state", "POUL.json")
+        with open(marker, "w") as f:
+            f.write('{"since": "2022-01-01"}')
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(line)
+        ok = os.path.join(d, "reports", "r.tsv")
+        os.makedirs(os.path.dirname(ok))
+        other = os.path.join(d, "other.tsv")
+        bad = {"state marker": marker,
+               "new file in _state": os.path.join(d, "_state", "NEW.json"),
+               "path below a state file": os.path.join(d, "_state", "ADIB.json", "r.tsv"),
+               "the _state dir": os.path.join(d, "_state"),
+               "new direct .jsonl": os.path.join(d, "NEW.jsonl"),
+               "upper-case .JSONL": os.path.join(d, "NEW2.JSONL"),
+               "below a .jsonl path": os.path.join(d, "NEW3.jsonl", "r.tsv")}
+        for label, dest in bad.items():
+            for flag in ("--summary", "--sessions"):
+                args = [flag, dest, "--sessions" if flag == "--summary" else "--summary", other]
+                p = subprocess.run([sys.executable, sc, d] + args, capture_output=True, text=True)
+                check("981aa aa-6/7: %s via %s is refused (exit 2)" % (label, flag), p.returncode == 2, "%s %s" % (p.returncode, p.stderr))
+        check("981aa aa-6: the marker is untouched, nothing was created", open(marker).read() == '{"since": "2022-01-01"}'
+              and not os.path.exists(os.path.join(d, "NEW.jsonl")) and not os.path.exists(os.path.join(d, "_state", "NEW.json"))
+              and not os.path.exists(os.path.join(d, "_state", "ADIB.json")) and not os.path.exists(other))
+        alias = os.path.join(d, "alias.tsv")
+        os.link(marker, alias)
+        p = subprocess.run([sys.executable, sc, d, "--summary", alias, "--sessions", other], capture_output=True, text=True)
+        check("981aa aa-6: a hard-link alias of a _state file is refused, marker intact",
+              p.returncode == 2 and open(marker).read() == '{"since": "2022-01-01"}', p.stderr)
+        os.remove(alias)
+        p = subprocess.run([sys.executable, sc, d, "--summary", ok, "--sessions", other], capture_output=True, text=True)
+        check("981aa aa-6/7: ordinary .tsv paths (reports/r.tsv, other.tsv) stay valid", p.returncode == 0 and os.path.exists(ok) and os.path.exists(other), p.stderr)
+    # aa-8: staged write; a failure leaves the old report whole and no temporary file behind
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "o.tsv")
+        with open(out, "w") as f:
+            f.write("OLD\n")
+        import unittest.mock as um
+        with um.patch.object(S.os, "replace", side_effect=OSError("disk")):
+            try:
+                S.write_tsv(out, ["a"], [{"a": 1}])
+                raised = False
+            except OSError:
+                raised = True
+        check("981aa aa-8: a failed replace raises, the old report is intact, no .tmp left",
+              raised and open(out).read() == "OLD\n" and os.listdir(d) == ["o.tsv"], str(os.listdir(d)))
+        seen = []
+        real = S.os.replace
+        def spy(src, dst):
+            seen.append((open(src).read(), open(dst).read()))
+            return real(src, dst)
+        with um.patch.object(S.os, "replace", spy):
+            S.write_tsv(out, ["a"], [{"a": 1}])
+        check("981aa aa-8: the new text is complete in the staging file before the swap, old file still whole then",
+              seen == [("a\n1\n", "OLD\n")] and open(out).read() == "a\n1\n" and os.listdir(d) == ["o.tsv"], str(seen))
+    # aa-9: cell escaping; plain names and numbers unchanged
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "A\tB.jsonl"), "w") as f:
+            f.write(line)
+        with open(os.path.join(d, "C\\D.jsonl"), "w") as f:
+            f.write(line)
+        a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        summary, sessions = S.summarise(d)
+        S.write_tsv(a, S.COLS, summary)
+        S.write_tsv(b, ["ticker", "session", "n"], sessions)
+        for path, ncol in ((a, len(S.COLS)), (b, 3)):
+            ls = open(path).read().splitlines()
+            check("981aa aa-9: %s keeps every row at %d columns" % (os.path.basename(path), ncol),
+                  all(len(l.split("\t")) == ncol for l in ls) and len(ls) == 3, str(ls))
+        check("981aa aa-9: the tab and backslash are escaped", "A\\tB" in open(a).read() and "C\\\\D" in open(a).read())
+    with tempfile.TemporaryDirectory() as d:
+        o = os.path.join(d, "h.tsv")
+        S.write_tsv(o, ["a\tb"], [{"a\tb": 1}])
+        check("981aa aa-9: a header cell is escaped like a value", open(o).read() == "a\\tb\n1\n", repr(open(o).read()))
+    check("981aa aa-9: tsv_cell leaves plain values and None alone, escapes CR/LF",
+          S.tsv_cell("AAA") == "AAA" and S.tsv_cell(12) == "12" and S.tsv_cell(None) == "" and S.tsv_cell("a\r\nb") == "a\\r\\nb")
+
+
 def main():
+    test_981aa_findings()
     test_981y_hardlink_alias_between_reports()
     test_summarise()
     test_981r_out_of_range_session()

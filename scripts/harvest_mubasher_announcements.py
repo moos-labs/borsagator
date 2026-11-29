@@ -556,6 +556,24 @@ def next_generation(out_dir):
             cur = int(raw) if raw else 0
         except ValueError:
             cur = 0
+        # 981aa aa-1: the counter must never be BELOW a generation a marker already records.
+        # With _generation missing, unreadable or restored older than the markers (a restored
+        # _state/<sym>.json with fetch_started 20 against a counter of 0), the next number would
+        # fall below that marker, _store_locked would call this run superseded, and a forced
+        # refresh would drop its fetched rows and be reported as success. The floor is the
+        # largest integer fetch_started in any _state/*.json (state or source record); the next
+        # number is above it, so only a genuinely later reservation can supersede this one.
+        for _fn in os.listdir(sdir):
+            if not _fn.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(sdir, _fn), encoding="utf-8") as _mf:
+                    _m = json.load(_mf)
+            except (OSError, ValueError):
+                continue
+            _mfs = _m.get("fetch_started") if isinstance(_m, dict) else None
+            if isinstance(_mfs, int) and not isinstance(_mfs, bool) and _mfs > cur:
+                cur = _mfs
         gen = cur + 1
         data = str(gen).encode("ascii")
         tmp = cpath + ".tmp"
@@ -634,7 +652,18 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         known = True
         _fs = _old.get("fetch_started")
         if _pf == state_file:
+            # 981aa aa-2: the cutoff must PARSE before the marker counts. An unparseable
+            # `since` (ordered or not) must not set state_ok, or the source-record fallback
+            # for the legacy cutoff is skipped and a later, narrower run could delete archived
+            # rows. A valid marker (ordered or legacy) stays authoritative over the source record.
+            _cut_ok = False
             if isinstance(_old.get("since"), str):
+                try:
+                    dt.datetime.strptime(_old["since"], "%Y-%m-%d")
+                    _cut_ok = True
+                except ValueError:
+                    pass
+            if _cut_ok:
                 state_ok = True   # 981z z-2: only a marker that carries a cutoff counts
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
         elif (not state_ok and legacy_info is None and isinstance(_old.get("archive_since"), str)):
@@ -900,7 +929,9 @@ def table_path_conflict(out_dir, syms, table):
     # 981t t-2: a symlinked _state directory is resolved too, so the protected
     # path is where the harvest files really live.
     rs = os.path.realpath(os.path.join(ro, "_state"))
-    if os.path.dirname(rt) == rs or rt == rs:
+    # 981aa aa-3: ANY descendant of the resolved _state directory is protected, not only its
+    # immediate children (<out>/_state/ADIB.json/report.tsv would make ADIB.json a directory).
+    if rt == rs or rt.startswith(rs.rstrip(os.sep) + os.sep):
         return "inside the harvest state directory %s" % rs
     if os.path.dirname(rt) == ro and rt.endswith(".jsonl"):
         return "a .jsonl file directly in --out (ticker archive namespace)"
@@ -945,7 +976,7 @@ def write_table(out_dir, syms, path, failed=None, since=None, unpublished=None):
             unpublished[sym] = r.get("stop_reason")
         lines.append("\t".join(tsv_cell(r.get(c)) for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
-    print("\n".join(lines))
+    _say("\n".join(lines))   # 981aa aa-4: console copy only; the file keeps its exact UTF-8
     return mismatched
 
 
