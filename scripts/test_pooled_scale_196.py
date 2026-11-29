@@ -125,9 +125,42 @@ def test_freeze_artifact():
     check("a gated fit freezes no s", P.freeze_artifact(small, [], "abc")["s"] is None)
 
 
+def test_score_pairs_and_describe():
+    rs = rows(3, real=0.0, sigma=0.01)
+    for r in rs:
+        r["naive_half"] = 2.0
+    rs[0]["v2_sigma"] = None
+    pairs, dropped = P.score_pairs(rs, 1.0)
+    check("a row without v2_sigma is dropped from every arm and listed", len(pairs) == 8 and len(dropped) == 1 and dropped[0][3] == "no positive v2_sigma", str(dropped))
+    check("zero realised move is covered by all arms", all(p["in_p"] and p["in_v2"] and p["in_p1"] for p in pairs))
+    d = P.describe(pairs)
+    check("describe counts rows and clusters per horizon", d["day"]["rows"] == 2 and d["week"]["rows"] == 3 and d["day"]["cutoff_clusters"] == 2, str(d["day"]))
+    nh = rows(1, real=0.0, sigma=0.01)
+    nh[0]["naive_half"] = None
+    nh[1]["naive_half"] = 2.0
+    pp, dd = P.score_pairs(nh[:2], 1.0)
+    check("a row without a naive half is dropped with its reason", len(pp) == 1 and len(dd) == 1 and dd[0][3] == "no positive naive half", str(dd))
+    edge = rows(1, real=R.half_pct(0.01, "day", 1.0, 1.0), sigma=0.01)[:1]
+    edge[0]["naive_half"] = 2.0
+    pe, _ = P.score_pairs(edge, 1.0)
+    check("a realised move exactly on the band edge is covered", pe[0]["in_p"] and pe[0]["in_p1"], str(pe))
+    try:
+        P.describe(pairs, reps=100)
+        ok = False
+    except ValueError:
+        ok = True
+    check("describe refuses other reps", ok)
+    try:
+        P.describe(pairs, seed=1)
+        ok = False
+    except ValueError:
+        ok = True
+    check("describe refuses another seed", ok)
+
+
 def main():
     for t in (test_constants, test_fit_range_refusal, test_fit_edge_and_gate, test_objective_and_tie_rule, test_gate_boundary_and_flat_ties,
-              test_per_horizon_scores_and_degradation, test_exclusions_listed, test_freeze_artifact):
+              test_per_horizon_scores_and_degradation, test_exclusions_listed, test_freeze_artifact, test_score_pairs_and_describe):
         t()
     print("test_pooled_scale_196: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0

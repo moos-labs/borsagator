@@ -125,5 +125,100 @@ def main_fit(argv=None):
     return 0
 
 
+
+SCORE_CELLS = (48, 90)   # descriptive window; cells 91+ are never loaded here
+
+
+def score_pairs(rows, s):
+    """Pairs for P at frozen s, P at s=1.00 and frozen v2, on identical rows (rows failing _usable or
+    without a naive half are returned separately with the reason, dropped from every arm)."""
+    import replay_band_candidates as RB
+    pairs, dropped = [], []
+    for r in rows:
+        why = _usable(r)
+        if why is None and not (isinstance(r.get("naive_half"), (int, float)) and r["naive_half"] > 0):
+            why = "no positive naive half"
+        if why:
+            dropped.append((r.get("ticker"), r.get("as_of"), r.get("horizon"), why))
+            continue
+        h = r["horizon"]
+        v2 = R.half_pct(r["v2_sigma"], h, R.ens_mod.V2_BAND_K[h], r["mult"])
+        p = R.half_pct(r["v2_sigma"], h, s, r["mult"])
+        p1 = R.half_pct(r["v2_sigma"], h, 1.0, r["mult"])
+        pairs.append({"ticker": r["ticker"], "as_of": r["as_of"], "horizon": h, "cell": r["cell"],
+                      "is_naive": RB.row_is(r, r["naive_half"]), "is_v2": RB.row_is(r, v2),
+                      "is_p": RB.row_is(r, p), "is_p1": RB.row_is(r, p1),
+                      "in_v2": abs(r["real"]) <= v2, "in_p": abs(r["real"]) <= p, "in_p1": abs(r["real"]) <= p1})
+    return pairs, dropped
+
+
+def _mean(pairs, k):
+    return sum(p[k] for p in pairs) / len(pairs) if pairs else None
+
+
+def describe(pairs, reps=REPS, seed=SEED):
+    import random
+    import score_adoption_594 as A
+    if reps != REPS or seed != SEED:
+        raise ValueError("reps and seed are frozen at %d / %d" % (REPS, SEED))
+    out = {}
+    for h in HORIZONS:
+        hp = [p for p in pairs if p["horizon"] == h]
+        groups = {}
+        for p in hp:
+            groups.setdefault(p["as_of"], []).append(p)
+        keys = sorted(groups)
+        rng = random.Random(seed)
+        d_is, d_sk, sk_p, cov_p = [], [], [], []
+        for _ in range(reps if keys else 0):
+            draw = []
+            for _ in keys:
+                draw.extend(groups[rng.choice(keys)])
+            a, b = A.range_skill(draw, "p"), A.range_skill(draw, "v2")
+            if a is None or b is None:
+                continue
+            sk_p.append(a)
+            d_sk.append(a - b)
+            cov_p.append(sum(p["in_p"] for p in draw) / len(draw))
+            d_is.append(_mean(draw, "is_p") - _mean(draw, "is_v2"))
+        ci = lambda d: list(A.percentile_ci(d))
+        out[h] = {"rows": len(hp), "cutoff_clusters": len(keys),
+                  "is_p": _mean(hp, "is_p"), "is_p1": _mean(hp, "is_p1"), "is_v2": _mean(hp, "is_v2"),
+                  "is_p_minus_v2": (_mean(hp, "is_p") - _mean(hp, "is_v2")) if hp else None,
+                  "is_p_minus_v2_ci": ci(d_is),
+                  "skill_p": A.range_skill(hp, "p"), "skill_p1": A.range_skill(hp, "p1"), "skill_v2": A.range_skill(hp, "v2"),
+                  "skill_p_ci": ci(sk_p), "skill_p_minus_v2_ci": ci(d_sk),
+                  "coverage_p": _mean([dict(x=1.0 * p["in_p"]) for p in hp], "x"), "coverage_p_ci": ci(cov_p),
+                  "coverage_v2": _mean([dict(x=1.0 * p["in_v2"]) for p in hp], "x"),
+                  "coverage_p1": _mean([dict(x=1.0 * p["in_p1"]) for p in hp], "x"), "boot_draws": len(sk_p)}
+    return out
+
+
+def main_score(argv=None):
+    import argparse, json
+    import score_adoption_594 as A
+    ap = argparse.ArgumentParser(description="196 descriptive score, cells 48-90 only")
+    ap.add_argument("--captures", nargs="+", required=True)
+    ap.add_argument("--frozen", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    fz = json.load(open(a.frozen, encoding="utf-8"))
+    if fz.get("s") is None or fz.get("fit_cells") != list(FIT_CELLS):
+        raise SystemExit("refused: no frozen s on cells 1-47")
+    caps = [c for c in A.find_captures(a.captures, min_cell=SCORE_CELLS[0], max_cell=SCORE_CELLS[1]) if A.cell_number(c) is not None]
+    rows, gaps = R.build_rows(caps, caps)
+    cells = sorted({r["cell"] for r in rows})
+    if cells and (cells[0] < SCORE_CELLS[0] or cells[-1] > SCORE_CELLS[1]):
+        raise SystemExit("refused: score cells outside 48-90: %s" % cells)
+    pairs, dropped = score_pairs(rows, fz["s"])
+    res = describe(pairs)
+    res["_meta"] = {"s": fz["s"], "cells": cells, "n_cells": len(cells), "pairs": len(pairs),
+                    "dropped": [list(d) for d in dropped], "gaps": list(gaps), "frozen_source_commit": fz.get("source_commit")}
+    json.dump(res, open(a.out, "w"), indent=1, allow_nan=False)
+    print(json.dumps({h: {k: v for k, v in res[h].items()} for h in HORIZONS}, indent=1))
+    print("cells", len(cells), min(cells or [0]), max(cells or [0]), "pairs", len(pairs), "dropped", len(dropped), "gaps", len(gaps))
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(main_fit())
+    sys.exit(main_score() if "--frozen" in sys.argv else main_fit())
