@@ -2725,7 +2725,7 @@ def test_959au_2_legacy_stream_from_committed_rows():
         z.writestr("a.gkg.csv", b"")
     good = zb.getvalue()
     name = "n1.gkg.csv.zip"
-    def legacy(rows_by_file, macro_rows=()):
+    def legacy(rows_by_file, macro_rows=(), macro_mark=True, raw_rows=b"", macro_raw=None):
         d = os.path.realpath(tempfile.mkdtemp())
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
@@ -2735,10 +2735,19 @@ def test_959au_2_legacy_stream_from_committed_rows():
             for fn, sm in rows_by_file:
                 f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "x"}) + "\n")
             f.write("[]\nnot json\n")
+        if raw_rows:
+            with open(os.path.join(out, "matches.jsonl"), "ab") as f:
+                f.write(raw_rows)
         if macro_rows:
             with open(os.path.join(out, "macro_matches.jsonl"), "w") as f:
                 for fn, sm in macro_rows:
                     f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "m"}) + "\n")
+            if macro_mark:     # 959av av-5: a committed macro row has its macro done mark
+                with open(os.path.join(st, "macro_done.txt"), "w") as f:
+                    f.write(name + "\n")
+        if macro_raw is not None:
+            with open(os.path.join(st, "macro_done.txt"), "wb") as f:
+                f.write(macro_raw)
         return d, st, out
     def run(st, out, stream):
         try:
@@ -2768,6 +2777,47 @@ def test_959au_2_legacy_stream_from_committed_rows():
     d, st, out = legacy([], macro_rows=[(name, "english")])
     code, _ = run(st, out, "translation")
     check("959au au-2: macro-only committed rows establish english, a translation listing is refused",
+          isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # 959av av-5 / av-2: the same macro row WITHOUT a macro done mark is not committed: explicit migration
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False)
+    code, _ = run(st, out, "translation")
+    check("959av av-5: a macro row with no macro done mark does not establish the stream (explicit migration)",
+          isinstance(code, str) and "explicit migration" in code and "committed from" not in code and "stream english from committed rows" not in code, str(code))
+    code, _ = run(st, out, "english")
+    check("959av av-2: the unmarked macro row does not bind the english listing either",
+          isinstance(code, str) and "explicit migration" in code, str(code))
+    # av-2: a macro row without its mark must not conflict with a committed company row of another stream
+    d, st, out = legacy([(name, "translation")], macro_rows=[(name, "english")], macro_mark=False)
+    code, _ = run(st, out, "translation")
+    check("959av av-2: committed company row (translation) wins; the uncommitted macro row (english) causes no false conflict",
+          code is None, str(code))
+    # av-3: invalid UTF-8 record must not abort; a valid committed row elsewhere still establishes the stream
+    d, st, out = legacy([], raw_rows=b'\xff\xfe{"file": "n1.gkg.csv.zip"}\n{"file": "n1.gkg.csv.zip", "stream": "eng\xffl"}\n' + (json.dumps({"file": name, "stream": "english"}) + "\n").encode())
+    code, _ = run(st, out, "translation")
+    check("959av av-3: an invalid-UTF-8 record is skipped; the valid row still establishes english (conflict named)",
+          isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # av-2: a company row with no company done mark (archive complete only in the macro channel) is not committed
+    d, st, out = legacy([(name, "english")], macro_rows=[(name, "translation")])
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959av av-2: an unmarked company row (english) does not conflict with the committed macro row (translation)",
+          code is None, str(code))
+    # av-4: a list- or dict-valued file must not raise TypeError
+    d, st, out = legacy([], raw_rows=b'{"file": [], "stream": "english"}\n{"file": {"a": 1}, "stream": "english"}\n'
+                        + (json.dumps({"file": name, "stream": "english"}) + "\n").encode())
+    code, _ = run(st, out, "translation")
+    check("959av av-4: unhashable file values are ignored, no TypeError, the valid row still counts",
+          isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # av-1: a trailing lone CR is not a completion mark; CRLF stays valid
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=(name + "\r").encode())
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959av av-1: macro_done.txt ending 'N<CR>' with no LF is not a mark, so no stream is established from it",
+          not (isinstance(code, str) and "stream english from committed rows" in code), str(code))
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=(name + "\r\n").encode())
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959av av-1: macro_done.txt 'N<CR><LF>' is a valid mark and its macro row establishes english",
           isinstance(code, str) and "stream english from committed rows" in code, str(code))
     # translation rows + translation listing resumes under translation
     d, st, out = legacy([(name, "translation")])

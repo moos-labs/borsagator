@@ -1022,11 +1022,14 @@ def run_fetch(a):
     if macro is None:
         with ck_setup():
             try:
-                with open(md_path, encoding="utf-8") as _f:
+                with open(md_path, encoding="utf-8", newline="") as _f:   # 959av av-1: no newline translation
                     # 959at at-1: only LF-terminated records count; a trailing fragment
                     # without a newline is an interrupted append, not a completion mark
                     # (the themes-enabled path truncates the same fragment before reading).
-                    macro_done_saved = set(_f.read().split("\n")[:-1])
+                    # 959av av-1: split on physical LF only (newline=""), so a final "N\r" with no LF
+                    # is an interrupted append, not a mark; "N\r\n" stays a valid record "N".
+                    macro_done_saved = {_r[:-1] if _r.endswith("\r") else _r
+                                        for _r in _f.read().split("\n")[:-1]}
             except FileNotFoundError:
                 pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
@@ -1061,15 +1064,21 @@ def run_fetch(a):
         # migrates explicitly by adding a "NAME STREAM" line to done_streams.txt.
         _want = {n for n, _s in legacy_cands}
         _est = {}
-        for _rp in (matches_path, macro_matches_path):
+        # 959av av-2: a row only counts when ITS channel's done ledger marks the archive:
+        # company rows need the basename in done; macro rows need it in macro_done (themes on)
+        # or macro_done_saved (themes off).
+        _macro_ledger = macro_done if macro is not None else macro_done_saved
+        for _rp, _ledger in ((matches_path, done), (macro_matches_path, _macro_ledger)):
             try:
-                with open(_rp, encoding="utf-8") as _rf:
+                with open(_rp, "rb") as _rf:   # 959av av-3: binary; each record is decoded inside the try
                     for _ln in _rf:
                         try:
-                            _rec = json.loads(_ln)
-                        except ValueError:
+                            _rec = json.loads(_ln.decode("utf-8"))
+                        except ValueError:     # includes UnicodeDecodeError
                             continue
-                        if (isinstance(_rec, dict) and _rec.get("file") in _want
+                        # 959av av-4: the file identity must be a string before the set lookup
+                        if (isinstance(_rec, dict) and isinstance(_rec.get("file"), str)
+                                and _rec["file"] in _want and _rec["file"] in _ledger
                                 and isinstance(_rec.get("stream"), str)):
                             _est.setdefault(_rec["file"], set()).add(_rec["stream"])
             except FileNotFoundError:
