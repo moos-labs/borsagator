@@ -25,4 +25,14 @@ Launch-gate target +0.10, point estimate (reported separately from the loop CI b
 - month ETH-USD: -0.019
 - month BTC+ETH pooled: -0.007
 
+Incomplete cutoff clusters (rows kept for counts, never in a statistic) (0):
+
 Excluded rows (0):
+
+## Risks (pre-registration s.7, carried in every report)
+
+- Aggregate reference price: the Yahoo CCC series is a consolidated price, not a venue price; no one can trade at it, and venue outages, withdrawal limits and a venue going down are not in the data.
+- Stablecoin exposure: the USD slot is true USD; a route through a USD stablecoin carries an unmodelled depeg cost (no stablecoin is scored; whether the EGP route uses one is unverified).
+- 24/7 regime: no overnight, weekend or circuit-breaker gap, so EGX session assumptions do not transfer; the series has structural breaks, ETH history is short, and the UTC-midnight bar boundary is a convention.
+- Access restrictions: access for an Egyptian retail holder and the legality of the EGP conversion are not examined here.
+- Unofficial data source: the Yahoo chart v8 endpoint is unofficial; its schema or granularity can change.

@@ -143,6 +143,35 @@ def alt_series(start, end):
     return out
 
 
+class TestFetch989a(unittest.TestCase):
+    def test_empty_completed_bars_refused(self):
+        def empty(res):
+            res["timestamp"] = []
+            res["indicators"] = {"quote": [{"open": [], "high": [], "low": [], "close": [], "volume": []}],
+                                 "adjclose": [{"adjclose": []}]}
+        with self.assertRaises(F.Refusal) as c:
+            F.parse_validate(payload([], mutate=empty), D(2026, 1, 10))
+        self.assertIn("no completed bars", str(c.exception))
+        # only the partial current-day bar: also refused, drop count stated
+        with self.assertRaises(F.Refusal) as c:
+            F.parse_validate(payload([D(2026, 1, 10)]), D(2026, 1, 10))
+        self.assertIn("dropping 1 partial", str(c.exception))
+        # main() on an empty result: refusal printed, no IndexError, no file, second symbol still runs
+        import io, contextlib
+        seen = []
+        real = (F.fetch, F.write_csv)
+        F.fetch = lambda sym, p1, p2: seen.append(sym) or payload([], mutate=empty)
+        F.write_csv = lambda *a, **k: self.fail("must not write")
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = F.main(["--out-dir", tempfile.mkdtemp()])
+        finally:
+            F.fetch, F.write_csv = real
+        self.assertEqual((rc, seen), (1, ["BTC-USD", "ETH-USD"]))
+        self.assertEqual(buf.getvalue().count("REFUSED"), 2)
+
+
 class TestScorer(unittest.TestCase):
     def test_cutoffs(self):
         cs = S.cutoffs()
@@ -263,20 +292,88 @@ class TestScorer(unittest.TestCase):
 
     def test_summary_counts_and_pooled_cluster(self):
         cl = alt_series(D(2023, 1, 1), D(2026, 3, 1))
-        cuts = S.cutoffs(D(2024, 1, 1), D(2024, 3, 1))   # 3 cutoffs
+        cuts = S.cutoffs(D(2024, 1, 1), D(2024, 12, 31))   # 13 cutoffs, above the ten-cluster floor
         rows, _ = S.build_rows({"BTC-USD": cl, "ETH-USD": dict(cl)}, cuts)
         res = S.summarise(rows, reps=50, seed=3)
         self.assertEqual(len(res), 9)
         pooled = [r for r in res if r["asset"] == "BTC+ETH pooled" and r["horizon"] == "day"][0]
-        self.assertEqual((pooled["n"], pooled["clusters"]), (6, 3))
+        self.assertEqual((pooled["n"], pooled["clusters"]), (26, 13))
         one = [r for r in res if r["asset"] == "BTC-USD" and r["horizon"] == "day"][0]
-        self.assertEqual((one["n"], one["clusters"]), (3, 3))
+        self.assertEqual((one["n"], one["clusters"]), (13, 13))
+        self.assertFalse(one["counts_only"])
+        self.assertIsNotNone(one["rangeskill_v2_vs_naive"])
         self.assertEqual(one["launch_gate_target"], 0.10)
+
+    def _two(self, end_a=D(2026, 3, 1), end_b=D(2026, 3, 1), cuts=None):
+        a = alt_series(D(2023, 1, 1), end_a)
+        b = alt_series(D(2023, 1, 1), end_b)
+        cuts = cuts or S.cutoffs(D(2024, 1, 1), D(2024, 12, 31))
+        return S.build_rows({"BTC-USD": a, "ETH-USD": b}, cuts)
+
+    def test_989a_ten_cluster_floor(self):
+        """9 mature clusters: counts only, no statistic anywhere; 10: statistics."""
+        rows, _ = self._two(cuts=S.cutoffs(D(2024, 1, 1), D(2024, 1, 1) + dt.timedelta(days=30 * 8)))   # 9 cutoffs
+        res = S.summarise(rows, reps=30, seed=1)
+        self.assertEqual(len(res), 9)
+        for r in res:
+            self.assertTrue(r["counts_only"])
+            self.assertEqual(r["clusters"], 9)
+            for k in ("rangeskill_v2_vs_naive", "coverage_v2", "coverage_naive"):
+                self.assertIsNone(r[k])
+            self.assertEqual((r["rangeskill_ci95"], r["coverage_ci95"], r["boot_draws_defined"]), ([None, None], [None, None], 0))
+        text = S.render(res, [], 30, 1)
+        self.assertIn("Counts only: fewer than 10 fully mature clusters", text)
+        self.assertNotIn("+0.", text.split("Launch-gate")[0].split("| horizon")[1])   # no statistic in the table
+        rows10, _ = self._two(cuts=S.cutoffs(D(2024, 1, 1), D(2024, 1, 1) + dt.timedelta(days=30 * 9)))   # 10 cutoffs
+        res10 = S.summarise(rows10, reps=30, seed=1)
+        self.assertTrue(all(not r["counts_only"] and r["rangeskill_v2_vs_naive"] is not None for r in res10))
+        self.assertNotIn("Counts only", S.render(res10, [], 30, 1))
+
+    def test_989a_only_fully_mature_clusters(self):
+        """Both histories end 2024-10-27: day has 11 cutoffs realised but only 10 cutoffs have
+        all three horizons, so 10 clusters and the 11th is incomplete."""
+        end = D(2024, 10, 27)
+        cuts = S.cutoffs(D(2024, 1, 1), D(2024, 12, 31))
+        rows, _ = self._two(end_a=end, end_b=end, cuts=cuts)
+        day_cuts = {r["cutoff"] for r in rows if r["h"] == "day"}
+        self.assertEqual(len(day_cuts), 11)
+        mature, incomplete = S.cluster_status(rows)
+        self.assertEqual(len(mature), 10)
+        self.assertEqual([c for c, _m in incomplete], ["2024-10-27"])
+        self.assertIn("BTC-USD month", incomplete[0][1])
+        self.assertIn("ETH-USD week", incomplete[0][1])
+        res = S.summarise(rows, reps=30, seed=1)
+        d = [r for r in res if r["horizon"] == "day" and r["asset"] == "BTC+ETH pooled"][0]
+        self.assertEqual((d["clusters"], d["n"], d["n_incomplete"]), (10, 20, 2))
+        self.assertFalse(d["counts_only"])
+        # the incomplete cutoff must not enter the bootstrap: poison its rows
+        poisoned = [dict(r, is_v2=1e9) if r["cutoff"] == "2024-10-27" else r for r in rows]
+        a = S.summarise(rows, reps=30, seed=1)
+        b = S.summarise(poisoned, reps=30, seed=1)
+        self.assertEqual(a, b)
+        text = S.render(res, [], 30, 1, incomplete)
+        self.assertIn("cutoff 2024-10-27: missing", text)
+
+    def test_989a_one_asset_short_makes_cutoff_incomplete(self):
+        rows, _ = self._two(end_b=D(2024, 10, 27))      # ETH ends early, BTC runs on
+        mature, incomplete = S.cluster_status(rows)
+        self.assertEqual(len(mature), 10)
+        self.assertTrue(all(any(m.startswith("ETH-USD") for m in miss) for _c, miss in incomplete))
+        self.assertTrue(incomplete)
+
+    def test_989a_risks_in_every_report(self):
+        rows, excl = self._two(cuts=S.cutoffs(D(2024, 1, 1), D(2024, 3, 1)))          # counts-only report
+        for res, ex in ((S.summarise(rows, 20, 1), excl),
+                        (S.summarise(self._two()[0], 20, 1), [])):                      # statistics report
+            text = S.render(res, ex, 20, 1).lower()
+            for k in ("aggregate reference price", "stablecoin", "24/7 regime", "access restrictions", "unofficial data source"):
+                self.assertIn(k, text)
+        self.assertEqual(len(S.RISKS), 5)
 
     def test_render_has_no_verdict_word(self):
         cl = alt_series(D(2023, 1, 1), D(2026, 3, 1))
         rows, excl = S.build_rows({"BTC-USD": cl, "ETH-USD": dict(cl)},
-                                  S.cutoffs(D(2024, 1, 1), D(2024, 3, 1)))
+                                  S.cutoffs(D(2024, 1, 1), D(2024, 12, 31)))
         text = S.render(S.summarise(rows, 20, 1), excl, 20, 1).lower()
         for w in ("keep eligible", "adopt", "pass", "fail", "verdict:", "reject"):
             self.assertNotIn(w, text.replace("no verdict word, no keep", ""))

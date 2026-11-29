@@ -76,12 +76,62 @@ class T(unittest.TestCase):
             self.assertNotIn("spread_bp_percentiles", e)
             # exactly MIN_SAMPLES valid rows unlock percentiles (boundary)
             q = os.path.join(d, "q.jsonl")
-            rows = [S.make_row("v", "P", "t%d" % i, 100.0, 100.0 + (i + 1) * 0.01) for i in range(S.MIN_SAMPLES)]
+            rows = [S.make_row("v", "P", (NOW + dt.timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M:%SZ"), 100.0, 100.0 + (i + 1) * 0.01)
+                    for i in range(S.MIN_SAMPLES)]   # 989a: ts are now parsed by the missed-hour rule, so they are real timestamps
             S.append(q, rows)
             self.assertIn("spread_bp_percentiles", S.summarise(q)["v P"])
             q2 = os.path.join(d, "q2.jsonl")
             S.append(q2, rows[:-1])
             self.assertNotIn("spread_bp_percentiles", S.summarise(q2)["v P"])
+
+    def test_989a_non_finite_quotes(self):
+        for bid, ask in ((100.0, float("inf")), (float("inf"), float("inf")), (float("-inf"), 100.0), (float("nan"), 100.0)):
+            r = S.make_row("v", "P", "ts", bid, ask)
+            self.assertIsNotNone(r["error"], (bid, ask))
+            self.assertEqual((r["mid"], r["spread_bp"]), (None, None))
+            for k in ("bid", "ask"):
+                self.assertTrue(r[k] is None or r[k] == r[k] and abs(r[k]) != float("inf"))
+            json.loads(json.dumps(r, allow_nan=False))      # standard JSON, no NaN/Infinity token
+        self.assertEqual(S.make_row("v", "P", "ts", 100.0, float("inf"))["error"], "non-finite bid/ask")
+        # finite inputs whose derived mid overflows
+        o = S.make_row("v", "P", "ts", 1.2e308, 1.7e308)
+        self.assertEqual((o["error"], o["mid"], o["spread_bp"]), ("non-finite mid/spread", None, None))
+        # ordinary finite quote stays valid
+        self.assertIsNone(S.make_row("v", "P", "ts", 100.0, 100.1)["error"])
+        # via the real parse path: Coinbase strings "Infinity"
+        bid, ask, _ = S.parse_quote("coinbase", {"bid": "100", "ask": "Infinity"})
+        self.assertEqual(S.make_row("coinbase", "P", "ts", bid, ask)["error"], "non-finite bid/ask")
+        # an old stored row with a non-finite spread is counted as an error, not a valid sample
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.jsonl")
+            with open(p, "w") as f:
+                f.write('{"ts_utc": "2026-11-28T12:00:00Z", "venue": "v", "pair": "P", "spread_bp": Infinity, "error": null}\n')
+            e = S.summarise(p)["v P"]
+            self.assertEqual((e["n_valid"], e["n_error"]), (0, 1))
+
+    def test_989a_missing_hours_by_timestamp(self):
+        def row(ts, err=None):
+            return S.make_row("v", "P", ts, None if err else 100.0, None if err else 100.1, error=err)
+        rows = [row("2026-11-29T00:17:00Z"), row("2026-11-29T02:17:00Z"),            # 01:xx missing
+                row("2026-11-29T03:40:00Z"),                                        # jitter inside hour 03: not a gap
+                row("2026-11-29T04:17:00Z", err="OSError: down"),                   # hour 04: error only
+                row("2026-11-29T05:05:00Z"), row("2026-11-29T05:59:59Z"),           # hour 05: two rows
+                row("2026-11-29T07:17:00Z")]                                        # hour 06 missing
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.jsonl")
+            S.append(p, rows)
+            e = S.summarise(p)["v P"]
+        self.assertEqual(e["missing_hours"], ["2026-11-29T01:00:00Z", "2026-11-29T06:00:00Z"])
+        self.assertEqual(e["error_only_hours"], ["2026-11-29T04:00:00Z"])
+        self.assertEqual(e["multi_row_hours"], ["2026-11-29T05:00:00Z"])
+        self.assertEqual((e["n_valid"], e["n_error"]), (6, 1))
+        self.assertEqual(S.hour_gaps([], []), ([], [], []))
+        # the last hour is checked too: an error-only or multi-row final hour is reported
+        _, eo, mu = S.hour_gaps(["2026-11-29T00:17:00Z", "2026-11-29T01:17:00Z", "2026-11-29T01:18:00Z"], ["2026-11-29T00:17:00Z"])
+        self.assertEqual((eo, mu), (["2026-11-29T01:00:00Z"], ["2026-11-29T01:00:00Z"]))
+        # the gap rule crosses midnight and month ends
+        m, _, _ = S.hour_gaps(["2026-11-30T22:30:00Z", "2026-12-01T01:30:00Z"], ["2026-11-30T22:30:00Z", "2026-12-01T01:30:00Z"])
+        self.assertEqual(m, ["2026-11-30T23:00:00Z", "2026-12-01T00:00:00Z"])
 
     def test_percentile_nearest_rank(self):
         v = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

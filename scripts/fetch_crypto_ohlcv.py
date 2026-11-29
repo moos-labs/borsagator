@@ -95,6 +95,8 @@ def parse_validate(payload, today):
     if errs:
         raise Refusal("; ".join(errs[:50]) + (
             " (+%d more)" % (len(errs) - 50) if len(errs) > 50 else ""))
+    if not rows:   # 989a item 6: empty arrays pass every length check
+        raise Refusal("no completed bars after dropping %d partial/future bar(s)" % dropped)
     return rows, dropped
 
 

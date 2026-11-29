@@ -6,6 +6,8 @@
    "asset": "BTC-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.005646723179398627,
    "rangeskill_ci95": [
     -0.04763396318617197,
@@ -26,6 +28,8 @@
    "asset": "ETH-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.011298111007855605,
    "rangeskill_ci95": [
     -0.03316524532218934,
@@ -46,6 +50,8 @@
    "asset": "BTC+ETH pooled",
    "n": 50,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.009076803723941151,
    "rangeskill_ci95": [
     -0.03663368114123289,
@@ -66,6 +72,8 @@
    "asset": "BTC-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.00048358697208417123,
    "rangeskill_ci95": [
     -0.00013681729780778973,
@@ -86,6 +94,8 @@
    "asset": "ETH-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.0005143659408852752,
    "rangeskill_ci95": [
     -3.644845379602302e-05,
@@ -106,6 +116,8 @@
    "asset": "BTC+ETH pooled",
    "n": 50,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.000502079457652127,
    "rangeskill_ci95": [
     -3.264853642570564e-05,
@@ -126,6 +138,8 @@
    "asset": "BTC-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": 0.012376374061627171,
    "rangeskill_ci95": [
     -0.010676024456590438,
@@ -146,6 +160,8 @@
    "asset": "ETH-USD",
    "n": 25,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": -0.01880955704203391,
    "rangeskill_ci95": [
     -0.04499703597117244,
@@ -166,6 +182,8 @@
    "asset": "BTC+ETH pooled",
    "n": 50,
    "clusters": 25,
+   "n_incomplete": 0,
+   "counts_only": false,
    "rangeskill_v2_vs_naive": -0.006592553949196889,
    "rangeskill_ci95": [
     -0.028351598816896972,
@@ -182,6 +200,15 @@
   }
  ],
  "excluded": [],
+ "incomplete_clusters": [],
+ "min_clusters": 10,
+ "risks": [
+  "Aggregate reference price: the Yahoo CCC series is a consolidated price, not a venue price; no one can trade at it, and venue outages, withdrawal limits and a venue going down are not in the data.",
+  "Stablecoin exposure: the USD slot is true USD; a route through a USD stablecoin carries an unmodelled depeg cost (no stablecoin is scored; whether the EGP route uses one is unverified).",
+  "24/7 regime: no overnight, weekend or circuit-breaker gap, so EGX session assumptions do not transfer; the series has structural breaks, ETH history is short, and the UTC-midnight bar boundary is a convention.",
+  "Access restrictions: access for an Egyptian retail holder and the legality of the EGP conversion are not examined here.",
+  "Unofficial data source: the Yahoo chart v8 endpoint is unofficial; its schema or granularity can change."
+ ],
  "reps": 5000,
  "seed": 20261125
 }
