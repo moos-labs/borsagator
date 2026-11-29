@@ -527,7 +527,7 @@ def test_995k_dropped_rows_accounted():
     try:
         rows0, gaps0 = R.build_rows([cap], [])
         lst = []
-        rows1, gaps1 = R.build_rows([cap], [], lst)
+        rows1, gaps1 = R.build_rows([cap], [], dropped=lst)
         c, ex, other, res, cond, info = E.run([d], "cells", 91, None, False, 10, 1)
     finally:
         R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json = saved

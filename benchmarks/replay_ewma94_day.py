@@ -341,14 +341,14 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed):
         try:
             kept = stage_ledger(sweeps, tmp)
             allc = len(kept) + len(excl)
-            rows, gaps = R.build_rows(kept, kept, dropped)
+            rows, gaps = R.build_rows(kept, kept, dropped=dropped)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
         kept, excl = select_captures(captures, min_cell, max_cell,
                                      None if descriptive else HOLDOUT_AFTER)
         allc = len(kept) + len(excl)
-        rows, gaps = R.build_rows(kept, kept, dropped)
+        rows, gaps = R.build_rows(kept, kept, dropped=dropped)
     pairs, excluded, other = score_rows(rows)
     # 995k k-2: a day row R.build_rows dropped after scoring (pending, invalid or dividend-gap) is an
     # excluded row too, listed with its reason, never silently absent when the capture kept other rows.
