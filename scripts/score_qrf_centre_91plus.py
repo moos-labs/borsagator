@@ -83,6 +83,7 @@ def counts_by_bar(counts, dates):
     """Move session-date counts onto bar dates (first bar on or after)."""
     out = DC.TickerCounts()
     out.start = getattr(counts, "start", None)   # 1006f f-1: keep the harvest start
+    out.end = getattr(counts, "end", None)       # 1006i i-1: and its coverage end
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
@@ -104,6 +105,7 @@ def dense_features(cb, dates, decisions, cpi):
         pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
     start = Q.effective_start(cb)   # 1006f f-1: measured history, not the constant alone
+    e_end = Q.effective_end(cb)     # 1006i i-1: sessions after the coverage end are unmeasured
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
@@ -116,6 +118,8 @@ def dense_features(cb, dates, decisions, cpi):
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
+        if e_end is not None and as_of > e_end:
+            d5 = d21 = r21 = None
         reg = RM.regime_from_decisions(decisions, as_of)
         prior = [d for d in ok if d["published_date"] < as_of]
         since = None

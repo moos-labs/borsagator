@@ -157,6 +157,12 @@ def build_rows(capture_dirs, ref_dirs):
         rows, g = R.build_rows([cap], ref_dirs)
         gaps.extend(g)
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
+        if ens is not None and not isinstance(ens, dict):
+            # 1006i i-2: a non-object ensemble.json (e.g. [1]) cannot be enriched; the capture is
+            # excluded with a notice instead of raising out of the whole report.
+            gaps.append("%s: ensemble.json is not an object, log-HAR enrichment skipped, "
+                        "capture excluded" % cap)
+            continue
         bars = R.read_ohlc(cap, str((ens or {}).get("base_date")
                                     or "")[:10])
         cache = {}

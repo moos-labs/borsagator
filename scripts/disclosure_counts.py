@@ -89,8 +89,12 @@ class TickerCounts(dict):
     """{session_iso: n} for one ticker. `start` is the first date the harvest
     measured for it (the `since` stored in _state/<T>.json), or None when no
     readable state names one. 986i: a harvest narrowed with --since holds no
-    older items, so earlier sessions are unmeasured, not zero."""
+    older items, so earlier sessions are unmeasured, not zero. 1006i i-1: `end` is the
+    harvest's coverage end as a naive Cairo-local datetime (the state's `finished_at`, a UTC
+    instant, plus 2 hours, the earlier of Cairo's two offsets, so the bound is conservative), or
+    None when no readable state names one. Sessions after it are unmeasured, not zero."""
     start = None
+    end = None
 
 
 def _since_from(raw):
@@ -102,6 +106,35 @@ def _since_from(raw):
         return s
     except (ValueError, TypeError, AttributeError):
         return None
+
+
+def _end_from(raw):
+    """1006i i-1: the harvest coverage end (naive Cairo-local datetime, UTC + 2 h) from a state
+    file's `finished_at`, or None when absent or unparseable."""
+    try:
+        st = json.loads(raw.decode("utf-8"))
+        s = st.get("finished_at") if isinstance(st, dict) else None
+        t = dt.datetime.fromisoformat(s)
+        if t.tzinfo is None:
+            return None
+        return t.astimezone(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(hours=2)
+    except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
+        return None
+
+
+def last_full_session(end):
+    """1006i i-1: ISO date of the last session whose items were ALL inside a harvest that
+    covered stamps up to the local datetime `end`: session d holds stamps up to its own close
+    (14:30), so it is fully covered only when d 14:30 <= end. None for no end. Design choice,
+    mine, as first_full_session."""
+    if end is None:
+        return None
+    d = end.date()
+    for _ in range(14):
+        if d.weekday() in TRADING_DAYS and dt.datetime.combine(d, dt.time(*CLOSE)) <= end:
+            return d.isoformat()
+        d -= dt.timedelta(days=1)
+    return None
 
 
 def _stored_since(directory, name):
@@ -145,7 +178,8 @@ def _snapshot(directory, stem):
             return None
         key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
         if raw0 == raw1 and key(s0) == key(s1):
-            return (_since_from(raw0) if raw0 else None), lines
+            return ((_since_from(raw0) if raw0 else None),
+                    (_end_from(raw0) if raw0 else None), lines)
     return None
 
 
@@ -167,7 +201,7 @@ def load_counts(directory):
         snap = _snapshot(directory, os.path.splitext(fn)[0])
         if snap is None:
             continue
-        per.start, lines = snap
+        per.start, per.end, lines = snap
         for line in lines:
             try:
                 rec = json.loads(line)

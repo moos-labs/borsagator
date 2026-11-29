@@ -144,10 +144,41 @@ def test_unnumbered_and_json():
         H.build_rows = real_build
 
 
+def test_1006i_i2_non_object_ensemble():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        def mk(name, text):
+            cap = os.path.join(d, name)
+            os.makedirs(os.path.join(cap, "digest"))
+            open(os.path.join(cap, "digest", "ensemble.json"), "w").write(text)
+            return cap
+        bad = mk("BAD", "[1]")
+        good = mk("GOOD", json.dumps({"base_date": "2025-11-14"}))
+        o_rows, o_ohlc = H.R.build_rows, H.R.read_ohlc
+        def fake_rows(caps, ref):
+            return [{"ticker": os.path.basename(c), "as_of": "2025-11-14", "horizon": "day",
+                     "real": 1.0, "naive_half": 5.0, "mult": 1.0, "v2_sigma": 0.02,
+                     "sig": {"s60": 0.02}} for c in caps], []
+        H.R.build_rows = fake_rows
+        H.R.read_ohlc = lambda cap, base: bars(300, wobble=0.5)
+        try:
+            try:
+                rows, gaps = H.build_rows([bad, good], [bad, good])
+                raised = None
+            except Exception as e:
+                rows, gaps, raised = [], [], e
+        finally:
+            H.R.build_rows, H.R.read_ohlc = o_rows, o_ohlc
+    check("i-2: a non-object ensemble does not raise out of the report", raised is None, repr(raised))
+    check("i-2: the valid capture is still enriched and kept", [r["ticker"] for r in rows] == ["GOOD"] and rows[0][H.KEY] is not None, str(rows))
+    check("i-2: the bad capture keeps an exclusion notice naming it",
+          any(bad in g and "not an object" in g for g in gaps) and not any(good in g and "not an object" in g for g in gaps), str(gaps))
+
+
 def main():
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json):
+               test_unnumbered_and_json, test_1006i_i2_non_object_ensemble):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

@@ -245,10 +245,32 @@ def test_1006g_g4_first_partial_session():
     check("g-4: an unparseable stored start leaves the zero default (no crash)", r2[0].get("news_count") == 1, str(r2))
 
 
+def test_1006i_i1_end_from_state():
+    import datetime as _dt
+    f = lambda s: DC._end_from(json.dumps({"finished_at": s}).encode())
+    check("i-1: finished_at UTC 10:00 becomes Cairo-local 12:00 (UTC+2, conservative)", f("2026-11-10T10:00:00+00:00") == _dt.datetime(2026, 11, 10, 12, 0), str(f("2026-11-10T10:00:00+00:00")))
+    check("i-1: a state without finished_at, a naive time or garbage has no end",
+          DC._end_from(b"{}") is None and f("2026-11-10T10:00:00") is None and DC._end_from(b"nope") is None and DC._end_from(b"[1]") is None)
+    L = DC.last_full_session
+    check("i-1: end on a Thursday after the close: that Thursday", L(_dt.datetime(2026, 11, 12, 15, 0)) == "2026-11-12")
+    check("i-1: end on a Thursday before the close: the previous Wednesday", L(_dt.datetime(2026, 11, 12, 10, 0)) == "2026-11-11")
+    check("i-1: end on a Saturday: the Thursday before", L(_dt.datetime(2026, 11, 14, 9, 0)) == "2026-11-12")
+    check("i-1: end on a Sunday morning: the Thursday before", L(_dt.datetime(2026, 11, 15, 9, 0)) == "2026-11-12")
+    check("i-1: end exactly at a Thursday close counts that session; a minute earlier does not",
+          L(_dt.datetime(2026, 11, 12, 14, 30)) == "2026-11-12" and L(_dt.datetime(2026, 11, 12, 14, 29)) == "2026-11-11")
+    check("i-1: no end, no bound", L(None) is None)
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    json.dump({"since": "2022-01-01", "finished_at": "2026-11-10T10:00:00+00:00"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+    open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    per = DC.load_counts(d)["POUL.CA"]
+    check("i-1: load_counts carries the coverage end and the start", per.end == _dt.datetime(2026, 11, 10, 12, 0) and per.start == "2022-01-01", str((per.end, per.start)))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_986l_snapshot_pair, test_986m_rows_before_start_unannotated,
+               test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"

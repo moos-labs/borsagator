@@ -217,6 +217,13 @@ def effective_start(per):
     return max(DATA_START, full) if full else DATA_START
 
 
+def effective_end(per):
+    """1006i i-1: last session whose counts are FULLY measured: the last fully covered session of
+    the harvest's coverage end (per.end, read by disclosure_counts.load_counts), or None when no
+    end is known (a plain dict, or no readable finished_at): then no upper bound applies."""
+    return DC.last_full_session(getattr(per, "end", None))
+
+
 def build_features(counts_by_session, sessions, i, decisions, cpi):
     """Feature dict for session position i, point in time. Each value is a
     number or None (listed, never filled). counts_by_session is
@@ -240,6 +247,11 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
         if m > 0 and d21 is not None:
             r21 = d21 / m
     as_of = sessions[i]
+    # 1006i i-1: a session after the harvest's coverage end is unmeasured, not zero; every count
+    # window here ends at session i, so the count features are undefined from there on.
+    e_end = effective_end(counts_by_session)
+    if e_end is not None and as_of > e_end:
+        d5 = d21 = r21 = None
     reg = RM.regime_from_decisions(decisions, as_of)
     since = None
     ok = [d for d in decisions if RM.usable_decision(d)

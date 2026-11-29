@@ -254,8 +254,37 @@ def test_1006g_g5_since_dec_non_session_decision():
     check("g-5: a decision on the cutoff session itself is not yet published (None)", since("2023-06-18", "2023-06-18") is None)
 
 
+def test_1006i_i1_coverage_end_unmeasured():
+    import datetime as _dt
+    sess = Q.make_sessions("2022-01-01", "2024-06-30")
+    i = 400
+    cb = {s: 1 for s in sess}
+    dec = [{"published_date": "2022-03-21", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    plain = Q.build_features(cb, sess, i, dec, [])
+    check("i-1: a plain dict has no end, the row is as before", plain["d5"] is not None and plain["r21"] is not None, plain)
+    def with_end(end):
+        per = DC.TickerCounts(); per.update(cb); per.end = end
+        return per
+    cut = _dt.datetime.combine(_dt.date.fromisoformat(sess[i]), _dt.time(14, 30))
+    f_ok = Q.build_features(with_end(cut), sess, i, dec, [])
+    check("i-1: a session that closed exactly at the coverage end is measured", f_ok == plain, f_ok)
+    f_bad = Q.build_features(with_end(cut - _dt.timedelta(minutes=1)), sess, i, dec, [])
+    check("i-1: one minute short of the session close: d5, d21, r21 are undefined, not zero",
+          f_bad["d5"] is None and f_bad["d21"] is None and f_bad["r21"] is None, f_bad)
+    check("i-1: the other features are untouched", f_bad["regime"] == plain["regime"] and f_bad["since_dec"] == plain["since_dec"])
+    check("i-1: the row is unusable (no vector)", Q.to_vector(f_bad) is None)
+    f_prev = Q.build_features(with_end(cut - _dt.timedelta(minutes=1)), sess, i - 1, dec, [])
+    check("i-1: the previous session stays measured", f_prev["d5"] is not None and f_prev["r21"] is not None, f_prev)
+    early = with_end(_dt.datetime(2023, 1, 5, 12, 0))
+    late_i = sess.index("2023-06-04")
+    check("i-1: a harvest that ended 2023-01-05 leaves 2023-06-04 unmeasured",
+          Q.build_features(early, sess, late_i, dec, [])["d5"] is None)
+    check("i-1: effective_end of a plain dict is None", Q.effective_end({}) is None)
+
+
 def main():
     test_1006g_g5_since_dec_non_session_decision()
+    test_1006i_i1_coverage_end_unmeasured()
     test_1006f_f1_measured_start()
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()

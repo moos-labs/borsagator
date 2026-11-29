@@ -301,8 +301,27 @@ def test_1006g_g1_upper_bound_before_dedup():
         check("1006g g-1: main passes the in-range capture to scoring", seen == [[c102]], str(seen))
 
 
+def test_1006i_i1_dense_coverage_end():
+    import datetime as _dt
+    dates = bar_dates()
+    cb = DC.TickerCounts()
+    for d in dates:
+        cb[d] = 1
+    k = 400
+    cb.end = _dt.datetime.combine(_dt.date.fromisoformat(dates[k]), _dt.time(14, 30))
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    check("i-1: dense: the bar at the coverage end is measured, the next bar is undefined (not zero)",
+          dense[k]["d5"] is not None and dense[k]["r21"] is not None and dense[k + 1]["d5"] is None
+          and dense[k + 1]["d21"] is None and dense[k + 1]["r21"] is None, str((dense[k], dense[k + 1])))
+    ref = Q.build_features(cb, dates, k + 1, DEC, CPI)
+    check("i-1: dense equals build_features after the end", dense[k + 1] == ref, str((dense[k + 1], ref)))
+    cb2 = S.counts_by_bar(cb, dates)
+    check("i-1: counts_by_bar keeps the coverage end", cb2.end == cb.end)
+
+
 def main():
     test_1006g_g1_upper_bound_before_dedup()
+    test_1006i_i1_dense_coverage_end()
     test_1006g_g5_dense_since_dec_non_session_decision()
     test_1006f_f1_dense_respects_start()
     test_dense_equals_build_features()
