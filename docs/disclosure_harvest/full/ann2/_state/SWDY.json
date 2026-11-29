@@ -1,0 +1,12 @@
+{
+ "symbol": "SWDY",
+ "cid": 297,
+ "pages_read": 3,
+ "total_elements": 1072,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 248,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T19:11:37.228630+00:00"
+}

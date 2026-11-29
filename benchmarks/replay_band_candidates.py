@@ -259,6 +259,13 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
+class RebuildNote(str):
+    """986a G1: a build_rows gap note that records a realised-window rebuild.
+    The capture is still scored and still used; it is NOT removed. A str
+    subclass, so every existing consumer sees the same text; callers that
+    must tell it apart from a removal test the type, never the wording."""
+
+
 def _realised_endpoints(staged):
     """Sorted session dates of the staged realised.json (after any
     extension): the list realised_move_pct is measured from."""
@@ -320,9 +327,16 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             staged = A._stage(cap, "v2", tmp)
             if _extend_realised(staged, prices.get(
                     os.path.basename(cap).upper())):
-                held_repair = ("%s: realised window rebuilt to 21 sessions "
-                               "from price.csv" % cap)
+                held_repair = RebuildNote(
+                    "%s: realised window rebuilt to 21 sessions "
+                    "from price.csv" % cap)
             scored, scored_gaps = bs.score_capture(staged)
+            # 986-1 / 986h H1: when nothing scored, EVERY capture-level
+            # rejection from score_capture (unreadable or missing manifest,
+            # no ensemble, no realised, identity mismatches) stays in the
+            # exclusion list, so the capture is never dropped silently.
+            # When rows did score, its lines are informational (held, and
+            # released to `info` only once the capture is retained).
             if scored:
                 held_info = list(scored_gaps)
             else:
@@ -338,6 +352,12 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             # so the OHLC check must not add a second exclusion for the
             # same capture (958q). Its held notices are not released.
             continue
+        # 986k k-2 (merged with #958u/#969): every naive-range row a split
+        # invalidated is listed with its reason, whether or not other rows of
+        # the capture scored. The per-row loop below already lists each
+        # non-matured naive-range row with score_capture's invalid_reason
+        # ("no matured row (status invalid: split inside the horizon ...)"),
+        # so no second line is added for the same row.
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))

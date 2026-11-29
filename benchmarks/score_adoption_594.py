@@ -172,11 +172,13 @@ def find_captures(roots, min_cell=None, max_cell=None, rejects=None):
     cell was rerun, the lexically latest path wins, but a numbered path
     always beats an unnumbered one (an unnumbered capture is dropped by
     every scorer, so letting it win the dedup would lose the numbered
-    observation). min_cell and max_cell (both optional, inclusive) are
-    applied BEFORE the per-(cutoff, ticker) winner is chosen, so a
-    capture outside the requested cells can never displace an eligible
-    one (a cell-91 rerun must not hide the cell-48 observation of the
-    same cutoff and ticker)."""
+    observation). 986d P3/P4: min_cell and max_cell (both optional,
+    inclusive) apply BEFORE the per-(cutoff, ticker) winner is chosen, so an
+    out-of-range rerun (z-cell103) cannot displace the in-range capture
+    (a-cell91) and then be filtered away by the caller, and a cell-91 rerun
+    cannot hide the cell-48 observation of the same cutoff and ticker; the
+    ranking among the captures inside the range is unchanged. A rejects list,
+    when given, collects incomplete captures with their reason."""
     found = {}
     for root in roots:
         for dp, dn, fn in os.walk(root):

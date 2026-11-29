@@ -1,0 +1,70 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 exclusions=6 decisions_usable=38 rejected=0
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+TRAINING (rows per scored cutoff and horizon, walk-forward)
+  2025-08-15 day: 22329
+  2025-08-15 month: 21609
+  2025-08-15 week: 22185
+  2025-11-14 day: 24597
+  2025-11-14 month: 23877
+  2025-11-14 week: 24453
+TRAINING TICKERS (usable feature rows)
+  ACGC.CA: 934
+  ADIB.CA: 936
+  AMOC.CA: 934
+  ARCC.CA: 934
+  ATQA.CA: 934
+  CLHO.CA: 934
+  COMI.CA: 934
+  EFID.CA: 934
+  EFIH.CA: 936
+  EGAL.CA: 934
+  EGAS.CA: 935
+  ETEL.CA: 934
+  ETRS.CA: 934
+  FAIT.CA: 934
+  FAITA.CA: 934
+  GOUR.CA: no price file
+  HRHO.CA: 934
+  ICFC.CA: 934
+  IFAP.CA: 934
+  ISPH.CA: 934
+  JUFO.CA: 934
+  LCSW.CA: 934
+  MASR.CA: 934
+  MCQE.CA: 934
+  MPCO.CA: 934
+  MTIE.CA: 936
+  OCDI.CA: 934
+  ORAS.CA: 936
+  ORHD.CA: 934
+  ORWE.CA: 934
+  PHDC.CA: 934
+  RACC.CA: 934
+  RMDA.CA: 934
+  SAUD.CA: 934
+  SKPC.CA: 934
+  SWDY.CA: 934
+  TMGH.CA: 934
+EXCLUSIONS (every one listed, before any statistic)
+excluded row NVDA 2025-08-15 day: no disclosure file
+excluded row NVDA 2025-08-15 week: no disclosure file
+excluded row NVDA 2025-08-15 month: no disclosure file
+excluded row NVDA 2025-11-14 day: no disclosure file
+excluded row NVDA 2025-11-14 week: no disclosure file
+excluded row NVDA 2025-11-14 month: no disclosure file
+DESCRIPTIVE ONLY cells 91-102, QRF centre with frozen v2 width, 5000 reps seed 20261125, cutoff-clustered bootstrap
+day: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.015 CI cutoff [-0.035, 0.104]
+  frozen v2: coverage 0.700 RangeSkill -0.008
+  QRF minus v2 RangeSkill: -0.007 CI cutoff [-0.008, 0.000]
+week: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.700 CI cutoff [0.400, 1.000] RangeSkill 0.021 CI cutoff [0.015, 0.035]
+  frozen v2: coverage 0.600 RangeSkill -0.001
+  QRF minus v2 RangeSkill: 0.022 CI cutoff [0.016, 0.036]
+month: n=10, 2 cutoffs, 5 tickers
+  QRF centre: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill 0.003 CI cutoff [-0.008, 0.018]
+  frozen v2: coverage 0.800 RangeSkill 0.013
+  QRF minus v2 RangeSkill: -0.010 CI cutoff [-0.022, -0.001]

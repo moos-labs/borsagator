@@ -1,0 +1,12 @@
+{
+ "symbol": "MTIE",
+ "cid": 28250,
+ "pages_read": 2,
+ "total_elements": 333,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 137,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:05:44.616690+00:00"
+}

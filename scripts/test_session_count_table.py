@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Offline tests for scripts/session_count_table.py: fixed synthetic inputs."""
+import json
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import session_count_table as S  # noqa: E402
+
+CHECKS = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    CHECKS["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL %s %s" % (name, detail))
+
+
+def test_summarise():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        lines = [
+            {"id": "1", "date": "10-Nov-2026 09:00"},   # Tue before close: 2026-11-10
+            {"id": "2", "date": "10-Nov-2026 15:00"},   # Tue after close: Wed 2026-11-11
+            {"id": "3", "date": "13-Nov-2026 09:00"},   # Fri: Sun 2026-11-15
+            {"id": "3", "date": "13-Nov-2026 09:00"},   # duplicate id: counted once
+            {"id": "4", "date": "garbage"},             # unparsed
+            {"id": "5", "date": "10-Nov-2026 10:00"},   # second item on 2026-11-10
+        ]
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            for r in lines:
+                f.write(json.dumps(r) + "\n")
+            f.write("not json\n")
+        with open(os.path.join(d, "BBB.jsonl"), "w") as f:
+            f.write("")
+        with open(os.path.join(d, "_state", "AAA.json"), "w") as f:
+            f.write("{}")
+        summary, sessions = S.summarise(d)
+        a = summary[0]
+        check("files in file order, only .jsonl", [r["ticker"] for r in summary] == ["AAA", "BBB"])
+        check("items count json lines, bad json line skipped", a["items"] == 6, str(a))
+        check("parsed and unparsed split", (a["parsed"], a["unparsed"]) == (5, 1), str(a))
+        check("duplicate id counted once for assignment (4); distinct_ids counts all five ids, the unparsed one included", a["assigned"] == 4 and a["distinct_ids"] == 5, str(a))
+        check("session dates follow the rule (before close, after close, Friday)",
+              sessions == [{"ticker": "AAA", "session": "2026-11-10", "n": 2},
+                           {"ticker": "AAA", "session": "2026-11-11", "n": 1},
+                           {"ticker": "AAA", "session": "2026-11-15", "n": 1}], str(sessions))
+        check("first, last, max per session", (a["first_session"], a["last_session"], a["max_items_in_a_session"])
+              == ("2026-11-10", "2026-11-15", 2), str(a))
+        b = summary[1]
+        check("empty file is measured: zeros and blank dates", (b["items"], b["assigned"], b["first_session"], b["max_items_in_a_session"])
+              == (0, 0, "", 0), str(b))
+        out = os.path.join(d, "s.tsv")
+        S.write_tsv(out, S.COLS, summary)
+        ls = open(out).read().splitlines()
+        check("tsv header and one row per ticker", ls[0].split("\t") == S.COLS and len(ls) == 3
+              and ls[1].split("\t")[0] == "AAA")
+
+
+def main():
+    test_summarise()
+    print("test_session_count_table: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
+    sys.exit(1 if CHECKS["fail"] else 0)
+
+
+if __name__ == "__main__":
+    main()
