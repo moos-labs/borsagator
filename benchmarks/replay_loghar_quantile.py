@@ -212,7 +212,7 @@ def main(argv=None):
     allc = A.find_captures(a.captures, None)
     num = A.cell_number
     if a.mode == "fit":
-        caps = [c for c in allc if num(c) is not None and num(c) <= TRAIN_MAX_CELL]
+        caps = [c for c in allc if num(c) is not None and 1 <= num(c) <= TRAIN_MAX_CELL]
         rows, _g = H.build_rows(caps, allc)
         fz = fit(rows)
         print("\n".join(fit_report(rows, fz, a.reps)))

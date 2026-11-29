@@ -208,12 +208,34 @@ def test_944_f2_describe_skips_unfitted_control_horizon():
     check("944 F2: day and week control lines are printed", "day plain log-HAR control" in out and "week plain log-HAR control" in out)
 
 
+def test_944b_fit_excludes_cell0():
+    import tempfile
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report)
+    seen = []
+    Q.A.find_captures = lambda roots, x: ["r/cell0", "r/cell1", "r/cell47", "r/cell48", "r/notacell"]
+    def spy(caps, allc):
+        seen.append(list(caps))
+        return [], None
+    Q.H.build_rows = spy
+    Q.fit = lambda rows: {"fit_cells": [1, 47]}
+    Q.fit_report = lambda rows, fz, reps: []
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = Q.main(["fit", "--captures", "x", "--out", os.path.join(d, "o.json")])
+    finally:
+        Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report = saved
+    check("944b: the fit path takes cells 1-47 only (cell0, cell48 and unnumbered are excluded)",
+          rc == 0 and seen == [["r/cell1", "r/cell47"]], str(seen))
+
+
 def run_all():
     for fn in (test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
                test_tie_break, test_tie_break_smaller_a, test_constant_unit_and_overflow,
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
-               test_944_f2_describe_skips_unfitted_control_horizon):
+               test_944_f2_describe_skips_unfitted_control_horizon,
+               test_944b_fit_excludes_cell0):
         fn()
 
 
