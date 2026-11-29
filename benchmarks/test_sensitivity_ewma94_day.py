@@ -101,7 +101,33 @@ def test_undefined_skill():
     check("cutoff removals: the defined value is min and max (0.5), the undefined one is skipped", c["min"] == 0.5 and c["max"] == 0.5, str(c))
 
 
+def test_1025b_positive_only():
+    # three dates with (is_naive, is_ch) totals (2,1), (2,3), (2,4): contributions +1, -1, -2
+    pairs = [pair("2026-01-01", "A", 2.0, 1.0), pair("2026-01-02", "A", 2.0, 3.0), pair("2026-01-03", "A", 2.0, 4.0)]
+    res = X.analyse(pairs, 20, 7)
+    t5 = res["top_k_cutoffs_removed"]["5"]
+    check("1025b b-2: top-5 removes only the positive-contribution date, keeps 2 rows, RangeSkill -0.75",
+          t5["n"] == 2 and t5["range_skill"] is not None and abs(t5["range_skill"] - (-0.75)) < 1e-12, str(t5))
+    check("1025b b-2: share of total contribution counts only the removed positive date (1 / -2)",
+          abs(t5["share_of_total_contribution"] - (1.0 / -2.0)) < 1e-12, str(t5))
+    many = [pair("2026-02-%02d" % i, "A", 3.0, 1.0) for i in range(1, 8)]
+    r7 = X.analyse(many, 20, 7)["top_k_cutoffs_removed"]
+    check("1025b b-2: with 7 positive dates top-5 still removes exactly 5 (selection unchanged)", r7["5"]["n"] == 2, str(r7["5"]))
+    ranked = [pair("2026-04-%02d" % i, "A", 1.0 + i, 1.0) for i in range(1, 8)]     # contributions 1..7
+    rr = X.analyse(ranked, 20, 7)["top_k_cutoffs_removed"]["5"]
+    check("1025b b-2: top-5 removes the five largest contributions (kept dates 1,2: RangeSkill 1 - 2/5)",
+          rr["n"] == 2 and abs(rr["range_skill"] - 0.6) < 1e-12, str(rr))
+    mixed40 = [pair("2026-05-%02d" % i, "A", 2.0, 1.0) for i in range(1, 11)] + \
+              [pair("2026-06-%02d" % i, "A", 2.0, 3.0) for i in range(1, 31)]            # 10 positive, 30 negative dates
+    r40 = X.analyse(mixed40, 20, 7)["top_k_cutoffs_removed"]["5pct"]
+    check("1025b b-2: 5pct is 5%% of all cutoff dates (2 of 40), not of the positive ones", r40["k"] == 2 and r40["n"] == 38, str(r40))
+    zero = [pair("2026-03-01", "A", 2.0, 2.0), pair("2026-03-02", "A", 2.0, 1.0)]
+    rz = X.analyse(zero, 20, 7)["top_k_cutoffs_removed"]["5"]
+    check("1025b b-2: a zero-contribution date is not removed", rz["n"] == 1, str(rz))
+
+
 def main():
+    test_1025b_positive_only()
     test_undefined_skill()
     test_sparse()
     test_reps()

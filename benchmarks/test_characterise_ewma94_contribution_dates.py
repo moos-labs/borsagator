@@ -52,6 +52,13 @@ def test_stats():
     by_t = {"A_CA": bars([10, 11, 12]), "B_CA": bars([10, 9, 9]), "NVDA": bars([10, 20, 20])}
     xs, n = C.xs_mean_abs(by_t, "2026-01-01")
     check("cross-sectional mean abs, .CA series only", n == 2 and abs(xs - 0.5 * (10.0 + 10.0)) < 1e-9, str((xs, n)))
+    # 1025b b-1: both filename forms (COMI.CA and COMI_CA) count, a non-.CA ticker never does
+    dot = {"A.CA": bars([10, 11, 12]), "B.CA": bars([10, 9, 9]), "NVDA": bars([10, 20, 20])}
+    mix = {"A.CA": bars([10, 11, 12]), "B_CA": bars([10, 9, 9]), "XCA": bars([10, 20, 20])}
+    xd, nd = C.xs_mean_abs(dot, "2026-01-01")
+    xm, nm = C.xs_mean_abs(mix, "2026-01-01")
+    check("1025b b-1: a directory of only dot-suffixed .CA tickers reports xs_n=2, not 0", nd == 2 and abs(xd - 10.0) < 1e-9, str((xd, nd)))
+    check("1025b b-1: mixed dot and underscore forms both count; 'XCA' (no separator) does not", nm == 2 and abs(xm - 10.0) < 1e-9, str((xm, nm)))
     check("date with no next bar for a series drops it", C.xs_mean_abs(by_t, "2026-01-03") == (None, 0))
     check("median odd and even", C.median([3, 1, 2]) == 2 and C.median([4, 1, 2, 3]) == 2.5 and C.median([None]) is None)
     check("percentile rank counts <= the value", C.pct_rank(2, [1, 2, 3, 4]) == 0.5)

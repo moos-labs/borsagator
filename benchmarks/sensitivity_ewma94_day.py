@@ -108,11 +108,12 @@ def analyse(pairs, reps, seed):
                     for k, v in ordered[:5]],
         "highest5": [{"date": k, "range_skill": v, "n_rows": d[k][2]}
                      for k, v in ordered[-5:]]}
-    by_c = sorted(contrib, key=lambda k: -contrib[k])
+    # 1025b b-2: only dates with a positive contribution can be removed (the documented stress analysis)
+    by_c = sorted((k for k in contrib if contrib[k] > 0), key=lambda k: -contrib[k])
     total = sum(contrib.values())
     topk = {}
     for label, k in (("5", 5), ("10", 10), ("20", 20),
-                     ("5pct", max(1, int(round(0.05 * len(by_c)))))):
+                     ("5pct", max(1, int(round(0.05 * len(contrib)))))):
         drop = set(by_c[:k])
         rest = [q for q in pairs if q["as_of"] not in drop]
         topk[label] = {"k": k, "range_skill": rs(rest), "n": len(rest),

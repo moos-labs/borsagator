@@ -68,7 +68,7 @@ def index_stats(series, d):
 def xs_mean_abs(by_t, d):
     vals = []
     for t, bars in by_t.items():
-        if not t.endswith("_CA"):
+        if not t.endswith(("_CA", ".CA")):    # 1025b b-1: the loader keeps the ticker as written (COMI.CA or COMI_CA)
             continue
         for i, b in enumerate(bars):
             if b[0] == d:
