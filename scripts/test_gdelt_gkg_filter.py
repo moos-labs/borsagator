@@ -1764,6 +1764,10 @@ def test_959aa_filter_n1_n2_n3():
         except SystemExit as e:
             code = str(e.code)
         check("959aa N1: the offline gate fires for the misplaced record", code is not None and "could not be resolved" in code, str(code))
+        # 959ac-3: the gate must fire BECAUSE both misplaced entries were captured
+        # (not merely because something was unresolved): both names are in the message.
+        check("959ac-3: the offline refusal names BOTH misplaced entries",
+              code is not None and A_ in code and B_ in code, str(code))
     # N2: identity comes from the parsed path; a fragment cannot rename an archive
     with tempfile.TemporaryDirectory() as d:
         m = os.path.join(d, "master.txt")
@@ -1829,6 +1833,34 @@ def test_959aa_filter_n1_n2_n3():
             code = str(e.code)
         check("959aa N3: with no done files the same legacy binding resumes", code is None, str(code))
 
+
+def test_959ac_filter_1_2():
+    # 1: the ValueError fallback strips the query and fragment
+    nm = "20240515091500.gkg.csv.zip"
+    check("959ac-1: url_name of an urlsplit-rejected URL drops the query", G.url_name("http://[bad/gdeltv2/" + nm + "?download=1") == nm)
+    check("959ac-1: ... and the fragment", G.url_name("http://[bad/gdeltv2/" + nm + "#x") == nm)
+    check("959ac-1: ... and a plain rejected URL is unchanged", G.url_name("http://[bad/gdeltv2/" + nm) == nm)
+    # 2: an accepted legacy symlink binding is persisted in canonical form, both channels
+    with tempfile.TemporaryDirectory() as d:
+        real = os.path.realpath(d)
+        m = os.path.join(real, "master.txt"); open(m, "w").write("1 aa http://data.gdeltproject.org/gdeltv2/20230101000000.gkg.csv.zip\n")
+        def args(out, st):
+            a = type("R", (), {})()
+            a.master, a.master_translation, a.start, a.end, a.offline = m, None, "20240515000000", "20240515235959", True
+            a.state, a.out = st, out
+            a.aliases, a.workers, a.budget_seconds = ALIASES_CSV, 1, 0
+            return a
+        out, st = os.path.join(real, "out"), os.path.join(real, "st")
+        os.makedirs(out)
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_fetch(args(out, st))
+        cp = os.path.join(st, "config.json")
+        cfg = json.load(open(cp))
+        link = os.path.join(real, "lnk"); os.symlink(out, link)
+        json.dump(dict(cfg, out=link), open(cp, "w"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_fetch(args(out, st))
+        check("959ac-2: the accepted legacy symlink binding is rewritten to the canonical out", json.load(open(cp)).get("out") == cfg["out"] != link, str(json.load(open(cp))))
 
 def test_959ab_filter_a_b():
     H = "http://data.gdeltproject.org/gdeltv2/"
@@ -1936,7 +1968,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

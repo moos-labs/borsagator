@@ -4652,7 +4652,10 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
             c = json.loads(cp.read_text())
             if not isinstance(c, dict):
                 return False
-            if (str(c.get("start")), str(c.get("end"))) != \
+            # 959ac-10: exact comparison, no string coercion: a config with
+            # JSON-number bounds is refused by the filter, so it is not
+            # compatible here either.
+            if (c.get("start"), c.get("end")) != \
                     (str(window[0]), str(window[1])):
                 return False
             if c.get(dkey) != dwant:
@@ -4773,7 +4776,9 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     # 959n F8: a checkpoint for another window must never be
                     # installed (the handler could publish it under THIS
                     # plan's bounds when the filter never runs to refuse it).
-                    cfg_bounds.append((str(c["start"]), str(c["end"])))
+                    # 959ac-10: the raw values; a number is not the string
+                    # the filter's config holds.
+                    cfg_bounds.append((c["start"], c["end"]))
                 elif window is not None:
                     # 959y F10: a config that omits both bounds contributes no
                     # window, and the filter would not refuse it; with a job
@@ -4788,8 +4793,7 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                     dkey, dwant = digests[cfg_name]
                     exp = {dkey: dwant, "start": str(window[0]),
                            "end": str(window[1]), "out": out_abs}
-                    if {k: (str(v) if k in ("start", "end") else v)
-                            for k, v in c.items()} != exp:
+                    if c != exp:   # 959ac-10: exact, no coercion
                         raise GdeltRestoreMismatch(
                             "restored %s differs from the config the filter "
                             "expects for this job" % cfg_name)
@@ -4799,7 +4803,7 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
             if any(b != want_w for b in cfg_bounds):
                 raise GdeltRestoreMismatch(
                     "restored config window %s differs from job window %s..%s"
-                    % (sorted(set(cfg_bounds)), want_w[0], want_w[1]))
+                    % (sorted({repr(b) for b in cfg_bounds}), want_w[0], want_w[1]))
             if not cfg_bounds:
                 # 959u F3: a checkpoint with no window-bound config cannot be
                 # resumed (the filter refuses to bind existing rows without a
@@ -4818,6 +4822,18 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                 raise GdeltRestoreMismatch(
                     "restored checkpoint %s has %s rows but no %s"
                     % (run_path, fn, cfg_name))
+        # 959ac-11: completed-file markers need their matches file. A
+        # checkpoint with done names and no matches file would make the filter
+        # skip those archives and silently omit their matches. A PRESENT
+        # zero-byte file is a legitimate zero-row channel and is accepted.
+        for done_fn, fn in (("done.txt", "matches.jsonl"),
+                            ("macro_done.txt", "macro_matches.jsonl")):
+            dp = st_stage / done_fn
+            if dp.exists() and dp.read_text(encoding="utf-8").split() \
+                    and not (out_stage / fn).exists():
+                raise GdeltRestoreMismatch(
+                    "restored checkpoint %s lists completed files in %s but has no %s"
+                    % (run_path, done_fn, fn))
         for fn in ("matches.jsonl", "macro_matches.jsonl"):
             mp = out_stage / fn
             if mp.exists():
@@ -5100,8 +5116,7 @@ def _validate_master_file(path, label="", stream=None, window=None):
                     gkg += 1
                     if window is not None and \
                             str(window[0]) <= ts <= str(window[1]):
-                        eff = ("https" + fld[2][len("http"):]
-                               if u.scheme == "http" else fld[2])
+                        eff = _gdelt_eff_url(fld[2])   # 959ac-12: the filter's normalisation
                         if eff_by_base.setdefault(base, eff) != eff:
                             raise ValueError(
                                 "master listing names %s twice with "
@@ -5111,6 +5126,21 @@ def _validate_master_file(path, label="", stream=None, window=None):
     if gkg == 0:
         raise ValueError("master listing has no GKG archive entries: %s" % label)
     return n
+
+
+def _gdelt_eff_url(url):
+    """959ac-12: the URL the filter's fetch() actually requests, the same
+    normalisation as gdelt_gkg_filter.eff_url (the scheme is compared
+    case-insensitively and http is upgraded to https), so a listing that
+    repeats one archive as HTTPS:// and https:// is one effective URL. A test
+    pins this copy against the filter's function."""
+    try:
+        sch = urlsplit(url).scheme
+    except ValueError:
+        return url
+    if sch in ("http", "https") and url[:len(sch)].lower() == sch:
+        return "https" + url[len(sch):]
+    return url
 
 
 def _run_gdelt_fetch(job, workdir, master_dir):
@@ -7723,6 +7753,86 @@ def _gdelt_replay_quarantine(job_id):
         return False
 
 
+def plan_mode_of(job):
+    plan = parse_gdelt_fetch_job(job_text(job))
+    return plan["mode"] if plan else None
+
+
+def _gdelt_candidate_path(job_id):
+    return JOB_STATE / "gdelt-candidate" / f"{job_id}.json"
+
+
+def _gdelt_done_digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _gdelt_candidate_retain(job_id, workdir, status, mode):
+    """959ac-13: an UNCONFIRMED publication (the push response is not proof
+    the remote update failed) retains the identity of the candidate that was
+    pushed: the sha256 of its done.txt (the append-only completed-file set)
+    plus its outcome status and mode. Best effort and durable (write, fsync,
+    replace); a failure to record only means the next attempt cannot
+    reconcile and behaves as before."""
+    try:
+        try:
+            raw = (Path(workdir) / "gdelt-state" / "done.txt").read_bytes()
+        except FileNotFoundError:
+            raw = b""
+        d = _gdelt_candidate_path(job_id)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        tmp = d.with_suffix(".tmp")
+        with open(tmp, "w") as f:
+            json.dump({"done_sha256": _gdelt_done_digest(raw),
+                       "status": str(status), "mode": mode}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, d)
+    except OSError:
+        pass
+
+
+def _gdelt_candidate_clear(job_id):
+    try:
+        _gdelt_candidate_path(job_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _gdelt_candidate_landed(job_id):
+    """959ac-13: reconcile a retained candidate against the REMOTE archive
+    BEFORE any re-acquisition. Returns (status, tip_sha) when the job's own
+    published run already carries the candidate's done.txt (the publication
+    landed), else None (no record, not landed, or the lookup failed: the
+    normal path, whose own restore reports archive-check-failed)."""
+    try:
+        rec = json.loads(_gdelt_candidate_path(job_id).read_text())
+        want = rec["done_sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    arch = ROOT / "archive-push"
+    try:
+        if not arch.exists():
+            return None
+        fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
+                "+refs/heads/archive:refs/remotes/origin/archive", timeout=180)
+        if fr.returncode != 0:
+            return None
+        picked = _gdelt_pick_published(arch, job_id, rec.get("mode"))
+        if picked is None:
+            return None
+        try:
+            raw = _git_out(arch, "show",
+                           "%s:%s/gdelt-state/done.txt" % (GDELT_RESTORE_REF, picked[0]))
+        except RuntimeError:
+            raw = b""
+        if _gdelt_done_digest(raw) != want:
+            return None
+        tip = _git_out(arch, "rev-parse", GDELT_RESTORE_REF).decode().strip()
+        return str(rec.get("status")), tip
+    except Exception:
+        return None
+
+
 def _gdelt_cleanup_marker(job_id):
     return JOB_STATE / "gdelt-intent-cleanup" / f"{job_id}.json"
 
@@ -8047,6 +8157,22 @@ def _execute_body(job):
         return
     # gdelt-fetch: GDELT GKG master download + filter
     if text.split()[:1] == ["gdelt-fetch"]:
+        _landed = _gdelt_candidate_landed(job["id"])
+        if _landed is not None:
+            # 959ac-13: the earlier "unconfirmed" publication DID land. Do not
+            # re-download the masters (a failure there would publish
+            # master-download-failed over the completed run): finish it.
+            _lstatus, _ltip = _landed
+            _gdelt_candidate_clear(job["id"])
+            if _lstatus in GDELT_INCOMPLETE:
+                released = _gdelt_release_intent(job["id"], _ltip)
+                _gdelt_note_incomplete(job["id"], 0)
+                if not released:
+                    return None
+                return "incomplete"
+            _mark_done(job, _ltip)
+            _gdelt_progress_clear(job["id"])
+            return
         manifest["tools"] = run_gdelt_fetch(job, workdir)
         if _gdelt_no_publish(manifest["tools"].get("gdelt-fetch")):
             # Unknown resume state (archive lookup failed, or a restore
@@ -8104,8 +8230,13 @@ def _execute_body(job):
             # publication, same as an empty result: route it through the
             # recovery path below instead of escaping with the intent held.
             archive_sha = None
+        if archive_sha:
+            _gdelt_candidate_clear(job["id"])
         if not archive_sha:
             _record_publish_failure(job)
+            _gdelt_candidate_retain(job["id"], workdir,
+                                    manifest["tools"].get("gdelt-fetch"),
+                                    plan_mode_of(job))
             # 959q F5: EVERY failed publication (not only GDELT_INCOMPLETE
             # tools) takes the recovery path: the local manifest and
             # gdelt-state stay in the workdir, the intent is released and the

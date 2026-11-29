@@ -341,7 +341,9 @@ def url_name(url):
     try:
         return urlsplit(url).path.rsplit("/", 1)[-1]
     except ValueError:
-        return url.rsplit("/", 1)[-1]
+        # 959ac-1: the fallback strips the fragment and query too, so a URL
+        # urlsplit rejects still identifies its archive name.
+        return url.split("#", 1)[0].split("?", 1)[0].rsplit("/", 1)[-1]
 
 
 def list_files(master_specs, start, end, skipped=None):
@@ -657,6 +659,17 @@ def eff_url(url):
     return url
 
 
+def _write_config(path, cfg):
+    """Atomic config publish: temp + fsync + replace (959ac-2 shares it with
+    the first bind)."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def _has_marks(path):
     """True when the checkpoint file exists and lists at least one name."""
     try:
@@ -726,19 +739,21 @@ def run_fetch(a):
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt, absent_urls.txt and transient.txt, "
                      f"and matches.jsonl)")
+        if old.get("out") != config["out"]:
+            # 959ac-2: a legacy binding through a symlink was accepted (no
+            # completed files). Persist the canonical config now, so the next
+            # run, after the first done marker, does not refuse the same
+            # binding.
+            with ck_setup():
+                _write_config(config_path, config)
     else:
         probe = os.path.join(a.out, "matches.jsonl")
         if os.path.exists(probe) and os.path.getsize(probe) > 0:
             sys.exit(f"{probe} has rows from a previous configuration; use a "
                      f"fresh --out directory or delete it before rebinding")
         # atomic publish: temp + fsync + replace, before any archive is done
-        tmp = config_path + ".tmp"
         with ck_setup():
-            with open(tmp, "w") as f:
-                json.dump(config, f, indent=1)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, config_path)
+            _write_config(config_path, config)
     done_path = os.path.join(a.state, "done.txt")
     matches_path = os.path.join(a.out, "matches.jsonl")
     # absent.txt: files GDELT answered with HTTP 404 (permanent). Kept
@@ -811,17 +826,15 @@ def run_fetch(a):
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt and transient.txt, "
                          f"and macro_matches.jsonl)")
+            if oldm.get("out") != mcfg["out"]:
+                with ck_setup():   # 959ac-2: same write-back on the macro channel
+                    _write_config(mcfg_path, mcfg)
         else:
             if os.path.exists(macro_matches_path) and os.path.getsize(macro_matches_path) > 0:
                 sys.exit(f"{macro_matches_path} has rows from a previous configuration; use a "
                          f"fresh --out directory or delete it before rebinding")
-            tmp = mcfg_path + ".tmp"
             with ck_setup():
-                with open(tmp, "w") as f:
-                    json.dump(mcfg, f, indent=1)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, mcfg_path)
+                _write_config(mcfg_path, mcfg)
         for pth in (macro_matches_path, md_path):
             with ck_setup():
                 cut = truncate_incomplete_tail(pth)
