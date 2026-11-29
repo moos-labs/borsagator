@@ -43,6 +43,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -61,21 +62,45 @@ CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
 
 
+def _is_capture(dp, fn):
+    """The capture test A.find_captures applies (kept in step with it): the three scoring
+    inputs, under <cutoff>/<TICKER>/ with a dated cutoff, outside .tmp-/.old- paths."""
+    if ".tmp-" in dp or ".old-" in dp:
+        return False
+    if not ("manifest.json" in fn and "realised.json" in fn
+            and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
+        return False
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
+
+
 def select_captures(roots, min_cell, max_cell=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
-    file inside an out-of-range capture is opened."""
-    kept, excl = [], []
-    for c in A.find_captures(roots, None):
-        n = A.cell_number(c)
+    file inside an out-of-range capture is opened.
+    995a: BOTH cell bounds are applied BEFORE the one-observation-per-(cutoff, ticker) dedup
+    (lexically latest path wins), so an out-of-range rerun can never displace an in-range
+    capture of the same cutoff and ticker. Every out-of-range or unnumbered capture is listed
+    with its reason, and an in-range capture that loses the dedup to a later in-range rerun is
+    listed as superseded. (Design choice, mine: kept local rather than editing the shared
+    A.find_captures, whose main version already takes min_cell and max_cell.)"""
+    kept, excl, found = {}, [], []
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if _is_capture(dp, fn):
+                found.append(dp)
+    for dp in sorted(set(found)):
+        n = A.cell_number(dp)
         if n is None:
-            excl.append((c, "unnumbered capture"))
+            excl.append((dp, "unnumbered capture"))
         elif n < min_cell:
-            excl.append((c, "cell %d below min-cell %d" % (n, min_cell)))
+            excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
         elif max_cell is not None and n > max_cell:
-            excl.append((c, "cell %d above max-cell %d" % (n, max_cell)))
+            excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
         else:
-            kept.append(c)
-    return kept, excl
+            key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
+            if key in kept:      # sorted ascending: the later path wins
+                excl.append((kept[key], "superseded by a later in-range rerun %s" % dp))
+            kept[key] = dp
+    return [kept[k] for k in sorted(kept)], excl
 
 
 def load_ledger_rows(ledger_path, archive):
@@ -205,7 +230,8 @@ def _f(v, nd=3):
     return "n/a" if v is None else ("%.*f" % (nd, v))
 
 
-def render(source, descriptive, cap_info, c, excluded, other, res, cond):
+def render(source, descriptive, cap_info, c, excluded, other, res, cond,
+           counts_only=False):
     L = ["source: %s%s" % (source, " (descriptive, seen cells)"
                            if descriptive else ""),
          "challenger: ewma94 day, k = %s (v2 day k), centre 0, RISK_MULT "
@@ -225,8 +251,14 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
         L.append("  excluded row: %s %s (cell %s): %s"
                  % (e["ticker"], e["as_of"], e["cell"], e["reason"]))
     if res is None:
-        L.append("STATISTICS: not printed, %d cutoff clusters < %d"
-                 % (c["clusters"], MIN_CLUSTERS))
+        if counts_only:   # 991a: suppression is reported apart from the threshold
+            L.append("STATISTICS: not printed, --counts-only")
+            if c["clusters"] < MIN_CLUSTERS:
+                L.append("  (also %d cutoff clusters < %d)"
+                         % (c["clusters"], MIN_CLUSTERS))
+        else:
+            L.append("STATISTICS: not printed, %d cutoff clusters < %d"
+                     % (c["clusters"], MIN_CLUSTERS))
         return "\n".join(L)
     L += ["STATISTICS (day, %d reps, seed %d)" % (res["_reps"], res["_seed"]),
           "  challenger coverage %s  RangeSkill %s  CI cutoff [%s, %s]  "
@@ -322,7 +354,7 @@ def main(argv=None):
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
         a.reps, a.seed, a.ledger, a.archive, a.counts_only)
     print(render(a.source, a.descriptive, info, c, excluded, other, res,
-                 cond))
+                 cond, counts_only=a.counts_only))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"source": a.source, "descriptive": a.descriptive,

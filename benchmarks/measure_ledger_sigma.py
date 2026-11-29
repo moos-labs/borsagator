@@ -15,7 +15,9 @@ Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
 """
 import argparse
 import json
+import math
 import os
+import statistics
 import sys
 
 sys.dont_write_bytecode = True
@@ -27,8 +29,11 @@ import replay_ewma94_day as E  # noqa: E402
 K = E.ens_mod.V2_BAND_K[E.HORIZON]
 
 
-def measure(rows):
-    """List of per-row dicts for rows with both sigmas usable."""
+def measure(rows, excluded=None):
+    """List of per-row dicts for rows with both sigmas usable. A row whose
+    implied sigma cannot be formed (zero-width or non-finite published band,
+    non-finite recomputed sigma) is left out and, when `excluded` is a list,
+    appended to it as (ticker, as_of, reason)."""
     out = []
     for r in rows:
         rec = r.get("v2_sigma")
@@ -36,11 +41,20 @@ def measure(rows):
             continue
         half = (r["pub_hi"] - r["pub_lo"]) / 2.0
         imp = half / (K * r["mult"] * 100.0)
+        why = None
+        if not (math.isfinite(imp) and math.isfinite(rec)):
+            why = "non-finite published band or recomputed sigma"
+        elif imp <= 0:
+            why = "zero-width or inverted published band (implied sigma %g)" % imp
+        if why:
+            if excluded is not None:
+                excluded.append((r["ticker"], r["as_of"], why))
+            continue
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
                     "sweep": r["sweep"], "mult": r["mult"],
                     "recomputed": rec, "implied": imp,
                     "centre": (r["pub_hi"] + r["pub_lo"]) / 2.0,
-                    "ratio": imp / rec, "rel": abs(rec - imp) / imp if imp else None})
+                    "ratio": imp / rec, "rel": abs(rec - imp) / imp})
     return out
 
 
@@ -50,7 +64,7 @@ def stats(ms):
     ab = [abs(m["recomputed"] - m["implied"]) for m in ms]
     rel = sorted(m["rel"] for m in ms)
     return {"rows": len(ms), "abs_mean": sum(ab) / len(ab), "abs_max": max(ab),
-            "rel_mean": sum(rel) / len(rel), "rel_median": rel[len(rel) // 2],
+            "rel_mean": sum(rel) / len(rel), "rel_median": statistics.median(rel),
             "rel_max": max(rel), "rel_gt_10pct": sum(1 for x in rel if x > 0.10),
             "ratio_min": min(m["ratio"] for m in ms),
             "ratio_max": max(m["ratio"] for m in ms)}
@@ -63,7 +77,8 @@ def main(argv=None):
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     rows, _ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
-    ms = measure(rows)
+    exc = []
+    ms = measure(rows, exc)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]
     res = {"all": stats(ms), "centre_zero": stats(zero), "centre_nonzero": stats(nonzero),
@@ -74,15 +89,17 @@ def main(argv=None):
                    "rows rel>10%% %d; implied/recomputed min %.4f max %.4f" % (
                        s["rows"], s["abs_mean"], s["abs_max"], s["rel_mean"], s["rel_median"],
                        s["rel_max"], s["rel_gt_10pct"], s["ratio_min"], s["ratio_max"]))
-    print("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d)"
-          % (len(ms), len(zero), len(nonzero)))
+    print("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d), excluded %d"
+          % (len(ms), len(zero), len(nonzero), len(exc)))
+    for t, d, why in exc:
+        print("  excluded row: %s %s: %s" % (t, d, why))
     print("ALL: " + f(res["all"]))
     print("CENTRE 0: " + f(res["centre_zero"]))
     print("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
     print("RISK_MULT counts: %s" % res["mult_counts"])
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"summary": res, "rows": ms}, fh, indent=1)
+            json.dump({"summary": res, "rows": ms, "excluded": exc}, fh, indent=1)
     return 0
 
 

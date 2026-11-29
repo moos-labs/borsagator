@@ -16,6 +16,7 @@ Usage: decompose_v2_half.py --ledger ledger/ledger.json --archive DIR [--json OU
 """
 import argparse
 import json
+import math
 import os
 import statistics
 import sys
@@ -33,6 +34,8 @@ def classify(row, ens):
     sig = ens.get("sigma60_daily") or ens.get("sigma_daily")
     if not sig:
         return None, "no sigma in sweep ensemble.json"
+    if not (isinstance(sig, (int, float)) and math.isfinite(sig)):
+        return None, "non-finite sigma in sweep ensemble.json"
     lvl = (ens.get("risk") or {}).get("level")
     mult = ens_mod.RISK_MULT.get(lvl, 1.0)
     hz = (ens.get("horizons") or {}).get("day") or {}
@@ -40,6 +43,8 @@ def classify(row, ens):
     bcs = ("applied" if bc and bc.get("applied") else
            "unapplied" if bc else "absent")
     lo, hi = row["range_low_pct"], row["range_high_pct"]
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        return None, "non-finite published band"
     pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
     rec = K * sig * mult * 100.0
     ex = hz.get("expected_move_pct")
@@ -65,7 +70,7 @@ def summarise(rs):
             "centre_zero": sum(1 for r in g if abs(r["centre"]) < 1e-9),
             "centre_is_expected_move": sum(1 for r in g
                                            if r["centre_is_expected_move"]),
-            "levels": {l: sum(1 for r in g if r["level"] == l)
+            "levels": {l: sum(1 for r in g if str(r["level"]) == l)
                        for l in sorted({str(r["level"]) for r in g})}}
     return out
 

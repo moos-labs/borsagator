@@ -51,8 +51,27 @@ def test_stats():
     check("empty stats", M.stats([]) == {"rows": 0})
 
 
+def test_991a():
+    ex = []
+    ms = M.measure([row("Z", 0.0, 0.0, 0.01), row("N", -1, float("nan"), 0.01), row("A", -1.15, 1.15, 0.01)], ex)
+    check("991a: zero-width and NaN bands are excluded with reasons", len(ms) == 1 and [e[0] for e in ex] == ["Z", "N"] and "zero-width" in ex[0][2] and "non-finite" in ex[1][2], str((ms, ex)))
+    check("991a: stats no longer crashes on the surviving rows", M.stats(ms)["rows"] == 1)
+    check("991a: measure still works without the out-param", len(M.measure([row("Z", 0.0, 0.0, 0.01)])) == 0)
+    # even population: median averages the middle pair
+    k100 = K * 100
+    def mk(rel):  # implied = rec/(1+rel) -> rel diff = rel
+        half = k100 * 0.01 / (1 + rel)
+        return row("R%g" % rel, -half, half, 0.01)
+    ms4 = M.measure([mk(0.01), mk(0.02), mk(0.04), mk(0.08)])
+    s4 = M.stats(ms4)
+    exp = (ms4[1]["rel"] + ms4[2]["rel"]) / 2
+    check("991a: even-population rel_median is the mean of the middle pair", abs(s4["rel_median"] - exp) < 1e-12 and abs(s4["rel_median"] - ms4[2]["rel"]) > 1e-6, str(s4))
+    ms3 = M.measure([mk(0.01), mk(0.02), mk(0.04)])
+    check("991a: odd-population rel_median is the middle value", abs(M.stats(ms3)["rel_median"] - ms3[1]["rel"]) < 1e-12)
+
+
 def main():
-    for t in (test_measure, test_stats):
+    for t in (test_measure, test_stats, test_991a):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

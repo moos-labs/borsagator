@@ -36,5 +36,20 @@ def main():
     rs = [D.classify(row(-2, 2), ens(sigma_daily=0.02))[0], D.classify(row(-3, 3), ens(sigma_daily=0.02))[0]]
     s = D.summarise(rs)["none|sigma_daily|absent"]
     check("summary min/median/max", s["rows"] == 2 and s["ratio_min"] < s["ratio_median"] < s["ratio_max"])
+    nan = float("nan")
+    c, why = D.classify(row(-1, 1), ens(sigma_daily=nan))
+    check("991a: NaN sigma_daily excluded with a reason", c is None and "non-finite sigma" in why, str((c, why)))
+    c, why = D.classify(row(-1, 1), ens(sigma60_daily=float("inf"), sigma_daily=0.02))
+    check("991a: infinite sigma60 excluded (not silently replaced)", c is None and "non-finite" in why, str((c, why)))
+    c, why = D.classify(row(-1, nan), ens(sigma_daily=0.02))
+    check("991a: NaN band excluded", c is None and "non-finite published band" in why, str((c, why)))
+    import json as _j
+    r1 = D.classify(row(-2, 2), ens(sigma_daily=0.02, risk={"level": None}))[0]
+    s = D.summarise([r1])["none|sigma_daily|absent"]
+    check("991a: level None counted once, not zero", s["levels"] == {"None": 1}, str(s["levels"]))
+    r2 = D.classify(row(-2, 2), ens(sigma_daily=0.02, risk={"level": "shock"}))[0]
+    s = D.summarise([r1, r2])["none|sigma_daily|absent"]
+    check("991a: string levels keep their counts beside None", s["levels"] == {"None": 1, "shock": 1}, str(s["levels"]))
+    _j.dumps(D.summarise([r1]), allow_nan=False)
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())
