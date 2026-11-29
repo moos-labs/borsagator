@@ -179,6 +179,26 @@ def test_1005f_f2_no_sigma_rows_reach_centres():
           all(p["ticker"] == "B" for p in pa), str(pa))
 
 
+def test_1005_f5_usable_history():
+    def row(tk, a, h):
+        return {"ticker": tk, "as_of": a, "horizon": h}
+    targets = [row("T", "2026-03-10", "day"), row("T", "2026-03-20", "day"), row("T", "2026-03-20", "week")]
+    hist = [row("H1", "2026-02-13", "day"),   # == 03-20 minus 35 d: usable (boundary)
+            row("H2", "2026-02-14", "day"),   # one day later: no target can use it
+            row("H3", "2026-02-12", "day"),
+            row("H4", "2026-02-14", "week"),  # week last target 03-20, same cut: unusable
+            row("H5", "2026-02-13", "week"),
+            row("H6", "2025-01-01", "month"),  # no month target: nothing to feed
+            row("H7", "2026-03-01", "day")]
+    kept, pruned = C.usable_history(targets, hist)
+    check("1005 f-5: rows at or before latest target cutoff - 35 d are kept (boundary included)",
+          [r["ticker"] for r in kept] == ["H1", "H3", "H5"], str(kept))
+    check("1005 f-5: later rows and rows of a horizon with no target are pruned",
+          [r["ticker"] for r in pruned] == ["H2", "H4", "H6", "H7"], str(pruned))
+    check("1005 f-5: no target keeps nothing", C.usable_history([], hist)[0] == [])
+    check("1005 f-5: inputs not mutated", len(hist) == 7 and len(targets) == 3)
+
+
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
@@ -188,5 +208,6 @@ if __name__ == "__main__":
     test_1005b_5_repairs_are_not_exclusions()
     test_guards()
     test_1005f_f2_no_sigma_rows_reach_centres()
+    test_1005_f5_usable_history()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

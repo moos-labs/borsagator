@@ -55,6 +55,26 @@ def select_rows(trows_all, hrows, want):
     return [r for r in trows_all if key3(r) in want], list(hrows)
 
 
+def usable_history(targets, hist):
+    """(kept, pruned) history rows. 1005 f-5: a history row of horizon h can only
+    reach q for a target of horizon h whose cutoff T has row cutoff <= T - 35 days
+    (RA.MATURITY_DAYS, the same test RA._eligible and RA._feedback apply). A row
+    later than the latest target cutoff of its horizon minus 35 days can reach no
+    target, so it is not fitted. A horizon with no target keeps no history."""
+    import datetime as _dt
+    last = {}
+    for r in targets:
+        d = RA._date(r["as_of"])
+        if r["horizon"] not in last or d > last[r["horizon"]]:
+            last[r["horizon"]] = d
+    gap = _dt.timedelta(days=RA.MATURITY_DAYS)
+    kept, pruned = [], []
+    for r in hist:
+        t = last.get(r["horizon"])
+        (kept if t is not None and RA._date(r["as_of"]) <= t - gap else pruned).append(r)
+    return kept, pruned
+
+
 def residual_rows(hist_rows, centre_by_key):
     """History rows whose 'real' is the residual real - centre (a row with no
     centre is skipped). The ACI code then scores |residual| / half_v2."""
@@ -185,6 +205,7 @@ def main(argv=None):
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
     targets, hist = select_rows(trows_all, hrows, want)
+    hist, hist_pruned = usable_history(targets, hist)
     pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi)
     cache = {}
     if a.cache and os.path.exists(a.cache):
@@ -225,6 +246,8 @@ def main(argv=None):
               "history rows with a centre=%d"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}),
                  len([r for r in hres if r["horizon"] == h])))
+    print("history rows not fitted (no target cutoff can use them, 35-day maturity): %d"
+          % len(hist_pruned))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
