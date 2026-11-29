@@ -84,9 +84,13 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
         ent = cache.setdefault(key, {"n": None, "q": {}})
-        if ent["n"] is not None and all(t in ent["q"] for t in need):
-            continue
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        fp = S.fingerprint(tr, n_trees, need)   # 1006a F10: same input fingerprint as F9
+        if ent["n"] is not None and ent.get("fp") == fp and all(t in ent["q"] for t in need):
+            continue
+        if ent.get("fp") != fp:
+            ent["q"] = {}
+        ent["fp"] = fp
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=S.SEED).fit(

@@ -90,9 +90,17 @@ def test_features():
           Q.build_features(counts, sessions, 100, dec, cpi)["r21"] is None)
     check("r21 defined at 2023-06-15 with history and nonzero mean", f["r21"] is not None)
     k = len(sessions) - 1
-    per = {s: 1 for s in sessions[k - 250:k + 1]}
+    per = {s: 1 for s in sessions[k - 270:k + 1]}
     h = Q.build_features(per, sessions, k, dec, cpi)
-    check("r21 = d21 / own 250-session mean x21", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    check("r21 = d21 / own mean trailing 21-session count over the preceding 250 sessions (all windows full: 1.0)",
+          abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    # 1006a F3: an item on session k-3 lies in only 3 of the 250 trailing windows
+    # (j = k-3..k-1), so the registered m = 3/250, while 21 x the mean daily count
+    # would give 21/250. d21 at k is 2 (items k-3 and k).
+    per2 = {sessions[k - 3]: 1, sessions[k]: 1}
+    h2 = Q.build_features(per2, sessions, k, dec, cpi)
+    check("1006a F3: r21 uses 1/250 of the summed trailing windows (m = 3/250)",
+          h2["r21"] is not None and abs(h2["r21"] - 2.0 / (3.0 / 250.0)) < 1e-9, h2["r21"])
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])

@@ -96,14 +96,21 @@ def dense_features(cb, dates, decisions, cpi):
     pre = [0]
     for s in dates:
         pre.append(pre[-1] + cb.get(s, 0))
+    # 1006a F3: prefix of the prefix sums, so the mean trailing-21 count over
+    # [i-HIST, i) is O(1) per bar (integer sums, exact).
+    pp = [0]
+    for v in pre:
+        pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        if i >= Q.HIST and dates[i - Q.HIST] >= Q.DATA_START:
-            m = (pre[i] - pre[i - Q.HIST]) / float(Q.HIST) * 21.0
+        if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= Q.DATA_START:
+            a_, b_ = i - Q.HIST, i
+            tot = (pp[b_ + 1] - pp[a_ + 1]) - (pp[b_ - 20] - pp[a_ - 20])   # sum of pre[j+1] - pre[j-20], j in [a_, b_)
+            m = tot / float(Q.HIST)
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
@@ -165,6 +172,17 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
+def fingerprint(tr, n_trees, need):
+    """1006a F9: digest of everything a cached centre depends on: the training
+    rows (which carry the price store, harvest, decisions and CPI through their
+    features and targets), the tree count and the scored feature vectors."""
+    import hashlib
+    h = hashlib.sha256()
+    h.update(json.dumps([tr, n_trees, sorted(need.items())], sort_keys=True,
+                        allow_nan=False, default=repr).encode("utf-8"))
+    return h.hexdigest()
+
+
 def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             cache=None, save=None):
     """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
@@ -190,9 +208,13 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
         ent = cache.setdefault(key, {"n": None, "c": {}})
-        if ent["n"] is not None and all(t in ent["c"] for t in need):
-            continue
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
+        fp = fingerprint(tr, n_trees, need)
+        if ent["n"] is not None and ent.get("fp") == fp and all(t in ent["c"] for t in need):
+            continue
+        if ent.get("fp") != fp:
+            ent["c"] = {}      # inputs changed (or an old cache without a fingerprint): refit
+        ent["fp"] = fp
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=SEED).fit(

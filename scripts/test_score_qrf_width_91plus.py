@@ -51,8 +51,11 @@ def test_band_arithmetic():
                 row("NVDA", "2025-08-15", "day", 0.0), row("BAD", "2025-08-15", "day", 0.0),
                 row("ZER", "2025-08-15", "day", 0.0, sigma=0)]
         want = {(t, "2025-08-15", "day") for t in ("AAA", "BBB", "CCC", "BAD", "ZER")}
-        cache = {"2025-08-15 day": {"n": 9, "q": {t: [-0.02, 0.01, 0.04] for t in ("AAA", "BBB", "CCC")}}}
-        pa, pb, dropped, info = W.band_pairs(rows, want, {}, None, None, None, None, cache=cache)
+        # 1006a F10: the cached entry is reused only with the fingerprint of its inputs
+        pool = {"day": [("2025-08-01", [0.0], 1.0)]}
+        fp = W.S.fingerprint([([0.0], 1.0)], 100, {t: [0.0] for t in ("AAA", "BBB", "CCC")})
+        cache = {"2025-08-15 day": {"n": 1, "fp": fp, "q": {t: [-0.02, 0.01, 0.04] for t in ("AAA", "BBB", "CCC")}}}
+        pa, pb, dropped, info = W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
     finally:
         W.S.scored_vector = orig
     check("three usable rows", len(pa) == 3 and len(pb) == 3, "%d %d" % (len(pa), len(pb)))
@@ -71,7 +74,7 @@ def test_band_arithmetic():
     check("outside row set listed", any("outside the 179 row set: NVDA" in d for d in dropped))
     check("unscorable listed", any("BAD" in d and "no vector" in d for d in dropped))
     check("zero sigma listed", any("ZER" in d and "v2_sigma" in d for d in dropped))
-    check("fit info", info == {"2025-08-15 day": 9})
+    check("fit info", info == {"2025-08-15 day": 1})
     check("mean ratio", abs(W.mean_ratio(pa, "day") - 0.03 / a["AAA"]["half_v2"]) < 1e-12)
     check("mean ratio none", W.mean_ratio(pa, "week") is None)
 
@@ -80,14 +83,41 @@ def test_asymmetric_asks_half_from_width_not_centre():
     orig = W.S.scored_vector
     W.S.scored_vector = lambda *a: ([0.0], None)
     try:
-        cache = {"2025-08-15 week": {"n": 1, "q": {"AAA": [-0.01, 0.00, 0.05]}}}
+        fp = W.S.fingerprint([([0.0], 1.0)], 100, {"AAA": [0.0]})
+        cache = {"2025-08-15 week": {"n": 1, "fp": fp, "q": {"AAA": [-0.01, 0.00, 0.05]}}}
         pa, pb, _, _ = W.band_pairs([row("AAA", "2025-08-15", "week", -0.029)],
-                                    {("AAA", "2025-08-15", "week")}, {}, None, None, None, None, cache=cache)
+                                    {("AAA", "2025-08-15", "week")}, {"week": [("2025-08-01", [0.0], 1.0)]}, None, None, None, None, cache=cache)
     finally:
         W.S.scored_vector = orig
     check("half 0.03", abs(pa[0]["half_qrf"] - 0.03) < 1e-12)
     check("a band [-0.03,0.03] misses -0.031-ish? centre 0 -> covers -0.029", pa[0]["in_ch"] is True)
     check("b covers -0.029", pb[0]["in_ch"] is True)
+
+
+def test_1006a_f10_cache_fingerprint():
+    orig = W.S.scored_vector
+    W.S.scored_vector = lambda *a: ([0.0], None)
+    fits = []
+    oq = W.Q.QRF
+    class Cnt(oq):
+        def __init__(self, n_trees=100, **kw):
+            fits.append(1)
+            super().__init__(n_trees=3, **kw)
+    W.Q.QRF = Cnt
+    try:
+        pool = {"day": [("2025-08-01", [0.0], 1.0), ("2025-08-02", [1.0], 2.0)]}
+        pool2 = {"day": [("2025-08-01", [0.0], 5.0), ("2025-08-02", [1.0], 6.0)]}
+        cache = {}
+        rows, want = [row("AAA", "2025-08-15", "day", 0.01)], {("AAA", "2025-08-15", "day")}
+        W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+        W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+        same = len(fits)
+        W.band_pairs(rows, want, pool2, None, None, None, None, cache=cache)
+    finally:
+        W.Q.QRF = oq
+        W.S.scored_vector = orig
+    check("1006a F10: unchanged inputs reuse the cache", same == 1, str(fits))
+    check("1006a F10: same training count but changed labels refits", len(fits) == 2, str(fits))
 
 
 def test_guards():
@@ -107,6 +137,7 @@ if __name__ == "__main__":
     test_quantiles()
     test_band_arithmetic()
     test_asymmetric_asks_half_from_width_not_centre()
+    test_1006a_f10_cache_fingerprint()
     test_guards()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

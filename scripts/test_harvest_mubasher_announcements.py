@@ -211,7 +211,56 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
+def test_1006a_f1_f2():
+    import io, contextlib
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 2,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    # F1: an interrupted narrower run leaves no state that could skip the ticker
+    d = tempfile.mkdtemp()
+    rows = {"1": H.to_row(item(1, "01-Jan-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 09:00"))}
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    sp = os.path.join(d, "_state", "POUL.json")
+    check("1006a F1: the --since 2022 state is stored", json.load(open(sp))["since"] == "2022-01-01")
+    o_wa = H.write_atomic
+    def boom(path, text):
+        if path.endswith("POUL.jsonl"):
+            raise OSError("interrupted")
+        return o_wa(path, text)
+    H.write_atomic = boom
+    try:
+        try:
+            H.store(d, "POUL", {"3": H.to_row(item(3, "02-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1)); raised = False
+        except OSError:
+            raised = True
+    finally:
+        H.write_atomic = o_wa
+    check("1006a F1: the interrupted narrowing run raised", raised)
+    check("1006a F1: no completion state survives the interruption", not os.path.exists(sp))
+    calls = []
+    o_ht, o_get = H.harvest_ticker, H.http_get
+    H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ([], {"cid": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.harvest_ticker, H.http_get = o_ht, o_get
+    check("1006a F1: the next run with the old --since refetches the ticker", calls == ["POUL"], str(calls))
+    # F2: an all-fail run exits non-zero and lists the tickers
+    def fail(sym, *a_, **k_):
+        raise OSError("network down")
+    H.harvest_ticker = fail
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB", "--out", tempfile.mkdtemp(), "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006a F2: an all-fail run returns 3 and lists both tickers",
+          rc == 3 and "INCOMPLETE tickers (2): AAA, BBB" in buf.getvalue(), "%r %s" % (rc, buf.getvalue()))
+
+
 def main():
+    test_1006a_f1_f2()
     test_parse_and_text()
     test_harvest()
     test_store()

@@ -121,6 +121,30 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def caps_in(roots, lo, hi):
+    """1006a F4: captures of cells lo..hi. find_captures dedups by (cutoff,
+    ticker) with no upper cell bound, so a later cell's rerun (say cell 103)
+    could win the dedup and then be filtered out, hiding the in-range capture.
+    Only run directories whose own cell number is in range are searched, so
+    the dedup runs inside the range (as score_day_k_calibration_190.caps_in)."""
+    runs = []
+    for root in roots:
+        if A.cell_number(root) is not None:
+            runs.append(root)
+            continue
+        for d1 in sorted(os.listdir(root)):
+            p1 = os.path.join(root, d1)
+            if not os.path.isdir(p1):
+                continue
+            for d2 in sorted(os.listdir(p1)):
+                p2 = os.path.join(p1, d2)
+                if os.path.isdir(p2):
+                    runs.append(p2)
+    sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
+    return [c for c in A.find_captures(sel, None)
+            if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -138,8 +162,7 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
+    caps = caps_in(a.captures, a.min_cell, a.max_cell)
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
     ex = ["excluded: %s" % g for g in gaps] + dropped

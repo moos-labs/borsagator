@@ -71,6 +71,40 @@ def test_band_pairs_with_fixed_q():
     check("fixture separates arms on B", a["B"]["in_ch"] != r["B"]["in_ch"], str((v2, a["B"], r["B"])))
 
 
+def test_1006a_f5_f6_f7():
+    # F5: NVDA has no disclosure file: S.scored_vector gives None, it is never cached
+    orig = C.S.scored_vector
+    C.S.scored_vector = lambda store, tk, a, c, d, p: ((None, "no disclosure file") if tk == "NVDA" else ([1.0], ""))
+    try:
+        sub = [row("A", "2025-08-15", "day", 0.0), row("NVDA", "2025-08-15", "day", 0.0)]
+        cache = {"2025-08-15 day": {"n": 5, "c": {"A": 0.1}}}
+        check("1006a F5: a group with every fittable row cached is complete although NVDA is not",
+              C.cache_complete(cache, "2025-08-15", "day", sub, "s", {}, [], []) is True)
+        check("1006a F5: a fittable row missing from the cache is incomplete",
+              C.cache_complete({"2025-08-15 day": {"n": 5, "c": {}}}, "2025-08-15", "day", sub, "s", {}, [], []) is False)
+        check("1006a F5: no entry is incomplete",
+              C.cache_complete({}, "2025-08-15", "day", sub, "s", {}, [], []) is False)
+    finally:
+        C.S.scored_vector = orig
+    # F6: q_r sees only history rows with a fitted centre
+    seen = []
+    orig_q = C.RA.q_for
+    C.RA.q_for = lambda a, rows: seen.append(sorted(r["ticker"] for r in rows)) or (1.0, 0.2)
+    try:
+        h_raw = [row("H1", "2024-01-31", "day", 0.01), row("H2", "2024-01-31", "day", 0.01)]
+        h_res = [row("H1", "2024-01-31", "day", 0.0)]
+        C.band_pairs([row("A", "2025-08-15", "day", 0.0)], {("A", "2025-08-15", "day"): 0.0}, h_raw, h_res)
+    finally:
+        C.RA.q_for = orig_q
+    check("1006a F6: both q lookups use only the fitted-centre history rows",
+          seen == [["H1"], ["H1"]], str(seen))
+    # F7
+    gaps = ["/c/A: realised window rebuilt to 21 sessions from price.csv", "/c/B: scoring failed: boom"]
+    rep, excl = C.split_gaps(gaps)
+    check("1006a F7: the rebuilt-window gap is a repair, the other an exclusion",
+          rep == [gaps[0]] and excl == [gaps[1]], str((rep, excl)))
+
+
 def test_guards():
     for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"], ["--max-cell", "103"]):
         import contextlib
@@ -86,5 +120,6 @@ if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
     test_guards()
+    test_1006a_f5_f6_f7()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

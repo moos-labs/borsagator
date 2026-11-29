@@ -169,8 +169,8 @@ def main(argv=None):
         print("EXCLUSIONS (every one listed)")
         print("\n".join(ex))
         print("MEAN WINKLER by m_day (day rows, cells %d-%d):" % (lo, hi))
-        for g in GRID:
-            print("  m_day %.2f: %.6f" % (g, table[g]))
+        for g in GRID:    # 1006a F8: an empty fit has no table; the artifact is still written below
+            print("  m_day %.2f: %s" % (g, "%.6f" % table[g] if g in table else "n/a (no rows)"))
         print("FROZEN m_day (tie to closest to 1): %s" % json.dumps(m))
         with open(o.m_file, "w", encoding="utf-8") as fh:
             json.dump({"m_day": m, "rows": len(fr), "grid": GRID, "table": table}, fh)

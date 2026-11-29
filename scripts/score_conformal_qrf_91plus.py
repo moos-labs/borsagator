@@ -65,7 +65,11 @@ def residual_rows(hist_rows, centre_by_key):
 def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     """(pairs arm a, pairs arm r, q info). hist_* are the history rows of all
     horizons; q is looked up per (horizon, cutoff) from rows of that horizon."""
-    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h] for h in HORIZONS}
+    # 1006a F6: q_r and q_a are computed over the SAME population, the history
+    # rows with a fitted centre (hist_res is built from exactly those rows).
+    fitted = {key3(r) for r in hist_res}
+    by_h_raw = {h: [r for r in hist_raw if r["horizon"] == h and key3(r) in fitted]
+                for h in HORIZONS}
     by_h_res = {h: [r for r in hist_res if r["horizon"] == h] for h in HORIZONS}
     qc, pa, pr = {}, [], []
     for r in targets:
@@ -92,6 +96,30 @@ def band_pairs(targets, centre_by_key, hist_raw, hist_res):
     info = {"%s %s" % k: {"q_a": v[0][0], "alpha_a": v[0][1], "q_r": v[1][0],
                           "alpha_r": v[1][1]} for k, v in sorted(qc.items())}
     return pa, pr, info
+
+
+def cache_complete(cache, ad, h, sub, store, counts, decisions, cpi):
+    """1006a F5: the cache entry for (ad, h) is complete when it holds every row
+    the scorer CAN fit (a v2_sigma and a usable feature vector). A row with no
+    disclosure file (e.g. NVDA) is excluded by S.centres and never cached, so
+    requiring it would make a finished group look unfinished forever."""
+    ent = cache.get("%s %s" % (ad, h))
+    if ent is None or ent.get("n") is None:
+        return False
+    for r in sub:
+        if not r.get("v2_sigma"):
+            continue
+        x, _why = S.scored_vector(store, r["ticker"], ad, counts, decisions, cpi)
+        if x is not None and r["ticker"] not in ent["c"]:
+            return False
+    return True
+
+
+def split_gaps(gaps):
+    """1006a F7: a "realised window rebuilt" gap is a repair the row survives
+    (it is still scored); every other gap is an exclusion."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
 
 
 def f3(v):
@@ -151,9 +179,7 @@ def main(argv=None):
     for i, (ad, h) in enumerate(keys):
         sub = [r for r in allrows if str(r["as_of"])[:10] == ad and r["horizon"] == h]
         if a.budget is not None and time.time() - t0 > a.budget and \
-                not all("%s %s" % (ad, h) in cache and
-                        all(r["ticker"] in cache["%s %s" % (ad, h)]["c"] for r in sub)
-                        for _ in [0]):
+                not cache_complete(cache, ad, h, sub, a.store, counts, decisions, cpi):
             print("INCOMPLETE: stopped before fit %d of %d; cache saved, re-run resumes"
                   % (i + 1, len(keys)))
             return 3
@@ -164,7 +190,8 @@ def main(argv=None):
             centre[(p["ticker"], p["as_of"], p["horizon"])] = p["centre"]
     hres = residual_rows(hist, centre)
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
-    ex = ["excluded: %s" % g for g in tgaps + hgaps] + drops
+    repairs, excl = split_gaps(tgaps + hgaps)
+    ex = ["excluded: %s" % g for g in excl] + drops
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
     print("target rows=%d scored=%d of %d in the 179 set; history rows built=%d with a centre=%d; "
@@ -177,11 +204,13 @@ def main(argv=None):
                  len([r for r in hres if r["horizon"] == h])))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)")
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "q": qinfo, "arms": {}}
+    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo, "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):
         res = S.evaluate(pairs, a.reps, a.seed)

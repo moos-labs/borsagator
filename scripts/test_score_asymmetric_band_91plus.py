@@ -4,6 +4,7 @@ fixed synthetic bars and rows."""
 import math
 import os
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -106,6 +107,20 @@ def main():
     check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    # 1006a F4: a cell-103 rerun of the same (cutoff, ticker) must not hide the cell-95 capture
+    with tempfile.TemporaryDirectory() as root:
+        def cap(run, cutoff, tk):
+            dd = os.path.join(root, "2026-01-01", run, cutoff, tk)
+            os.makedirs(os.path.join(dd, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(dd, f), "w").write("{}")
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write("{}")
+            return dd
+        c95 = cap("x-cell95", "2025-01-01", "A")
+        c103 = cap("x-cell103", "2025-01-01", "A")
+        got = M.caps_in([root], 91, 102)
+        check("1006a F4: the cell-95 capture survives a lexically later cell-103 rerun", got == [c95], str(got))
+        check("1006a F4: cell 103 is outside 91-102 and never returned", c103 not in got)
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

@@ -136,7 +136,21 @@ def test_caps_in_ranges_before_dedup():
         check("cells 48-90 are in neither range", M.caps_in([root], 48, 90) == [])
 
 
+def test_1006a_f8_empty_fit_writes_artifact():
+    with tempfile.TemporaryDirectory() as d:
+        mf = os.path.join(d, "m.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["fit", "--captures", d, "--m-file", mf])
+        ok = os.path.exists(mf)
+        art = json.load(open(mf)) if ok else {}
+        check("1006a F8: an empty fit returns 0 and writes the counts-only artifact (no KeyError)",
+              rc == 0 and ok and art.get("m_day") is None and art.get("rows") == 0 and art.get("table") == {},
+              "%r %s" % (rc, buf.getvalue()[-200:]))
+
+
 def main():
+    test_1006a_f8_empty_fit_writes_artifact()
     for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_score_pairs,
                test_refusals, test_caps_in_ranges_before_dedup):
         fn()

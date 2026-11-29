@@ -26,6 +26,8 @@ def main():
     check("the two sides are independent", abs(M.side_coverage(hp2, "above") - 1 / 3) < 1e-12
           and M.side_coverage(hp2, "below") == 1.0)
     check("no rows gives None", M.side_coverage([], "above") is None)
+    check("1006a F11: an empty horizon gives None coverage and None (not TypeError) beyond-share",
+          M.beyond(M.side_coverage([], "above")) is None and abs(M.beyond(0.75) - 0.25) < 1e-12)
     check("reuses the 187 constants", (M.SH.LAMBDA, M.SH.CAP, M.SH.LOOKBACK) == (0.25, 0.25, 20))
     check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)

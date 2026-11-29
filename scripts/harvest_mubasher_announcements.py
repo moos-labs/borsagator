@@ -231,8 +231,19 @@ def store(out_dir, sym, new_rows, meta, since):
               if (parse_date(r.get("date")) or since) >= since}
     ordered = sorted(merged.values(), key=lambda r: int(r["id"])
                      if r["id"].isdigit() else 0, reverse=True)
-    write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n"
-                               for r in ordered))
+    body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered)
+    body.encode("utf-8")
+    # 1006a F1: the old completion state is removed (durably) BEFORE the archive
+    # is replaced. An interruption between the two steps then leaves no state
+    # claiming a --since the archive no longer holds, so the next run with the
+    # old --since refetches the ticker instead of skipping it.
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    try:
+        os.remove(state_path)
+    except FileNotFoundError:
+        pass
+    _fsync_dir(os.path.dirname(state_path))
+    write_atomic(path, body)
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
@@ -339,6 +350,7 @@ def main(argv=None):
             return 2
         except OSError as e:
             print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)      # 1006a F2: an all-fail run must not exit 0
             continue
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)

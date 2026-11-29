@@ -152,6 +152,39 @@ def test_pool_walk_forward_and_scored_rows():
         check("training count recorded per cutoff and horizon", fit["%s day" % dates[500]] > 0 and "%s week" % dates[100] not in fit)
 
 
+def test_1006a_f9_cache_fingerprint():
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        pool, _ = S.training_pool(d, counts, DEC, CPI)
+        rows = [{"ticker": "AAA.CA", "as_of": dates[500], "horizon": "day", "real": 1.0,
+                 "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0}]
+        fits = []
+        orig = S.Q.QRF
+        class Count(orig):
+            def __init__(self, n_trees=100, **kw):
+                fits.append(n_trees)
+                super().__init__(n_trees=5, **kw)
+        S.Q.QRF = Count
+        try:
+            cache = {}
+            S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+            S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
+            same = len(fits)
+            pool2 = {h: [(m, v, y + 1.0) for (m, v, y) in pool[h]] for h in pool}
+            S.centres(rows, pool2, d, counts, DEC, CPI, cache=cache)
+            changed = len(fits)
+            S.centres(rows, pool2, d, counts, DEC, CPI, n_trees=7, cache=cache)
+            trees = len(fits)
+        finally:
+            S.Q.QRF = orig
+    check("1006a F9: unchanged inputs reuse the cache (one fit for two runs)", same == 1, str(fits))
+    check("1006a F9: same training count but changed labels refits", changed == 2, str(fits))
+    check("1006a F9: a different n_trees refits", trees == 3, str(fits))
+
+
 def test_boot_and_refusals():
     pairs = []
     for a, base in (("2025-08-15", 1.0), ("2025-11-14", 2.0)):
@@ -174,6 +207,7 @@ def main():
     test_dense_equals_build_features()
     test_counts_roll()
     test_pool_walk_forward_and_scored_rows()
+    test_1006a_f9_cache_fingerprint()
     test_boot_and_refusals()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0

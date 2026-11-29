@@ -30,6 +30,12 @@ def side_coverage(hp, key):
     return None if not hp else 1.0 - share(hp, key)
 
 
+def beyond(cov):
+    """1006a F11: share beyond an edge from its coverage; None stays None (an
+    empty horizon has no rows, and 1 - None raised before the JSON write)."""
+    return None if cov is None else 1.0 - cov
+
+
 def main(argv=None):
     a = SH.argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--captures", nargs="+", required=True)
@@ -82,7 +88,7 @@ def main(argv=None):
         print("  arm: RangeSkill %s CI cutoff [%s, %s]" % (f3(c["rs_qrf"]), f3(c["rs_qrf_ci_cutoff"][0]), f3(c["rs_qrf_ci_cutoff"][1])))
         print("  arm: coverage %s CI cutoff [%s, %s]" % (f3(c["cov_qrf"]), f3(c["cov_qrf_ci_cutoff"][0]), f3(c["cov_qrf_ci_cutoff"][1])))
         print("  arm: upper-edge coverage %s (share above the upper edge %s), lower-edge coverage %s (share below %s)"
-              % (f3(up), f3(1 - up), f3(lo), f3(1 - lo)))
+              % (f3(up), f3(beyond(up)), f3(lo), f3(beyond(lo))))
         print("  frozen v2: RangeSkill %s coverage %s, upper-edge coverage %s, lower-edge coverage %s"
               % (f3(c["rs_v2"]), f3(c["cov_v2"]), f3(upv), f3(lov)))
         print("  arm minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
