@@ -3470,6 +3470,75 @@ def test_981ae_ae3_skip_paths():
     check("981ae ae-3: the final skipped-ticker recheck treats a too-deep marker as not matching (rc 3)", rc == 3, str(rc))
 
 
+def test_981ae_ae4_earliest_legacy_cutoff():
+    mt = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1,
+          "order_ok": True, "stopped": "isLast", "undated": 0}
+    rowx = H.to_row(item(2, "05-Mar-2023 09:00"))
+    old_row = json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n"
+    def setup(marker):
+        d = tempfile.mkdtemp()
+        sd = os.path.join(d, "_state")
+        os.makedirs(sd)
+        open(os.path.join(d, "POUL.jsonl"), "w").write(old_row)
+        base = {"cid": 62, "symbol": "POUL", "base": H.BASE, "rows": 1}
+        json.dump(dict(base, **marker), open(os.path.join(sd, "POUL.json"), "w"))
+        json.dump(dict(base, archive_since="2022-01-01", archive_legacy=True),
+                  open(os.path.join(sd, "POUL.source.json"), "w"))
+        return d
+    since23 = dt.datetime(2023, 1, 1)
+    d = setup({"since": "2023-01-01", "stopped": H.LEGACY_STOP})
+    try:
+        H.store(d, "POUL", {"2": rowx}, mt, since23, None, 5)
+        narrowed = True
+    except H.Superseded:
+        narrowed = False
+    check("981ae ae-4: a restored unordered 'reached before --since' 2023 marker does not lift the source record's 2022 cutoff (refused, 2022 row kept)",
+          narrowed is False and "2022-03-01" in open(os.path.join(d, "POUL.jsonl")).read())
+    d = setup({"since": "2023-01-01", "stopped": "isLast", "fetch_started": 3})
+    try:
+        H.store(d, "POUL", {"2": rowx}, mt, since23, None, 5)
+        ok = True
+    except H.Superseded:
+        ok = False
+    check("981ae ae-4: a valid completed ordered 2023 marker stays authoritative (the 2023 run is accepted)", ok is True)
+    d = setup({"since": "2023-01-01", "stopped": "isLast"})
+    try:
+        H.store(d, "POUL", {"2": rowx}, mt, since23, None, 5)
+        un = True
+    except H.Superseded:
+        un = False
+    check("981ae ae-4: a completed but UNORDERED 2023 marker is not authoritative (refused, 2022 row kept)",
+          un is False and "2022-03-01" in open(os.path.join(d, "POUL.jsonl")).read())
+    d = setup({"since": "2022-01-01", "stopped": H.LEGACY_STOP})
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "rows": 1, "archive_since": "2023-01-01", "archive_legacy": True},
+              open(os.path.join(d, "_state", "POUL.source.json"), "w"))
+    try:
+        H.store(d, "POUL", {"2": rowx}, mt, since23, None, 5)
+        lat = True
+    except H.Superseded:
+        lat = False
+    check("981ae ae-4: a LATER source-record cutoff does not lift an earlier marker cutoff (2022 kept, 2023 run refused)",
+          lat is False and "2022-03-01" in open(os.path.join(d, "POUL.jsonl")).read())
+    # the recorded cutoff after a failed same-cutoff refresh is the EARLIER one (2022), not the later source value
+    real_wa = H.write_atomic
+    arch = os.path.join(d, "POUL.jsonl")
+    def failing(path, text):
+        if path == arch:
+            raise OSError("disk full")
+        return real_wa(path, text)
+    H.write_atomic = failing
+    try:
+        try:
+            H.store(d, "POUL", {"2": rowx}, mt, dt.datetime(2022, 1, 1), None, 6)
+        except OSError:
+            pass
+    finally:
+        H.write_atomic = real_wa
+    srcd = json.load(open(os.path.join(d, "_state", "POUL.source.json")))
+    check("981ae ae-4: the cutoff recorded on the source record is the earliest of marker and source (2022-01-01)",
+          srcd.get("archive_since") == "2022-01-01", str(srcd))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -3480,6 +3549,7 @@ def main():
         _guard(test_981ae_ae2_generation_lock_without_fcntl)
         _guard(test_981ae_ae3_recursion_markers)
         _guard(test_981ae_ae3_skip_paths)
+        _guard(test_981ae_ae4_earliest_legacy_cutoff)
         _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)

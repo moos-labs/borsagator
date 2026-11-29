@@ -713,6 +713,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     proven = False   # 981m 981-1: some readable record names the source (carries `base`)
     legacy_info = None   # 981y y-2: (cutoff, unordered?) of the archive on disk, from state or source
     _weak = False   # 981ad ad-3: legacy_info came from an incomplete non-LEGACY_STOP marker
+    _ordered_done = False   # 981ae ae-4: a valid COMPLETED ORDERED marker (authoritative)
     for _pf in (state_file, source_file):
         try:
             with open(_pf, encoding="utf-8") as _f:
@@ -750,7 +751,8 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                 _weak = _old.get("stopped") != LEGACY_STOP
             if _cut_ok and _old.get("stopped") in DONE_STOPS:
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
-        elif ((legacy_info is None or _weak) and isinstance(_old.get("archive_since"), str)):
+                _ordered_done = isinstance(_fs, int) and not isinstance(_fs, bool)
+        elif ((legacy_info is None or not _ordered_done) and isinstance(_old.get("archive_since"), str)):
             if legacy_info is None:
                 legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
             else:
