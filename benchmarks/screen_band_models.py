@@ -124,12 +124,10 @@ def read_history_csv(path, synth_open=False):
                     v = [A.fnum(r.get(actual.get(k.lower(), k))) for k in
                          ("Open", "High", "Low", "Close")]
                 elif synth_open:
-                    h = A.fnum(r.get("High") if r.get("High") is not None
-                               else r.get("high"))
-                    lo = A.fnum(r.get("Low") if r.get("Low") is not None
-                                else r.get("low"))
-                    c = A.fnum(r.get("Close") if r.get("Close") is not None
-                               else r.get("close"))
+                    # 1024d d-1: High, Low and Close go through the same `actual` mapping as the
+                    # has_open branch (any header case, surrounding spaces), not two literal spellings
+                    h, lo, c = [A.fnum(r.get(actual.get(k.lower(), k))) for k in
+                                ("High", "Low", "Close")]
                     v = [c, h, lo, c]
                 else:
                     v = [None] * 4

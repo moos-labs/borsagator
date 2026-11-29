@@ -424,7 +424,30 @@ def test_1024b():
         check("a capture with fewer bars leaves the CSV as the source", r2["BBB"]["source"] == "csv" and r2["BBB"]["raw_rows"] == 150 and r2["BBB"]["bars_used"] == 150)
 
 
+def test_1024d():
+    # d-1: without an Open column and with synth_open, High/Low/Close are read through the same
+    # case-insensitive, whitespace-tolerant mapping as the Open-column branch
+    with tempfile.TemporaryDirectory() as d:
+        rows = ["2019-01-01,12,9,10", "2019-01-02,13,10,11"]
+        want = [("2019-01-01", 10.0, 12.0, 9.0, 10.0), ("2019-01-02", 11.0, 13.0, 10.0, 11.0)]
+        for name, head in (("cap", "Date,High,Low,Close"), ("low", "date,high,low,close"),
+                           ("upper", "Date,HIGH,LOW,CLOSE"), ("pad", "Date, High , low ,CLOSE ")):
+            p = os.path.join(d, name + ".csv")
+            open(p, "w").write("\n".join([head] + rows) + "\n")
+            check("1024d d-1: synth_open reads the header '%s'" % head, S.read_history_csv(p, synth_open=True) == want,
+                  str(S.read_history_csv(p, synth_open=True)))
+        mixed = os.path.join(d, "mixed.csv")
+        open(mixed, "w").write("\n".join(["Date,High,LOW,close"] + rows) + "\n")
+        check("1024d d-1: mixed spellings in one header", S.read_history_csv(mixed, synth_open=True) == want)
+        check("1024d d-1: without synth_open the same file still gives no bars", S.read_history_csv(mixed) == [])
+        dt_ = os.path.join(d, "dateonly.csv")
+        open(dt_, "w").write("\n".join(["DATE,High,Low,Close"] + rows) + "\n")
+        check("1024d: the date column is still read only as Date/date (not changed, reported separately)",
+              S.read_history_csv(dt_, synth_open=True) == [])
+
+
 def main():
+    test_1024d()
     for fn in (test_constants, test_exclusion_rule, test_regime_split,
                test_models_differ_and_v2_column, test_refusal_and_json,
                test_holm_family_and_adjust, test_reading_p,
