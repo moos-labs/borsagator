@@ -94,6 +94,15 @@ Macro channel (INS-MACRO-NEWS-001, opt-in via --themes
   macro_done.txt catches up; from then on both channels run in the same
   pass.
 
+Legacy migration (959ax ax-4): a state directory from before done_streams.txt existed lists completed
+archives with no stream binding. The stream is read from the committed rows (matches.jsonl and, when
+marked in the macro ledger, macro_matches.jsonl). One stream equal to the listing's: bound
+automatically. One stream that differs: refused as a mismatch. No rows (a zero-match archive) or rows
+naming several streams: the run exits with the gkg-filter-migration-refusal marker. To migrate, verify
+which stream each archive was downloaded from, append a "NAME STREAM" line for it to done_streams.txt,
+then retry. When that cannot be verified, use a fresh --state AND a fresh --out directory; the
+refusal is kept, never guessed.
+
 Only https://data.gdeltproject.org URLs are fetched (http master-list
 entries are upgraded); files over 200 MB are refused. pyahocorasick and
 pyarrow are optional speed/format dependencies of this backfill tool only
@@ -443,6 +452,17 @@ def list_files(master_specs, start, end, skipped=None):
                     seen[key] = eff
                     files.append((url, stream))
     return sorted(files)
+
+def _done_markers(text, terminated_only=False):
+    """959ax ax-1: the ONE parser for both done ledgers (company and macro). Records are
+    delimited by physical LF only (read with newline=""), each stripped, blanks dropped, so
+    "N1\\rN2\\n" is one marker and LF and CRLF both stay valid. terminated_only drops a final
+    fragment with no LF (an interrupted append), matching the worker's _gdelt_terminated_markers."""
+    parts = text.split("\n")
+    if terminated_only:
+        parts = parts[:-1]
+    return {r.strip() for r in parts if r.strip()}
+
 
 _STD_URLOPEN = urlopen   # 959y F12: the real urlopen; tests replace the module name
 
@@ -947,8 +967,8 @@ def run_fetch(a):
         # ledger. A transient stat/open failure stops the run (ck_setup, exit 75)
         # before reconciliation, never reconciles against an empty done set.
         try:
-            with open(done_path, encoding="utf-8") as _f:
-                done = set(_f.read().split())
+            with open(done_path, encoding="utf-8", newline="") as _f:
+                done = _done_markers(_f.read())
         except FileNotFoundError:
             done = set()
         if os.path.exists(absent_path):
@@ -1021,8 +1041,8 @@ def run_fetch(a):
                 print(f"truncated {cut} bytes of incomplete tail in {pth}", flush=True)
         with ck_setup():
             try:   # 959ah-2: only FileNotFoundError is an empty ledger
-                with open(md_path, encoding="utf-8") as _f:
-                    macro_done = set(_f.read().split())
+                with open(md_path, encoding="utf-8", newline="") as _f:
+                    macro_done = _done_markers(_f.read())
             except FileNotFoundError:
                 macro_done = set()
             require_utf8_records(macro_matches_path)   # 959aw aw-1
@@ -1067,7 +1087,7 @@ def run_fetch(a):
                     # 959aw aw-4: surrounding whitespace is stripped from each complete record (the
                     # themes-enabled reader uses set(read().split()), so a space-padded basename is a
                     # mark there too); this also covers the "N\r\n" CRLF case.
-                    macro_done_saved = {_r.strip() for _r in _f.read().split("\n")[:-1]}
+                    macro_done_saved = _done_markers(_f.read(), terminated_only=True)
             except FileNotFoundError:
                 pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
@@ -1111,20 +1131,21 @@ def run_fetch(a):
         # or macro_done_saved (themes off).
         _macro_ledger = macro_done if macro is not None else macro_done_saved
         for _rp, _ledger in ((matches_path, done), (macro_matches_path, _macro_ledger)):
-            try:
-                with open(_rp, "rb") as _rf:   # 959av av-3: binary; each record is decoded inside the try
-                    for _ln in _rf:
-                        try:
-                            _rec = json.loads(_ln.decode("utf-8"))
-                        except ValueError:     # includes UnicodeDecodeError
-                            continue
-                        # 959av av-4: the file identity must be a string before the set lookup
-                        if (isinstance(_rec, dict) and isinstance(_rec.get("file"), str)
-                                and _rec["file"] in _want and _rec["file"] in _ledger
-                                and isinstance(_rec.get("stream"), str)):
-                            _est.setdefault(_rec["file"], set()).add(_rec["stream"])
-            except FileNotFoundError:
-                pass
+            with ck_setup():   # 959ax ax-2: a failing reopen is the checkpoint diagnostic (exit 75), not a traceback
+                try:
+                    with open(_rp, "rb") as _rf:   # 959av av-3: binary; each record is decoded inside the try
+                        for _ln in _rf:
+                            try:
+                                _rec = json.loads(_ln.decode("utf-8"))
+                            except ValueError:     # includes UnicodeDecodeError
+                                continue
+                            # 959av av-4: the file identity must be a string before the set lookup
+                            if (isinstance(_rec, dict) and isinstance(_rec.get("file"), str)
+                                    and _rec["file"] in _want and _rec["file"] in _ledger
+                                    and isinstance(_rec.get("stream"), str)):
+                                _est.setdefault(_rec["file"], set()).add(_rec["stream"])
+                except FileNotFoundError:
+                    pass
         for _n, _s in legacy_cands:
             _st = _est.get(_n, set())
             if len(_st) == 1:
@@ -1133,9 +1154,9 @@ def run_fetch(a):
                     legacy_bind[_n] = _s
                 else:
                     stream_conflicts.append(f"{_n} (stream {_e} from committed rows, listed {_s})")
-            elif len(_st) > 1:
-                stream_conflicts.append(f"{_n} (committed rows name several streams: {', '.join(sorted(_st))})")
             else:
+                # 959ax ax-3: no stream, or SEVERAL streams, in committed rows establishes no single
+                # stream: migration-required (the operator records one), not a verified-mismatch refusal.
                 legacy_unbound.append(_n)
     if legacy_unbound and not stream_conflicts:
         # 959av av-11: a DISTINCT marker for the legacy-migration refusal, so the worker can keep the

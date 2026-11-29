@@ -1229,20 +1229,14 @@ def test_959m_f1_reconcile_streams():
             for i in range(60000):
                 f.write(json.dumps({"file": "a" if i % 2 else "b", "p": pad}) + "\n")
         size = os.path.getsize(big)
-        tracemalloc.start()
-        n = G.reconcile_orphan_rows(big, {"a"})
-        peak = tracemalloc.get_traced_memory()[1]
-        tracemalloc.stop()
+        n, peak = _traced_peak(lambda: G.reconcile_orphan_rows(big, {"a"}))
         check("F1: large file reconcile keeps peak memory far below the file size", n == 30000 and peak < size // 20,
               "peak %d size %d" % (peak, size))
         big2 = os.path.join(d, "big2.jsonl")
         with open(big2, "w") as f:
             for i in range(60000):
                 f.write(json.dumps({"file": "a", "p": pad}) + "\n")
-        tracemalloc.start()
-        n = G.reconcile_orphan_rows(big2, {"a"})
-        peak = tracemalloc.get_traced_memory()[1]
-        tracemalloc.stop()
+        n, peak = _traced_peak(lambda: G.reconcile_orphan_rows(big2, {"a"}))
         check("F1: clean large file reconcile also bounded", n == 0 and peak < os.path.getsize(big2) // 20, "peak %d" % peak)
 
 
@@ -2793,10 +2787,12 @@ def test_959au_2_legacy_stream_from_committed_rows():
             with open(os.path.join(st, "macro_done.txt"), "wb") as f:
                 f.write(macro_raw)
         return d, st, out
+    _e_last = [None]
     def run(st, out, stream):
         try:
             return None, _run_fetch_with(st, out, ["n1"], lambda u: good, stream=stream)[1]
         except SystemExit as e:
+            _e_last[0] = e
             return e.code, None
     # english rows + a translation listing: refused as a conflict, nothing bound
     d, st, out = legacy([(name, "english")])
@@ -2810,8 +2806,11 @@ def test_959au_2_legacy_stream_from_committed_rows():
     # rows naming two streams: conflict, not silently bound
     d, st, out = legacy([(name, "english"), (name, "translation")])
     code, _ = run(st, out, "english")
-    check("959au au-2: rows naming several streams are refused",
-          isinstance(code, str) and "several streams" in code, str(code))
+    # 959ax ax-3 (existing check changed): several streams are migration-required (the migration
+    # marker and the explicit-migration text), no longer the verified-mismatch refusal.
+    check("959au au-2 / 959ax ax-3: rows naming several streams are migration-required, not a mismatch refusal",
+          isinstance(code, str) and "explicit migration" in code and "different stream" not in code
+          and "gkg-filter-migration-refusal" in getattr(_e_last[0], "stdout", ""), str(code))
     # rows of another archive establish nothing for this one
     d, st, out = legacy([("other.gkg.csv.zip", "english")])
     code, _ = run(st, out, "english")
@@ -3470,6 +3469,120 @@ def test_959am_finalize_rejoins_parts():
         check("959am-7: a whole file next to its parts is refused", isinstance(code, str) and "parts are present" in code, str(code))
 
 
+def _traced_peak(fn):
+    """959ax ax-6: peak extra memory of fn() above a fresh baseline. Tracing is stopped only when this
+    call started it, and an already-running trace has its peak reset first, so an outer trace is neither
+    ended nor polluted by earlier allocations."""
+    started = not tracemalloc.is_tracing()
+    if started:
+        tracemalloc.start()
+    else:
+        tracemalloc.reset_peak()
+    base = tracemalloc.get_traced_memory()[0]
+    try:
+        res = fn()
+        peak = tracemalloc.get_traced_memory()[1] - base
+    finally:
+        if started:
+            tracemalloc.stop()
+    return res, peak
+
+
+def test_959ax_tracemalloc_helper():
+    tracemalloc.start()
+    try:
+        keep = [bytearray(1 << 20) for _ in range(3)]   # an outer allocation present before the measurement
+        _tmp = bytearray(8 << 20); del _tmp   # a large earlier peak that must not leak into the measurement
+        res, peak = _traced_peak(lambda: sum(len(bytearray(1000)) for _ in range(5)))
+        check("959ax ax-6: an outer trace is still running after the measurement", tracemalloc.is_tracing())
+        check("959ax ax-6: the outer allocations and earlier peak are excluded from the peak", res == 5000 and peak < 200000, str(peak))
+        del keep
+    finally:
+        tracemalloc.stop()
+    res, peak = _traced_peak(lambda: 1)
+    check("959ax ax-6: a trace started by the helper is stopped again", not tracemalloc.is_tracing() and res == 1)
+
+
+def test_959ax_filter():
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    # ax-1: both done ledgers are parsed by ONE physical-LF parser
+    check("959ax ax-1: N1\\rN2\\n is one marker", G._done_markers("N1\rN2\n") == {"N1\rN2"})
+    check("959ax ax-1: LF and CRLF records stay valid, blanks dropped",
+          G._done_markers("a\nb\r\n\n  \n") == {"a", "b"})
+    check("959ax ax-1: terminated_only drops an unterminated tail",
+          G._done_markers("a\nb", terminated_only=True) == {"a"} and G._done_markers("a\nb") == {"a", "b"})
+    for chan in ("company", "macro"):
+        d = os.path.realpath(tempfile.mkdtemp())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["a", "b"], lambda u: good, themes=THEMES_CSV)
+        led = os.path.join(st, "done.txt" if chan == "company" else "macro_done.txt")
+        other = os.path.join(st, "macro_done.txt" if chan == "company" else "done.txt")
+        for pth in (led, other):
+            open(pth, "w").write("")
+        open(os.path.join(st, "done_streams.txt"), "w").write("")
+        open(led, "w", newline="").write("a.gkg.csv.zip\rb.gkg.csv.zip\n")
+        if chan == "company":
+            open(other, "w").write("")
+        _, fetched = _run_fetch_with(st, out, ["a", "b"], lambda u: good, themes=THEMES_CSV)
+        check("959ax ax-1 (%s): a CR-joined line is one unknown marker, so both archives are still fetched" % chan,
+              sorted(fetched) == ["a.gkg.csv.zip", "b.gkg.csv.zip"], str(fetched))
+    # ax-2: a failing reopen of matches.jsonl in the legacy evidence scan exits 75 (not a traceback)
+    d = os.path.realpath(tempfile.mkdtemp())
+    st, out = os.path.join(d, "st"), os.path.join(d, "out")
+    os.makedirs(out)
+    _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+    os.remove(os.path.join(st, "done_streams.txt"))   # legacy: done marker, no stream binding
+    mp = os.path.join(out, "matches.jsonl")
+    real_open = open
+    seen = []
+    def counting(path, mode="r", *a_, **k_):
+        if str(path) == mp and "b" in mode and "r" in mode:
+            seen.append(1)
+        return real_open(path, mode, *a_, **k_)
+    G.open = counting
+    try:
+        try:
+            _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+        except SystemExit:
+            pass
+    finally:
+        del G.open
+    nth = len(seen)
+    check("959ax ax-2 setup: the legacy scan opens matches.jsonl for reading", nth >= 1, str(nth))
+    left = [0]
+    def failing(path, mode="r", *a_, **k_):
+        if str(path) == mp and "b" in mode and "r" in mode:
+            left[0] += 1
+            if left[0] == nth:
+                raise OSError(5, "Input/output error")
+        return real_open(path, mode, *a_, **k_)
+    os.remove(os.path.join(st, "done_streams.txt")) if os.path.exists(os.path.join(st, "done_streams.txt")) else None
+    G.open = failing
+    code, txt = None, ""
+    try:
+        try:
+            _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+        except SystemExit as e:
+            code, txt = e.code, getattr(e, "stdout", "")
+    finally:
+        del G.open
+    check("959ax ax-2: an EIO on the legacy evidence reopen exits 75 with the checkpoint diagnostic",
+          code == 75 and "gkg-filter-checkpoint-error" in txt, "%s %s" % (code, txt))
+    # no matches.jsonl at all stays the no-evidence path (migration refusal), not a crash
+    os.remove(mp)
+    try:
+        _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+        code = None
+    except SystemExit as e:
+        code = e.code
+    check("959ax ax-2: a missing matches.jsonl is still no evidence (explicit migration)",
+          isinstance(code, str) and "explicit migration" in code, str(code))
+
+
 def main():
     for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -3478,7 +3591,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_consumed_futures_are_released, test_959ah_stat_failures_and_offline_refusal, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

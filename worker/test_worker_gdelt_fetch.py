@@ -633,6 +633,16 @@ def _git(*a, cwd=None):
     assert r.returncode == 0, (a, r.stderr)
     return r.stdout
 
+def _seed_archive(bare, seed):
+    """959ax ax-8: the seed repo's init/add/commit/push run under the isolated Git environment, so
+    inherited GIT_* overrides cannot redirect them even when _ensure_remote() is called outside the suite wrapper."""
+    with _isolated_git_env():
+        _git("init", "-b", "archive", str(seed))
+        (seed / "README").write_text("archive\n")
+        _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+        _git("push", str(bare), "archive:archive", cwd=seed)
+
+
 def _ensure_remote():
     """ROOT/archive-push is a clone of a bare remote whose branch is 'archive'."""
     if _REMOTE:
@@ -640,10 +650,7 @@ def _ensure_remote():
     base = Path(_test_tmp.mkdtemp(prefix="gdelt-remote-"))
     bare, seed = base / "bare.git", base / "seed"
     _git("init", "--bare", "-b", "archive", str(bare))
-    _git("init", "-b", "archive", str(seed))
-    (seed / "README").write_text("archive\n")
-    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
-    _git("push", str(bare), "archive:archive", cwd=seed)
+    _seed_archive(bare, seed)
     arch = worker.ROOT / "archive-push"
     if arch.exists():
         _sh.rmtree(arch)
@@ -1868,6 +1875,27 @@ def test_959au_7_failed_publication_counts_one_stall():
     finally:
         (worker.publish, worker.run_gdelt_fetch, worker._mark_done,
          worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe) = o_pub, o_run, o_md, o_po, o_pr
+
+
+def test_959ax_8_seed_is_git_env_isolated():
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-seed-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "archive", str(bare))
+    hostile = base / "not-a-repo"
+    saved = os.environ.get("GIT_DIR")
+    os.environ["GIT_DIR"] = str(hostile)
+    try:
+        _seed_archive(bare, seed)
+        restored = os.environ.get("GIT_DIR") == str(hostile)
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_DIR", None)
+        else:
+            os.environ["GIT_DIR"] = saved
+    r = _sp.run(["git", "--git-dir", str(bare), "log", "--format=%s", "archive"], capture_output=True, text=True)
+    check("959ax ax-8: the seed commit reaches the bare remote despite a hostile inherited GIT_DIR",
+          r.returncode == 0 and r.stdout.split() == ["seed"] and not hostile.exists(), r.stdout + r.stderr)
+    check("959ax ax-8: the caller's environment is restored afterwards", restored)
 
 
 def test_959ax_worker_durability_and_probe():
@@ -6830,10 +6858,7 @@ def test_959ar_5_probe_after_clone_reports_absent():
     base = Path(_test_tmp.mkdtemp(prefix="gdelt-ar5-"))
     bare, seed = base / "bare.git", base / "seed"
     _git("init", "--bare", "-b", "archive", str(bare))
-    _git("init", "-b", "archive", str(seed))
-    (seed / "README").write_text("archive\n")
-    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
-    _git("push", str(bare), "archive:archive", cwd=seed)
+    _seed_archive(bare, seed)
     saved_url = worker._archive_url
     had = root.exists()
     cpath = worker._gdelt_candidate_path("ar5")
@@ -7623,6 +7648,7 @@ def _main_tests():
     test_959av_12_progress_recorded_before_release()
     test_959au_7_failed_publication_counts_one_stall()
     test_959ax_worker_durability_and_probe()
+    test_959ax_8_seed_is_git_env_isolated()
     test_959au_6_landed_cleanup_keeps_a_recovery_record()
     test_959aw_recovery_claim_total_and_durable_progress()
     test_959au_5_transient_counts_complete_records_only()
