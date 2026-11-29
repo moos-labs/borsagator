@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Tests for scripts/score_ensemble_e1_194.py on fixed synthetic inputs (no real cell is read)."""
+import contextlib
+import io
+import json
+import os
+import random
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import score_ensemble_e1_194 as E  # noqa: E402
+
+PASSED = FAILED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+    else:
+        FAILED += 1
+        print("FAIL", name, detail)
+
+
+TICKERS = ("T1", "T2", "T3")
+CUTOFFS = ("2025-08-15", "2025-11-14")
+HOR = ("day", "week", "month")
+
+
+def make_files(seed=7, identical=False, cutoffs=CUTOFFS, tickers=TICKERS, d=None):
+    """Three component files (A, H/P, S) with fixed pseudo-random rows. Stored is_ch matches the edges."""
+    rng = random.Random(seed)
+    a_rows, h_rows, s_rows = [], [], []
+    for c in cutoffs:
+        for t in tickers:
+            for h in HOR:
+                scale = {"day": 1.5, "week": 3.0, "month": 6.0}[h]
+                real = round(rng.uniform(-1.6, 1.6) * scale, 3)
+                v2h = scale * 1.1
+                base = {"ticker": t, "as_of": c, "horizon": h, "real": real,
+                        "is_naive": E.bs.winkler_is(real, -scale * 1.3, scale * 1.3),
+                        "is_v2": E.bs.winkler_is(real, -v2h, v2h), "in_v2": abs(real) <= v2h, "half_v2": v2h}
+                if identical:
+                    up = dn = hp = scale
+                    cen = 0.0
+                    cs = 0.0
+                else:
+                    up, dn = scale * rng.uniform(0.6, 1.4), scale * rng.uniform(0.6, 1.4)
+                    hp = scale * rng.uniform(0.7, 1.3)
+                    cen = rng.uniform(-0.3, 0.3) * scale
+                    cs = cen + rng.uniform(-0.2, 0.2) * scale
+                a = dict(base, half_up=up, half_down=dn, is_ch=E.bs.winkler_is(real, -dn, up))
+                hh = dict(base, centre=cen, half_park=hp, is_ch=E.bs.winkler_is(real, cen - hp, cen + hp))
+                s = dict(base, centre=cs, half_up=up, half_down=dn, is_ch=E.bs.winkler_is(real, cs - dn, cs + up))
+                a_rows.append(a); h_rows.append(hh); s_rows.append(s)
+    out = {}
+    if d:
+        for n, rows in (("a", a_rows), ("h", h_rows), ("s", s_rows)):
+            p = os.path.join(d, n + ".json")
+            json.dump({"rows": rows}, open(p, "w"))
+            out[n] = p
+    return a_rows, h_rows, s_rows, out
+
+
+def rows_by_key(rows):
+    return {E.key(r): r for r in rows}
+
+
+def scored(seed=7, **kw):
+    a, h, s, _ = make_files(seed, **kw)
+    rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+    return rows, notes
+
+
+def test_edges_and_arms():
+    e = {"P": (-2.0, 2.0), "A": (-1.0, 3.0), "H": (0.0, 4.0), "S": (-3.0, 1.0)}
+    lo, hi = E.mean_edges(e, E.COMPONENTS)
+    check("E1 edges are the equal-weight means of lo and hi", lo == -1.5 and hi == 2.5, str((lo, hi)))
+    lo, hi = E.mean_edges(e, ["A", "H", "S"])
+    check("leave-one-out mean over the other three", abs(lo - (-4.0 / 3)) < 1e-12 and abs(hi - 8.0 / 3) < 1e-12, str((lo, hi)))
+    rows, notes = scored()
+    check("fixture: 18 rows, none listed as not scored", len(rows) == 18 and not notes, str(notes))
+    arms = E.arms_from_rows(rows)
+    check("arms: E1, four LOO arms and four components", sorted(arms) == sorted(["E1", "E1-P", "E1-A", "E1-H", "E1-S", "P", "A", "H", "S"]), str(sorted(arms)))
+    r0 = rows[0]["edges"]
+    p0 = {n: arms[n][0] for n in arms}
+    check("E1 pair edges equal the mean of the four component edges",
+          abs(p0["E1"]["lo"] - sum(r0[c][0] for c in E.COMPONENTS) / 4) < 1e-12
+          and abs(p0["E1"]["hi"] - sum(r0[c][1] for c in E.COMPONENTS) / 4) < 1e-12)
+    for c in E.COMPONENTS:
+        others = [x for x in E.COMPONENTS if x != c]
+        check("E1-%s leaves out exactly %s" % (c, c),
+              abs(p0["E1-" + c]["lo"] - sum(r0[x][0] for x in others) / 3) < 1e-12
+              and abs(p0["E1-" + c]["hi"] - sum(r0[x][1] for x in others) / 3) < 1e-12)
+        check("component %s pair edges are its own" % c, (p0[c]["lo"], p0[c]["hi"]) == tuple(r0[c]))
+    a_raw, h_raw, s_raw, _ = make_files(7)
+    ka = E.key(rows[0]["base"])
+    ar, hr, sr = rows_by_key(a_raw)[ka], rows_by_key(h_raw)[ka], rows_by_key(s_raw)[ka]
+    check("component edges come from the right committed fields (independent of component_edges)",
+          (p0["P"]["lo"], p0["P"]["hi"]) == (-hr["half_park"], hr["half_park"])
+          and (p0["A"]["lo"], p0["A"]["hi"]) == (-ar["half_down"], ar["half_up"])
+          and (p0["H"]["lo"], p0["H"]["hi"]) == (hr["centre"] - hr["half_park"], hr["centre"] + hr["half_park"])
+          and (p0["S"]["lo"], p0["S"]["hi"]) == (sr["centre"] - sr["half_down"], sr["centre"] + sr["half_up"]))
+    check("Winkler score and coverage of an arm are computed from its own edges",
+          abs(p0["E1"]["is_ch"] - E.bs.winkler_is(p0["E1"]["real"], p0["E1"]["lo"], p0["E1"]["hi"])) < 1e-12
+          and p0["E1"]["in_ch"] == (p0["E1"]["lo"] <= p0["E1"]["real"] <= p0["E1"]["hi"]))
+    check("every arm carries the same frozen v2 and naive scores on the same row",
+          all(p0[n]["is_v2"] == p0["E1"]["is_v2"] and p0[n]["is_naive"] == p0["E1"]["is_naive"] for n in arms))
+
+
+def test_convexity():
+    worst = None
+    for seed in (1, 2, 3, 4, 5, 6, 7, 8):
+        rows, _ = scored(seed)
+        arms = E.arms_from_rows(rows)
+        for h in HOR:
+            e = E.A.range_skill([p for p in arms["E1"] if p["horizon"] == h], "ch")
+            m = E.component_mean_rs(arms, h)
+            g = e - m
+            worst = g if worst is None or g < worst else worst
+    check("convexity: E1 RangeSkill >= mean component RangeSkill on every fixed fixture and horizon (min gap %.6f)" % worst,
+          worst >= -1e-12, str(worst))
+    rows, _ = scored(7)
+    arms = E.arms_from_rows(rows)
+    gaps = [E.A.range_skill([p for p in arms["E1"] if p["horizon"] == h], "ch") - E.component_mean_rs(arms, h) for h in HOR]
+    check("convexity gap is never negative on the random fixture and positive on at least one horizon",
+          all(g >= -1e-12 for g in gaps) and max(gaps) > 1e-6, str(gaps))
+    # exact hand fixture: realised 2.0 against P/A (-1, 1) and H/S (-3, 3). Winkler (alpha 0.2): 2 + 10 x 1 = 12 and 6;
+    # mean 9. E1 edges (-2, 2): width 4, inside, so 4. RangeSkill gap = (9 - 4) / is_naive.
+    base = {"ticker": "T1", "as_of": "2025-08-15", "horizon": "day", "real": 2.0, "is_naive": 10.0, "is_v2": 8.0, "in_v2": False}
+    hand = [{"base": base, "edges": {"P": (-1.0, 1.0), "A": (-1.0, 1.0), "H": (-3.0, 3.0), "S": (-3.0, 3.0)}}]
+    harms = E.arms_from_rows(hand)
+    ge = E.A.range_skill(harms["E1"], "ch") - E.component_mean_rs(harms, "day")
+    check("exact convexity gap on the hand fixture is (9 - 4) / 10 = 0.5", abs(ge - 0.5) < 1e-12, str(ge))
+    rows, _ = scored(7, identical=True)
+    arms = E.arms_from_rows(rows)
+    gaps = [E.A.range_skill([p for p in arms["E1"] if p["horizon"] == h], "ch") - E.component_mean_rs(arms, h) for h in HOR]
+    check("convexity gap is zero when the four components are identical", all(abs(g) < 1e-12 for g in gaps), str(gaps))
+
+
+def fake_res(clusters, rs_lo=0.05, cov=(0.70, 0.80)):
+    return {h: {"cutoffs": clusters, "rs_qrf_ci_cutoff": [rs_lo, 0.2], "cov_qrf_ci_cutoff": list(cov)} for h in E.HORIZONS}
+
+
+def test_keep_rule():
+    v, why = E.keep_rule(fake_res(2))
+    check("2 clusters: COUNTS ONLY with a reason per horizon", v == "COUNTS ONLY" and len(why) == 3, str((v, why)))
+    check("9 clusters is still COUNTS ONLY", E.keep_rule(fake_res(9))[0] == "COUNTS ONLY")
+    check("10 clusters with RangeSkill CI lower > 0 and coverage CI overlapping the band: KEEP", E.keep_rule(fake_res(10))[0] == "KEEP")
+    check("RangeSkill CI lower bound exactly 0 is not > 0: REJECT", E.keep_rule(fake_res(10, rs_lo=0.0))[0] == "REJECT")
+    check("coverage CI below the band: REJECT", E.keep_rule(fake_res(10, cov=(0.55, 0.70)))[0] == "REJECT")
+    check("coverage CI wider than 0.15 cannot overlap: REJECT", E.keep_rule(fake_res(10, cov=(0.60, 0.80)))[0] == "REJECT")
+    r = fake_res(10); r["day"]["rs_qrf_ci_cutoff"] = [-0.01, 0.1]
+    check("one failing horizon fails the bar", E.keep_rule(r)[0] == "REJECT")
+
+
+def run_main(argv):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(argv)
+    return rc, buf.getvalue()
+
+
+def test_main_score_counts_only_and_determinism():
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        jf = os.path.join(d, "o.json")
+        argv = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf]
+        rc, out = run_main(argv)
+        check("score on 2 cutoff clusters returns 0 and prints COUNTS ONLY", rc == 0 and "LOOP BAR: COUNTS ONLY" in out, out[-400:])
+        check("no verdict word appears at 2 clusters", "KEEP" not in out and "REJECT" not in out and "ADOPT" not in out)
+        check("counts are printed before any statistic", out.index("COUNTS (printed") < out.index("RangeSkill"))
+        check("all arms reported: E1, four LOO, four components",
+              all(("ARM %s\n" % n) in out for n in ("E1", "E1-P", "E1-A", "E1-H", "E1-S", "P", "A", "H", "S")))
+        check("frozen v2 reported on the same rows", out.count("frozen v2:") == 27)
+        check("convexity gap printed for every horizon", out.count("gap ") >= 3 and "CONVEXITY GAP" in out)
+        js = json.load(open(jf))
+        check("JSON carries results for every arm, the gap and COUNTS ONLY",
+              set(js["results"]) == {"E1", "E1-P", "E1-A", "E1-H", "E1-S", "P", "A", "H", "S"}
+              and js["loop_bar"][0] == "COUNTS ONLY" and js["partial"] is False and js["results"]["E1"]["day"]["cutoffs"] == 2)
+        rc2, out2 = run_main(argv)
+        g = js["convexity_gap"]
+        arms_ = E.arms_from_rows(scored(7)[0])
+        want = {h: E.A.range_skill([q for q in arms_["E1"] if q["horizon"] == h], "ch") - E.component_mean_rs(arms_, h) for h in HOR}
+        check("JSON convexity gap is E1 minus the component mean (sign and size)",
+              all(abs(g[h] - want[h]) < 1e-12 for h in HOR) and all(g[h] >= -1e-12 for h in HOR), str((g, want)))
+        check("a second run gives identical output (fixed seed, 5000 reps)", out == out2)
+
+
+def test_refusals():
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        base = ["--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        for argv, name in ((["score", "--reps", "100"], "reps"), (["score", "--seed", "1"], "seed"),
+                           (["score", "--min-cell", "90"], "score from cell 90"), (["score", "--max-cell", "103"], "score to cell 103"),
+                           (["describe", "--captures", "x", "--min-cell", "47"], "describe from cell 47"),
+                           (["describe", "--captures", "x", "--max-cell", "91"], "describe to cell 91"),
+                           (["fit"], "fit with default cells"), (["fit", "--min-cell", "1", "--max-cell", "47"], "fit inside 1-47 (E2 held)"),
+                           (["fit", "--min-cell", "48", "--max-cell", "90"], "fit outside 1-47")):
+            rc, out = run_main(argv + base)
+            check("refuses %s" % name, rc == 2 and "refusing" in out, out)
+        rc, out = run_main(["fit", "--min-cell", "48", "--max-cell", "90"] + base)
+        check("a fit outside 1-47 is refused for its range, not only for the hold", "covers cells 1-47 only" in out, out)
+        rc, out = run_main(["fit", "--min-cell", "1", "--max-cell", "47"] + base)
+        check("an in-range fit is still refused because E2 is held", rc == 2 and "E2 is held" in out, out)
+        rc, out = run_main(["describe"] + base)
+        check("describe without captures is refused", rc == 2 and "refusing" in out)
+
+
+def test_row_handling():
+    a, h, s, _ = make_files(7)
+    ra, rh, rs = rows_by_key(a), rows_by_key(h), rows_by_key(s)
+    k0 = sorted(ra)[0]
+    del rh[k0]
+    k1 = sorted(ra)[1]
+    rs[k1] = dict(rs[k1], real=rs[k1]["real"] + 0.5)
+    k2 = sorted(ra)[2]
+    ra[k2] = dict(ra[k2], is_ch=ra[k2]["is_ch"] + 1.0)
+    rows, notes = E.build_score_rows(ra, rh, rs)
+    check("a row missing from one file is listed and not scored", any("missing from a component file" in n and "%s %s %s" % k0 in n for n in notes), str(notes))
+    check("a row where the files disagree on the realised move is listed", any("disagree on real" in n and "%s %s %s" % k1 in n for n in notes), str(notes))
+    check("a row whose stored score differs from its edges is listed", any("stored Winkler score" in n and "%s %s %s" % k2 in n for n in notes), str(notes))
+    a2, h2, s2, _ = make_files(7)
+    rs2 = rows_by_key(s2)
+    rs2[k1] = dict(rs2[k1], is_v2=rs2[k1]["is_v2"] + 0.5)
+    r2, n2 = E.build_score_rows(rows_by_key(a2), rows_by_key(h2), rs2)
+    check("a row where the files disagree on is_v2 is listed", any("is_v2" in n and "%s %s %s" % k1 in n for n in n2), str(n2))
+    check("only the three clean rows' complement is scored (18 - 3)", len(rows) == 15 and len(notes) == 3, str((len(rows), len(notes))))
+
+
+def test_partial_describe():
+    # P and A only, labelled partial; the full ensemble is never produced from it
+    rows = []
+    for c in CUTOFFS:
+        for t in TICKERS:
+            for h in HOR:
+                base = {"ticker": t, "as_of": c, "horizon": h, "real": 0.5, "is_naive": 3.0, "is_v2": 2.0, "in_v2": True}
+                rows.append({"base": base, "edges": {"P": (-2.0, 2.0), "A": (-1.0, 3.0)}})
+    arms = E.arms_from_rows(rows, ("P", "A"))
+    check("partial arms: E1 (P/A mean) and the two components only, no leave-one-out", sorted(arms) == ["A", "E1", "P"], str(sorted(arms)))
+    check("partial E1 edges are the P/A means", (arms["E1"][0]["lo"], arms["E1"][0]["hi"]) == (-1.5, 2.5))
+    src = open(E.__file__, encoding="utf-8").read()
+    check("describe is labelled PARTIAL in the output source", "PARTIAL describe: P and A only" in src and "not the E1 ensemble" in src)
+
+
+def test_partial_describe_main():
+    rows = []
+    for i in range(10):
+        for t in TICKERS:
+            for h in HOR:
+                base = {"ticker": t, "as_of": "2025-%02d-15" % (i + 1), "horizon": h, "real": 0.5 + i * 0.1, "is_naive": 3.0,
+                        "is_v2": 2.0, "in_v2": True}
+                rows.append({"base": base, "edges": {"P": (-2.0, 2.0), "A": (-1.0, 3.0)}})
+    saved = (E.build_partial_rows, E.A.find_captures)
+    E.build_partial_rows = lambda caps: (rows, [])
+    E.A.find_captures = lambda roots, lo: ["/x/c/48"]
+    try:
+        rc, out = run_main(["describe", "--captures", "/x"])
+    finally:
+        E.build_partial_rows, E.A.find_captures = saved
+    check("describe runs and is labelled PARTIAL in the counts and the arm header",
+          rc == 0 and "PARTIAL describe: P and A only" in out and "PARTIAL: P and A only, not the E1 ensemble" in out, out[:300])
+    check("a partial describe with 10 clusters is still COUNTS ONLY, never scored against the bar",
+          "LOOP BAR: COUNTS ONLY; partial describe is not scored against the bar" in out and "KEEP" not in out and "REJECT" not in out, out[-300:])
+    check("partial output has no leave-one-out arm", "ARM E1-P" not in out)
+
+
+def main():
+    test_edges_and_arms()
+    test_convexity()
+    test_keep_rule()
+    test_main_score_counts_only_and_determinism()
+    test_refusals()
+    test_row_handling()
+    test_partial_describe()
+    test_partial_describe_main()
+    print("test_score_ensemble_e1_194: %d passed, %d failed" % (PASSED, FAILED))
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

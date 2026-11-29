@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""E1 ensemble of challengers (INS-IMPROVE-194, design in docs/ensemble_of_challengers_193_design.md).
+Stdlib only. Descriptive, counts first, no verdict word below the loop bar's 10 cluster minimum.
+
+E1 = edge-wise equal-weight mean of lo and hi over four components, weight 1/4 each on every
+horizon, nothing fitted:
+  P  symmetric Parkinson-60, centre 0, half = half_park of the 185 file (k = frozen v2 k)
+  A  asymmetric Parkinson-60, centre 0, edges -half_down / +half_up (184 file)
+  H  hybrid: stored QRF q50 centre, half_park (185 file)
+  S  shift + asymmetric: stored centre (QRF q50 + fixed range-location shift), half_down / half_up
+     (188 file; 187 variant A is the same band)
+Modes:
+  score     cells 91-102 ONLY. Reads the committed per-row edges of the three score files above
+            (no regeneration, no new QRF centre). E1, the four leave-one-out arms, each
+            component and frozen v2 are scored on the same rows. 5000 reps, seed 20261125,
+            cutoff-clustered bootstrap. The run itself is a follow-up, not part of the PR that adds this file.
+  describe  cells 48-90, P and A ONLY (the QRF centres of H and S do not exist there): the arm is the
+            mean of P and A, labelled PARTIAL. It is not the E1 ensemble.
+  fit       refused: E2 is held, and a fit would be allowed on cells 1-47 only.
+Refuses reps other than 5000, a seed other than 20261125, a score outside cells 91-102, a describe
+outside 48-90 and any fit. A row is scored only when all four component files carry it and agree on
+real, is_naive, is_v2 and the stored component Winkler score; every other row is listed.
+Keep rule: benchmarks/loop_bar.py logic (see keep_rule). Fewer than 10 cutoff clusters on any
+horizon gives COUNTS ONLY.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
+import score_asymmetric_band_91plus as AS  # noqa: E402
+
+S, R, A, bs, ens_mod = AS.S, AS.R, AS.A, AS.bs, AS.ens_mod
+HORIZONS, SEED, REPS = S.HORIZONS, S.SEED, S.REPS
+SCORE_CELLS = (91, 102)
+DESCRIBE_CELLS = (48, 90)
+FIT_CELLS = (1, 47)
+MIN_CLUSTERS = 10
+COMPONENTS = ("P", "A", "H", "S")
+DOCS = os.path.join(ROOT, "docs")
+ASYM_JSON = os.path.join(DOCS, "asymmetric_band_91plus", "score_asym_91_102.json")
+HYBRID_JSON = os.path.join(DOCS, "hybrid_qrf_parkinson_91plus", "score_hybrid_qrf_park_91_102.json")
+SHIFT_JSON = os.path.join(DOCS, "shift_plus_asymmetric_91plus", "score_shift_asym_91_102.json")
+TOL = 1e-9
+
+
+def key(r):
+    return (r["ticker"], str(r["as_of"])[:10], r["horizon"])
+
+
+def load_rows(path):
+    with open(path, encoding="utf-8") as f:
+        return {key(r): r for r in json.load(f)["rows"]}
+
+
+def component_edges(a_row, h_row, s_row):
+    """{component: (lo, hi)} in pp from the committed per-row fields."""
+    c_h = h_row.get("centre") or 0.0
+    return {"P": (-h_row["half_park"], h_row["half_park"]),
+            "A": (-a_row["half_down"], a_row["half_up"]),
+            "H": (c_h - h_row["half_park"], c_h + h_row["half_park"]),
+            "S": (s_row["centre"] - s_row["half_down"], s_row["centre"] + s_row["half_up"])}
+
+
+def mean_edges(edges, names):
+    """Equal-weight edge-wise mean of lo and hi over `names`."""
+    lo = sum(edges[n][0] for n in names) / len(names)
+    hi = sum(edges[n][1] for n in names) / len(names)
+    return lo, hi
+
+
+def arm_pair(base, lo, hi):
+    """A scored pair for one arm: the comparators' fields of `base`, the arm's own edges."""
+    return {"ticker": base["ticker"], "as_of": base["as_of"], "horizon": base["horizon"],
+            "real": base["real"], "is_naive": base["is_naive"], "is_v2": base["is_v2"],
+            "in_v2": base["in_v2"], "lo": lo, "hi": hi,
+            "is_ch": bs.winkler_is(base["real"], lo, hi), "in_ch": lo <= base["real"] <= hi}
+
+
+def build_score_rows(a_rows, h_rows, s_rows):
+    """-> (list of per-row dicts with edges and base fields, notes). Rows missing from a
+    component file, or on which the files disagree, are listed and not scored."""
+    keys = sorted(set(a_rows) | set(h_rows) | set(s_rows))
+    out, notes = [], []
+    for k in keys:
+        tag = "%s %s %s" % k
+        if not (k in a_rows and k in h_rows and k in s_rows):
+            have = [n for n, d in (("A", a_rows), ("H/P", h_rows), ("S", s_rows)) if k in d]
+            notes.append("not scored, missing from a component file (present in %s): %s" % (",".join(have), tag))
+            continue
+        ar, hr, sr = a_rows[k], h_rows[k], s_rows[k]
+        bad = [f for f in ("real", "is_naive", "is_v2")
+               if not (abs(ar[f] - hr[f]) <= TOL and abs(ar[f] - sr[f]) <= TOL)]
+        if bad:
+            notes.append("not scored, component files disagree on %s: %s" % ("/".join(bad), tag))
+            continue
+        edges = component_edges(ar, hr, sr)
+        stored = {"A": ar.get("is_ch"), "H": hr.get("is_ch"), "S": sr.get("is_ch")}
+        mism = [n for n, v in stored.items()
+                if v is not None and abs(bs.winkler_is(ar["real"], *edges[n]) - v) > 1e-6]
+        if mism:
+            notes.append("not scored, stored Winkler score differs from the edges for %s: %s" % ("/".join(mism), tag))
+            continue
+        out.append({"base": ar, "edges": edges})
+    return out, notes
+
+
+def arms_from_rows(rows, components=COMPONENTS):
+    """{arm name: pairs}. Arms: E1, one leave-one-out arm per component (only with more than two
+    components), each component. Frozen v2 is carried in every pair as the comparator."""
+    arms = {"E1": []}
+    for c in components:
+        arms[c] = []
+        if len(components) > 2:
+            arms["E1-" + c] = []
+    for r in rows:
+        e = r["edges"]
+        arms["E1"].append(arm_pair(r["base"], *mean_edges(e, components)))
+        for c in components:
+            arms[c].append(arm_pair(r["base"], *e[c]))
+            if len(components) > 2:
+                arms["E1-" + c].append(arm_pair(r["base"], *mean_edges(e, [x for x in components if x != c])))
+    return arms
+
+
+def component_mean_rs(arms, h, components=COMPONENTS):
+    vals = [A.range_skill([p for p in arms[c] if p["horizon"] == h], "ch") for c in components]
+    return None if any(v is None for v in vals) else sum(vals) / len(vals)
+
+
+def keep_rule(res):
+    """benchmarks/loop_bar.py logic on this scorer's result shape: every horizon needs at least
+    MIN_CLUSTERS cutoff clusters, else COUNTS ONLY (no KEEP, no REJECT). With enough clusters:
+    RangeSkill CI lower bound > 0 AND coverage CI overlaps [0.75, 0.85] (R.coverage_ci_ok) on
+    every horizon."""
+    short = [h for h in HORIZONS if res[h]["cutoffs"] < MIN_CLUSTERS]
+    if short:
+        return "COUNTS ONLY", ["%s has %d cutoff clusters, need %d" % (h, res[h]["cutoffs"], MIN_CLUSTERS)
+                               for h in short]
+    bad = []
+    for h in HORIZONS:
+        c = res[h]
+        lo = c["rs_qrf_ci_cutoff"][0] if c["rs_qrf_ci_cutoff"] else None
+        if lo is None or not lo > 0:
+            bad.append("%s RangeSkill CI lower bound %s is not > 0" % (h, lo))
+        if not R.coverage_ci_ok(c["cov_qrf_ci_cutoff"]):
+            bad.append("%s coverage CI %s does not overlap [0.75, 0.85] within the width limit" % (h, c["cov_qrf_ci_cutoff"]))
+    return ("REJECT" if bad else "KEEP"), bad
+
+
+def f3(v):
+    return "n/a" if v is None else "%.3f" % v
+
+
+def report(arms, res, label, reps, seed, partial=False):
+    for name in arms:
+        r = res[name]
+        print("ARM %s%s" % (name, " (PARTIAL: P and A only, not the E1 ensemble)" if partial and name == "E1" else ""))
+        for h in HORIZONS:
+            c = r[h]
+            print("  %s: n=%d, %d cutoffs, %d tickers" % (h, c["n"], c["cutoffs"], c["tickers"]))
+            print("    arm: coverage %s CI cutoff [%s, %s] RangeSkill %s CI cutoff [%s, %s]" % (
+                f3(c["cov_qrf"]), f3(c["cov_qrf_ci_cutoff"][0]), f3(c["cov_qrf_ci_cutoff"][1]),
+                f3(c["rs_qrf"]), f3(c["rs_qrf_ci_cutoff"][0]), f3(c["rs_qrf_ci_cutoff"][1])))
+            print("    frozen v2: coverage %s RangeSkill %s" % (f3(c["cov_v2"]), f3(c["rs_v2"])))
+            print("    arm minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (
+                f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
+
+
+def run_arms(arms, reps, seed):
+    return {name: S.evaluate(pairs, reps, seed) for name, pairs in arms.items()}
+
+
+def refuse_args(a):
+    if a.mode == "fit":
+        if not (FIT_CELLS[0] <= a.min_cell <= a.max_cell <= FIT_CELLS[1]):
+            return "refusing: a fit covers cells %d-%d only" % FIT_CELLS
+        return "refusing: E2 is held, there is no fit mode for E1 (nothing is fitted)"
+    lo, hi = SCORE_CELLS if a.mode == "score" else DESCRIBE_CELLS
+    if not (lo <= a.min_cell <= a.max_cell <= hi):
+        return "refusing: %s covers cells %d-%d only" % (a.mode, lo, hi)
+    if a.reps != REPS or a.seed != SEED:
+        return "refusing: --reps %d and --seed %d are registered" % (REPS, SEED)
+    return None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mode", choices=("score", "describe", "fit"))
+    ap.add_argument("--captures", nargs="+", default=None, help="describe only")
+    ap.add_argument("--asym-json", default=ASYM_JSON)
+    ap.add_argument("--hybrid-json", default=HYBRID_JSON)
+    ap.add_argument("--shift-json", default=SHIFT_JSON)
+    ap.add_argument("--min-cell", type=int, default=None)
+    ap.add_argument("--max-cell", type=int, default=None)
+    ap.add_argument("--reps", type=int, default=REPS)
+    ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--json", default=None)
+    a = ap.parse_args(argv)
+    default = {"score": SCORE_CELLS, "describe": DESCRIBE_CELLS, "fit": FIT_CELLS}[a.mode]
+    a.min_cell = default[0] if a.min_cell is None else a.min_cell
+    a.max_cell = default[1] if a.max_cell is None else a.max_cell
+    msg = refuse_args(a)
+    if msg:
+        print(msg)
+        return 2
+    if a.mode == "score":
+        rows, notes = build_score_rows(load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json))
+        comps, partial = COMPONENTS, False
+    else:
+        if not a.captures:
+            print("refusing: describe needs --captures")
+            return 2
+        caps = [c for c in A.find_captures(a.captures, a.min_cell)
+                if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
+        rows, notes = build_partial_rows(caps)
+        comps, partial = ("P", "A"), True
+    arms = arms_from_rows(rows, comps)
+    print("COUNTS (printed before any statistic), %s cells %d-%d%s" % (
+        a.mode, a.min_cell, a.max_cell, ", PARTIAL describe: P and A only" if partial else ""))
+    print("rows scored=%d, not scored=%d" % (len(rows), len(notes)))
+    for h in HORIZONS:
+        hp = [r for r in arms["E1"] if r["horizon"] == h]
+        print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs %d clusters per horizon)" % (
+            h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}), MIN_CLUSTERS))
+    print("NOT SCORED (every one listed, before any statistic)")
+    print("\n".join(notes))
+    res = run_arms(arms, a.reps, a.seed)
+    print("%s, %d reps seed %d, cutoff-clustered bootstrap, DESCRIPTIVE ONLY" % (
+        "E1 equal-weight edge mean of P/A/H/S" if not partial else "PARTIAL mean of P and A", a.reps, a.seed))
+    report(arms, res, a.mode, a.reps, a.seed, partial)
+    gap = {}
+    print("CONVEXITY GAP per horizon: RangeSkill(%s) minus mean RangeSkill of its components" % ("E1" if not partial else "P/A mean"))
+    for h in HORIZONS:
+        m = component_mean_rs(arms, h, comps)
+        e = res["E1"][h]["rs_qrf"]
+        gap[h] = None if m is None or e is None else e - m
+        print("  %s: ensemble %s, component mean %s, gap %s" % (h, f3(e), f3(m), f3(gap[h])))
+    verdict, reasons = keep_rule(res["E1"])
+    if partial:
+        print("LOOP BAR: COUNTS ONLY; partial describe is not scored against the bar")
+    elif verdict == "COUNTS ONLY":
+        print("LOOP BAR: COUNTS ONLY%s" % "".join("; " + r for r in reasons))
+    else:
+        print("LOOP BAR: %s%s" % (verdict, "".join("; " + r for r in reasons)))
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as fh:
+            json.dump({"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
+                       "not_scored": notes, "results": res, "convexity_gap": gap,
+                       "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
+                       "rows": {n: p for n, p in arms.items()}}, fh, indent=1, allow_nan=False)
+    return 0
+
+
+def build_partial_rows(caps):
+    """48-90 describe: P and A edges from the capture's own bars (no QRF centre needed)."""
+    rows, gaps, sig = AS.build(caps)
+    want = {key(r) for r in rows}
+    out, notes = [], ["excluded: %s" % g for g in gaps]
+    pairs, dropped = AS.asym_pairs(rows, {(t, a, h) for t, a, h in want}, sig)
+    notes += dropped
+    by = {key(p): p for p in pairs}
+    for r in rows:
+        p = by.get(key(r))
+        if p is None:
+            continue
+        s = sig[r["cell"]]
+        k = ens_mod.V2_BAND_K[r["horizon"]]
+        hp = R.half_pct(s[0], r["horizon"], k, r["mult"])
+        out.append({"base": p, "edges": {"P": (-hp, hp), "A": (-p["half_down"], p["half_up"])}})
+    return out, notes
+
+
+if __name__ == "__main__":
+    sys.exit(main())
