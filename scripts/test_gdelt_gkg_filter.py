@@ -1006,7 +1006,7 @@ def test_state_dir_fsynced_after_checkpoint_files_open():
         os.makedirs(out)
         os.makedirs(st)  # pre-existing: new-directory syncs are tested separately
         box["dirs"] = [st, out]
-        box["files"] = [os.path.join(st, n) for n in ("absent.txt", "done.txt", "transient.txt")] + [os.path.join(out, "matches.jsonl")]
+        box["files"] = [os.path.join(st, n) for n in ("absent.txt", "absent_urls.txt", "done.txt", "transient.txt")] + [os.path.join(out, "matches.jsonl")]
         os.fsync = spy
         try:
             _run_fetch_with(st, out, names, fake)
@@ -2403,8 +2403,29 @@ def test_959ai_filter():
                   os.path.exists(cp), cfgname)
 
 
+def test_959aj_filter():
+    import urllib.error
+    # aj-1: the absence binds to the URL that returned 404 (the redirect target)
+    def fake(url):
+        raise urllib.error.HTTPError("https://elsewhere.example/a.gkg.csv.zip", 404, "Not Found", None, None)
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["a"], fake)
+        bind = open(os.path.join(st, "absent_urls.txt")).read().splitlines()
+        check("959aj-1: the 404 binding records the final URL, not the listed one",
+              bind == ["a.gkg.csv.zip https://elsewhere.example/a.gkg.csv.zip"], str(bind))
+        # next run: the listed URL is not in the bindings, so it is retried
+        ok = []
+        def fake2(url):
+            ok.append(url); raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        _, fetched = _run_fetch_with(st, out, ["a"], fake2)
+        check("959aj-1: the listed URL is retried next run (not skipped on the final URL's binding)",
+              fetched == ["a.gkg.csv.zip"], str(fetched))
+
+
 def main():
-    for fn in (test_959ai_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ai_filter, test_959aj_filter, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

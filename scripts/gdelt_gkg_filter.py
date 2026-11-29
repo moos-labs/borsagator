@@ -977,6 +977,8 @@ def run_fetch(a):
     print(f"todo={len(files)} done_prev={len(done)} macro_done_prev={len(macro_done)} "
           f"absent_prev={len(absent)} prefilter={prefilter.engine}", flush=True)
 
+    final_404 = {}   # 959aj-1: listed url -> the URL that actually answered 404
+
     def work(item):
         url, stream, need_c, need_m = item
         name = url_name(url)
@@ -989,6 +991,11 @@ def run_fetch(a):
             # (permanent, e.g. a translation file it never served); any
             # other failure is transient or corrupt and stays unfinished.
             tag = "absent: " if isinstance(e, HTTPError) and e.code == 404 else ""
+            if tag:
+                try:
+                    final_404[url] = eff_url(e.geturl() or url)
+                except Exception:
+                    final_404[url] = eff_url(url)
             return name, stream, 0, None, None, 0, need_c, need_m, f"{tag}{type(e).__name__}: {e}"
         rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
                                         require_map, prefilter, macro=macro,
@@ -1041,7 +1048,12 @@ def run_fetch(a):
                         phase = "record"   # absent/transient records only
                         if err.startswith("absent: "):
                             n_absent += 1
-                            _eff = eff_url(_it[0])
+                            # 959aj-1: bind the absence to the URL that returned
+                            # 404 (the redirect target), not the listed URL: a
+                            # later run whose listed URL still redirects there
+                            # finds no match here and retries once, never skipping
+                            # a listed URL that now serves a working archive.
+                            _eff = final_404.pop(_it[0], None) or eff_url(_it[0])
                             if (name, _eff) not in absent_urls:
                                 # binding first: a crash between the two leaves
                                 # a binding without the name, which suppresses nothing

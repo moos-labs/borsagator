@@ -4634,9 +4634,17 @@ def _gdelt_run_progress(arch, run_path):
     its gdelt-state/done.txt plus macro_done.txt (0 when a file is absent)."""
     n = 0
     for fn in ("done.txt", "macro_done.txt"):
+        _ref = "%s/gdelt-state/%s" % (run_path, fn)
         try:
-            raw = _git_out(arch, "show", "%s:%s/gdelt-state/%s" % (GDELT_RESTORE_REF, run_path, fn))
+            raw = _git_out(arch, "show", "%s:%s" % (GDELT_RESTORE_REF, _ref))
         except RuntimeError:
+            # 959aj-7: only a VERIFIED-missing marker file scores zero. A file
+            # the tree lists but git show cannot read propagates (the pick
+            # fails, archive-check-failed direction) instead of scoring zero
+            # and losing the restore ranking.
+            _listed = _git_out(arch, "ls-tree", "--name-only", GDELT_RESTORE_REF, _ref)
+            if _listed.decode("utf-8", "replace").strip():
+                raise
             continue
         n += len(_gdelt_terminated_markers(raw))   # 959ai-8: terminated markers only
     return n
@@ -4984,10 +4992,19 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                 # 959n F9: validate record by record (binary file iteration
                 # splits on LF only, like the old split(b"\n")), never the
                 # whole file as a list.
+                # 959aj-3: ONE contract for a complete malformed line: it is
+                # KEPT verbatim (the filter's reconcile rule, and the staged
+                # copy the timeout branch publishes keeps it too), so a
+                # published run is always restorable. The restore therefore
+                # no longer rejects a snapshot for such a line.
                 with open(mp, "rb") as mf:
                     for rec in mf:
                         if rec.strip():
-                            json.loads(rec.decode("utf-8"))
+                            _txt = rec.decode("utf-8")   # non-UTF-8 is corruption: raises
+                            try:
+                                json.loads(_txt)
+                            except ValueError:
+                                pass   # a complete malformed line is kept
         (st_stage / GDELT_BINDING).write_text(
             json.dumps({"run": run_path, "mode": mode}))
         # Durability BEFORE the swap: fsync every restored match file, the
@@ -7815,7 +7832,7 @@ def _gdelt_deferred(job_id, now_ts=None):
     return until > now_ts
 
 
-def _gdelt_quarantine_checkpoint(job_id, workdir):
+def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
     """After checkpoint-io-failed the local state/out pair is NOT safe to
     reuse (complete match rows can sit beside a done.txt that lacks their
     file, so a retry would archive duplicates). Move the pair aside, outside
@@ -7836,7 +7853,17 @@ def _gdelt_quarantine_checkpoint(job_id, workdir):
         # 959v F5: the identity bound to the record is the intent of THIS
         # admission. No intent means there is nothing to bind: hold (False)
         # instead of writing an identity-less record.
-        ident = _gdelt_intent_identity(job_id)
+        # 959aj-8: the identity captured when admission wrote the intent
+        # durably is carried in, so a later intent READ failure cannot make the
+        # unsafe checkpoint unrecoverable. A readable intent that differs from
+        # the captured identity is a different attempt: nothing is moved.
+        _now_ident = _gdelt_intent_identity(job_id)
+        if intent_ident is not None:
+            if _now_ident is not None and _now_ident != intent_ident:
+                return False
+            ident = intent_ident
+        else:
+            ident = _now_ident
         if ident is None:
             return False
         try:
@@ -8640,6 +8667,7 @@ def _execute_body(job):
         # 959ad-9: one unique publication id per attempt, generated at attempt
         # start; it goes into the published manifest and the retained candidate.
         manifest["publication_id"] = uuid.uuid4().hex
+        _attempt_intent_ident = _gdelt_intent_identity(job["id"])   # 959aj-8
         manifest["tools"] = run_gdelt_fetch(job, workdir)
         # 959ad-11: a run that would be published must carry a readable summary
         # (gdelt_fetch.json). An empty stand-in would publish a run whose
@@ -8666,7 +8694,7 @@ def _execute_body(job):
             if (manifest["tools"].get("gdelt-fetch") == "checkpoint-io-failed"
                     or str(manifest["tools"].get("gdelt-fetch")).startswith(
                         GDELT_UNEXPECTED_PREFIX)) \
-                    and not _gdelt_quarantine_checkpoint(job["id"], workdir):
+                    and not _gdelt_quarantine_checkpoint(job["id"], workdir, _attempt_intent_ident):
                 # The unsafe local pair could not be set aside and confirmed
                 # gone: do NOT admit a retry that would reuse it. The intent
                 # stays, so the job is held on this host for resolution.

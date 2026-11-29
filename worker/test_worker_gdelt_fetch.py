@@ -157,7 +157,7 @@ def test_restore_checks_recorded_mode():
 def test_restore_is_staged_and_atomic():
     _fixtures_env()
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
-    d = _make_archive_run("2026-11-27", "100000", "x", "stage-1", "PUB\n", matches='{"ok": 1}\nnot json\n')
+    d = _make_archive_run("2026-11-27", "100000", "x", "stage-1", "PUB\n", matches=b'{"ok": 1}\n\xff\xfe\n')   # 959aj-3: corruption = non-UTF-8 (a malformed JSON line is kept)
     wd = worker.OUT / "t959-stage"
     _local_state(wd, "LOCAL\n", binding="worker-runs/older/run", config=False)
     (wd / "gdelt-out").mkdir(parents=True, exist_ok=True)
@@ -217,9 +217,12 @@ def test_959i_restore_tail_and_records():
     _mk("i-bad", matches='{"ok": 1}\nnot json\n{"ok": 2}\n')
     wd = worker.OUT / "t959i-bad"; _local_state(wd, "LOCAL\n")
     res, seen = _run_capture({"id": "i-bad", "job": FIXJOB}, wd, lambda c: _Res())
-    check("a complete malformed record rejects the snapshot and the run stops (unknown resume state, no filter launch)",
-          res == {"gdelt-fetch": "archive-check-failed"} and "cmd" not in seen
-          and (wd / "gdelt-state" / "done.txt").read_text() == "LOCAL\n")
+    # 959aj-3: ONE contract with the reconcile test (a complete malformed line is KEPT
+    # by the staged reconcile): the restore keeps it too, so a published run restores.
+    check("959aj-3: a complete malformed record is kept and the snapshot restores (same rule as the staged reconcile)",
+          res != {"gdelt-fetch": "archive-check-failed"} and "cmd" in seen
+          and (wd / "gdelt-out" / "matches.jsonl").read_text() == '{"ok": 1}\nnot json\n{"ok": 2}\n'
+          and (wd / "gdelt-state" / "done.txt").read_text() == "PUB\n", str((res, list(seen))))
     # 2: U+2028 inside a valid record
     _mk("i-u2028", matches='{"t": "a\u2028b"}\n{"t": "c"}\n')
     wd = worker.OUT / "t959i-u2028"
@@ -619,7 +622,7 @@ def _make_archive_run(date, hms, slug_tail, jobid, done_lines, with_state=True,
         # the invalid shape on purpose.
         matches = ""
     if matches is not None:
-        (d / "gdelt" / "matches.jsonl").write_text(matches)
+        (d / "gdelt" / "matches.jsonl").write_bytes(matches if isinstance(matches, bytes) else matches.encode())
     if macro is not None:
         (d / "gdelt" / "macro_matches.jsonl").write_text(macro)
     (d / "gdelt" / "keep").write_text("x")
@@ -2313,7 +2316,7 @@ def test_959o_worker_findings():
     o_pub, o_md, o_run, o_q = worker.publish, worker._mark_done, worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint
     worker.publish = lambda job, wd, m: pubs.append(job["id"]) or "sha"
     worker._mark_done = lambda job, sha, extra=None: dones.append(job["id"]) or True
-    worker._gdelt_quarantine_checkpoint = lambda jid, wd: quar.append(jid) or True
+    worker._gdelt_quarantine_checkpoint = lambda jid, wd, *_a: quar.append(jid) or True
     rets = {}
     try:
         for st, jid in (("unexpected-exit-137", "o-f4-137"), ("unexpected-exit--9", "o-f4-sig"), ("unexpected-exit-1", "o-f4-1"),
@@ -4849,6 +4852,72 @@ def test_959ai_worker_findings():
     check("959ai-16: after a successful completion the candidate is cleared",
           r16b is not None and r16b[0] == "landed" and len(marked) == 1 and not worker._gdelt_candidate_path("ai16").exists(), str((r16b, marked)))
 
+    # ---- aj-7: listed-but-unreadable marker file is NOT scored zero; verified-missing is ----
+    o_go = worker._git_out
+    def show_fail(a, *args):
+        if args and args[0] == "show" and args[1].endswith("/gdelt-state/done.txt"):
+            raise RuntimeError("git show failed")
+        return o_go(a, *args)
+    worker._git_out = show_fail
+    try:
+        try:
+            worker._gdelt_run_progress(arch, _rel(ra)); raised7 = False
+        except RuntimeError:
+            raised7 = True
+        try:
+            pk7 = worker._gdelt_pick_published(arch, "ai8", "fixtures"); pick_raised = False
+        except RuntimeError:
+            pick_raised = True
+    finally:
+        worker._git_out = o_go
+    check("959aj-7: a listed done.txt that git show cannot read propagates (no zero score)", raised7 and pick_raised, str((raised7, pick_raised)))
+    def show_missing(a, *args):
+        if args and args[0] == "show" and args[1].endswith("/gdelt-state/macro_done.txt"):
+            raise RuntimeError("missing")
+        return o_go(a, *args)
+    worker._git_out = show_missing
+    try:
+        n7 = worker._gdelt_run_progress(arch, _rel(ra))
+    finally:
+        worker._git_out = o_go
+    check("959aj-7: a verified-missing macro_done.txt scores zero and the run still counts its done.txt", n7 == 2, str(n7))
+    # ---- aj-9: the candidate is still there when the intent release runs (cleared last) ----
+    intent("aj9")
+    cand("aj9", intent=worker._gdelt_intent_identity("aj9"), claim_attempt="att-9", publication_id="pid-none")
+    o_ri, o_rc9, seen9 = worker._gdelt_release_intent, worker._release_claim, []
+    def rel9(jid, *a, **k):
+        seen9.append(worker._gdelt_candidate_path(jid).exists())
+        return o_ri(jid, *a, **k)
+    worker._gdelt_release_intent = rel9
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    try:
+        r9 = worker._gdelt_reconcile_at_admission("aj9")
+    finally:
+        worker._gdelt_release_intent = o_ri; worker._release_claim = o_rc9
+    check("959aj-9: on the absent branch the candidate exists while the intent is released, and is cleared after",
+          r9 == ("absent",) and seen9 == [True] and not worker._gdelt_candidate_path("aj9").exists(), str((r9, seen9)))
+    # ---- aj-8: quarantine uses the captured identity when the intent cannot be read ----
+    jq8 = "aj8"; intent(jq8)
+    cap = worker._gdelt_intent_identity(jq8)
+    wq = Path(_test_tmp.mkdtemp()); (wq / "gdelt-state").mkdir(); (wq / "gdelt-out").mkdir()
+    o_ii = worker._gdelt_intent_identity
+    worker._gdelt_intent_identity = lambda j: None
+    try:
+        okq = worker._gdelt_quarantine_checkpoint(jq8, wq, cap)
+        okq_none = worker._gdelt_quarantine_checkpoint(jq8, wq)
+    finally:
+        worker._gdelt_intent_identity = o_ii
+    rec8 = worker.JOB_STATE / "gdelt-quarantine" / (jq8 + ".pending.json")
+    check("959aj-8: with the captured identity an unreadable intent still quarantines and writes the pending record",
+          okq is True and rec8.exists() and json.loads(rec8.read_text()).get("intent") == cap
+          and not (wq / "gdelt-state").exists(), str((okq, rec8.exists())))
+    check("959aj-8: without a captured identity an unreadable intent holds (old behaviour)", okq_none is False)
+    jm = "aj8m"; intent(jm)
+    wm = Path(_test_tmp.mkdtemp()); (wm / "gdelt-state").mkdir(); (wm / "gdelt-out").mkdir()
+    okm = worker._gdelt_quarantine_checkpoint(jm, wm, "some-other-identity")
+    check("959aj-8: a readable intent that differs from the captured identity moves nothing",
+          okm is False and (wm / "gdelt-state").exists() and (wm / "gdelt-out").exists(), str(okm))
+
 
 def test_959ah_worker_findings():
     _fixtures_env()
@@ -4911,7 +4980,7 @@ def test_959ah_worker_findings():
     b = _make_archive_run("2026-11-27", "100000", "x", "ah6-1", "SNAP-B\n")
     wd = worker.OUT / "t959ah-6"
     if wd.exists():
-        shutil.rmtree(wd)
+        _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
     (wd / "gdelt-state" / "macro_done.txt").write_text("f1\n")
     res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
@@ -4919,7 +4988,7 @@ def test_959ah_worker_findings():
           seen.get("state_text") == "SNAP-B\n", str((res, seen.get("state_text"))))
     wd = worker.OUT / "t959ah-6b"
     if wd.exists():
-        shutil.rmtree(wd)
+        _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
     (wd / "gdelt-state" / "macro_done.txt").write_text("f1\n")
     (wd / "gdelt-out" / "macro_matches.jsonl").touch()
@@ -4933,14 +5002,14 @@ def test_959ah_worker_findings():
     # 959ai-5/9: a missing config requires a restore even though the match file exists
     wd = worker.OUT / "t959ai-9a"
     if wd.exists():
-        shutil.rmtree(wd)
+        _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b), config=False)
     res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
     check("959ai-9: a missing config.json (markers, matches and binding present) restores from the archive",
           seen.get("state_text") == "SNAP-B\n", str((res, seen.get("state_text"))))
     wd = worker.OUT / "t959ai-9b"
     if wd.exists():
-        shutil.rmtree(wd)
+        _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
     (wd / "gdelt-state" / "macro_done.txt").write_text("f1\n")
     (wd / "gdelt-out" / "macro_matches.jsonl").touch()
@@ -4949,12 +5018,12 @@ def test_959ah_worker_findings():
           seen.get("state_text") == "SNAP-B\n", str((res, seen.get("state_text"))))
     wd = worker.OUT / "t959ah-6c"
     if wd.exists():
-        shutil.rmtree(wd)
+        _sh.rmtree(wd)
     _local_state(wd, "LOCAL\n", binding=_rel(b))
     res, seen = _run_capture({"id": "ah6-1", "job": fix}, wd, lambda c: _Res())
     check("959ah-6: an empty or absent macro_done.txt keeps the fast path", seen.get("state_text") == "LOCAL\n", str(seen.get("state_text")))
     # ---- ah-7: configured fixture master dir with a missing master file ----
-    fxd = Path(_tf.mkdtemp())
+    fxd = Path(_test_tmp.mkdtemp())
     prev = os.environ.get("GDELT_FIXTURE_MASTER_DIR")
     try:
         for label, files in (("translation master missing", ["masterfilelist.txt"]),
@@ -5324,6 +5393,8 @@ def test_959aa_worker_findings():
             for fn in rows:
                 (out / fn).write_text('{"file": "f1"}\n')
             (st / "done.txt").write_text("f1\n")
+            if "macro_matches.jsonl" in rows:
+                (st / "macro_done.txt").write_text("f1\n")   # 959aj-6: f1 is completed in the macro channel too
             for name, c in cfgs(out, which).items():
                 (st / name).write_text(json.dumps(c))
             raise _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
@@ -5353,6 +5424,10 @@ def test_959aa_worker_findings():
           and (wdr / "gdelt-out" / "matches.jsonl").read_text() == '{"file": "f1"}\n'
           and (wdr / "gdelt-out" / "macro_matches.jsonl").exists()
           and (wdr / "gdelt-state" / "done.txt").read_text() == "f1\n", str((res, sha, got)))
+    check("959aj-6: the restored macro row is exact and macro_done.txt carries f1",
+          (wdr / "gdelt-out" / "macro_matches.jsonl").read_text() == '{"file": "f1"}\n'
+          and (wdr / "gdelt-state" / "macro_done.txt").read_text() == "f1\n",
+          str(((wdr / "gdelt-out" / "macro_matches.jsonl").read_text(), (wdr / "gdelt-state").iterdir() and sorted(x.name for x in (wdr / "gdelt-state").iterdir()))))
     # the bound check itself (publish and restore agree), without the harness
     sd, od = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
     (od / "matches.jsonl").write_text("{}\n")
@@ -5428,7 +5503,7 @@ def test_959aa_worker_findings():
         worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 3600, lambda m: None
         (bus / "queue" / "claims" / (jid + ".json")).write_text(json.dumps({"worker": "w", "at": "x", "attempt": "ATT-" + jid}))
         worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "checkpoint-io-failed"}
-        worker._gdelt_quarantine_checkpoint = lambda j, wd: True; worker._gdelt_note_incomplete = lambda *a, **k: None
+        worker._gdelt_quarantine_checkpoint = lambda j, wd, *_a: True; worker._gdelt_note_incomplete = lambda *a, **k: None
         def rel(j, *a, **k):
             during.append(rec.exists())      # the record must still exist when the claim release runs
             return release_ok
