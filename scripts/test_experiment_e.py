@@ -2,6 +2,7 @@
 """Tests for benchmarks/run_experiment_e_quantiles.py and
 benchmarks/score_experiment_e.py. Fixed synthetic inputs, stdlib only,
 no model is loaded."""
+import datetime
 import io
 import json
 import os
@@ -38,8 +39,8 @@ def make_capture(root, cell, cutoff, ticker, n_closes):
     with open(os.path.join(cap, "price.csv"), "w") as fh:
         fh.write("date,close\n")
         for i in range(n_closes):
-            d = "2024-%02d-%02d" % (1 + (i // 28) % 12, 1 + i % 28)
-            fh.write("%s,%s\n" % ("2023-01-01" if False else d, 100 + i))
+            d = (datetime.date(2023, 1, 1) + datetime.timedelta(days=i)).isoformat()
+            fh.write("%s,%s\n" % (d, 100 + i))
         # a post-base row that must never enter the context
         fh.write("%s,%s\n" % ("2026-01-01", 9999))
     return cap
@@ -93,7 +94,7 @@ def test_runner():
     check("short context listed with reason", "SHORT.CA: context under 512" in txt, txt)
     check("cell 91 and base-date-edge captures refused and listed", "LATE.CA: cell 91" in txt and "EDGE.CA: base date 2025-10-20" in txt, txt)
     d = json.load(open(written[0]))
-    check("file records the last context date and last close (fixed synthetic series)", d["last_close_date"] == "2024-12-28" and d["last_close"] == 435.0, str(d))
+    check("file records the last context date and last close (fixed synthetic series)", d["last_close_date"] == "2024-08-22" and d["last_close"] == 699.0, str(d))
     check("file records revision, packages, context and bands", d["weights_revision"] == "abc" and d["packages"] == {"p": "1"}
           and d["context_sessions"] == 512 and d["horizons"]["day"]["range_low_pct"] == -1.0 and d["horizons"]["week"]["range_high_pct"] == 5.0, str(d))
     w2, l2 = RUN.run([root], out, ["chronos-2"], forecasters={"chronos-2": fc})
@@ -196,8 +197,77 @@ def test_scorer_build():
     check("scorer lists each excluded row", out.count("excluded: row BBB.CA") == 3, out)
 
 
+def test_997a():
+    nan = float("nan")
+    # item 1: a NaN alone is accepted, a finite crossing across a NaN is not, the shape is still checked
+    RUN.assert_timesfm_levels([[0.0, 1, 2, nan, 4, 5, 6, 7, 8, 9]])
+    RUN.assert_timesfm_levels([[0.0, nan, 2, 3, 4, 5, 6, 7, 8, nan]])
+    def raises(q):
+        try:
+            RUN.assert_timesfm_levels(q); return False
+        except AssertionError:
+            return True
+    check("997a-1: finite crossing across a NaN is rejected", raises([[0.0, 1, 2, nan, 4, 5, 6, 7, 9, 8]]))
+    check("997a-1: finite crossing that skips a NaN (4 then 3) is rejected", raises([[0.0, 1, 2, 4, nan, 3, 6, 7, 8, 9]]))
+    check("997a-1: wrong column count is still rejected even with a NaN", raises([[0.0, 1, 2, nan, 4]]))
+    # a NaN endpoint reaches the file as null instead of failing the capture
+    root = tempfile.mkdtemp(); out = tempfile.mkdtemp()
+    make_capture(root, 48, "2025-09-30", "AAA.CA", 600)
+    def fc_nan(ctx):
+        q = [[0.0] + [float(i) for i in range(1, 10)]] * 21
+        q = [[float("nan") if (j == 1 and i == 0) else v for j, v in enumerate(r)] for i, r in enumerate(q)]
+        RUN.assert_timesfm_levels(q)
+        last = ctx[-1]
+        return {k: (last * (1 + q[k - 1][1] / 100.0), last * (1 + q[k - 1][9] / 100.0)) for k in range(1, 22)}
+    w, l = RUN.run([root], out, ["timesfm-2.5"], forecasters={"timesfm-2.5": fc_nan}, revisions={"timesfm-2.5": "r"}, packages={"timesfm-2.5": {}})
+    d = json.load(open(w[0])) if w else {}
+    check("997a-1: NaN endpoint written as null, other horizons kept, no failed line",
+          len(w) == 1 and d["horizons"]["day"]["range_low_pct"] is None and d["horizons"]["day"]["range_high_pct"] == 9.0
+          and d["horizons"]["week"]["range_low_pct"] is not None and not any(x.startswith("failed") for x in l), str((d, l)))
+    # item 2: duplicate dates are rejected, so 512 closes mean 512 distinct sessions
+    root = tempfile.mkdtemp(); out = tempfile.mkdtemp()
+    cap = make_capture(root, 48, "2025-09-30", "DUP.CA", 600)
+    with open(os.path.join(cap, "price.csv"), "w") as fh:
+        fh.write("date,close\n")
+        for i in range(600):         # 600 rows over only 336 distinct dates
+            fh.write("2024-%02d-%02d,%s\n" % (1 + (i // 28) % 12, 1 + i % 28, 100 + i))
+    seen = []
+    w, l = RUN.run([root], out, ["chronos-2"], forecasters={"chronos-2": lambda c: seen.append(1) or stub(-1.0, 1.0)(c)})
+    check("997a-2: 600 rows over 336 dates are excluded as duplicate dates, not run",
+          w == [] and seen == [] and any("DUP.CA: duplicate dates (600 closes, 336 distinct dates" in x for x in l), str((w, l)))
+    root = tempfile.mkdtemp()
+    make_capture(root, 48, "2025-09-30", "OK.CA", 512)
+    w, l = RUN.run([root], tempfile.mkdtemp(), ["chronos-2"], forecasters={"chronos-2": stub(-1.0, 1.0)}, revisions={}, packages={})
+    check("997a-2: exactly 512 distinct sessions is accepted", len(w) == 1, str(l))
+    root = tempfile.mkdtemp()
+    make_capture(root, 48, "2025-09-30", "S511.CA", 511)
+    w, l = RUN.run([root], tempfile.mkdtemp(), ["chronos-2"], forecasters={"chronos-2": stub(-1.0, 1.0)})
+    check("997a-2: 511 distinct sessions is still short", w == [] and any("S511.CA: context under 512" in x for x in l), str(l))
+    # item 3: a model that fails to initialise lists every affected capture and the next model still runs
+    root = tempfile.mkdtemp(); out = tempfile.mkdtemp()
+    make_capture(root, 48, "2025-09-30", "AAA.CA", 600)
+    make_capture(root, 49, "2025-09-30", "BBB.CA", 600)
+    def bad_factory():
+        raise ImportError("no module named chronos")
+    old = dict(RUN.FACTORIES)
+    made = []
+    RUN.FACTORIES["chronos-2"] = bad_factory
+    RUN.FACTORIES["timesfm-2.5"] = lambda: made.append(1) or stub(-1.0, 1.0)
+    try:
+        w, l = RUN.run([root], out, ["chronos-2", "timesfm-2.5"],
+                       revisions={"timesfm-2.5": "r"}, packages={"timesfm-2.5": {}})
+    finally:
+        RUN.FACTORIES.clear(); RUN.FACTORIES.update(old)
+    check("997a-3: each affected capture listed with the init error",
+          sum(1 for x in l if x.startswith("failed:") and "chronos-2: model init: ImportError" in x) == 2
+          and sum(1 for x in l if x.startswith("failed:") and " chronos-2:" in x) == 2
+          and any("AAA.CA" in x for x in l) and any("BBB.CA" in x for x in l), str(l))
+    check("997a-3: the later model still runs on both captures, loaded once", len(w) == 2 and all(x.endswith("timesfm-2.5.json") for x in w) and len(made) == 1, str((w, made)))
+
+
 def main():
     test_runner()
+    test_997a()
     test_scorer_pieces()
     test_scorer_build()
     print("test_experiment_e: %d passed, %d failed" % (PASSED[0], len(FAILS)))

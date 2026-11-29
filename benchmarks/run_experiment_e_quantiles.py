@@ -17,7 +17,9 @@ row with its reason.
 
 Context: the capture's own price.csv closes dated on or before the base
 date (the <cutoff> directory name), the last 512. A capture with fewer
-than 512 such closes is EXCLUDED and listed ("context under 512").
+than 512 such closes is EXCLUDED and listed ("context under 512"). A capture
+whose such closes repeat a date is EXCLUDED and listed ("duplicate dates",
+no deduplication, so 512 closes always means 512 distinct sessions).
 
 Guard: a capture whose base date is on or after 2025-10-20, or whose cell
 number is missing, below 48 or above 90, is refused and listed. Cells 91+
@@ -111,12 +113,17 @@ def to_horizons(last_close, steps):
 def assert_timesfm_levels(q):
     """q: (steps, 10) array-like of TimesFM output for one series. Column 0
     is the mean; columns 1..9 are the 0.1..0.9 quantiles, non-decreasing;
-    column 5 is the median. Raises AssertionError otherwise."""
+    column 5 is the median. Raises AssertionError otherwise. The shape is
+    always checked. The order check uses the FINITE values of columns 1..9
+    only, so a finite crossing across a NaN is still rejected while a NaN
+    alone is not (a non-finite endpoint is written as null by
+    to_horizons and listed by the scorer)."""
     rows = [list(map(float, r)) for r in q]
     for r in rows:
         assert len(r) == 10, "expected 10 output columns"
-        assert all(r[i] <= r[i + 1] + 1e-6 for i in range(1, 9)), \
-            "quantile columns 1..9 are not non-decreasing"
+        fin = [v for v in r[1:10] if math.isfinite(v)]
+        assert all(fin[i] <= fin[i + 1] + 1e-6 for i in range(len(fin) - 1)), \
+            "finite quantile values in columns 1..9 are not non-decreasing"
 
 
 def revision_of(model):
@@ -212,6 +219,11 @@ def run(captures, out_root, models, forecasters=None, force=False,
         if closes is None:
             lines.append("excluded: %s: price.csv unreadable" % cap)
             continue
+        nd = len({d for d, _c in closes})
+        if nd != len(closes):
+            lines.append("excluded: %s: duplicate dates (%d closes, %d distinct "
+                         "dates up to %s)" % (cap, len(closes), nd, base))
+            continue
         if len(closes) < CONTEXT:
             lines.append("excluded: %s: context under %d (%d closes up to %s)"
                          % (cap, CONTEXT, len(closes), base))
@@ -221,9 +233,15 @@ def run(captures, out_root, models, forecasters=None, force=False,
     for model in models:
         if not todo:
             continue
-        fc = (forecasters or {}).get(model) or FACTORIES[model]()
-        rev = (revisions or {}).get(model) if revisions else revision_of(model)
-        pk = (packages or {}).get(model) if packages else package_versions(model)
+        try:
+            fc = (forecasters or {}).get(model) or FACTORIES[model]()
+            rev = (revisions or {}).get(model) if revisions else revision_of(model)
+            pk = (packages or {}).get(model) if packages else package_versions(model)
+        except Exception as e:      # model import or weights load failed
+            for cap, _b, _c in todo:
+                lines.append("failed: %s %s: model init: %s: %s" % (
+                    cap, model, type(e).__name__, str(e)[:200]))
+            continue
         for cap, base, ctx in todo:
             tk = os.path.basename(os.path.normpath(cap)).upper()
             dst = os.path.join(out_root, base, tk, model + ".json")
