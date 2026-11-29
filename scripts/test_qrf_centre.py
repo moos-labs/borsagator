@@ -56,6 +56,36 @@ def test_qrf():
           Q.centre_prediction(X, y, [2.0, 0.0], n_trees=20) < 1.0)
 
 
+def test_1006m_m3_leaves_hold_original_rows():
+    import random as _r
+    # the review's case: identical predictors, targets [0,10,20], bootstrap draws [2,2,0]
+    X3, y3 = [[1.0], [1.0], [1.0]], [0.0, 10.0, 20.0]
+    tree = Q._build(X3, y3, [2, 2, 0], _r.Random(1), 1, 5, 12, 0, 16)
+    check("m-3: before populating, the leaf holds the bootstrap draws (duplicates, row 1 missing)",
+          sorted(tree.rows) == [0, 2, 2])
+    Q._populate(tree, X3)
+    check("m-3: after populating, the leaf holds each original row once, out-of-bag row included", sorted(tree.rows) == [0, 1, 2], str(tree.rows))
+    m = Q.QRF(n_trees=1, min_leaf=5)
+    m.y, m.trees = list(y3), [tree]
+    check("m-3: the weights are equal per original row and the median is 10 (it was 20 with the draws)",
+          m.weights([1.0]) == {0: 1 / 3.0, 1: 1 / 3.0, 2: 1 / 3.0} and m.quantile([1.0], 0.5) == 10.0, str(m.weights([1.0])))
+    # the real fit: every tree's leaves partition the original rows exactly once
+    X, y = step_data()
+    f = Q.QRF(n_trees=8, mtry=2, min_leaf=5).fit(X, y)
+    ok = True
+    for tr in f.trees:
+        got = sorted(i for lf in Q._leaves(tr) for i in lf.rows)
+        ok = ok and got == list(range(len(X))) and all(lf.rows for lf in Q._leaves(tr))
+    check("m-3: in a fitted forest each tree's leaves hold every original row exactly once and none is empty", ok)
+    # routing is by the split rule: a row lies in the leaf its own features reach
+    tr = f.trees[0]
+    check("m-3: every original row sits in the leaf its features reach",
+          all(i in Q._leaf(tr, X[i]) for i in range(len(X))))
+    w = f.weights([2.0, 0.0])
+    check("m-3: weights still sum to 1", abs(sum(w.values()) - 1.0) < 1e-9)
+    check("m-3: the leaf rule is a versioned constant", isinstance(Q.LEAF_RULE, str) and Q.LEAF_RULE)
+
+
 def test_walk_forward():
     pos = list(range(0, 130))
     for h, ok_last in ((1, 99), (5, 95), (21, 79)):
@@ -289,7 +319,7 @@ def main():
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()
     test_1006b_3_coverage_empty()
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells):
+    for fn in (test_qrf, test_1006m_m3_leaves_hold_original_rows, test_walk_forward, test_features, test_vector, test_cells):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

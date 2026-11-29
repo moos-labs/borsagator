@@ -237,7 +237,7 @@ def fingerprint(tr, n_trees, need):
     features and targets), the tree count and the scored feature vectors."""
     import hashlib
     h = hashlib.sha256()
-    h.update(json.dumps([tr, n_trees, sorted(need.items())], sort_keys=True,
+    h.update(json.dumps([tr, n_trees, sorted(need.items()), Q.LEAF_RULE], sort_keys=True,   # 1006m m-3: leaf rule
                         allow_nan=False, default=repr).encode("utf-8"))
     return h.hexdigest()
 

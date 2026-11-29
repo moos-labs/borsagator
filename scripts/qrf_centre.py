@@ -105,6 +105,31 @@ def _build(X, y, idx, rng, mtry, min_leaf, max_depth, depth, nthr):
     return node
 
 
+# 1006m m-3: version tag of the leaf rule. It is part of every cache fingerprint
+# (score_qrf_centre_91plus.fingerprint), so a cache written under the old bootstrap-index rule is refitted.
+LEAF_RULE = "original-rows-per-leaf-1006m"
+
+
+def _leaves(node):
+    if node.rows is not None:
+        yield node
+        return
+    yield from _leaves(node.l)
+    yield from _leaves(node.r)
+
+
+def _populate(tree, X):
+    """1006m m-3: prediction leaves hold each ORIGINAL training row once (Meinshausen 2006, eq. 4 gives
+    equal weight to the original observations in the leaf). The bootstrap only decides how the tree is
+    built: its indices are discarded here and every original row, out-of-bag rows included, is routed
+    through the finished tree. A bootstrap draw landed in a leaf by the same split rule, so no leaf is empty."""
+    for lf in _leaves(tree):
+        lf.rows = []
+    for i in range(len(X)):
+        _leaf(tree, X[i]).append(i)
+    return tree
+
+
 def _leaf(node, x):
     while node.rows is None:
         node = node.l if x[node.f] <= node.t else node.r
@@ -132,8 +157,8 @@ class QRF:
         for t in range(self.n_trees):
             rng = random.Random(self.seed * 1000003 + t)
             boot = [rng.randrange(n) for _ in range(n)]
-            self.trees.append(_build(X, self.y, boot, rng, mtry, self.min_leaf,
-                                     self.max_depth, 0, self.nthr))
+            self.trees.append(_populate(_build(X, self.y, boot, rng, mtry, self.min_leaf,
+                                               self.max_depth, 0, self.nthr), X))
         return self
 
     def weights(self, x):

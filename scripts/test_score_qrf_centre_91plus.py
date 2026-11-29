@@ -187,6 +187,20 @@ def test_pool_walk_forward_and_scored_rows():
         check("training count recorded per cutoff and horizon", fit["%s day" % dates[500]] > 0 and "%s week" % dates[100] not in fit)
 
 
+def test_1006m_m3_cache_keyed_by_leaf_rule():
+    tr, need = [([1.0, 2.0], 0.5)], {"AAA.CA": [1.0, 2.0]}
+    f0 = S.fingerprint(tr, 10, need)
+    old = S.Q.LEAF_RULE
+    S.Q.LEAF_RULE = "bootstrap-indices"      # the rule a cache written before 1006m was produced under
+    try:
+        f_old = S.fingerprint(tr, 10, need)
+    finally:
+        S.Q.LEAF_RULE = old
+    check("m-3: a cache fingerprint depends on the leaf rule (an old-rule cache is refitted)", f0 != f_old and f0 == S.fingerprint(tr, 10, need))
+    cache = {"x": {"n": 1, "fp": f_old, "c": {"AAA.CA": 9.9}}}
+    check("m-3: the old-rule fingerprint no longer matches the current one", cache["x"]["fp"] != f0)
+
+
 def test_1006a_f9_cache_fingerprint():
     dates = bar_dates()
     items = {dates[i]: 1 for i in range(260, 700, 3)}
@@ -364,6 +378,7 @@ def main():
     test_1006j_j4_partial_bucket_after_remap()
     test_pool_walk_forward_and_scored_rows()
     test_1006a_f9_cache_fingerprint()
+    test_1006m_m3_cache_keyed_by_leaf_rule()
     test_boot_and_refusals()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
