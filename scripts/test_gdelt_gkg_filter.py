@@ -2666,6 +2666,106 @@ def test_959ap_1_binding_follows_the_committing_stream():
               isinstance(code, str) and "different stream" in code, str(code))
 
 
+def test_959aq_2_macro_ledger_guards_the_stream_without_themes():
+    # aq-2: after a company-only rebuild macro_done.txt can be the only ledger marking an
+    # archive complete; a themes-off run under another stream must still be refused, while
+    # the company channel may rebuild from the saved stream.
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english", themes=THEMES_CSV)
+        check("959aq-2 setup: the english themes run marked the archive in macro_done",
+              open(os.path.join(st, "macro_done.txt")).read().split() == ["n1.gkg.csv.zip"])
+        open(os.path.join(st, "done.txt"), "w").close()        # company ledger emptied (rebuild)
+        open(os.path.join(out, "matches.jsonl"), "w").close()
+        code = None
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream="translation")
+        except SystemExit as e:
+            code = e.code
+        check("959aq-2: a themes-off run under another stream is refused",
+              isinstance(code, str) and "different stream" in code, str(code))
+        _, fetched = _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        check("959aq-2: the company channel rebuilds from the saved stream (not refused, not skipped)",
+              fetched == ["n1.gkg.csv.zip"], str(fetched))
+
+
+def test_959aq_finalize_parts_and_records():
+    """aq-3 (part gap refused), aq-4 (null / non-record lines count as corrupt), review tests
+    for part order (same dedup key in two parts: the earlier part wins) and part bytes unchanged."""
+    def rec(i, tone, **kw):
+        r = {"gkg_record_id": "R%d" % i, "url": "https://e.com/%d" % i, "date": "20240515000000",
+             "stream": "english", "source": "e.com", "tickers": ["T"], "matched_org_entries": ["x"],
+             "reason": "alias", "tone": tone, "positive": 1, "negative": 1, "word_count": 5, "themes": ""}
+        r.update(kw); return r
+
+    class A:
+        pass
+
+    def finalize(d):
+        a = A(); a.out = d
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            G.run_finalize(a)
+        return buf.getvalue()
+
+    def lines(rs):
+        return b"".join((json.dumps(r) + "\n").encode() for r in rs)
+    with tempfile.TemporaryDirectory() as d:
+        gap = os.path.join(d, "gap"); os.makedirs(gap)
+        open(os.path.join(gap, "matches.jsonl.part0000"), "wb").write(lines([rec(1, "1")]))
+        open(os.path.join(gap, "matches.jsonl.part0002"), "wb").write(lines([rec(2, "1")]))
+        code = None
+        try:
+            finalize(gap)
+        except SystemExit as e:
+            code = e.code
+        check("959aq-3: a part sequence with a gap (0000, 0002) is refused before any export",
+              isinstance(code, str) and "not contiguous" in code and not os.path.exists(os.path.join(gap, "matches.csv"))
+              and not os.path.exists(os.path.join(gap, "matches.parquet")), str(code))
+        late = os.path.join(d, "late"); os.makedirs(late)
+        open(os.path.join(late, "matches.jsonl.part0001"), "wb").write(lines([rec(1, "1")]))
+        code = None
+        try:
+            finalize(late)
+        except SystemExit as e:
+            code = e.code
+        check("959aq-3: parts that do not start at 0000 are refused", isinstance(code, str) and "not contiguous" in code, str(code))
+        ok = os.path.join(d, "ok"); os.makedirs(ok)
+        # same dedup key in two parts with different exported values: the earlier part supplies it
+        pa_, pb_ = lines([rec(1, "FIRST"), rec(2, "2")]), lines([rec(1, "SECOND")])
+        open(os.path.join(ok, "matches.jsonl.part0000"), "wb").write(pa_)
+        open(os.path.join(ok, "matches.jsonl.part0001"), "wb").write(pb_)
+        out = finalize(ok)
+        exp = os.path.join(ok, "matches.csv")
+        if os.path.exists(exp):
+            body = open(exp, encoding="utf-8").read()
+        else:
+            import pyarrow.parquet as pq
+            body = json.dumps(pq.read_table(os.path.join(ok, "matches.parquet")).to_pylist())
+        check("959aq-5: the earlier part supplies the duplicate-key record", "FIRST" in body and "SECOND" not in body, body[:200])
+        check("959aq-6: part bytes are identical after finalization, and the names are unchanged",
+              open(os.path.join(ok, "matches.jsonl.part0000"), "rb").read() == pa_
+              and open(os.path.join(ok, "matches.jsonl.part0001"), "rb").read() == pb_
+              and sorted(f for f in os.listdir(ok) if ".part" in f) == ["matches.jsonl.part0000", "matches.jsonl.part0001"])
+        # aq-4: complete lines that are valid JSON but not records, both channels
+        bad = os.path.join(d, "bad"); os.makedirs(bad)
+        junk = b"null\n[1]\n{}\n" + lines([rec(7, "7")])
+        open(os.path.join(bad, "matches.jsonl"), "wb").write(junk)
+        mrec = {"gkg_record_id": "M1", "url": "https://e.com/m", "date": "20240515000000", "stream": "english",
+                "source": "e.com", "themes": ["T"], "families": ["F"], "features": [], "geo": [], "theme_families": {"T": "F"}, "tone": "1",
+                "positive": 1, "negative": 1, "word_count": 5}
+        open(os.path.join(bad, "macro_matches.jsonl"), "wb").write(b"null\n" + (json.dumps(mrec) + "\n").encode())
+        out = finalize(bad)
+        check("959aq-4: null / list / empty-object lines are counted corrupt (3 company, 1 macro) and the export continues",
+              "rows=1 " in out and "corrupt_lines_skipped=3" in out and "macro" in out.lower(), out[:300])
+
+
 def test_959am_finalize_rejoins_parts():
     """am-7: --finalize reads a run dir whose matches.jsonl / macro_matches.jsonl
     exist only as line-aligned .partNNNN files, in part-index order."""
@@ -2717,7 +2817,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

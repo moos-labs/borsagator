@@ -3011,8 +3011,10 @@ def push_archive(arch, attempts=3):
         if sh(f"git -C {arch} fetch origin archive",
               timeout=180).returncode != 0:
             return False
+        if not _archive_is_own_worktree(arch):
+            return False   # 959aq-13: never rebase a parent repository
         try:
-            rebased = sh(f"git -C {arch} rebase origin/archive",
+            rebased = sh(f"git -C {arch} rebase refs/remotes/origin/archive",
                          timeout=180).returncode == 0
         except subprocess.TimeoutExpired:
             # 959v F6: sh() raises on timeout. The rebase may be half done
@@ -3026,6 +3028,21 @@ def push_archive(arch, attempts=3):
                 pass
             return False
     return False
+
+
+def _archive_is_own_worktree(arch):
+    """959aq-13: True only when `git -C arch` resolves to a worktree whose top level IS
+    the archive-push directory. An ordinary directory inside someone else's checkout
+    resolves to the PARENT repository, and the destructive recovery steps (rebase --abort,
+    checkout, reset --hard, clean) would then run against it."""
+    try:
+        r = sh(f"git -C {shlex.quote(str(arch))} rev-parse --show-toplevel", timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
+    if r.returncode != 0:
+        return False
+    top = (r.stdout or "").strip()
+    return bool(top) and os.path.realpath(top) == os.path.realpath(str(arch))
 
 
 def _archive_head_attached(arch):
@@ -3102,6 +3119,10 @@ def _publish_clean_residue(arch):
     True when the checkout is clean afterwards."""
     if not Path(arch).exists():
         return True
+    if not _archive_is_own_worktree(arch):
+        print(f"publish: {arch} is not its own git worktree; refusing destructive "
+              f"cleanup", flush=True)
+        return False
     # 959q F7: a push whose reply was lost may have landed. Observe the
     # remote afresh, keep an unconfirmed local commit on its own ref, and
     # only then move the branch off it.
@@ -4421,7 +4442,7 @@ def run_top30_enumerate(job, workdir):
     return {"top30-enumerate": "ok"}
 
 
-GDELT_RESTORE_REF = "origin/archive"
+GDELT_RESTORE_REF = "refs/remotes/origin/archive"   # 959aq-14: full ref; a tag named origin/archive cannot shadow it
 
 
 def _git_out(arch, *args):
@@ -4564,7 +4585,30 @@ def _gdelt_reconcile_staged(path, done_names):
     return dropped
 
 
+class _GdeltStagingSpaceError(OSError):
+    """959aq aq-15: the staging area or the publication destination ran out of space
+    (ENOSPC or EDQUOT). The failure is confined to the scratch copy: the local checkpoint
+    is intact and safe to reuse, so the callers return the retryable no-publish status
+    (setup-io-failed, nothing quarantined) instead of checkpoint-io-failed."""
+
+
 def _gdelt_copy_matches_trimmed(src, dst, done_names=None):
+    """959aq aq-15: an ENOSPC/EDQUOT while staging or copying raises
+    _GdeltStagingSpaceError (an OSError subclass); every other OSError, and a
+    non-UTF-8 line, keeps its old meaning (source or checkpoint problem).
+    """
+    import errno as _errno
+    try:
+        return _gdelt_copy_matches_trimmed_inner(src, dst, done_names)
+    except _GdeltStagingSpaceError:
+        raise
+    except OSError as e:
+        if getattr(e, "errno", None) in (_errno.ENOSPC, getattr(_errno, "EDQUOT", _errno.ENOSPC)):
+            raise _GdeltStagingSpaceError(e.errno, "staging space: %s" % e) from e
+        raise
+
+
+def _gdelt_copy_matches_trimmed_inner(src, dst, done_names=None):
     """959af-8: stage a copy of `src`, drop an unterminated last record from the
     STAGED copy only (the local checkpoint keeps it for the filter's own
     recovery), copy the staged file to `dst` and return its line count.
@@ -5814,6 +5858,16 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     "error": "master-download-failed",
                 }, indent=1))
                 return {"gdelt-fetch": "master-download-failed"}
+            except _GdeltStagingSpaceError as _e:
+                # 959aq aq-15: scratch space only; the local checkpoint is intact. Retry,
+                # keep the pair, quarantine nothing, publish nothing.
+                try:
+                    (run_dir / "gdelt-fetch.log").write_text(
+                        "setup-io-failed: staging space ran out (%s), the local checkpoint "
+                        "is kept, nothing published\n" % _e)
+                except OSError:
+                    pass
+                return {"gdelt-fetch": "setup-io-failed"}
             except (OSError, ValueError):   # 959an-3/5: a non-UTF-8 complete line is a ValueError
                 return {"gdelt-fetch": "checkpoint-io-failed"}
 
@@ -5932,6 +5986,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     and ck_safe != "1") or unexpected_exit
                    or (timed_out and ck_safe == "0"))
     read_failed = False
+    staging_space = False   # 959aq aq-15
     files_done = macro_files_done = absent_files = transient_files = 0
     matches = macro_matches = 0
     if not unsafe_exit:
@@ -5999,10 +6054,11 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                             "macro_matches": macro_matches,
                             "config": state_summary}, indent=1))
 
-        except (OSError, ValueError):
+        except (OSError, ValueError) as _e:
             # Checkpoint or report not readable/copied: never publish it as
             # progress; the retryable no-publish outcome applies.
             read_failed = True
+            staging_space = isinstance(_e, _GdeltStagingSpaceError)   # 959aq aq-15
             files_done = macro_files_done = absent_files = 0
             transient_files = matches = macro_matches = 0
 
@@ -6011,7 +6067,11 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # Determine status. A budget-limited run (the filter prints
     # "budget exhausted; rerun to resume") and a timeout are INCOMPLETE:
     # the caller archives them but must not mark the queue job done.
-    if read_failed:
+    if staging_space:
+        # 959aq aq-15: only the scratch copy failed for lack of space; the synced local
+        # checkpoint is intact. Retryable, no publish, and dispatch keeps the pair.
+        status = "setup-io-failed"
+    elif read_failed:
         # 959m F10 / 959n F12: the checkpoint or report could not be
         # read/copied, so it is never published as progress (retryable, no
         # publish). Checked BEFORE timed_out: a timeout plus a read failure
@@ -6073,6 +6133,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # local pair for the retry instead of quarantining work the filter
         # already completed and synced. An unsafe checkpoint (safe=0, an
         # unexpected exit, or a failed read or staging) keeps the quarantine.
+        if staging_space and not unsafe_exit:
+            return {"gdelt-fetch": "setup-io-failed"}   # 959aq aq-15
         if unsafe_exit or read_failed or status == "checkpoint-io-failed":
             return {"gdelt-fetch": "checkpoint-io-failed"}
         return {"gdelt-fetch": "report-io-failed"}
@@ -7978,6 +8040,43 @@ def _gdelt_deferred(job_id, now_ts=None):
     return until > now_ts
 
 
+def _gdelt_move_dir(src, dst):
+    """959aq aq-16: move a directory into the quarantine destination. A rename when the
+    two sit on one filesystem. Across devices (EXDEV) the pair is copied to a scratch name
+    inside the destination parent, renamed to its final name (so a complete destination is
+    never partial), and only then is the source removed. A replay after an interruption
+    finds one of three states and finishes it: destination complete (remove the leftover
+    source, never copy it over the destination), destination absent (remove any scratch,
+    copy again from the intact source), or the source already gone."""
+    import errno as _errno
+    src, dst = Path(src), Path(dst)
+    if dst.exists():
+        # a complete destination from an earlier interrupted move: the source is a leftover
+        if src.exists():
+            shutil.rmtree(src)
+        return
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != _errno.EXDEV:
+            raise
+    tmp = dst.parent / (dst.name + ".copying")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    shutil.copytree(src, tmp, symlinks=True)
+    for _dp, _dn, _fn in os.walk(tmp):
+        for _f in _fn:
+            _fd = os.open(os.path.join(_dp, _f), os.O_RDONLY)
+            try:
+                os.fsync(_fd)
+            finally:
+                os.close(_fd)
+    os.rename(tmp, dst)
+    _fsync_dir(dst.parent)
+    shutil.rmtree(src)
+
+
 def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
     """After checkpoint-io-failed the local state/out pair is NOT safe to
     reuse (complete match rows can sit beside a done.txt that lacks their
@@ -8064,7 +8163,7 @@ def _gdelt_quarantine_checkpoint(job_id, workdir, intent_ident=None):
         qdir.mkdir(parents=True, exist_ok=True)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
-                os.rename(wd / name, qdir / name)
+                _gdelt_move_dir(wd / name, qdir / name)   # 959aq aq-16: works across devices
         _fsync_dir(wd)
         _fsync_dir(qdir)
         if (wd / "gdelt-state").exists() or (wd / "gdelt-out").exists():
@@ -8224,7 +8323,7 @@ def _gdelt_replay_quarantine(job_id):
                 os.rename(src, dst)
         for name in ("gdelt-state", "gdelt-out"):
             if (wd / name).exists():
-                os.rename(wd / name, qdir / name)
+                _gdelt_move_dir(wd / name, qdir / name)   # 959aq aq-16
         # 959u F6: a source workdir that is already gone (retention, or an
         # earlier replay) is synced through the directory that contained it;
         # any other sync error stays retryable.
@@ -8424,6 +8523,21 @@ def _gdelt_persist_claim_obligation(job_id, claim_attempt):
 
 
 GDELT_PREPUB_QUIET_SECONDS = 300
+
+
+def _gdelt_release_intent_with_obligation(job_id, archive_sha=None):
+    """959aq aq-17: release the intent of an incomplete attempt AFTER the claim obligation
+    of the producing attempt is durable (the claim_pending cleanup marker, bound to the
+    claim attempt this host holds now). A stop after the intent and candidate are gone but
+    before execute() writes its own marker then leaves the obligation on disk, and
+    _gdelt_retry_cleanup releases that claim (and only that attempt's, never a replacement)
+    once the intent is gone and completion is not pending. Returns True when the intent
+    is released; False when the obligation could not be persisted (the intent is kept)
+    or the release failed (its own cleanup marker stands). The marker is kept on success:
+    execute() rewrites it and removes it after its confirmed claim release."""
+    if not _gdelt_persist_claim_obligation(job_id, _local_claim_attempt(job_id)):
+        return False
+    return _gdelt_release_intent(job_id, archive_sha, drop_marker=False)
 
 
 def _gdelt_prepub_path(job_id):
@@ -8962,7 +9076,7 @@ def _execute_body(job):
             _lstatus, _ltip, _ltotal = _landed
             if _lstatus in GDELT_INCOMPLETE:
                 _gdelt_candidate_clear(job["id"])
-                released = _gdelt_release_intent(job["id"], _ltip)
+                released = _gdelt_release_intent_with_obligation(job["id"], _ltip)   # 959aq aq-17
                 _gdelt_note_incomplete(job["id"], _ltotal, pub_id=_probe[4])   # 959ae-11, 959ap-4
                 if not released:
                     return None
@@ -9104,7 +9218,7 @@ def _execute_body(job):
                 # release the intent (and, via "incomplete", the claim) so a
                 # same-id retry restores from the last VERIFIED published
                 # checkpoint (or finds the snapshot if it did land).
-                if _gdelt_release_intent(job["id"]):
+                if _gdelt_release_intent_with_obligation(job["id"]):   # 959aq aq-17
                     return "incomplete"
                 return None
         elif manifest["tools"].get("gdelt-fetch") in GDELT_INCOMPLETE:
@@ -9113,7 +9227,7 @@ def _execute_body(job):
             # resume point) but is NOT marked done, and its write-ahead
             # intent is released so a same-id re-queue is admitted and
             # resumes from this published run.
-            released = _gdelt_release_intent(job["id"], archive_sha)
+            released = _gdelt_release_intent_with_obligation(job["id"], archive_sha)   # 959aq aq-17
             if released:
                 _gdelt_candidate_clear(job["id"])   # 959ai-16: after the release
             total = _gdelt_total_done(manifest.get("gdelt_fetch"))

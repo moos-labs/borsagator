@@ -993,13 +993,25 @@ def run_fetch(a):
     files = []
     skipped_listing = []
     stream_conflicts, legacy_bind = [], {}
+    # 959aq-2: the macro completion ledger is a stream-identity record even when this
+    # run has no --themes (a company-only rebuild can leave it as the ONLY ledger that
+    # marks an archive complete). Read it here, read-only, for the stream-conflict
+    # check; it never makes this run skip an archive (macro processing stays off).
+    macro_done_saved = set(macro_done)
+    if macro is None:
+        with ck_setup():
+            try:
+                with open(md_path, encoding="utf-8") as _f:
+                    macro_done_saved = set(_f.read().split())
+            except FileNotFoundError:
+                pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
         name = url_name(u)
         # 959y F3: both the basename AND the effective URL must still match;
         # a legacy name-only record (no url binding) is retried once.
         if name in absent and (name, eff_url(u)) in absent_urls:
             continue
-        if name in done or name in macro_done:
+        if name in done or name in macro_done or name in macro_done_saved:
             _b = stream_bind.get(name)
             if _b is not None and _b != s:
                 stream_conflicts.append(f"{name} (saved stream {_b}, listed {s})")
@@ -1159,7 +1171,8 @@ def run_fetch(a):
                     # resume of this stream is not refused and the other stream cannot
                     # skip the archive on this stream's completion. Last line wins on read.
                     if name not in stream_bind or (stream_bind[name] != stream
-                                                   and name not in done and name not in macro_done):
+                                                   and name not in done and name not in macro_done
+                                                   and name not in macro_done_saved):
                         # binding first: a crash before the done mark leaves a
                         # binding without a mark, which skips nothing
                         stream_bind[name] = stream
@@ -1249,6 +1262,13 @@ class _JoinedJsonl:
     def __enter__(self):
         if self.parts and os.path.exists(self.path):
             sys.exit(f"both {self.path} and its parts are present; refusing")
+        # 959aq-3: the worker numbers parts consecutively from zero; a missing index
+        # would export a normal-looking file without those rows, so refuse the gap.
+        if self.parts:
+            idx = [int(q[-4:]) for q in self.parts]
+            if idx != list(range(len(idx))):
+                sys.exit(f"parts of {self.path} are not contiguous from part0000 "
+                         f"(found {', '.join('%04d' % i for i in idx)}); refusing")
         return self
 
     def __exit__(self, *exc):
@@ -1264,6 +1284,19 @@ class _JoinedJsonl:
                 yield from f
 
 
+_COMPANY_KEYS = ("gkg_record_id", "url", "date", "stream", "source", "tickers",
+                 "matched_org_entries", "reason", "tone", "positive", "negative",
+                 "word_count", "themes")
+_MACRO_KEYS = ("gkg_record_id", "url", "date", "stream", "source", "themes", "families",
+               "features", "geo", "tone", "positive", "negative", "word_count", "theme_families")
+
+
+def _record_ok(r, keys):
+    """959aq-4: a complete line can be valid JSON that is not a record (null, a list):
+    it counts as corrupt like an interrupted append, so one such line cannot stop the export."""
+    return isinstance(r, dict) and all(k in r for k in keys)
+
+
 def run_finalize(a):
     rows, seen, n_corrupt = [], set(), 0
     with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
@@ -1274,6 +1307,9 @@ def run_finalize(a):
                 r = json.loads(raw_line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 n_corrupt += 1  # interrupted append; skip, do not block
+                continue
+            if not _record_ok(r, _COMPANY_KEYS):
+                n_corrupt += 1
                 continue
             k = (r["gkg_record_id"], r["url"])
             if k in seen:
@@ -1329,6 +1365,9 @@ def run_finalize(a):
                     r = json.loads(raw_line.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     m_corrupt += 1  # interrupted append; skip, do not block
+                    continue
+                if not _record_ok(r, _MACRO_KEYS):
+                    m_corrupt += 1
                     continue
                 k = (r["gkg_record_id"], r["url"])
                 if k in mseen:

@@ -87,6 +87,12 @@ def test_parse_rejects_non_ascii_digits():
     arabic = "\u0662\u0660\u0662\u0664\u0660\u0665\u0660\u0661\u0660\u0660\u0660\u0660\u0660\u0660"
     check("parse: 14 non-ASCII digits are digits for str.isdigit (premise)", arabic.isdigit() and len(arabic) == 14)
     check("parse: non-ASCII --start rejected", worker.parse_gdelt_fetch_job("gdelt-fetch --start %s --end 20240531235959" % arabic) is None)
+    # 959aq-6: ONLY the last digit of --start is non-ASCII and the end is a later day, so the
+    # ordering check passes and only the ASCII-digit check can refuse it.
+    last_only = "2024050100000" + "\u0660"
+    check("959aq-6: a start whose last digit is non-ASCII (ordering fine) is rejected",
+          len(last_only) == 14 and last_only.isdigit() and last_only < "20240531235959"
+          and worker.parse_gdelt_fetch_job("gdelt-fetch --start %s --end 20240531235959" % last_only) is None)
     check("parse: non-ASCII --end rejected", worker.parse_gdelt_fetch_job("gdelt-fetch --start 20240501000000 --end %s" % arabic) is None)
     check("parse: ASCII still accepted", worker.parse_gdelt_fetch_job("gdelt-fetch --start 20240501000000 --end 20240531235959") is not None)
 
@@ -576,6 +582,21 @@ def _tok(cmd, flag):
     return t[t.index(flag) + 1]
 
 _REMOTE = {}
+# 959aq-7/8: isolate every Git process of this suite (the test's own and worker.publish's):
+# no signing, no inherited repository-selection or index variables, no user/system config.
+for _k in [k for k in os.environ if k.startswith("GIT_") and k not in ("GIT_TERMINAL_PROMPT",)]:
+    del os.environ[_k]
+os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                   "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgSign",
+                   "GIT_CONFIG_VALUE_0": "false"})
+
+
+# 959aq-13: most tests here stub worker.sh with canned answers for unrelated git commands, so the
+# worktree-ownership guard is neutral for them; test_959aq_13 below exercises the REAL function.
+_real_own_worktree = worker._archive_is_own_worktree
+worker._archive_is_own_worktree = lambda arch: True
+
+
 def _git(*a, cwd=None):
     r = _sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
                 cwd=cwd, capture_output=True, text=True)
@@ -2278,11 +2299,22 @@ def test_959n_worker_findings():
     arch = worker.ROOT / "archive-push"
     picked = worker._gdelt_pick_published(arch, "n-f9", "fixtures")
     w9 = worker.OUT / "t959n-f9"; w9.mkdir(parents=True, exist_ok=True)
+    # 959aq-9: a fresh tracing session. A tracer already running (PYTHONTRACEMALLOC=1)
+    # holds the 8 MiB fixture and start() would not reset it, so stop it first, measure
+    # the restore alone, and always stop ours and restore the caller's state in finally.
+    _was_tracing = tracemalloc.is_tracing()
+    if _was_tracing:
+        tracemalloc.stop()
     tracemalloc.start()
-    worker._gdelt_restore_remote(arch, "n-f9", w9 / "st", w9 / "out", mode="fixtures", picked=picked,
-                                 window=("20240501000000", "20240501000000"))
-    peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
+    try:
+        tracemalloc.reset_peak()
+        worker._gdelt_restore_remote(arch, "n-f9", w9 / "st", w9 / "out", mode="fixtures", picked=picked,
+                                     window=("20240501000000", "20240501000000"))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+        if _was_tracing:
+            tracemalloc.start()
     check("959n F9: peak Python memory of an 8 MB checkpoint restore stays under half the file (4 MB)", peak < len(big) // 2, str(peak))
     check("959n F9: the matches were installed intact and no scratch tar is left",
           (w9 / "out" / "matches.jsonl").read_bytes() == big.encode() and not list(w9.rglob("archive.tar")))
@@ -3120,6 +3152,280 @@ def test_959s_worker_findings():
     check("959s F8: first published run is picked", p1 and p1[0].endswith("2026-11-27/100400__x__s-f8"), str(p1 and p1[0]))
     check("959s F8: a later publication with a smaller HHMMSS (clock behind) wins", p2 and p2[0].endswith("2026-11-27/090000__x__s-f8"), str(p2 and p2[0]))
     check("959s F8: a later publication in an earlier date dir (midnight case) wins", p3 and p3[0].endswith("2026-11-26/235900__x__s-f8"), str(p3 and p3[0]))
+
+
+def test_959aq_15_staging_space_keeps_the_checkpoint():
+    import errno as _errno
+    _fixtures_env()
+    # the helper: ENOSPC/EDQUOT while staging is its own error class; other OSErrors keep their meaning
+    src = Path(_test_tmp.mkdtemp()) / "matches.jsonl"
+    src.write_text('{"a": 1}\n')
+    dst = Path(_test_tmp.mkdtemp()) / "matches.jsonl"
+    o_cp = worker.shutil.copy2
+    def raiser(code):
+        def f(*a, **k):
+            raise OSError(code, "injected")
+        return f
+    for label, code, want_space in (("ENOSPC", _errno.ENOSPC, True), ("EDQUOT", _errno.EDQUOT, True),
+                                    ("EIO", _errno.EIO, False)):
+        worker.shutil.copy2 = raiser(code)
+        try:
+            try:
+                worker._gdelt_copy_matches_trimmed(src, dst)
+                kind = "none"
+            except worker._GdeltStagingSpaceError:
+                kind = "space"
+            except OSError:
+                kind = "os"
+        finally:
+            worker.shutil.copy2 = o_cp
+        check("959aq-15: %s while staging is %s" % (label, "a staging-space error" if want_space else "still a plain OSError"),
+              kind == ("space" if want_space else "os"), kind)
+    # post-filter path: the filter synced a SAFE checkpoint, then the staging copy ran out of space
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    base = fix
+    def runner(cmd):
+        out = Path(_tok(cmd, "--out"))
+        (out / "matches.jsonl").write_text('{"a": 1}\n')
+        (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\n")
+        return _Res()
+    worker.shutil.copy2 = raiser(_errno.ENOSPC)
+    try:
+        res, _ = _run_capture({"id": "aq15-post", "job": base}, worker.OUT / "t959aq15-post", runner)
+    finally:
+        worker.shutil.copy2 = o_cp
+    check("959aq-15: staging ENOSPC after a safe filter run is the retryable no-publish setup-io-failed, not checkpoint-io-failed",
+          res == {"gdelt-fetch": "setup-io-failed"}, str(res))
+    check("959aq-15: the local checkpoint is untouched", (worker.OUT / "t959aq15-post" / "gdelt-out" / "matches.jsonl").read_text() == '{"a": 1}\n')
+    # a non-space copy failure still quarantines (unchanged)
+    worker.shutil.copy2 = raiser(_errno.EIO)
+    try:
+        res, _ = _run_capture({"id": "aq15-eio", "job": base}, worker.OUT / "t959aq15-eio", runner)
+    finally:
+        worker.shutil.copy2 = o_cp
+    check("959aq-15: an EIO copy failure stays checkpoint-io-failed", res == {"gdelt-fetch": "checkpoint-io-failed"}, str(res))
+    # master-download-failure path
+    _make_archive_run("2026-11-27", "100300", "x", "aq15-md", "f1\n", matches='{"file": "f1"}\n', mode="live",
+                      window=("20240501000000", "20240501000000"))
+    o_url = worker.urlopen
+    def down(req, timeout=300):
+        raise OSError("down")
+    for code, want in ((_errno.ENOSPC, "setup-io-failed"), (_errno.EIO, "checkpoint-io-failed")):
+        worker.urlopen = down; worker.shutil.copy2 = raiser(code)
+        try:
+            wd = worker.OUT / ("t959aq15-md%d" % code); wd.mkdir(parents=True, exist_ok=True)
+            res = worker.run_gdelt_fetch({"id": "aq15-md", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000"}, wd)
+        finally:
+            worker.urlopen, worker.shutil.copy2 = o_url, o_cp
+        check("959aq-15: the master-download failure handler with errno %d gives %s" % (code, want),
+              res == {"gdelt-fetch": want}, str(res))
+    # dispatch: setup-io-failed keeps the local pair (no quarantine), publishes nothing
+    def run_with(status, jid):
+        def fake_run(job, wd):
+            for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
+                (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            return {"gdelt-fetch": status}
+        pubs = []
+        o_pub, o_run = worker.publish, worker.run_gdelt_fetch
+        worker.publish = lambda job, wd, m: pubs.append(1) or "sha"
+        worker.run_gdelt_fetch = fake_run
+        try:
+            r = worker._execute({"id": jid, "job": fix})
+        finally:
+            worker.publish, worker.run_gdelt_fetch = o_pub, o_run
+        return r, pubs
+    worker._gdelt_progress_clear("aq15-d")
+    r, pubs = run_with("setup-io-failed", "aq15-d")
+    q = list((worker.JOB_STATE / "gdelt-quarantine").glob("aq15-d-*"))
+    check("959aq-15: dispatch of setup-io-failed publishes nothing and quarantines nothing", not pubs and not q, str((r, pubs, q)))
+
+
+def test_959aq_14_a_tag_cannot_shadow_the_restore_ref():
+    _fixtures_env()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    _make_archive_run("2026-11-27", "100000", "x", "aq14-tag", "TAGPUB\n", matches='{"ok": 1}\n')
+    arch = worker.ROOT / "archive-push"
+    root_commit = _git("rev-list", "--max-parents=0", "refs/remotes/origin/archive", cwd=str(arch)).split()[0]
+    _git("tag", "origin/archive", root_commit, cwd=str(arch))   # a tag with the short ref's name, pointing at an older tree
+    try:
+        short = _git("rev-parse", "origin/archive", cwd=str(arch)).strip()
+        res, seen = _run_capture({"id": "aq14-tag", "job": fix}, worker.OUT / "t959aq14", lambda c: _Res())
+    finally:
+        _git("tag", "-d", "origin/archive", cwd=str(arch))
+    check("959aq-14: the short name origin/archive is shadowed by the tag in this fixture (the test is not vacuous)",
+          short == root_commit, "%s %s" % (short, root_commit))
+    check("959aq-14: restore still reads the real remote-tracking ref, not the tag",
+          seen.get("state_text") == "TAGPUB\n", str((res, seen.get("state_text"))))
+    check("959aq-14: the restore ref is the full refs/remotes name", worker.GDELT_RESTORE_REF == "refs/remotes/origin/archive")
+
+
+def test_959aq_16_cross_device_quarantine():
+    import errno as _errno
+    _fixtures_env()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    o_ren, o_rm = os.rename, worker.shutil.rmtree
+    def exdev_rename(a, b, *x, **k):
+        # the workdir and JOB_STATE are on different devices: a move into the quarantine tree fails
+        if "gdelt-quarantine" in str(b) and not str(b).endswith(".copying") and Path(a).name in ("gdelt-state", "gdelt-out"):
+            raise OSError(_errno.EXDEV, "Invalid cross-device link")
+        return o_ren(a, b, *x, **k)
+    def run_with(status, jid):
+        def fake_run(job, wd):
+            for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
+                (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            return {"gdelt-fetch": status}
+        pubs = []
+        o_pub, o_run = worker.publish, worker.run_gdelt_fetch
+        worker.publish = lambda job, wd, m: pubs.append(1) or "sha"
+        worker.run_gdelt_fetch = fake_run
+        try:
+            r = worker._execute({"id": jid, "job": fix})
+        finally:
+            worker.publish, worker.run_gdelt_fetch = o_pub, o_run
+        return r, pubs
+    # 1: the move completes across devices, the retry is admitted
+    worker._gdelt_progress_clear("aq16-a")
+    os.rename = exdev_rename
+    try:
+        r, pubs = run_with("checkpoint-io-failed", "aq16-a")
+    finally:
+        os.rename = o_ren
+    q = list((worker.JOB_STATE / "gdelt-quarantine").glob("aq16-a-*"))
+    wdirs = [p for p in worker.OUT.rglob("gdelt-state") if p.is_dir() and "aq16-a" in str(p)]
+    check("959aq-16: with a cross-device rename the pair is copied into the quarantine and the source removed; retry admitted",
+          r == "incomplete" and not pubs and len(q) == 1 and (q[0] / "gdelt-state" / "done.txt").read_text() == "x\n"
+          and (q[0] / "gdelt-out" / "matches.jsonl").read_text() == "x\n" and not wdirs
+          and not [p for p in q[0].iterdir() if p.name.endswith(".copying")], str((r, pubs, q, wdirs)))
+    check("959aq-16: the intent is released (the record is dropped later, after the claim hand-off, as for a same-device move)",
+          not worker._intent_path("aq16-a").exists())
+    # 2: the source removal fails after the copy: the job is held, a replay finishes without recopying over the destination
+    worker._gdelt_progress_clear("aq16-b")
+    state = {"fail": True}
+    def rm_fail(path, *a, **k):
+        if state["fail"] and Path(path).name in ("gdelt-state", "gdelt-out") and "gdelt-quarantine" not in str(path):
+            raise OSError(_errno.EIO, "injected rmtree failure")
+        return o_rm(path, *a, **k)
+    os.rename = exdev_rename; worker.shutil.rmtree = rm_fail
+    try:
+        r, pubs = run_with("checkpoint-io-failed", "aq16-b")
+    finally:
+        os.rename = o_ren; worker.shutil.rmtree = o_rm
+    check("959aq-16: an unconfirmed source removal holds the job (no retry, intent kept, record kept)",
+          r is None and not pubs and worker._intent_path("aq16-b").exists()
+          and (worker.JOB_STATE / "gdelt-quarantine" / "aq16-b.pending.json").exists(), str((r, pubs)))
+    state["fail"] = False
+    os.rename = exdev_rename
+    try:
+        done = worker._gdelt_replay_quarantine("aq16-b")
+    finally:
+        os.rename = o_ren
+    qb = list((worker.JOB_STATE / "gdelt-quarantine").glob("aq16-b-*"))
+    wdb = [p for p in worker.OUT.rglob("gdelt-state") if p.is_dir() and "aq16-b" in str(p)]
+    check("959aq-16: the replay finishes the move, releases the intent and drops the record",
+          done is True and len(qb) == 1 and (qb[0] / "gdelt-state" / "done.txt").read_text() == "x\n" and not wdb
+          and not worker._intent_path("aq16-b").exists()
+          and not (worker.JOB_STATE / "gdelt-quarantine" / "aq16-b.pending.json").exists(), str((done, qb, wdb)))
+    # 3: the helper never overwrites a complete destination with a leftover source
+    base = Path(_test_tmp.mkdtemp())
+    (base / "src").mkdir(); (base / "src" / "f").write_text("partial leftover")
+    (base / "dst").mkdir(); (base / "dst" / "f").write_text("complete")
+    os.rename = exdev_rename
+    try:
+        worker._gdelt_move_dir(base / "src", base / "dst")
+    finally:
+        os.rename = o_ren
+    check("959aq-16: a complete destination is kept and the leftover source removed",
+          (base / "dst" / "f").read_text() == "complete" and not (base / "src").exists())
+
+
+def test_959aq_17_claim_obligation_before_the_intent_goes():
+    _fixtures_env()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    def claim(jid, attempt):
+        cl = worker.BUS / "queue" / "claims" / (jid + ".json")
+        cl.parent.mkdir(parents=True, exist_ok=True)
+        cl.write_text(json.dumps({"worker": "w", "attempt": attempt}))
+    def run_dispatch(jid, status):
+        def fake_run(job, wd):
+            for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
+                (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            return {"gdelt-fetch": status}
+        o_pub, o_run = worker.publish, worker.run_gdelt_fetch
+        worker.publish = lambda job, wd, m: "sha-aq17"
+        worker.run_gdelt_fetch = fake_run
+        try:
+            return worker._execute({"id": jid, "job": fix})
+        finally:
+            worker.publish, worker.run_gdelt_fetch = o_pub, o_run
+    # 1: _execute alone (execute() never reaches its own marker write: the simulated stop)
+    worker._gdelt_progress_clear("aq17-a")
+    claim("aq17-a", "ATT-PRODUCER")
+    r = run_dispatch("aq17-a", "timeout")
+    mp = worker._gdelt_cleanup_marker("aq17-a")
+    data = json.loads(mp.read_text()) if mp.exists() else None
+    check("959aq-17: an incomplete published attempt leaves the claim obligation durable after the intent is gone",
+          r == "incomplete" and not worker._intent_path("aq17-a").exists()
+          and data == {"claim_pending": True, "claim_attempt": "ATT-PRODUCER"}, str((r, data)))
+    # 2: the replay releases only the producing attempt's claim, and only once the intent is gone
+    calls = []
+    o_rel = worker._release_claim
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append((jid, only_own, expect_attempt)) or True
+    try:
+        claim("aq17-a", "ATT-REPLACEMENT")        # a peer or a later attempt now holds the claim
+        worker._gdelt_retry_cleanup("aq17-a")
+    finally:
+        worker._release_claim = o_rel
+    check("959aq-17: the replay asks to release the PRODUCING attempt (never the replacement) and drops the marker",
+          calls == [("aq17-a", True, "ATT-PRODUCER")] and not mp.exists(), str((calls, mp.exists())))
+    # 3: while the intent still stands and completion is not durable the replay keeps the claim
+    mk = worker._gdelt_cleanup_marker("aq17-c"); mk.parent.mkdir(parents=True, exist_ok=True)
+    mk.write_text(json.dumps({"claim_pending": True, "claim_attempt": "ATT-C"}))
+    worker._intent_path("aq17-c").write_text("{}")
+    calls.clear()
+    worker._release_claim = lambda *a, **k: calls.append(a) or True
+    try:
+        worker._gdelt_retry_cleanup("aq17-c")
+    finally:
+        worker._release_claim = o_rel
+        worker._intent_path("aq17-c").unlink(missing_ok=True); mk.unlink(missing_ok=True)
+    check("959aq-17: the obligation is not acted on while the intent still stands", calls == [])
+    # 4: an obligation that cannot be persisted keeps the intent
+    worker._gdelt_progress_clear("aq17-d")
+    claim("aq17-d", "ATT-D")
+    o_pers = worker._gdelt_persist_claim_obligation
+    worker._gdelt_persist_claim_obligation = lambda jid, att: False
+    try:
+        r = run_dispatch("aq17-d", "timeout")
+    finally:
+        worker._gdelt_persist_claim_obligation = o_pers
+    check("959aq-17: when the obligation cannot be written the intent is kept and nothing is released (job held)",
+          r is None and worker._intent_path("aq17-d").exists(), str(r))
+    worker._intent_path("aq17-d").unlink(missing_ok=True)
+
+
+def test_959aq_13_destructive_recovery_needs_its_own_worktree():
+    import subprocess as sp
+    base = Path(_test_tmp.mkdtemp())
+    parent = base / "dev"; parent.mkdir()
+    _git("init", "-b", "main", str(parent))
+    (parent / "work.txt").write_text("unstaged edit\n")
+    _git("add", "work.txt", cwd=str(parent))
+    _git("commit", "-m", "x", cwd=str(parent))
+    (parent / "work.txt").write_text("UNSAVED developer edit\n")
+    inner = parent / "archive-push"; inner.mkdir()    # an ordinary dir inside the developer's checkout
+    own = base / "own"; own.mkdir(); _git("init", "-b", "archive", str(own))
+    check("959aq-13: the real guard is False for a plain directory inside another repo and True for its own worktree",
+          not _real_own_worktree(inner) and _real_own_worktree(own))
+    worker._archive_is_own_worktree = _real_own_worktree
+    try:
+        ok = worker._publish_clean_residue(inner)
+    finally:
+        worker._archive_is_own_worktree = lambda arch: True
+    check("959aq-13: cleanup refuses and the parent checkout's unsaved edit survives (no reset --hard, no clean)",
+          ok is False and (parent / "work.txt").read_text() == "UNSAVED developer edit\n", str(ok))
+    # a mutant that drops the guard would reset the PARENT repo: prove the premise
+    check("959aq-13 premise: git -C inside the plain directory resolves to the parent repository",
+          os.path.realpath(_git("rev-parse", "--show-toplevel", cwd=str(inner)).strip()) == os.path.realpath(str(parent)))
 
 
 def test_959t_worker_f5_f6():
@@ -5678,6 +5984,19 @@ def test_959an_policy_report_and_prune():
     finally:
         Path.iterdir = real_iter
     check("959an-7: a failed listing skips pruning", exp.exists())
+    # 959aq review-11: an expired destination with NO pending record is unprotected: it must still
+    # survive the injected listing error (pruning must not fall back to another scan) and go
+    # after a healthy listing.
+    orphan = q / "job-orphan"; (orphan / "gdelt-state").mkdir(parents=True)
+    os.utime(orphan, (1, 1))
+    Path.iterdir = failing
+    try:
+        worker.prune_gdelt_quarantine()
+    finally:
+        Path.iterdir = real_iter
+    check("959aq review-11: an unprotected expired destination survives a failed listing", orphan.exists() and exp.exists())
+    check("959aq review-11: ... and a healthy listing removes the unprotected one while the protected one stays",
+          (worker.prune_gdelt_quarantine(), not orphan.exists() and exp.exists())[1])
     (q / "job-expired.pending.json").unlink()
     worker.prune_gdelt_quarantine()
     check("959an-7: retention still applies to a destination no pending record protects", not exp.exists())
@@ -6087,6 +6406,11 @@ def _main_tests():
     test_959m_f6_f9_f10_f12()
     test_959n_worker_findings()
     test_959o_worker_findings()
+    test_959aq_13_destructive_recovery_needs_its_own_worktree()
+    test_959aq_15_staging_space_keeps_the_checkpoint()
+    test_959aq_14_a_tag_cannot_shadow_the_restore_ref()
+    test_959aq_16_cross_device_quarantine()
+    test_959aq_17_claim_obligation_before_the_intent_goes()
     test_959p_worker_findings()
     test_959p_f2_split_matches()
     test_959q_findings()
