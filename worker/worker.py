@@ -3315,7 +3315,8 @@ def _publish_run(job, results_dir, manifest):
         # when ANY cp invocation fails; with `\\;` a failed cp was lost and
         # a partial stage went on to be committed.
         if sh(f"find {results_dir} -mindepth 1 -maxdepth 1 "
-              f"! -name gdelt-out -exec cp -r -t {stage} {{}} +",
+              f"! -name gdelt-out ! -name '.gdelt-restore-*' "
+              f"-exec cp -r -t {stage} {{}} +",
               timeout=300).returncode != 0:
             print(f"publish: fleet copy to {dest} failed", flush=True)
             return False
@@ -5807,8 +5808,12 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # not 0, the checkpoint-I/O code or a marked refusal) is unsafe too.
     unexpected_exit = (not timed_out and rc not in (0, GDELT_CHECKPOINT_IO_RC)
                        and not refused)
+    # 959ak-b ak-4: a COMPLETE safe=0 record is honoured on the timeout path
+    # too: a timed-out filter that reported its checkpoint unsafe takes the
+    # same quarantine/retry route as a rc-75 safe=0 exit.
     unsafe_exit = ((not timed_out and rc == GDELT_CHECKPOINT_IO_RC
-                    and ck_safe != "1") or unexpected_exit)
+                    and ck_safe != "1") or unexpected_exit
+                   or (timed_out and ck_safe == "0"))
     read_failed = False
     files_done = macro_files_done = absent_files = transient_files = 0
     matches = macro_matches = 0
@@ -5895,6 +5900,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         # publish). Checked BEFORE timed_out: a timeout plus a read failure
         # must not publish (timeout is in GDELT_INCOMPLETE, hence archived).
         status = "checkpoint-io-failed"
+    elif timed_out and ck_safe == "0":
+        status = "checkpoint-io-failed"   # 959ak-b ak-4: unsafe checkpoint, nothing published
     elif timed_out:
         # 959v F7: "timeout" is archived as the newest resume point, and the
         # restore side refuses a checkpoint with no window-bound config
@@ -8399,8 +8406,10 @@ def _gdelt_absent_count(state_dir):
     as progress; an identical pair repeated does not."""
     state_dir = Path(state_dir)
     def _lines(n):
+        # 959ak-b ak-5: LF-TERMINATED lines only, for both files (an
+        # unterminated tail is a stop mid-append, not a recorded absence).
         try:
-            return [l for l in (state_dir / n).read_text(errors="replace").splitlines() if l.strip()]
+            return _gdelt_terminated_markers((state_dir / n).read_bytes())
         except FileNotFoundError:
             return []   # other read errors propagate, as the old absent.txt read did
     names = {l.strip() for l in _lines("absent.txt")}

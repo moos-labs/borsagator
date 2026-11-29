@@ -20,7 +20,21 @@ _REPO = _HERE.parent
 sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_REPO / "scripts"))
 
-import worker
+# 959ak-b ak-1: load an ISOLATED worker module bound to the temporary root. A
+# plain `import worker` returns an already-imported module (another test in the
+# same process) whose ROOT/CODE were fixed from the old GATOR_ROOT, and this file
+# would then write fixtures under that module's code dir and _ensure_remote()
+# could delete its ROOT/archive-push. Nothing is written until the paths are
+# confirmed inside the test temp dir.
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("worker_gdelt_fetch_isolated", str(_HERE / "worker.py"))
+worker = _ilu.module_from_spec(_spec)
+sys.modules["worker_gdelt_fetch_isolated"] = worker
+_spec.loader.exec_module(worker)
+_tmp_real = os.path.realpath(str(_TMP))
+for _p in (worker.ROOT, worker.CODE, worker.OUT, worker.JOB_STATE):
+    if os.path.commonpath([os.path.realpath(str(_p)), _tmp_real]) != _tmp_real:
+        raise SystemExit("refusing to run: worker path %s is outside the test temp dir %s" % (_p, _tmp_real))
 # Minimal release checkout: scripts + evaluation CSVs
 _code = worker.CODE
 (_code / "scripts").mkdir(parents=True, exist_ok=True)
@@ -2071,6 +2085,12 @@ def test_959m_f6_f9_f10_f12():
                 _reads.append(1)
             return _o_rt(self, *a, **k)
         Path.read_text = _rt
+        _o_rb = Path.read_bytes   # 959ak-b ak-5: the absent count now reads bytes
+        def _rb(self, *a, **k):
+            if self.name == "absent.txt":
+                _reads.append(1)
+            return _o_rb(self, *a, **k)
+        Path.read_bytes = _rb
         try:
             res, seen = _run_capture({"id": "m-f10-" + safe, "job": "gdelt-fetch --start 20240501000000 --end 20240501235959 --mode fixtures"},
                                      worker.OUT / ("t959m-f10-" + safe), runner)
@@ -2079,6 +2099,7 @@ def test_959m_f6_f9_f10_f12():
             got = "raised %s" % type(e).__name__
         finally:
             Path.read_text = _o_rt
+            Path.read_bytes = _o_rb
         check("959p F5: absent.txt is read only in the safe=1 case (%s: %d reads)" % (safe, len(_reads)),
               (len(_reads) > 0) == (safe == "safe=1"), str(_reads))
         check("959m F10: rc 75 %s with an unreadable absent.txt returns %s instead of raising" % (safe, want),
@@ -4787,6 +4808,27 @@ def test_959ai_worker_findings():
     check("959ai-13: a durable retain succeeds and records the producing attempt's intent",
           (lambda jid: (intent(jid), worker._gdelt_candidate_retain(jid, Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1"),
                         json.loads(worker._gdelt_candidate_path(jid).read_text()).get("intent") == worker._gdelt_intent_identity(jid))[2])("ai13b"))
+    # ---- ak-6 / ai-16 M3: the DIRECT publish path keeps the candidate until completion is durable ----
+    o_pub, o_run, o_md, o_rp = worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths
+    worker.publish = lambda job, wd, m: "deadbeef"
+    worker.run_gdelt_fetch = run_stub
+    worker._receipt_paths = lambda jid: []
+    marks = []
+    worker._mark_done = lambda job, sha, extra=None: marks.append(sha) or False   # no durable completion
+    try:
+        r16m = worker._execute({"id": "ai16m", "job": fix})
+        kept_m = worker._gdelt_candidate_path("ai16m").exists()
+    finally:
+        worker._mark_done = o_md
+    check("959ak-b ak-6: with no durable completion the direct-publish candidate is retained (_mark_done was tried)",
+          kept_m and len(marks) == 1, str((r16m, kept_m, marks)))
+    worker._mark_done = lambda job, sha, extra=None: True
+    try:
+        r16n = worker._execute({"id": "ai16n", "job": fix})
+        kept_n = worker._gdelt_candidate_path("ai16n").exists()
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths = o_pub, o_run, o_md, o_rp
+    check("959ak-b ak-6: after a durable completion the direct-publish candidate is cleared", not kept_n, str((r16n, kept_n)))
     # ---- ai-14: unreadable manifest is unknown, not absent ----
     _make_archive_run("2026-11-27", "100000", "x", "ai14", "f1\n", manifest={"publication_id": "other", "tools": {"gdelt-fetch": "ok"}})
     cand("ai14")
@@ -4961,6 +5003,70 @@ def test_959ak_job_runs_skip_history_scan():
     check("959ak-10: with two runs a failed history read still propagates", raised)
 
 
+def test_959akb_worker_findings():
+    import subprocess as _sp2
+    _fixtures_env()
+    _ensure_remote()
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    # ---- ak-3: restore stages and parked dirs are excluded DURING the publish copy ----
+    wd = Path(_test_tmp.mkdtemp()) / "res"
+    (wd / "gdelt").mkdir(parents=True)
+    (wd / "gdelt" / "gdelt_fetch.json").write_text(json.dumps({"mode": "fixtures"}))
+    (wd / "keep.txt").write_text("kept\n")
+    for nm in (".gdelt-restore-abc123", ".gdelt-restore-unsafe-job-1"):
+        (wd / nm / "prev-state").mkdir(parents=True)
+        (wd / nm / "prev-state" / "done.txt").write_text("BACKUP\n")
+    o_strip, calls = worker._strip_restore_stages, []
+    worker._strip_restore_stages = lambda dest: calls.append(dest) or 0    # the after-copy strip is disabled
+    try:
+        sha = worker.publish({"id": "akb3", "job": fix}, wd, {"job": fix})
+    finally:
+        worker._strip_restore_stages = o_strip
+    arch = worker.ROOT / "archive-push"
+    tree = _git("ls-tree", "-r", "--name-only", "HEAD", cwd=arch).splitlines()
+    mine = [x for x in tree if "__akb3" in x]
+    check("959ak-b ak-3: the published run carries no restore stage or parked dir even without the after-copy strip",
+          bool(sha) and any(x.endswith("/keep.txt") for x in mine) and not any(".gdelt-restore-" in x for x in mine), str(mine))
+    check("959ak-b ak-3: the backups stay in the source workdir for recovery",
+          (wd / ".gdelt-restore-abc123" / "prev-state" / "done.txt").read_text() == "BACKUP\n"
+          and (wd / ".gdelt-restore-unsafe-job-1").is_dir())
+    # ---- ak-5: absence progress counts LF-terminated lines only, in both files ----
+    sd = Path(_test_tmp.mkdtemp())
+    (sd / "absent.txt").write_bytes(b"a\nb")                         # b unterminated
+    (sd / "absent_urls.txt").write_bytes(b"a https://x/a\nb https://x/b")
+    c1 = worker._gdelt_absent_count(sd)
+    (sd / "absent.txt").write_bytes(b"a\nb\n")
+    c2 = worker._gdelt_absent_count(sd)                                 # b named, its binding still unterminated
+    (sd / "absent_urls.txt").write_bytes(b"a https://x/a\nb https://x/b\n")
+    c3 = worker._gdelt_absent_count(sd)
+    check("959ak-b ak-5: an unterminated name and binding do not count (1), a terminated name with an unterminated binding counts once as a legacy name (2), all terminated counts 2",
+          (c1, c2, c3) == (1, 2, 2), str((c1, c2, c3)))
+    (sd / "absent.txt").write_bytes(b"a\n")
+    (sd / "absent_urls.txt").write_bytes(b"a https://x/a\na https://x/a2")   # a re-404 binding cut mid-append
+    check("959ak-b ak-5: an unterminated extra binding is not progress", worker._gdelt_absent_count(sd) == 1, str(worker._gdelt_absent_count(sd)))
+    # ---- ak-4: a timeout with a complete safe=0 record is not archived as a plain timeout ----
+    dg = worker._gdelt_input_digests()
+    def mk(out_text):
+        def runner(cmd):
+            out = Path(_tok(cmd, "--out")); st = Path(_tok(cmd, "--state"))
+            (out / "matches.jsonl").write_text('{"file": "f1"}\n')
+            (st / "done.txt").write_text("f1\n")
+            (st / "config.json").write_text(json.dumps({dg["config.json"][0]: dg["config.json"][1],
+                                                        "start": "20240501000000", "end": "20240501000000", "out": str(out)}))
+            raise _sp2.TimeoutExpired(cmd, 7200, output=out_text, stderr=b"")
+        return runner
+    for i, (label, txt, want) in enumerate((
+            ("a complete safe=0 record", b"gkg-filter-checkpoint-error safe=0 write\n", "checkpoint-io-failed"),
+            ("a safe=1 record", b"gkg-filter-checkpoint-error safe=1 write\n", "timeout"),
+            ("an unterminated safe=0 line", b"gkg-filter-checkpoint-error safe=0", "timeout"),
+            ("no record", b"progress 0/1\n", "timeout"))):
+        res, _ = _run_capture({"id": "akb4-%d" % i, "job": fix}, worker.OUT / ("t959akb4-%d" % i), mk(txt))
+        check("959ak-b ak-4: a timeout with %s -> %s" % (label, want), res == {"gdelt-fetch": want}, str(res))
+    check("959ak-b ak-4: the unsafe timeout copied nothing and published no match rows",
+          not (worker.OUT / "t959akb4-0" / "gdelt" / "matches.jsonl").exists(),
+          str(list((worker.OUT / "t959akb4-0").rglob("*"))[:10]))
+
+
 def test_959ah_worker_findings():
     _fixtures_env()
     _ensure_remote()
@@ -4970,26 +5076,34 @@ def test_959ah_worker_findings():
     _make_archive_run("2026-11-27", "100000", "x", "ah4-own", "F\n", mode="fixtures")
     _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
     real_git_out = worker._git_out
+    reached = []   # 959ak-b ak-2: each fault stub must actually be hit at the sidecar read
     def read_fail(a, *args):
         if args and args[0] == "show" and args[1].endswith("gdelt_fetch.json"):
+            reached.append("read_fail")
             raise RuntimeError("git show failed")
         return real_git_out(a, *args)
     def garbage(a, *args):
         if args and args[0] == "show" and args[1].endswith("gdelt_fetch.json"):
+            reached.append("garbage")
             return b"{not json"
         return real_git_out(a, *args)
-    for label, fake in (("a failed sidecar read", read_fail), ("an unparseable sidecar", garbage)):
+    # The published run is a FIXTURES run: request "fixtures", so a mode rejection
+    # (GdeltRestoreMismatch) cannot stand in for the fault. The sidecar read is
+    # the only thing that can fail the pick here, with the expected exception type.
+    for label, fake, tag, want_exc in (("a failed sidecar read", read_fail, "read_fail", RuntimeError),
+                                       ("an unparseable sidecar", garbage, "garbage", ValueError)):
         worker._git_out = fake
+        del reached[:]
         try:
-            got = worker._gdelt_pick_published(arch, "ah4-own", "live"); raised = None
-        except GdeltExc as e:
-            got, raised = None, e
+            got = worker._gdelt_pick_published(arch, "ah4-own", "fixtures"); raised = None
         except Exception as e:
             got, raised = None, e
         finally:
             worker._git_out = real_git_out
-        check("959ah-4: %s fails the pick instead of skipping the mode gate (a fixtures run is not picked for a live job)" % label,
-              got is None and raised is not None, str((got, raised)))
+        check("959ah-4: %s reached the sidecar show" % label, reached == [tag], str(reached))
+        check("959ah-4: %s fails the pick with %s (not a mode rejection)" % (label, want_exc.__name__),
+              got is None and isinstance(raised, want_exc) and not isinstance(raised, worker.GdeltRestoreMismatch),
+              str((got, type(raised).__name__, raised)))
     try:
         worker._gdelt_pick_published(arch, "ah4-own", "live"); mm = None
     except worker.GdeltRestoreMismatch as e:
@@ -5198,6 +5312,7 @@ def main():
     test_959ah_worker_findings()
     test_959ai_worker_findings()
     test_959ak_job_runs_skip_history_scan()
+    test_959akb_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 
