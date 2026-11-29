@@ -24,8 +24,6 @@ def _tracked_mkdtemp(*a, **k):
     return d
 
 
-tempfile.mkdtemp = _tracked_mkdtemp
-
 
 def _guard(fn):
     import shutil
@@ -2047,6 +2045,15 @@ def test_981r_findings():
     check("981r r-4: duplicates removed, order kept, FAIT and FAITA distinct", syms_run == ["POUL", "FAIT", "FAITA"], str(syms_run))
 
 
+def test_981u_import_leaves_tempfile():
+    import subprocess
+    code = ("import sys, tempfile; orig = tempfile.mkdtemp; sys.path.insert(0, %r); "
+            "import test_harvest_mubasher_announcements as T; "
+            "print(tempfile.mkdtemp is orig)" % os.path.dirname(os.path.abspath(__file__)))
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    check("981u u-1: importing the module leaves tempfile.mkdtemp untouched", p.stdout.strip() == "True", p.stdout + p.stderr)
+
+
 def test_981s_findings():
     import contextlib, io, unittest.mock as um
     meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
@@ -2173,35 +2180,40 @@ def test_981t_findings():
 
 
 def main():
-    _guard(test_parse_and_text)
-    _guard(test_harvest)
-    _guard(test_store)
-    _guard(test_table)
-    _guard(test_http_guard)
-    _guard(test_981_fixes)
-    _guard(test_981g_fixes)
-    _guard(test_981b_state_before_archive)
-    _guard(test_981c_order_and_failure)
-    _guard(test_981d_store_failure_continues)
-    _guard(test_981e_state_read_and_truncated_body)
-    _guard(test_981f_malformed_payloads)
-    _guard(test_981h_fixes)
-    _guard(test_981i_fixes)
-    _guard(test_981j_fixes)
-    _guard(test_981k_fixes)
-    _guard(test_981l_fixes)
-    _guard(test_981m_findings)
-    _guard(test_981n_findings)
-    _guard(test_981o_null_base)
-    _guard(test_981p_findings)
-    _guard(test_981q_findings)
-    _guard(test_981r_findings)
-    _guard(test_981s_findings)
-    _guard(test_981t_findings)
-    left = [d for d in _MADE if os.path.exists(d)]
-    check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
-    print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
-    return 1 if FAILED else 0
+    import unittest.mock as _um
+    # 981u u-1: the tracking patch lives only while the suite runs; importing
+    # this module leaves tempfile.mkdtemp untouched.
+    with _um.patch.object(tempfile, "mkdtemp", _tracked_mkdtemp):
+        _guard(test_parse_and_text)
+        _guard(test_harvest)
+        _guard(test_store)
+        _guard(test_table)
+        _guard(test_http_guard)
+        _guard(test_981_fixes)
+        _guard(test_981g_fixes)
+        _guard(test_981b_state_before_archive)
+        _guard(test_981c_order_and_failure)
+        _guard(test_981d_store_failure_continues)
+        _guard(test_981e_state_read_and_truncated_body)
+        _guard(test_981f_malformed_payloads)
+        _guard(test_981h_fixes)
+        _guard(test_981i_fixes)
+        _guard(test_981j_fixes)
+        _guard(test_981k_fixes)
+        _guard(test_981l_fixes)
+        _guard(test_981m_findings)
+        _guard(test_981n_findings)
+        _guard(test_981o_null_base)
+        _guard(test_981p_findings)
+        _guard(test_981q_findings)
+        _guard(test_981r_findings)
+        _guard(test_981s_findings)
+        _guard(test_981t_findings)
+        _guard(test_981u_import_leaves_tempfile)
+        left = [d for d in _MADE if os.path.exists(d)]
+        check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
+        print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
+        return 1 if FAILED else 0
 
 
 if __name__ == "__main__":
