@@ -24,7 +24,36 @@ def row(h="day", real=0.0, v2=0.02, t="AAA"):
             "v2_sigma": v2, "naive_half": 3.0}
 
 
+def test_1004c_max_cell_applies_before_dedup():
+    """c-1: cells 100 and 103 hold the same (cutoff, ticker); the scored range is 91-102. The in-range
+    capture must reach the row builder; cell 103 must not win the dedup and then be filtered away."""
+    import tempfile
+    d = tempfile.mkdtemp()
+    for root, cell in (("a", 100), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+    seen = {}
+    class Stop(Exception):
+        pass
+    def spy(caps, *a, **k):
+        seen["caps"] = list(caps)
+        raise Stop()
+    o = M.AS.build
+    M.AS.build = spy
+    try:
+        M.main(["--captures", d, "--min-cell", "91", "--max-cell", "102"])
+    except Stop:
+        pass
+    finally:
+        M.AS.build = o
+    check("1004c c-1: the in-range cell-100 capture reaches the builder (cell 103 did not win the dedup)",
+          len(seen.get("caps", [])) == 1 and "a-cell100" in seen["caps"][0], str(seen))
+
+
 def main():
+    test_1004c_max_cell_applies_before_dedup()
     want = {("AAA", "2025-08-15", h) for h in ("day", "week", "month")}
     cen = {("AAA", "2025-08-15", h): 0.5 for h in ("day", "week", "month")}
     sg = {(1, "2025-08-15", "AAA"): (0.02, 0.03, 0.01, 30, 30, [])}
