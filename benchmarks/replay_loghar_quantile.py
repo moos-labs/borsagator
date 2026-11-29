@@ -132,6 +132,58 @@ def _line(h, c, tag):
         R._f(c["ch_cov_ci_cutoff"][0]), R._f(c["ch_cov_ci_cutoff"][1]))
 
 
+TIE_EPS = 1e-9   # 944 F1: RangeSkill gaps below this count as a tie
+
+
+def control_rows(rows, k):
+    """944 F2: rows of horizons with a fitted control coefficient, and the
+    horizons skipped (fit_k returns None for a horizon with no training rows;
+    H.score_rows would raise on k * sigma)."""
+    skipped = [h for h in HORIZONS if k.get(h) is None]
+    return [r for r in rows if k.get(r["horizon"]) is not None], skipped
+
+
+def control_eval(rows, k, reps):
+    cr, skipped = control_rows(rows, k)
+    return R.evaluate(H.score_rows(cr, {"k": k}), reps), skipped
+
+
+def tie_loss(q_rs, c_rs):
+    """944 F1: pre-reg line 26 disclosure, quantile vs plain log-HAR control."""
+    if q_rs is None or c_rs is None:
+        return "NO COMPARISON (RangeSkill n/a)"
+    if abs(q_rs - c_rs) <= TIE_EPS:
+        return "TIE with the plain log-HAR control"
+    return ("quantile beats the plain log-HAR control" if q_rs > c_rs
+            else "LOSS to the plain log-HAR control")
+
+
+def fit_report(rows, fz, reps):
+    """The in-sample fit-mode lines (944 F1: the plain control is scored on the
+    same training rows and the tie/loss is printed)."""
+    L = ["TRAINING CELLS 1-%d" % TRAIN_MAX_CELL]
+    for h in HORIZONS:
+        q = fz["quantile"][h]
+        L.append("%s: quantile a=%s b=%s n=%s | plain log-HAR k=%s" % (
+            h, R._f(q and q["a"]), R._f(q and q["b"]), q and q["n"],
+            R._f(fz["plain_k_control"][h])))
+    res = R.evaluate(score_rows(rows, fz), reps)
+    ctl, skipped = control_eval(rows, fz["plain_k_control"], reps)
+    for h in HORIZONS:
+        L.append(_line(h, res[h], "quantile (in-sample)") +
+                 " | v2 coverage %s RangeSkill %s" % (R._f(res[h]["v2"]["coverage"]),
+                                                      R._f(res[h]["v2"]["range_skill"])))
+        if h in skipped:
+            L.append("%s plain log-HAR control (in-sample): skipped, no fitted k" % h)
+            continue
+        L.append("%s plain log-HAR control (in-sample): coverage %s RangeSkill %s | %s" % (
+            h, R._f(ctl[h]["ch"]["coverage"]), R._f(ctl[h]["ch"]["range_skill"]),
+            tie_loss(res[h]["ch"]["range_skill"], ctl[h]["ch"]["range_skill"])))
+    L.append("IN-SAMPLE: training rows only, both the quantile and the control are fitted on them; "
+             "not evidence of out-of-sample skill")
+    return L
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -163,18 +215,7 @@ def main(argv=None):
         caps = [c for c in allc if num(c) is not None and num(c) <= TRAIN_MAX_CELL]
         rows, _g = H.build_rows(caps, allc)
         fz = fit(rows)
-        print("TRAINING CELLS 1-%d" % TRAIN_MAX_CELL)
-        for h in HORIZONS:
-            q = fz["quantile"][h]
-            print("%s: quantile a=%s b=%s n=%s | plain log-HAR k=%s" % (
-                h, R._f(q and q["a"]), R._f(q and q["b"]), q and q["n"],
-                R._f(fz["plain_k_control"][h])))
-        tr = score_rows(rows, fz)
-        res = R.evaluate(tr, a.reps)
-        for h in HORIZONS:
-            print(_line(h, res[h], "quantile (in-sample)") +
-                  " | v2 coverage %s RangeSkill %s" % (R._f(res[h]["v2"]["coverage"]),
-                                                       R._f(res[h]["v2"]["range_skill"])))
+        print("\n".join(fit_report(rows, fz, a.reps)))
         with open(a.out, "w", encoding="utf-8") as fh:
             json.dump({"frozen": fz}, fh, indent=1)
         return 0
@@ -184,12 +225,15 @@ def main(argv=None):
     rows, _g = H.build_rows(caps, allc)
     res = R.evaluate(score_rows(rows, fz), a.reps)
     if a.mode == "describe":
-        ctl = R.evaluate(H.score_rows(rows, {"k": fz["plain_k_control"]}), a.reps)
+        ctl, skipped = control_eval(rows, fz["plain_k_control"], a.reps)
         print("DESCRIPTIVE ONLY cells %d-%d, no verdict" % (a.min_cell, a.max_cell))
+        for h in skipped:
+            print("%s plain log-HAR control: skipped, no fitted k" % h)
         for h in HORIZONS:
             print(_line(h, res[h], "quantile") + " | v2 coverage %s RangeSkill %s" % (
                 R._f(res[h]["v2"]["coverage"]), R._f(res[h]["v2"]["range_skill"])))
-            print(_line(h, ctl[h], "plain log-HAR control"))
+            if h not in skipped:
+                print(_line(h, ctl[h], "plain log-HAR control"))
         if a.json:
             json.dump({"descriptive": True, "results": res, "control": ctl},
                       open(a.json, "w", encoding="utf-8"), indent=1)

@@ -140,11 +140,80 @@ def test_score_refuses_training_cells():
     check("refuses min-cell below 91", rc == 2 and "refusing" in buf.getvalue())
 
 
+def _train_rows(horizons=("day", "week", "month")):
+    """Fixed synthetic rows: 12 per horizon, 4 as_of dates, sigma 0.01..0.03."""
+    rows = []
+    for h in horizons:
+        for i in range(12):
+            sig = 0.01 + 0.002 * (i % 6)
+            r = _row(h, sig, (1.0 + 0.3 * i) * (-1 if i % 2 else 1))
+            r["as_of"] = "d%d" % (i % 4)
+            r["ticker"] = "T%d" % (i % 3)
+            rows.append(r)
+    return rows
+
+
+def test_944_f1_fit_scores_control_and_prints_tie_loss():
+    rows = _train_rows()
+    fz = Q.fit(rows)
+    lines = Q.fit_report(rows, fz, 50)
+    ctl = [l for l in lines if "plain log-HAR control (in-sample)" in l]
+    check("944 F1: one in-sample control line per horizon", len(ctl) == 3, str(ctl))
+    check("944 F1: each control line has coverage, RangeSkill and an explicit tie/loss/beat word",
+          all("coverage" in l and "RangeSkill" in l and any(w in l for w in ("TIE", "LOSS", "beats", "NO COMPARISON")) for l in ctl), str(ctl))
+    check("944 F1: the in-sample warning line is printed", any(l.startswith("IN-SAMPLE:") for l in lines))
+    # tie case: the quantile band equals the control band (same k via a=ln k, b=1), so the scores are equal
+    k = 1.3
+    fz2 = {"spec": {}, "quantile": {h: {"a": math.log(k), "b": 1.0, "n": 12} for h in Q.HORIZONS},
+           "plain_k_control": {h: k for h in Q.HORIZONS}, "fit_cells": [1, 1]}
+    lines = Q.fit_report(rows, fz2, 50)
+    ctl = [l for l in lines if "plain log-HAR control (in-sample)" in l]
+    check("944 F1: identical band is printed as a TIE for every horizon", len(ctl) == 3 and all("TIE with the plain log-HAR control" in l for l in ctl), str(ctl))
+    check("944 F1: tie_loss words", Q.tie_loss(0.10, 0.20) == "LOSS to the plain log-HAR control"
+          and Q.tie_loss(0.30, 0.20) == "quantile beats the plain log-HAR control"
+          and Q.tie_loss(0.2, 0.2 + 5e-10).startswith("TIE") and Q.tie_loss(None, 0.2).startswith("NO COMPARISON")
+          and not Q.tie_loss(0.2, 0.2 + 2e-9).startswith("TIE"))
+
+
+def test_944_f2_describe_skips_unfitted_control_horizon():
+    rows = _train_rows(("day", "week", "month"))
+    k = {"day": 1.2, "week": 1.4, "month": None}
+    cr, skipped = Q.control_rows(rows, k)
+    check("944 F2: control rows keep only fitted horizons", {r["horizon"] for r in cr} == {"day", "week"} and skipped == ["month"], str(skipped))
+    try:
+        ctl, sk = Q.control_eval(rows, k, 50)
+        err = None
+    except TypeError as e:
+        ctl, sk, err = None, None, e
+    check("944 F2: a None month coefficient does not raise", err is None and sk == ["month"], str(err))
+    check("944 F2: fitted horizons are still scored", ctl is not None and ctl["day"]["n"] == 12 and ctl["week"]["n"] == 12 and ctl["month"]["n"] == 0)
+    # end to end through main(): describe prints which horizon was skipped
+    import tempfile, json as _json
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number)
+    Q.A.find_captures = lambda roots, x: ["c47", "c60"]
+    Q.A.cell_number = lambda c: int(c[1:])
+    Q.H.build_rows = lambda caps, allc: (rows, None)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
+                             "plain_k_control": k, "fit_cells": [1, 47]}}
+            fp = os.path.join(d, "f.json"); _json.dump(fz, open(fp, "w"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = Q.main(["describe", "--frozen", fp, "--captures", "x", "--reps", "50"])
+        out = buf.getvalue()
+    finally:
+        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number = saved
+    check("944 F2: describe returns 0 and names the skipped horizon", rc == 0 and "month plain log-HAR control: skipped, no fitted k" in out, out[-300:])
+    check("944 F2: day and week control lines are printed", "day plain log-HAR control" in out and "week plain log-HAR control" in out)
+
+
 def run_all():
     for fn in (test_constants, test_pinball, test_fit_exact_line, test_fit_quantile_level,
                test_tie_break, test_tie_break_smaller_a, test_constant_unit_and_overflow,
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
-               test_score_refuses_training_cells):
+               test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
+               test_944_f2_describe_skips_unfitted_control_horizon):
         fn()
 
 
