@@ -1,5 +1,6 @@
 """Tests for scripts/score_fx_conversion.py: fixed synthetic inputs only."""
 import datetime
+import json
 import math
 import os
 import sys
@@ -244,7 +245,53 @@ def test_990g_load_counts():
     json.dumps(res, allow_nan=False)
 
 
+def test_990l_grid_and_artifacts():
+    hold = hold_rows(0.75)
+    r = C.score_bucket(train_rows(0.2), hold, 0.07, reps=100)
+    lg, ga = r["lower_gt_grid"], r["grid_abstentions"]
+    check("990l l-3: review example, training mean 0.2, cost 0.07, constant gain 0.75: grid 0.5 is false WITH an abstention",
+          lg["0.5"] is False and "0.5" in ga and lg["0.1"] is True and "0.1" not in ga, str((lg, ga)))
+    check("990l l-3: grids 1 and 2 also abstain (mean 0.2 not above them), counted",
+          lg["1"] is False and lg["2"] is False and set(ga) == {"0.5", "1", "2"} and r["n_grid_abstentions"] == 3, str((lg, ga)))
+    r = C.score_bucket(train_rows(0.5), hold, 0.07, reps=100)
+    check("990l l-3: |training mean| exactly equal to the grid value abstains (strict >), even though the edge 0.75 exceeds 0.5",
+          r["lower_gt_grid"]["0.5"] is False and "0.5" in r["grid_abstentions"] and r["lower_gt_grid"]["0.1"] is True, str(r["lower_gt_grid"]))
+    r = C.score_bucket(train_rows(-0.6), hold_rows(-0.75), 0.07, reps=100)
+    check("990l l-3: the gate uses the magnitude of a negative mean; 0.5 true, 1 abstains",
+          r["lower_gt_grid"]["0.5"] is True and "0.5" not in r["grid_abstentions"] and "1" in r["grid_abstentions"], str((r["lower_gt_grid"], r["grid_abstentions"])))
+    r = C.score_bucket(train_rows(0.6), hold_rows(0.3), 0.07, reps=100)
+    check("990l l-3: mean above the grid but edge below it is false WITHOUT an abstention",
+          r["lower_gt_grid"]["0.5"] is False and "0.5" not in r["grid_abstentions"], str((r["lower_gt_grid"], r["grid_abstentions"])))
+    check("990l l-2: the scorer records the training mean (also on a cost-gate abstention and a triangle)",
+          abs(r["train_mean_pct"] - 0.6) < 1e-12
+          and abs(C.score_bucket(train_rows(0.01), hold, 0.07, reps=100)["train_mean_pct"] - 0.01) < 1e-12
+          and abs(C.score_triangle([("2025-06-%02d" % (1 + i % 28), 0.2) for i in range(40)], 0.07, reps=50)["train_mean_pct"] - 0.2) < 1e-12)
+    # the committed artifacts are the current scorer's output: cost-gate abstentions and training means present
+    here = os.path.dirname(os.path.abspath(__file__))
+    ev = os.path.join(here, "..", "evaluation")
+    with open(os.path.join(ev, "fx_conversion_run.json")) as f:
+        art = json.load(f)
+    cells = art["cells"].values()
+    check("990l l-2: the committed run has cost-gate abstentions and a training mean on every cell past the 30-row floor",
+          any(c.get("abstain") == "training_mean_not_above_cost" for c in cells)
+          and all("train_mean_pct" in c for c in cells if c.get("abstain") != "train_n_under_30")
+          and all("train_mean_pct" in t for t in art["triangles"].values() if t.get("abstain") != "train_n_under_30"))
+    check("990l l-2: every scored cell in the run carries grid abstentions and the grid gate (true only where the mean clears it)",
+          all(set(c["lower_gt_grid"]) == {"0.1", "0.5", "1", "2"} and "grid_abstentions" in c
+              and all((not c["lower_gt_grid"][g]) for g in c["grid_abstentions"])
+              and all((g in c["grid_abstentions"]) == (abs(c["train_mean_pct"]) <= float(g)) for g in c["lower_gt_grid"])
+              for c in cells if "conservative_edge_pct" in c))
+    sys.path.insert(0, here)
+    import render_fx_conversion_md as R
+    with open(os.path.join(ev, "fx_conversion_run.md")) as f:
+        check("990l l-2: the committed .md is exactly the renderer's output for the committed .json", f.read() == R.render(art))
+    md = R.render(art)
+    check("990l l-2: the .md states the cost-gate abstention counts and the grid abstentions",
+          "training_mean_not_above_cost" in md and "grid value abstains" in md and "training mean" in md)
+
+
 def main():
+    test_990l_grid_and_artifacts()
     test_990g_load_counts()
     test_990b()
     test_review_990a()

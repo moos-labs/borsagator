@@ -282,6 +282,22 @@ def test_990b():
     except D.DataError as e:
         msg = str(e)
     check("metal loader refuses a non-finite close with file and date", msg is not None and "GC.csv" in msg and "2026-01-02" in msg, str(msg))
+    # 990l l-4: an empty close is still dropped; zero or negative is a data error with file and date
+    for bad in ("0", "-1.5", "0.0"):
+        with open(os.path.join(dm, "GC.csv"), "w") as f:
+            f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n2026-01-01,,,2.0,,,0,x\n2026-01-02,,,%s,,,0,x\n" % bad)
+        try:
+            M.load_metal(os.path.join(dm, "GC.csv"), "2026-12-31")
+            msg = None
+        except D.DataError as e:
+            msg = str(e)
+        check("990l l-4: a close of %s raises DataError with file and date" % bad,
+              msg is not None and "GC.csv" in msg and "2026-01-02" in msg and "non-positive" in msg, str(msg))
+    with open(os.path.join(dm, "GC.csv"), "w") as f:
+        f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n2026-01-01,,,2.0,,,0,x\n2026-01-02,,,,,,0,x\n2026-01-05,,,3.0,,,0,x\n")
+    lm, lc = M.load_metal(os.path.join(dm, "GC.csv"), "2026-12-31")
+    check("990l l-4: an empty close is still dropped and counted, positive closes kept",
+          [r[0] for r in lm] == ["2026-01-01", "2026-01-05"] and lc == {"null_close_dropped": 1}, str((lm, lc)))
     import io
     import contextlib
     dd2 = tempfile.mkdtemp()

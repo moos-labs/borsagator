@@ -99,6 +99,7 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
         rec["abstain"] = "train_n_under_%d" % MIN_TRAIN
         return rec
     d = sign(sum(tr) / len(tr))
+    rec["train_mean_pct"] = sum(tr) / len(tr)   # 990l l-2: the predicted move behind every cost gate is recorded
     if d == 0:
         rec["abstain"] = "zero_training_mean"
         return rec
@@ -122,7 +123,19 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
     rec["short_base_mean_pct"] = -rec["long_base_mean_pct"]
     rec["cost_rt_pct"] = cost
     rec["lower_gt_cost"] = rec["conservative_edge_pct"] > cost
-    rec["lower_gt_grid"] = {("%g" % g): rec["conservative_edge_pct"] > g for g in GRID}
+    # 990l l-3: section 6 per grid value. A grid result is true only when BOTH the predicted move (the
+    # training mean) and the conservative edge exceed that grid cost. Where |training mean| <= the grid
+    # cost the grid result abstains: it is false, named in grid_abstentions and counted.
+    mean_abs = abs(sum(tr) / len(tr))
+    rec["lower_gt_grid"], rec["grid_abstentions"] = {}, {}
+    for g in GRID:
+        k = "%g" % g
+        if mean_abs <= g:
+            rec["lower_gt_grid"][k] = False
+            rec["grid_abstentions"][k] = "training_mean_not_above_grid_cost"
+        else:
+            rec["lower_gt_grid"][k] = rec["conservative_edge_pct"] > g
+    rec["n_grid_abstentions"] = len(rec["grid_abstentions"])
     return rec
 
 
@@ -150,6 +163,7 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
         rec["abstain"] = "train_n_under_%d" % MIN_TRAIN
         return rec
     d = sign(sum(tr) / len(tr))
+    rec["train_mean_pct"] = sum(tr) / len(tr)   # 990l l-2
     if d == 0:
         rec["abstain"] = "zero_training_mean"
         return rec

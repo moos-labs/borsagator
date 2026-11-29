@@ -218,7 +218,8 @@ def mature_clusters_dummy(m):
 
 # ---------------------------------------------------------------- metals
 def load_metal(path, asof):
-    """[(date, close, roll_flag)] Mon-Fri sessions, positive closes, bars on or after asof dropped."""
+    """[(date, close, roll_flag)] Mon-Fri sessions, positive closes, bars on or after asof dropped.
+    An empty close is dropped and counted; a non-positive close raises D.DataError (990l l-4)."""
     out, null = [], 0
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
@@ -229,8 +230,9 @@ def load_metal(path, asof):
                 continue
             c = D.parse_close(path, r["date"], r["close"])    # non-finite close: refused with file and date
             if c <= 0:
-                null += 1
-                continue
+                # 990l l-4: only an empty (NULL) close may be dropped; a zero or negative close is a data
+                # error (as in score_fx_descriptive.load_sessions), never a silently skipped session
+                raise D.DataError("non-positive close %r in %s on %s" % (r["close"], path, r["date"]))
             out.append((r["date"], c, r["roll_window"] == "1"))
     out.sort()
     return out, {"null_close_dropped": null}

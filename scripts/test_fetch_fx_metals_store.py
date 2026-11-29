@@ -24,15 +24,15 @@ def check(name, ok, detail=""):
 
 def fut_payload():
     # 2023-06-12 04:00Z (= 00:00 EDT Mon), 2023-01-09 05:00Z (= 00:00 EST Mon),
-    # 2023-01-10 14:30Z (= 09:30 EST Tue), one null-close bar, one dup date.
+    # 2023-01-10 14:30Z (= 09:30 EST Tue), one NULL-close bar (high and close None, 990l l-1), one dup date.
     ts = [1673240400, 1673361000, 1686542400, 1686542460, 1686628800]
     return {"chart": {"result": [{
         "meta": {"gmtoffset": -18000, "exchangeTimezoneName": "America/New_York"},
         "timestamp": ts,
         "indicators": {
             "quote": [{"high": [2.0, 3.0, 4.0, 5.0, None], "low": [1.0, 2.0, 3.0, 4.0, 1.0],
-                       "close": [1.5, 2.5, 3.5, 4.5, 2.0], "volume": [10, 0, None, 7, 1]}],
-            "adjclose": [{"adjclose": [1.5, 2.5, 3.5, 4.5, 2.0]}]}}]}}
+                       "close": [1.5, 2.5, 3.5, 4.5, None], "volume": [10, 0, None, 7, 1]}],
+            "adjclose": [{"adjclose": [1.5, 2.5, 3.5, 4.5, None]}]}}]}}
 
 
 def run():
@@ -60,9 +60,31 @@ def run():
     rows, sk = F.parse_futures(fut_payload())
     check("session date is the New York date, not the fixed -5h meta offset",
           [r[0] for r in rows] == ["2023-01-09", "2023-01-10", "2023-06-12"], str(rows))
-    check("null-high bar skipped and counted; duplicate date keeps last; zero volume kept",
+    check("NULL-close bar skipped and counted; duplicate date keeps last; zero volume kept",
           sk == 1 and rows[2][3] == 4.5 and rows[1][4] == 0, str(rows) + str(sk))
     check("adjclose carried through", rows[0][5] == 1.5)
+    # 990l l-1: only a NULL close is dropped; a positive close with a missing high/low is kept, fields left empty
+    def keep_payload(offset):
+        # 2024-03-04 12:00Z, 03-05, 03-06, 03-07: [full bar, high None, low None, close None]
+        ts = [1709553600 + 86400 * i for i in range(4)]
+        return {"chart": {"result": [{
+            "meta": {"gmtoffset": offset, "exchangeTimezoneName": "America/New_York"}, "timestamp": ts,
+            "indicators": {"quote": [{"high": [2.0, None, 4.0, 5.0], "low": [1.0, 2.0, None, 4.0],
+                                      "close": [1.5, 2.5, 3.5, None], "volume": [1, 2, 3, 4]}],
+                           "adjclose": [{"adjclose": [1.5, 2.5, 3.5, None]}]}}]}}
+    for nm, fn in (("futures", F.parse_futures), ("FX", F.parse_fx)):
+        kr, ks = fn(keep_payload(0))
+        check("990l l-1 %s: positive-close bars with missing high / low are kept, fields empty, NULL close dropped and counted" % nm,
+              kr == [("2024-03-04", 2.0, 1.0, 1.5, 1, 1.5), ("2024-03-05", "", 2.0, 2.5, 2, 2.5),
+                     ("2024-03-06", 4.0, "", 3.5, 3, 3.5)] and ks == 1, str((kr, ks)))
+    fr, fk = F.parse_fx({"chart": {"result": [{"meta": {"gmtoffset": 3600}, "timestamp": [1709593200, 1709679600],
+                                               "indicators": {"quote": [{"high": [None, 3.0], "low": [None, 2.0], "close": [1.1, None]}]}}]}})
+    check("990l l-1 FX: date is the UTC date of timestamp + meta.gmtoffset (as fetch_ohlcv_store.parse_chart); close-only bar kept, NULL close dropped",
+          fr == [("2024-03-05", "", "", 1.1, "", "")] and fk == 1, str((fr, fk)))
+    check("990l l-1: a close missing from a short quote list counts as NULL close, not a crash",
+          F.parse_fx({"chart": {"result": [{"timestamp": [1709553600, 1709640000], "indicators": {"quote": [{"close": [1.0]}]}}]}})[1] == 1)
+    check("990l l-1: the shared fetch_ohlcv_store.parse_chart is unchanged (still drops a bar with a missing high)",
+          F.Y.parse_chart(keep_payload(0))[1] == 3)
     r2, d = F.drop_final_partial(rows, "2023-06-12")
     check("score run drops a final bar dated today", d == 1 and len(r2) == 2)
     r3, d = F.drop_final_partial(rows, "2023-06-13")

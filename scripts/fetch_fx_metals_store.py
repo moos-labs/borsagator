@@ -154,33 +154,62 @@ def years_back(today, years):
         return d.replace(year=d.year - years, day=28).isoformat()
 
 
-def parse_futures(payload):
-    """(rows, skipped) for a futures chart response: like fetch_ohlcv_store
-    parse_chart, but the session date is the timestamp in the exchange's own
-    timezone (meta.exchangeTimezoneName), and a 7th `proxy` field is added."""
-    from zoneinfo import ZoneInfo
+def _bars_keep_close(payload, session_date):
+    """(rows, skipped) shared by the FX and futures parsers (990l l-1). Pre-registration section 2:
+    only a NULL-CLOSE session is dropped and counted; a session with a positive close stays even
+    when its high or low is missing (those two fields are left empty, nothing is filled), so the
+    session sequence the scorers index (5-session returns, sigma windows) is not shortened.
+    A close that is absent from the payload (no key, or past the end of the list) is a NULL close
+    too. session_date(result, t) gives the session date of timestamp t."""
     res = (payload.get("chart") or {}).get("result")
     if not res:
         raise ValueError("no result: %s" % ((payload.get("chart") or {}).get("error"),))
     r = res[0]
-    tz = ZoneInfo((r.get("meta") or {}).get("exchangeTimezoneName") or "America/New_York")
     q = ((r.get("indicators") or {}).get("quote") or [{}])[0]
     adj = ((r.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose") or []
+
+    def field(name, i):
+        try:
+            return q[name][i]
+        except (KeyError, IndexError):
+            return None
+
     out, skipped = {}, 0
     for i, t in enumerate(r.get("timestamp") or []):
-        try:
-            h, lo, c = q["high"][i], q["low"][i], q["close"][i]
-        except (KeyError, IndexError):
+        c = field("close", i)
+        if c is None:
             skipped += 1
             continue
-        if h is None or lo is None or c is None:
-            skipped += 1
-            continue
-        d = datetime.datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d")
+        h, lo = field("high", i), field("low", i)
+        d = session_date(r, t)
         v = (q.get("volume") or [None] * (i + 1))[i]
         a = adj[i] if i < len(adj) else None
-        out[d] = (d, h, lo, c, "" if v is None else v, "" if a is None else a)
+        out[d] = (d, "" if h is None else h, "" if lo is None else lo, c,
+                  "" if v is None else v, "" if a is None else a)
     return [out[d] for d in sorted(out)], skipped
+
+
+def parse_futures(payload):
+    """(rows, skipped) for a futures chart response: like fetch_ohlcv_store
+    parse_chart, but the session date is the timestamp in the exchange's own
+    timezone (meta.exchangeTimezoneName), and only a NULL close is dropped (990l l-1)."""
+    from zoneinfo import ZoneInfo
+    res = (payload.get("chart") or {}).get("result")
+    if not res:
+        raise ValueError("no result: %s" % ((payload.get("chart") or {}).get("error"),))
+    tz = ZoneInfo(((res[0].get("meta") or {}).get("exchangeTimezoneName")) or "America/New_York")
+    return _bars_keep_close(payload, lambda r, t: datetime.datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d"))
+
+
+def parse_fx(payload):
+    """(rows, skipped) for an FX chart response (990l l-1). Same rows and session date as
+    fetch_ohlcv_store.parse_chart (UTC date of timestamp + meta.gmtoffset), but only a NULL close is
+    dropped; a positive-close bar with a missing high or low is kept with those fields empty.
+    fetch_ohlcv_store.parse_chart itself is shared with the equity harvest and is not changed."""
+    def day(r, t):
+        off = (r.get("meta") or {}).get("gmtoffset") or 0
+        return datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc).strftime("%Y-%m-%d")
+    return _bars_keep_close(payload, day)
 
 
 def drop_final_partial(rows, today):
@@ -385,7 +414,7 @@ def main(argv=None):
 
     for name, sym in FX_SYMBOLS.items():
         try:
-            rows, skipped = Y.parse_chart(Y.fetch(sym, fx_start, end))
+            rows, skipped = parse_fx(Y.fetch(sym, fx_start, end))
         except (RuntimeError, ValueError) as e:
             print("FAIL %s %s" % (name, e))
             fails += 1
