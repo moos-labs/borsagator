@@ -80,14 +80,35 @@ def load_bars(store, ticker):
 
 
 def counts_by_bar(counts, dates):
-    """Move session-date counts onto bar dates (first bar on or after)."""
+    """Move session-date counts onto bar dates (first bar on or after).
+    1006j j-4: a bar that absorbs a session the harvest only PARTLY covered is itself partial. The
+    result carries `first_full_bar`, the first bar whose bucket (previous bar, bar] holds no count key
+    and no trading weekday before the first fully covered session of the harvest start, and which is
+    not itself before it; Q.effective_start honours it. None when no start is known (a plain dict)."""
     out = DC.TickerCounts()
     out.start = getattr(counts, "start", None)   # 1006f f-1: keep the harvest start
     out.end = getattr(counts, "end", None)       # 1006i i-1: and its coverage end
+    first_key = {}
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
             out[dates[j]] = out.get(dates[j], 0) + n
+            if dates[j] not in first_key or d < first_key[dates[j]]:
+                first_key[dates[j]] = d
+    full = DC.first_full_session(out.start) if out.start else None
+    out.first_full_bar = None
+    if full is not None:
+        for j, b in enumerate(dates):
+            partial = first_key.get(b, b) < full      # a key is <= its bar, so this also covers b < full
+            if not partial and j > 0:
+                d = dt.date.fromisoformat(dates[j - 1]) + dt.timedelta(days=1)
+                last = dt.date.fromisoformat(b)
+                while d < last and not partial:     # an absent bar date's own session, even with no count
+                    partial = d.weekday() in DC.TRADING_DAYS and d.isoformat() < full
+                    d += dt.timedelta(days=1)
+            if not partial:
+                out.first_full_bar = b
+                break
     return out
 
 

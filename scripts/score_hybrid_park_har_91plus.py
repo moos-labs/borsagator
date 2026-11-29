@@ -40,6 +40,34 @@ sys.modules["lhar"] = L
 _spec.loader.exec_module(L)
 
 
+def valid_cutoff_caps(caps):
+    """1006j j-3: (kept caps, exclusion lines). HAR enrichment trains on bars up to the capture's
+    ensemble.base_date; an empty or invalid one would make R.read_ohlc accept every dated bar,
+    post-cutoff bars included. A capture whose digest/ensemble.json is not an object or has no
+    valid ISO base_date is excluded here, BEFORE build_rows and enrichment, and listed."""
+    import datetime as _dt
+    kept, ex = [], []
+    for cap in caps:
+        try:
+            with open(os.path.join(cap, "digest", "ensemble.json"), encoding="utf-8") as fh:
+                ens = json.load(fh)
+        except (OSError, ValueError):
+            ens = None
+        bd = ens.get("base_date") if isinstance(ens, dict) else None
+        ok = False
+        if isinstance(bd, str) and len(bd) >= 10:
+            try:
+                _dt.date.fromisoformat(bd[:10])
+                ok = True
+            except ValueError:
+                pass
+        if ok:
+            kept.append(cap)
+        else:
+            ex.append("excluded capture %s: no valid ensemble.base_date cutoff, HAR enrichment refused" % cap)
+    return kept, ex
+
+
 def hybrid_pairs(rows, want):
     """(pairs, dropped lines). k is frozen v2's, per horizon."""
     pairs, dropped = [], []
@@ -95,14 +123,17 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     caps = AS.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006c c-1: both cell bounds BEFORE the rerun dedup
+    caps_all = caps
+    caps, no_cutoff = valid_cutoff_caps(caps)   # 1006j j-3: before any HAR enrichment
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
+    dropped = no_cutoff + dropped
     repairs, excl = AS.split_gaps(gaps)    # 1006d d-3: a rebuilt window is a repair, its rows are still scored
     ex = ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
-          % (len(caps), len(rows), len(pairs), len(want), len(ex)))
+          % (len(caps_all), len(rows), len(pairs), len(want), len(ex)))
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"

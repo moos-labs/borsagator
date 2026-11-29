@@ -97,6 +97,24 @@ def test_harvest():
     check("FAITA looked up as FAIT", "query=FAIT" in calls[0], calls[0])
 
 
+def test_1006j_acquired_from_precedes_first_request():
+    seen = []
+    base_get = fake([[item(1, "03-Jan-2023 09:00")]])
+    def get(url, *a, **k):
+        if not seen:
+            seen.append(dt.datetime.now(dt.timezone.utc))
+        return base_get(url, *a, **k)
+    rows, meta = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None)
+    acq = dt.datetime.fromisoformat(meta["acquired_from"])
+    check("1006j j-2: acquired_from is taken before the first request", acq.tzinfo is not None and acq <= seen[0], str((acq, seen)))
+    d = tempfile.mkdtemp()
+    o, st = H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    stored = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("1006j j-2: the state keeps acquired_from and finished_at separately, acquired_from not later",
+          stored["acquired_from"] == meta["acquired_from"] and "finished_at" in stored
+          and dt.datetime.fromisoformat(stored["acquired_from"]) <= dt.datetime.fromisoformat(stored["finished_at"]), str(stored))
+
+
 def test_store():
     d = tempfile.mkdtemp()
     since = dt.datetime(2022, 1, 1)
@@ -366,6 +384,7 @@ def main():
     test_parse_and_text()
     test_harvest()
     test_store()
+    test_1006j_acquired_from_precedes_first_request()
     test_table()
     test_http_guard()
     test_981_fixes()

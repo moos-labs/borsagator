@@ -110,10 +110,16 @@ def _since_from(raw):
 
 def _end_from(raw):
     """1006i i-1: the harvest coverage end (naive Cairo-local datetime, UTC + 2 h) from a state
-    file's `finished_at`, or None when absent or unparseable."""
+    file's `acquired_from` (else `finished_at`), or None when absent or unparseable."""
     try:
         st = json.loads(raw.decode("utf-8"))
-        s = st.get("finished_at") if isinstance(st, dict) else None
+        # 1006j j-2: the coverage end is the acquisition START (`acquired_from`, taken before the first
+        # request): items published during pagination can be missing. A state without that key (written
+        # before 1006j) falls back to `finished_at`; a present but unusable `acquired_from` has no end.
+        if isinstance(st, dict) and "acquired_from" in st:
+            s = st.get("acquired_from")
+        else:
+            s = st.get("finished_at") if isinstance(st, dict) else None
         t = dt.datetime.fromisoformat(s)
         if t.tzinfo is None:
             return None
@@ -220,7 +226,8 @@ def load_counts(directory):
 def annotate_rows(rows, counts):
     """Add news_count (int) and has_disclosure (bool) to each row whose
     ticker has a harvest file, keyed by the row's as_of session. Rows
-    of other tickers are untouched. Returns the number annotated."""
+    of other tickers are untouched. A row before the first fully covered session or after the last
+    fully covered one (per.end) stays unannotated. Returns the number annotated."""
     n = 0
     for r in rows:
         per = counts.get(r.get("ticker"))
@@ -234,6 +241,13 @@ def annotate_rows(rows, counts):
             # first measured date holds stamps the harvest dropped): unmeasured, not zero, so the
             # row stays unannotated (a missing key is not measured).
             continue
+        end = getattr(per, "end", None)       # 1006j j-1: a plain dict has no end
+        if end is not None:
+            last = last_full_session(end)
+            if last is None or key > last:
+                # after the last FULLY covered session (the harvest ended before that session
+                # closed, or no full session is within reach of the end): unmeasured, not zero
+                continue
         c = per.get(key, 0)
         r["news_count"] = c
         r["has_disclosure"] = c > 0

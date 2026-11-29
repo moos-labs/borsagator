@@ -214,7 +214,9 @@ def effective_start(per):
     # 1006h: the first FULLY covered session (disclosure_counts.first_full_session, the 1006g g-4
     # rule), not the raw start: the session of the start date holds stamps the harvest dropped.
     full = DC.first_full_session(s) if s else None
-    return max(DATA_START, full) if full else DATA_START
+    base = max(DATA_START, full) if full else DATA_START
+    ffb = getattr(per, "first_full_bar", None)    # 1006j j-4: set by counts_by_bar after remapping to bar dates
+    return max(base, ffb) if ffb else base
 
 
 def effective_end(per):

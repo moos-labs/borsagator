@@ -65,7 +65,7 @@ def test_1006c_c1_bounds_before_dedup():
             os.makedirs(os.path.join(dd, "digest"))
             for f in ("manifest.json", "realised.json"):
                 open(os.path.join(dd, f), "w").write("{}")
-            open(os.path.join(dd, "digest", "ensemble.json"), "w").write("{}")
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write('{"base_date": "%s"}' % cutoff)   # 1006j j-3: a valid cutoff is now required
             return dd
         c91 = cap("a-cell91", "2025-08-15", "A")
         cap("z-cell103", "2025-08-15", "A")
@@ -85,6 +85,47 @@ def test_1006c_c1_bounds_before_dedup():
         assert ok
 
 
+def test_1006j_j3_cutoff_required():
+    import tempfile, contextlib, io
+    with tempfile.TemporaryDirectory() as root:
+        def cap(name, body):
+            dd = os.path.join(root, "2026-01-01", "a-cell91", "2025-08-15", name)
+            os.makedirs(os.path.join(dd, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(dd, f), "w").write("{}")
+            if body is not None:
+                open(os.path.join(dd, "digest", "ensemble.json"), "w").write(body)
+            return dd
+        good = cap("GOOD", '{"base_date": "2025-08-15"}')
+        stamp = cap("STAMP", '{"base_date": "2025-08-15T00:00:00"}')
+        empty = cap("EMPTY", '{"base_date": ""}')
+        missing = cap("MISSING", "{}")
+        bad = cap("BAD", '{"base_date": "2025-13-45"}')
+        nonobj = cap("NONOBJ", "[1]")
+        none = cap("NONE", None)
+        compact = cap("COMPACT", '{"base_date": "20250815"}')   # not YYYY-MM-DD: the bar-date string comparison would break
+        kept, ex = H.valid_cutoff_caps([good, stamp, empty, missing, bad, nonobj, none, compact])
+        check("1006j j-3: only captures with a valid ISO cutoff are kept (a time suffix is allowed)", kept == [good, stamp], str(kept))
+        check("1006j j-3: every other capture is listed with the reason, none silently dropped",
+              len(ex) == 6 and all("no valid ensemble.base_date cutoff" in e for e in ex)
+              and all(any(c in e for e in ex) for c in (empty, missing, bad, nonobj, none, compact)), str(ex))
+        seen = []
+        o = H.L.build_rows
+        H.L.build_rows = lambda caps, c2: (seen.append(list(caps)) or ([], []))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                try:
+                    H.main(["--captures", root])
+                except Exception:
+                    pass
+        finally:
+            H.L.build_rows = o
+        out = buf.getvalue()
+        check("1006j j-3: build_rows (and so HAR enrichment) never sees a capture without a cutoff", seen and all(c in (good, stamp) for c in seen[0]), str(seen))
+        check("1006j j-3: the exclusions appear in the printed report and are counted", "no valid ensemble.base_date" in out and "exclusions=5" in out and "captures=7 " in out, out[-600:])
+
+
 def test_1006d_d3_repairs_apart():
     import contextlib, io, json, tempfile
     class _Stop(Exception):
@@ -92,7 +133,10 @@ def test_1006d_d3_repairs_apart():
     gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
             "/r/cell91/2025-08-15/BBB: scoring failed: x"]
     saved = (H.AS.caps_in, H.L.build_rows)
-    H.AS.caps_in = lambda roots, lo, hi: ["/r/cell91/2025-08-15/AAA"]
+    capdir = os.path.join(tempfile.mkdtemp(), "cell91", "2025-08-15", "AAA")   # 1006j j-3: a capture needs a real cutoff
+    os.makedirs(os.path.join(capdir, "digest"))
+    open(os.path.join(capdir, "digest", "ensemble.json"), "w").write('{"base_date": "2025-08-15"}')
+    H.AS.caps_in = lambda roots, lo, hi: [capdir]
     H.L.build_rows = lambda caps, c2: ([], gaps)
     res = {h: {"n": 0, "cutoffs": 0, "tickers": 0, "cov_qrf": None, "cov_qrf_ci_cutoff": [None, None],
                "rs_qrf": None, "rs_qrf_ci_cutoff": [None, None], "cov_v2": None, "rs_v2": None,
@@ -119,4 +163,5 @@ def test_1006d_d3_repairs_apart():
 if __name__ == "__main__":
     test_1006c_c1_bounds_before_dedup()
     test_1006d_d3_repairs_apart()
+    test_1006j_j3_cutoff_required()
     sys.exit(main())

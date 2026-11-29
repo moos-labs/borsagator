@@ -10,7 +10,7 @@ Written and committed BEFORE any feature is built or any score is computed. Desi
 
 ## 2. Holiday handling (design choice, mine)
 Options: (A) a sourced holiday list that skips closed sessions; (B) tolerate a one-session shift. The only observed miss is JUFO 25-Jun-2025 (Hijri New Year, Thu 26 Jun closed, next session Sun 29/06; relayed from the dispatch, not verified by me beyond the 174 row).
-- Chosen: B for the first experiment. No holiday list exists in the repo with sourced rows, and a list built from memory would break the "every value carries a source" rule. Day-level counts are never a feature. Features use trailing windows of 5 and 21 sessions (section 3), where a one-session shift moves at most one item across a window edge.
+- Chosen: B for the first experiment. No holiday list exists in the repo with sourced rows, and a list built from memory would break the "every value carries a source" rule. Day-level counts are never a feature. Features use trailing windows of 5 and 21 sessions (section 3), where a one-session shift moves every item stamped on the affected session across a window edge: the displacement is one SESSION, and the number of items it moves is the item count of that session, which is NOT bounded by one (two disclosures that share the session move together). No measured per-session item-count bound is claimed here. Option B is unchanged (1006j j-5).
 - A is the follow-up: if a sourced EGX closure list is added (date, source_url, source_name per row), the rule skips those dates and the features are rebuilt before scoring. Switching A/B after scoring is not allowed.
 - The count of items that fall within one session of a CBE decision date or a listed closure is printed, not used to drop rows.
 

@@ -251,6 +251,12 @@ def test_1006i_i1_end_from_state():
     check("i-1: finished_at UTC 10:00 becomes Cairo-local 12:00 (UTC+2, conservative)", f("2026-11-10T10:00:00+00:00") == _dt.datetime(2026, 11, 10, 12, 0), str(f("2026-11-10T10:00:00+00:00")))
     check("i-1: a state without finished_at, a naive time or garbage has no end",
           DC._end_from(b"{}") is None and f("2026-11-10T10:00:00") is None and DC._end_from(b"nope") is None and DC._end_from(b"[1]") is None)
+    both = lambda acq, fin: DC._end_from(json.dumps({"acquired_from": acq, "finished_at": fin}).encode())
+    check("1006j j-2: acquired_from (10:00 UTC) is the coverage end even when finished_at is later",
+          both("2026-11-10T10:00:00+00:00", "2026-11-10T10:03:00+00:00") == _dt.datetime(2026, 11, 10, 12, 0))
+    check("1006j j-2: a present but unusable acquired_from gives NO end (never the later finished_at)",
+          both("garbage", "2026-11-10T10:03:00+00:00") is None and both(None, "2026-11-10T10:03:00+00:00") is None
+          and both("2026-11-10T10:00:00", "2026-11-10T10:03:00+00:00") is None)
     L = DC.last_full_session
     check("i-1: end on a Thursday after the close: that Thursday", L(_dt.datetime(2026, 11, 12, 15, 0)) == "2026-11-12")
     check("i-1: end on a Thursday before the close: the previous Wednesday", L(_dt.datetime(2026, 11, 12, 10, 0)) == "2026-11-11")
@@ -267,11 +273,37 @@ def test_1006i_i1_end_from_state():
     check("i-1: load_counts carries the coverage end and the start", per.end == _dt.datetime(2026, 11, 10, 12, 0) and per.start == "2022-01-01", str((per.end, per.start)))
 
 
+def test_1006j_j1_rows_after_end_unannotated():
+    import datetime as dt
+    def mk(end):
+        per = DC.TickerCounts({"2026-11-09": 3})
+        per.end = end
+        return per
+    rows = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-09", "2026-11-10", "2026-11-11")]
+    n = DC.annotate_rows(rows, {"POUL.CA": mk(dt.datetime(2026, 11, 10, 12, 0))})
+    check("1006j j-1: harvest ended before the Nov 10 close: Nov 9 keeps its count",
+          rows[0]["news_count"] == 3 and rows[0]["has_disclosure"] is True, str(rows[0]))
+    check("1006j j-1: the session that had not closed and the later session stay unannotated (not a measured zero)",
+          all("news_count" not in r and "has_disclosure" not in r for r in rows[1:]), str(rows[1:]))
+    check("1006j j-1: only the measured row is counted", n == 1, n)
+    rows2 = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-10", "2026-11-11")]
+    n2 = DC.annotate_rows(rows2, {"POUL.CA": mk(dt.datetime(2026, 11, 10, 14, 30))})
+    check("1006j j-1: end exactly at the close covers that session; the next stays unmeasured",
+          rows2[0]["news_count"] == 0 and "news_count" not in rows2[1] and n2 == 1, str(rows2))
+    rows3 = [{"ticker": "POUL.CA", "as_of": "2026-11-11"}]
+    per3 = DC.TickerCounts({})
+    DC.annotate_rows(rows3, {"POUL.CA": per3})
+    check("1006j j-1: no end available keeps the fallback (zero within coverage)", rows3[0]["news_count"] == 0, str(rows3))
+    rows4 = [{"ticker": "POUL.CA", "as_of": "2026-11-11"}]
+    DC.annotate_rows(rows4, {"POUL.CA": {"2026-11-09": 1}})
+    check("1006j j-1: a plain dict has no end and still annotates", rows4[0]["news_count"] == 0, str(rows4))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
-               test_1006g_g4_first_partial_session):
+               test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

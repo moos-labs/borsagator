@@ -72,6 +72,36 @@ def test_counts_roll():
     check("a session date with no bar rolls to the next bar", out == {"2022-01-02": 1, "2022-01-04": 2})
 
 
+def test_1006j_j4_partial_bucket_after_remap():
+    src = S.DC.TickerCounts({"2022-01-02": 2, "2022-01-04": 1})
+    src.start = "2022-01-01"
+    cb = S.counts_by_bar(src, ["2022-01-03", "2022-01-04"])
+    check("1006j j-4: the Jan 2 count moved into the Jan 3 bar makes that bar partial; first full bar is Jan 4",
+          cb == {"2022-01-03": 2, "2022-01-04": 1} and cb.first_full_bar == "2022-01-04", str((dict(cb), cb.first_full_bar)))
+    check("1006j j-4: effective_start follows the first full bar (not the partial Jan 3)", S.Q.effective_start(cb) == "2022-01-04", S.Q.effective_start(cb))
+    src2 = S.DC.TickerCounts({})
+    src2.start = "2022-01-01"
+    cb2 = S.counts_by_bar(src2, ["2021-12-30", "2022-01-03", "2022-01-04"])
+    check("1006j j-4: an absent bar session with NO count (Sun Jan 2, before the first full session) also makes the next bar partial",
+          cb2.first_full_bar == "2022-01-04", str(cb2.first_full_bar))
+    src3 = S.DC.TickerCounts({"2022-01-04": 1, "2022-01-05": 1})
+    src3.start = "2022-01-01"
+    cb3 = S.counts_by_bar(src3, ["2022-01-04", "2022-01-05", "2022-01-06"])
+    check("1006j j-4: consecutive fully measured bars stay eligible (first bar on or after the first full session)",
+          cb3.first_full_bar == "2022-01-04" and S.Q.effective_start(cb3) == "2022-01-04", str(cb3.first_full_bar))
+    check("1006j j-4: a plain dict has no start and no first_full_bar",
+          S.counts_by_bar({"2022-01-02": 1}, ["2022-01-03"]).first_full_bar is None)
+    src5 = S.DC.TickerCounts({"2022-01-09": 1, "2022-01-10": 1})
+    src5.start = "2022-01-06"       # Thu: first full session is Sun Jan 9
+    cb5 = S.counts_by_bar(src5, ["2022-01-06", "2022-01-09", "2022-01-10"])
+    check("1006j j-4: Fri/Sat between bars are not trading days, so they do not make the Jan 9 bar partial",
+          cb5.first_full_bar == "2022-01-09", str(cb5.first_full_bar))
+    src4 = S.DC.TickerCounts({"2022-01-04": 1})
+    src4.start = "2022-01-01"
+    cb4 = S.counts_by_bar(src4, ["2022-01-03", "2022-01-04"])
+    check("1006j j-4: no partial session in the bucket: Jan 3 is the first full bar", cb4.first_full_bar == "2022-01-03", str(cb4.first_full_bar))
+
+
 def test_pool_walk_forward_and_scored_rows():
     dates = bar_dates()
     items = {dates[i]: 1 for i in range(260, 700, 3)}
@@ -327,6 +357,7 @@ def main():
     test_dense_equals_build_features()
     test_1006c_c4_cpi_at_cutoff()
     test_counts_roll()
+    test_1006j_j4_partial_bucket_after_remap()
     test_pool_walk_forward_and_scored_rows()
     test_1006a_f9_cache_fingerprint()
     test_boot_and_refusals()

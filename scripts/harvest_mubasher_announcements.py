@@ -19,7 +19,7 @@ Store layout (--out DIR, default ann2):
                              attachments}; same schema disclosure_counts.py
                             reads. Dedup by id within a ticker.
   DIR/_state/<TICKER>.json  {cid, symbol, total_elements, pages_read,
-                             rows, since, finished_at}; a ticker with a
+                             rows, since, acquired_from, finished_at}; a ticker with a
                             state file for the same --since is skipped on
                             re-run (use --force to refetch).
 Files are written to a temp name, fsynced, then renamed, so an interrupted
@@ -172,9 +172,13 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         get = Pacer(get, sleep, pause)
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
     or the first page holding an item older than `since`."""
+    # 1006j j-2: the coverage bound is taken BEFORE the first request: an announcement published
+    # while later pages are being read may be missing from the archive, so the end of coverage is the
+    # start of acquisition, not finished_at (kept as completion metadata only).
+    acquired_from = dt.datetime.now(dt.timezone.utc).isoformat()
     cid = lookup_cid(sym, base, get)
     meta = {"symbol": sym, "cid": cid, "pages_read": 0, "total_elements": None,
-            "order_ok": True, "stopped": None, "undated": 0}
+            "order_ok": True, "stopped": None, "undated": 0, "acquired_from": acquired_from}
     if cid is None:
         meta["stopped"] = "no CASE company id"
         return {}, meta
