@@ -104,11 +104,21 @@ def pct_rank(v, allv):
     return (sum(1 for x in a if x <= v) / len(a)) if (a and v is not None) else None
 
 
-def date_table(pairs, by_t, series):
+def date_table(pairs, by_t, series, excluded=None):
+    """Per-date contribution table. 1025g g-1: a row whose score difference is not finite (an overflowing
+    realised return makes both interval scores inf, and inf - inf is NaN) is NOT summed: it is appended to
+    `excluded` as (ticker, as_of, reason) and the dates and total are built from the finite rows only.
+    Finite rows are unchanged."""
     d = {}
     for p in pairs:
+        diff = p["is_naive"] - p["is_ch"]
+        if not math.isfinite(diff):
+            if excluded is not None:
+                excluded.append((p["ticker"], p["as_of"],
+                                 "non-finite score difference (naive %r, challenger %r)" % (p["is_naive"], p["is_ch"])))
+            continue
         e = d.setdefault(p["as_of"], {"rows": []})
-        e["rows"].append((p["ticker"], p["is_naive"] - p["is_ch"]))
+        e["rows"].append((p["ticker"], diff))
     total = sum(c for e in d.values() for _, c in e["rows"])
     out = []
     for date, e in d.items():
@@ -159,10 +169,14 @@ def main(argv=None):
     allp = S.screen_pairs(by_t)[MODEL]
     pairs = [p for p in allp if p["horizon"] == HORIZON and p["regime"] == a.regime]
     series = load_index()
-    table, total = date_table(pairs, by_t, series)
+    excluded = []
+    table, total = date_table(pairs, by_t, series, excluded)
     top, rest = table[:a.top], table[a.top:]
     print("COUNTS regime %s: rows %d, date clusters %d, tickers %d, total contribution %s"
           % (a.regime, len(pairs), len(table), len({p["ticker"] for p in pairs}), _f(total, 4)))
+    print("EXCLUDED rows (score difference not finite, not summed): %d" % len(excluded))
+    for t, dte, why in excluded:
+        print("  excluded row: %s %s: %s" % (t, dte, why))
     print("top %d dates by contribution (share of total %s); EGX30 series %s..%s"
           % (a.top, _f(sum(r["contribution"] for r in top) / total if total else None),
              series[0][0], series[-1][0]))
@@ -198,9 +212,13 @@ def main(argv=None):
     print("largest-contributing ticker on each top date: " + ", ".join("%s x%d" % kv for kv in sorted(tk.items(), key=lambda x: -x[1])))
     print("Not joined: disclosure counts (no per-ticker disclosure history for these dates in the repository).")
     if a.json:
+        # 1025g g-1: the whole payload is serialised strictly BEFORE the file is opened, so a NaN/Infinity
+        # (for example a finite-row sum that overflows) raises instead of reaching the file as a literal
+        payload = json.dumps({"descriptive": True, "regime": a.regime, "total_contribution": total,
+                              "excluded_rows": [list(x) for x in excluded],
+                              "top_summary": st, "rest_summary": sr, "table": table}, indent=1, allow_nan=False)
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "regime": a.regime, "total_contribution": total,
-                       "top_summary": st, "rest_summary": sr, "table": table}, fh, indent=1)
+            fh.write(payload)
     return 0
 
 

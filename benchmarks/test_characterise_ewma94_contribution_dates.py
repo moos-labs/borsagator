@@ -114,7 +114,103 @@ def test_up_share_unavailable():
     check("1025a d-1: with observations the fraction is kept (1 up of 2 observed = 0.5)", abs(st["egx30_up_share"] - 0.5) < 1e-12 and st["with_index"] == 2, str(st))
 
 
+def test_1025g_nonfinite_differences():
+    import contextlib
+    import io
+    import tempfile
+    inf = float("inf")
+    pairs = [{"ticker": "A", "as_of": "2026-01-02", "is_naive": 5.0, "is_ch": 3.0},
+             {"ticker": "B", "as_of": "2026-01-02", "is_naive": inf, "is_ch": inf},      # inf - inf = NaN
+             {"ticker": "C", "as_of": "2026-01-03", "is_naive": inf, "is_ch": 1.0},      # inf
+             {"ticker": "D", "as_of": "2026-01-03", "is_naive": 1.0, "is_ch": inf},      # -inf
+             {"ticker": "E", "as_of": "2026-01-04", "is_naive": 2.0, "is_ch": 3.0}]
+    series = [("2026-01-%02d" % (i + 1), 100.0 + i) for i in range(6)]
+    ex = []
+    t, total = C.date_table(pairs, {}, series, ex)
+    check("1025g g-1: non-finite differences are not summed: total is the finite rows only (2.0 - 1.0)", total == 1.0, str(total))
+    check("1025g g-1: every excluded row is listed with ticker, date and reason",
+          [(x[0], x[1]) for x in ex] == [("B", "2026-01-02"), ("C", "2026-01-03"), ("D", "2026-01-03")]
+          and all("non-finite score difference" in x[2] for x in ex), str(ex))
+    check("1025g g-1: the date contribution excludes them, a date with only excluded rows has no table row",
+          [r["date"] for r in t] == ["2026-01-02", "2026-01-04"] and t[0]["contribution"] == 2.0 and t[0]["n_rows"] == 1, str(t))
+    check("1025g g-1: the table and total serialise strictly",
+          bool(json.dumps({"t": t, "total": total}, allow_nan=False)))
+    t2, tot2 = C.date_table(pairs[:1] + pairs[4:], {}, series)
+    check("1025g g-1: with no non-finite row the result is unchanged and excluded is optional", tot2 == 1.0 and len(t2) == 2)
+    # end to end: main prints the exclusions and writes strict JSON
+    saved = (C.S.load, C.S.screen_pairs, C.load_index)
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    pr = [dict(p, horizon=C.HORIZON, regime="post") for p in pairs]
+    C.S.load = lambda h, c: {}
+    C.S.screen_pairs = lambda by_t: {C.MODEL: pr}
+    C.load_index = lambda: series
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(["--history", d, "--json", out])
+    finally:
+        C.S.load, C.S.screen_pairs, C.load_index = saved
+    txt = open(out).read()
+    def no_const(c):
+        raise ValueError(c)
+    try:
+        data = json.loads(txt, parse_constant=no_const)
+    except ValueError:
+        data = None
+    o = buf.getvalue()
+    check("1025g g-1: main prints the count and each excluded row, and the total is finite",
+          rc == 0 and "EXCLUDED rows (score difference not finite, not summed): 3" in o and "excluded row: B 2026-01-02" in o
+          and "excluded row: C 2026-01-03" in o and "excluded row: D 2026-01-03" in o and "nan" not in o.lower().replace("finance", ""), o)
+    check("1025g g-1: the --json payload has no NaN/Infinity literal, lists the excluded rows and a finite total",
+          data is not None and data["total_contribution"] == 1.0 and len(data["excluded_rows"]) == 3
+          and "NaN" not in txt and "Infinity" not in txt, txt[:300])
+    # a non-finite value that still reaches the payload (a finite-row sum that overflows) raises and leaves no file
+    big = 1.5e308
+    pr2 = [dict(pairs[0], is_naive=big, is_ch=0.0, horizon=C.HORIZON, regime="post"),
+           dict(pairs[0], ticker="Z", is_naive=big, is_ch=0.0, horizon=C.HORIZON, regime="post")]
+    C.S.load, C.S.screen_pairs, C.load_index = (lambda h, c: {}), (lambda by_t: {C.MODEL: pr2}), (lambda: series)
+    out2 = os.path.join(d, "o2.json")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                C.main(["--history", d, "--json", out2])
+                raised = False
+            except (ValueError, OverflowError):
+                raised = True
+    finally:
+        C.S.load, C.S.screen_pairs, C.load_index = saved
+    # the review's real chain (no screen_pairs stub): a 121-bar history of alternating 0.50/0.51 closes, a cutoff
+    # close of 0.50 and a next close of 1e308 gives inf for BOTH interval scores through screen_band_models
+    import datetime
+    d0 = datetime.date(2022, 1, 3)
+    cl = [0.50 if i % 2 == 0 else 0.51 for i in range(121)]
+    cl[119], cl[120] = 0.50, 1e308
+    hist = {"X_CA": [((d0 + datetime.timedelta(days=i)).isoformat(), c, c, c, c) for i, c in enumerate(cl)]}
+    real = C.S.screen_pairs(hist)[C.MODEL]
+    check("1025g g-1 chain: the real scorer gives inf - inf for that history",
+          len(real) == 1 and math.isinf(real[0]["is_naive"]) and math.isinf(real[0]["is_ch"]), str(real))
+    series2 = [((d0 + datetime.timedelta(days=i)).isoformat(), 100.0 + i) for i in range(130)]
+    saved2 = (C.S.load, C.load_index)
+    C.S.load, C.load_index = (lambda h, c: hist), (lambda: series2)
+    out3 = os.path.join(d, "o3.json")
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(["--history", d, "--json", out3])
+    finally:
+        C.S.load, C.load_index = saved2
+    txt3 = open(out3).read()
+    check("1025g g-1 chain: main excludes the row (listed), total 0, and the JSON has no NaN/Infinity",
+          rc == 0 and "EXCLUDED rows (score difference not finite, not summed): 1" in buf.getvalue()
+          and "excluded row: X_CA 2022-05-02" in buf.getvalue() and "NaN" not in txt3 and "Infinity" not in txt3
+          and json.loads(txt3)["total_contribution"] == 0, buf.getvalue() + txt3[:200])
+    check("1025g g-1: an overflowing finite-row sum raises before any file is written (no NaN/Infinity on disk)",
+          raised and not os.path.exists(out2))
+
+
 def main():
+    test_1025g_nonfinite_differences()
     test_up_share_unavailable()
     test_stats()
     test_date_table()
