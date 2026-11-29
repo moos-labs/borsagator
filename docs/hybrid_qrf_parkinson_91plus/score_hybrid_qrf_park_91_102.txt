@@ -1,0 +1,25 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; stored centres=30; exclusions=6
+day: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+week: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+month: rows=10 cutoff clusters=2 tickers=5 (the keep rule's bar is 10 clusters)
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+HYBRID QRF q50 centre + Parkinson-60 width, k = frozen v2 k {"day": 1.15, "week": 1.28, "month": 1.2}, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers; mean Parkinson half / mean v2 half 0.932
+  arm: coverage 0.400 CI cutoff [0.200, 0.600] RangeSkill -0.033 CI cutoff [-0.144, -0.014]
+  frozen v2: coverage 0.700 RangeSkill -0.008
+  arm minus v2 RangeSkill: -0.025 CI cutoff [-0.248, 0.013]
+week: n=10, 2 cutoffs, 5 tickers; mean Parkinson half / mean v2 half 0.932
+  arm: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill 0.070 CI cutoff [0.035, 0.086]
+  frozen v2: coverage 0.600 RangeSkill -0.001
+  arm minus v2 RangeSkill: 0.071 CI cutoff [0.036, 0.087]
+month: n=10, 2 cutoffs, 5 tickers; mean Parkinson half / mean v2 half 0.932
+  arm: coverage 0.800 CI cutoff [0.600, 1.000] RangeSkill 0.113 CI cutoff [0.044, 0.207]
+  frozen v2: coverage 0.800 RangeSkill 0.013
+  arm minus v2 RangeSkill: 0.100 CI cutoff [0.052, 0.167]
