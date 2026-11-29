@@ -76,7 +76,44 @@ def test_years_independent():
     check("992b: both years reach 4", len(only(got, 2022)) == 4 and len(only(got, 2023)) == 4, str(got))
 
 
+def test_992c_main_argparse():
+    """992c c-1: main parses the supplied list with argparse; --help and missing arguments are argparse's
+    (SystemExit), and main([]) never falls back to the process arguments."""
+    import contextlib
+    import io
+    import json
+    import tempfile
+
+    def run(argv):
+        so, se = io.StringIO(), io.StringIO()
+        code = None
+        try:
+            with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+                T.main(argv)
+        except SystemExit as e:
+            code = e.code
+        return code, so.getvalue(), se.getvalue()
+    d = tempfile.mkdtemp()
+    out = os.path.join(d, "o.json")
+    saved = sys.argv
+    sys.argv = ["x", d, out]       # a valid pair in the process arguments: main([]) must NOT use it
+    try:
+        code, so, se = run([])
+    finally:
+        sys.argv = saved
+    check("992c: main([]) is a usage error (exit 2), not an IndexError and not the process arguments",
+          code == 2 and "input_dir" in se and "output_file" in se and not os.path.exists(out), str((code, se)))
+    code, so, se = run([d])
+    check("992c: one argument is a usage error naming the missing output_file", code == 2 and "output_file" in se, str((code, se)))
+    code, so, se = run(["--help"])
+    check("992c: --help exits 0 and names both positionals", code == 0 and "input_dir" in so and "output_file" in so, str((code, so)))
+    code, so, se = run([d, out])
+    check("992c: a valid pair runs and writes the output file",
+          code is None and os.path.exists(out) and json.load(open(out)) == [] and "sampled 0" in so, str((code, so, se)))
+
+
 if __name__ == "__main__":
+    test_992c_main_argparse()
     test_quota_feasible_for_every_seed()
     test_unchanged_when_nothing_conflicts()
     test_shortfall_is_real_only()

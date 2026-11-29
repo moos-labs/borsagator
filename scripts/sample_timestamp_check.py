@@ -112,8 +112,14 @@ def pick(cands, seed=SEED):
 
 
 def main(argv=None):
-    d = (argv or sys.argv[1:])[0]
-    out = (argv or sys.argv[1:])[1]
+    # 992c c-1: argparse with named positionals; --help and missing arguments are handled by argparse,
+    # and a supplied list (even an empty one) is parsed as given, never replaced by the process arguments.
+    import argparse
+    ap = argparse.ArgumentParser(description="Sample items for the timestamp check (seeded, stratified).")
+    ap.add_argument("input_dir", help="directory holding the harvested JSONL files")
+    ap.add_argument("output_file", help="path of the JSON file to write")
+    a = ap.parse_args(argv)
+    d, out = a.input_dir, a.output_file
     ch = pick(candidates(d))
     with open(out, "w", encoding="utf-8") as f:
         json.dump(ch, f, indent=1, ensure_ascii=False)
