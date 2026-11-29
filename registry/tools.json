@@ -121,11 +121,11 @@
   },
   {
    "category": "sentiment",
-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/finbert_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
+   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/finbert_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert",
    "repo": "finbert-runner",
-   "ref": "c24b567379491fa0c307f9016e445261d8cc074f",
+   "ref": "49881eb651b7b3d56ff7fce46a44c74ed4124a7e",
    "status": "active",
    "markets": [
     "EGX"
@@ -137,11 +137,11 @@
   },
   {
    "category": "sentiment",
-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/tone_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
+   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/tone_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert-tone",
    "repo": "finbert-tone-runner",
-   "ref": "df29b9f520302c24d6c20704d18870f05faddcda",
+   "ref": "b603f2e951cec23d25533037ccf7363c064c157e",
    "status": "active",
    "markets": [
     "EGX"
@@ -153,11 +153,11 @@
   },
   {
    "category": "sentiment",
-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/roberta_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
+   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/roberta_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
    "fixed_target": "samples/poul_headlines.txt",
    "id": "financial-roberta",
    "repo": "roberta-sentiment-runner",
-   "ref": "186dd0ab6df0561b09127844367040b6eb55e788",
+   "ref": "54a87e0331334900853d739193e225c2c11df1a3",
    "status": "active",
    "markets": [
     "EGX"
