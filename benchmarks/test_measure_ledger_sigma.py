@@ -51,6 +51,14 @@ def test_stats():
     check("empty stats", M.stats([]) == {"rows": 0})
 
 
+def test_994b_median():
+    mk = lambda r: {"recomputed": 1.0, "implied": 1.0, "rel": r, "ratio": 1.0}
+    check("even count: average of both middle values (0.0 and 0.5 give 0.25)", abs(M.stats([mk(0.5), mk(0.0)])["rel_median"] - 0.25) < 1e-15)
+    check("even count of four: middle pair averaged", abs(M.stats([mk(0.0), mk(0.0008), mk(0.0016), mk(0.5)])["rel_median"] - 0.0012) < 1e-15)
+    check("odd count keeps the middle value", M.stats([mk(0.9), mk(0.1), mk(0.3)])["rel_median"] == 0.3)
+    check("single row", M.stats([mk(0.2)])["rel_median"] == 0.2)
+
+
 def test_994a_excluded_before_stats():
     ex = []
     good = row("G", -1.15, 1.15, 0.01)
@@ -100,7 +108,7 @@ def test_994a_json_has_no_nan_tokens():
 
 
 def main():
-    for t in (test_measure, test_stats, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
+    for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

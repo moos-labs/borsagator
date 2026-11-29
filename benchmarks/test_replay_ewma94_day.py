@@ -224,7 +224,9 @@ def test_ledger_loader():
     rows, ex, gaps, other = E.load_ledger_rows(lp, d)
     check("only the matured clean day row is scored", [r["ticker"] for r in rows] == ["A"], str(rows))
     r = rows[0]
-    check("naive_half is half the published band", r["naive_half"] == 4.0)
+    nk = ens_mod.V2_NAIVE_K * 0.02 * 100
+    check("994b: naive_half is the registered naive band (V2_NAIVE_K x sigma60 x 100), not half the published band",
+          abs(r["naive_half"] - nk) < 1e-12 and r["naive_half"] != 4.0, str(r["naive_half"]))
     check("real comes from realized_move_pct", r["real"] == 1.0)
     check("mult from the sweep risk level", r["mult"] == ens_mod.RISK_MULT["shock"])
     check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
@@ -267,10 +269,61 @@ def test_ledger_loader():
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
-              test_out_of_range_cells_not_read, test_ledger_loader):
+              test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
+
+
+def test_994b_findings():
+    import json
+    # item 2: naive baseline independent of the published width; sigma60 fallback; no sigma excluded
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    _mk_archive(d, "sw2", sigma60=None)
+    ej = os.path.join(d, "sw2", "ensemble.json")
+    json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "risk": {"level": "shock"}}, open(ej, "w"))
+    _mk_archive(d, "sw3")
+    json.dump({"base_date": "2026-11-10", "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
+    det = [_lrow("A", "sw1"), _lrow("B", "sw1", range_low_pct=-30.0, range_high_pct=50.0),
+           _lrow("C", "sw2"), _lrow("D", "sw3")]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+    by = {r["ticker"]: r for r in rows}
+    nk = ens_mod.V2_NAIVE_K * 100
+    check("994b: a wide published band does not change the naive half", abs(by["A"]["naive_half"] - nk * 0.02) < 1e-12
+          and abs(by["B"]["naive_half"] - nk * 0.02) < 1e-12, str(by))
+    check("994b: sigma60 missing falls back to sigma_daily as the capture scorer does", abs(by["C"]["naive_half"] - nk * 0.03) < 1e-12, str(by.get("C")))
+    check("994b: a sweep with no usable sigma is excluded with a reason", "D" not in by
+          and [e["ticker"] for e in ex] == ["D"] and "naive sigma60" in ex[0]["reason"], str(ex))
+    # same band as the capture arm's naive-range entrant
+    ens = {"sigma60_daily": 0.02}
+    bs_half = ens_mod.V2_NAIVE_K * 0.02 * ens_mod.V2_SESSIONS["day"] ** 0.5 * 100
+    check("994b: equals the backtest_score naive-range half formula", abs(by["A"]["naive_half"] - bs_half) < 1e-12)
+    # item 4: non-finite band and realised move refused at load
+    d2 = tempfile.mkdtemp()
+    _mk_archive(d2, "sw1")
+    det = [_lrow("OK", "sw1"), _lrow("N1", "sw1", range_low_pct=float("nan")),
+           _lrow("N2", "sw1", range_high_pct=float("inf")), _lrow("N3", "sw1", realized_move_pct=float("-inf")),
+           _lrow("N4", "sw1", realized_move_pct=float("nan"))]
+    lp2 = os.path.join(d2, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp2, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp2, d2)
+    check("994b: non-finite band or realised move rows are excluded, the finite row stays",
+          [r["ticker"] for r in rows] == ["OK"] and sorted(e["ticker"] for e in ex) == ["N1", "N2", "N3", "N4"]
+          and all("non-finite" in e["reason"] for e in ex), str(ex))
+    pairs, _e, _o = E.score_rows(rows)
+    check("994b: scored statistics stay finite", all(math.isfinite(v) for p in pairs for v in (p["is_naive"], p["is_v2"], p["is_ch"])))
+    # item 3: counts-only suppression reported apart from the cluster threshold
+    info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
+    t10 = E.render("cells", False, info, {"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, counts_only=True)
+    check("994b: ten clusters with --counts-only names the flag, not a threshold shortfall",
+          "--counts-only" in t10 and "10 cutoff clusters < 10" not in t10, t10)
+    t9 = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None)
+    check("994b: fewer than ten clusters without the flag keeps the threshold message", "9 cutoff clusters < 10" in t9 and "--counts-only" not in t9, t9)
+    t9c = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None, counts_only=True)
+    check("994b: both reasons are shown when both apply", "--counts-only" in t9c and "9 cutoff clusters < 10" in t9c, t9c)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import statistics
 import sys
 
 sys.dont_write_bytecode = True
@@ -66,7 +67,8 @@ def stats(ms):
     ab = [abs(m["recomputed"] - m["implied"]) for m in ms]
     rel = sorted(m["rel"] for m in ms)
     return {"rows": len(ms), "abs_mean": sum(ab) / len(ab), "abs_max": max(ab),
-            "rel_mean": sum(rel) / len(rel), "rel_median": rel[len(rel) // 2],
+            "rel_mean": sum(rel) / len(rel), "rel_median": statistics.median(rel),   # 994b: both middle values for an even count
+            
             "rel_max": max(rel), "rel_gt_10pct": sum(1 for x in rel if x > 0.10),
             "ratio_min": min(m["ratio"] for m in ms),
             "ratio_max": max(m["ratio"] for m in ms)}
@@ -97,20 +99,8 @@ def main(argv=None):
     res = {"all": stats(ms), "centre_zero": stats(zero), "centre_nonzero": stats(nonzero),
            "mult_counts": {str(k): sum(1 for m in ms if m["mult"] == k)
                            for k in sorted({m["mult"] for m in ms})}}
-    f = lambda s: ("rows %d" % s["rows"] if s["rows"] == 0 else
-                   "rows %d abs diff mean %.6f max %.6f; rel diff mean %.4f median %.4f max %.4f; "
-                   "rows rel>10%% %d; implied/recomputed min %.4f max %.4f" % (
-                       s["rows"], s["abs_mean"], s["abs_max"], s["rel_mean"], s["rel_median"],
-                       s["rel_max"], s["rel_gt_10pct"], s["ratio_min"], s["ratio_max"]))
-    print("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d)"
-          % (len(ms), len(zero), len(nonzero)))
-    print("ALL: " + f(res["all"]))
-    print("CENTRE 0: " + f(res["centre_zero"]))
-    print("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
-    print("RISK_MULT counts: %s" % res["mult_counts"])
-    print("EXCLUDED rows (%d), left out before any statistic:" % len(excluded))
-    for t, d, why in excluded:
-        print("  %s %s: %s" % (t, d, why))
+    for line in text_lines(ms, zero, nonzero, res, excluded):
+        print(line)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             # allow_nan=False: no NaN/Infinity token can reach the file; a non-finite statistic
@@ -119,6 +109,26 @@ def main(argv=None):
                                       "excluded": [list(e) for e in excluded]}),
                       fh, indent=1, allow_nan=False)
     return 0
+
+
+def text_lines(ms, zero, nonzero, res, excluded):
+    out = []
+    print_ = out.append
+    f = lambda s: ("rows %d" % s["rows"] if s["rows"] == 0 else
+                   "rows %d abs diff mean %.6f max %.6f; rel diff mean %.4f median %.4f max %.4f; "
+                   "rows rel>10%% %d; implied/recomputed min %.4f max %.4f" % (
+                       s["rows"], s["abs_mean"], s["abs_max"], s["rel_mean"], s["rel_median"],
+                       s["rel_max"], s["rel_gt_10pct"], s["ratio_min"], s["ratio_max"]))
+    print_("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d)"
+          % (len(ms), len(zero), len(nonzero)))
+    print_("ALL: " + f(res["all"]))
+    print_("CENTRE 0: " + f(res["centre_zero"]))
+    print_("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
+    print_("RISK_MULT counts: %s" % res["mult_counts"])
+    print_("EXCLUDED rows (%d), left out before any statistic:" % len(excluded))
+    for t, d, why in excluded:
+        print_("  %s %s: %s" % (t, d, why))
+    return out
 
 
 if __name__ == "__main__":

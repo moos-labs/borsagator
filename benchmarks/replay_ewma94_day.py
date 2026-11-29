@@ -42,6 +42,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -82,8 +83,10 @@ def load_ledger_rows(ledger_path, archive):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
     horizon, not dividend_gap, with a realised move and a published band.
-    real and naive_half come from the ledger row (naive_half = half the
-    published band). The ledger row carries no sigma, so the v2 sigma, the
+    real comes from the ledger row; naive_half is the registered naive band
+    of the existing scorers (V2_NAIVE_K x sigma60 x 100 from the sweep's
+    ensemble.json, centre 0), the same one the capture arm scores, NOT half
+    of the published band (994b). The ledger row carries no sigma, so the v2 sigma, the
     RISK_MULT level and the ewma94 sigma come from the row's sweep under
     `archive` (<archive>/<row.sweep>/ensemble.json and the sweep's
     indicator CSV), the same inputs build_rows reads from a capture."""
@@ -102,9 +105,10 @@ def load_ledger_rows(ledger_path, archive):
         real = r.get("realized_move_pct")
         who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"),
                "cell": None}
-        if lo is None or hi is None or real is None:
-            excluded.append(dict(who, reason="missing band or realised "
-                                 "move"))
+        if any(R.bs.fnum(v) is None for v in (lo, hi, real)):
+            # 994b item 4: None and non-finite (NaN, Infinity) are both refused at load time
+            excluded.append(dict(who, reason="missing or non-finite band "
+                                 "or realised move"))
             continue
         sweep = r.get("sweep") or ""
         sdir = os.path.join(archive, sweep)
@@ -121,10 +125,22 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))
             continue
+        # 994b item 2: the registered naive baseline of the existing scorers (backtest_score
+        # naive-range): centre 0, half = V2_NAIVE_K x sigma60 x sqrt(V2_SESSIONS[day]) x 100,
+        # no risk multiplier, sigma60 = sigma60_daily else sigma_daily (A._sigma60). It is the
+        # same band the capture arm scores, not half of the published v2 band.
+        s60 = A._sigma60(ens)
+        if s60 is None or not s60 > 0:
+            excluded.append(dict(who, reason="no usable naive sigma60 "
+                                 "(sigma60_daily and sigma_daily missing "
+                                 "or not positive)"))
+            continue
+        naive_half = (ens_mod.V2_NAIVE_K * s60
+                      * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100)
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
             "horizon": HORIZON, "real": real,
-            "naive_half": (hi - lo) / 2.0,
+            "naive_half": naive_half,
             "mult": ens_mod.RISK_MULT.get(
                 (ens.get("risk") or {}).get("level"), 1.0),
             "v2_sigma": A._sigma60(ens), "sig": sig,
@@ -205,7 +221,8 @@ def _f(v, nd=3):
     return "n/a" if v is None else ("%.*f" % (nd, v))
 
 
-def render(source, descriptive, cap_info, c, excluded, other, res, cond):
+def render(source, descriptive, cap_info, c, excluded, other, res, cond,
+           counts_only=False):
     L = ["source: %s%s" % (source, " (descriptive, seen cells)"
                            if descriptive else ""),
          "challenger: ewma94 day, k = %s (v2 day k), centre 0, RISK_MULT "
@@ -225,8 +242,14 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond):
         L.append("  excluded row: %s %s (cell %s): %s"
                  % (e["ticker"], e["as_of"], e["cell"], e["reason"]))
     if res is None:
-        L.append("STATISTICS: not printed, %d cutoff clusters < %d"
-                 % (c["clusters"], MIN_CLUSTERS))
+        if counts_only:   # 994b item 3: suppression is reported apart from the threshold
+            L.append("STATISTICS: not printed, --counts-only")
+            if c["clusters"] < MIN_CLUSTERS:
+                L.append("  (also %d cutoff clusters < %d)"
+                         % (c["clusters"], MIN_CLUSTERS))
+        else:
+            L.append("STATISTICS: not printed, %d cutoff clusters < %d"
+                     % (c["clusters"], MIN_CLUSTERS))
         return "\n".join(L)
     L += ["STATISTICS (day, %d reps, seed %d)" % (res["_reps"], res["_seed"]),
           "  challenger coverage %s  RangeSkill %s  CI cutoff [%s, %s]  "
@@ -322,7 +345,7 @@ def main(argv=None):
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
         a.reps, a.seed, a.ledger, a.archive, a.counts_only)
     print(render(a.source, a.descriptive, info, c, excluded, other, res,
-                 cond))
+                 cond, counts_only=a.counts_only))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"source": a.source, "descriptive": a.descriptive,
