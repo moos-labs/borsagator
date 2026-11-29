@@ -257,18 +257,36 @@ def load_existing(path):
     return out
 
 
+DATA_START_DEFAULT = dt.datetime(2022, 1, 1)
+
+
 def store(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     path = os.path.join(out_dir, sym + ".jsonl")
-    # 986a G3: the JSONL and the completion state are two atomic writes. A
-    # crash between them must not leave the OLD state beside a rewritten JSONL
-    # (a narrowed --since drops older rows that the stale state would make a
-    # later run skip). Remove the old state first and make that durable; the
-    # new state is written after the replacement, as before.
+    # 986a G3 / 986j J1: the JSONL and the state are two atomic writes, so the
+    # order must be safe at EVERY interruption point for the direction of the
+    # change. A reader starts measuring at the state's `since`; it must never
+    # see a start EARLIER than what the JSONL covers.
+    #  - narrowing (new since later than the old state's since, or than the
+    #    reader's fallback DATA_START when no state is readable): write the new
+    #    state FIRST, marked store-pending (never treated as done, so a rerun
+    #    refetches), then the JSONL, then the final state. A crash leaves the
+    #    old wider JSONL with the later start, which errs on the safe side.
+    #  - widening or equal: JSONL first, then the state. A crash leaves the
+    #    wider JSONL under the old later start, also safe.
+    # The old state is never removed. DATA_START_DEFAULT mirrors the reader's
+    # fallback (qrf_centre.DATA_START) for a ticker with no readable state.
     state_path = os.path.join(out_dir, "_state", sym + ".json")
-    if os.path.exists(state_path):
-        os.unlink(state_path)
-        _fsync_dir(os.path.join(out_dir, "_state"))
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            old_since = dt.datetime.strptime(json.load(f)["since"], "%Y-%m-%d")
+    except (OSError, ValueError, TypeError, KeyError):
+        old_since = DATA_START_DEFAULT
+    narrowing = since > old_since
+    if narrowing:
+        pre = dict(meta, since=since.strftime("%Y-%m-%d"), stopped="store-pending",
+                   finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+        write_atomic(state_path, json.dumps(pre, indent=1))
     merged = load_existing(path)
     merged.update(new_rows)
     # 981 F3: state records `since`, so the stored rows must honour it: rows
@@ -374,7 +392,7 @@ def main(argv=None):
                 _st = json.load(open(sp))
                 # 981 F2: a state that stopped at max_pages is incomplete
                 # history and never counts as done.
-                if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
+                if _st.get("since") == a.since and _st.get("stopped") not in ("max_pages", "store-pending"):
                     print("  %s: skipped (state exists for this --since)" % sym)
                     continue
             except ValueError:

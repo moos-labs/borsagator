@@ -195,6 +195,24 @@ def test_986d_p4_cell_bounds_before_dedup():
         check("986d P4: the width scorer scores the cell91 capture, not nothing", seen == [[d[91]]], str(seen))
 
 
+def test_986j_j2_fit_info_is_this_runs_keys():
+    orig = W.S.scored_vector
+    W.S.scored_vector = lambda store, t, a, c, d, p: ([0.0], None)
+    try:
+        rows = [row("AAA", "2025-08-15", "day", 0.011)]
+        want = {("AAA", "2025-08-15", "day")}
+        pool = mkpool("day")
+        cache = mkcache(pool, "2025-08-15", "day", {"AAA": [-0.02, 0.01, 0.04]})
+        cache["2020-01-01 week"] = {"n": 99, "q": {}, "fp": "other-run"}
+        n_live = cache["2025-08-15 day"]["n"]
+        _, _, _, info = W.band_pairs(rows, want, pool, None, None, None, None, cache=cache)
+    finally:
+        W.S.scored_vector = orig
+    check("986j J2: fit info holds only this run's key, not the stale cache entry",
+          info == {"2025-08-15 day": n_live}, str(info))
+    check("986j J2: the inactive entry stays in the cache for resume", cache.get("2020-01-01 week", {}).get("n") == 99)
+
+
 def test_guards():
     for argv in (["--reps", "100"], ["--seed", "1"], ["--min-cell", "1"]):
         buf = io.StringIO()
@@ -238,6 +256,7 @@ if __name__ == "__main__":
     test_asymmetric_asks_half_from_width_not_centre()
     test_986a_g8_cache_identity()
     test_986d_p4_cell_bounds_before_dedup()
+    test_986j_j2_fit_info_is_this_runs_keys()
     test_guards()
     test_986b_f5_split_gaps()
     print("passed %d failed %d" % (PASSED, FAILED))

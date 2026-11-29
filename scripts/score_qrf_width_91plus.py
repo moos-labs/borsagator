@@ -124,7 +124,9 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         pb.append(dict(base, centre=0.0,
                        is_ch=bs.winkler_is(r["real"], -half, half),
                        in_ch=abs(r["real"]) <= half))
-    return pa, pb, dropped, {k: v["n"] for k, v in cache.items()}
+    # 986j J2: this run's (cutoff, horizon) keys only; other entries in a
+    # --cache file stay in the cache for resume but are not this run's info.
+    return pa, pb, dropped, {"%s %s" % k: cache["%s %s" % k]["n"] for k in keys}
 
 
 def mean_ratio(pairs, h):

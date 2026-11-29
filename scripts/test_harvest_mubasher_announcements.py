@@ -304,49 +304,106 @@ def test_986a_fixes():
     check("986a G2: main stores the item from page 2 and the state records the full read",
           rc == 0 and "7" in ids and st["stopped"] == "isLast" and st["order_ok"] is False, str((rc, ids, st)))
 
-    # G3: the old state is removed (durably) BEFORE the JSONL is replaced
-    d = tempfile.mkdtemp()
+    # G3 / 986j J1: every interruption point leaves a consistent pair
+    import disclosure_counts as DCX
     meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
             "order_ok": True, "stopped": "isLast", "undated": 0}
-    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")),
-                        "2": H.to_row(item(2, "01-Jan-2023 00:00"))}, meta, dt.datetime(2022, 1, 1))
-    state = os.path.join(d, "_state", "POUL.json")
-    check("986a G3: premise, a completion state exists", os.path.exists(state))
-    events = []
-    o_wa, o_fd = H.write_atomic, H._fsync_dir
-    def spy_wa(path, text):
-        events.append(("write", os.path.basename(path), os.path.exists(state)))
-        if os.path.basename(path) == "POUL.json":
-            raise OSError("simulated crash before the new state")
-        return o_wa(path, text)
-    def spy_fd(path):
-        events.append(("fsync", os.path.basename(path.rstrip("/")), os.path.exists(state)))
-        return o_fd(path)
-    H.write_atomic, H._fsync_dir = spy_wa, spy_fd
-    try:
+    full = {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 00:00")),
+            "4": H.to_row(item(4, "20-Mar-2023 09:00"))}
+    new3 = {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}
+
+    def crash_run(setup_since, state_exists, since_new, crash_at):
+        """Seed a store (since setup_since; state removed when state_exists is
+        False), then store() with since_new, raising before the crash_at-th
+        write_atomic. Returns (reader_start, jsonl ids, old ids, crashed)."""
+        d = tempfile.mkdtemp()
+        H.store(d, "POUL", dict(full), meta, setup_since)
+        sp = os.path.join(d, "_state", "POUL.json")
+        if not state_exists:
+            os.unlink(sp)
+        old_ids = {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}
+        old_rows = {r["id"]: r for r in (json.loads(l) for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8"))}
+        calls = []
+        o_wa = H.write_atomic
+        def wa(path, text):
+            calls.append(os.path.basename(path))
+            if len(calls) == crash_at:
+                raise OSError("simulated crash")
+            return o_wa(path, text)
+        H.write_atomic = wa
+        crashed = False
         try:
-            H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
-            crashed = False
+            H.store(d, "POUL", dict(new3), meta, since_new)
         except OSError:
             crashed = True
-    finally:
-        H.write_atomic, H._fsync_dir = o_wa, o_fd
-    check("986a G3: a crash between the JSONL and the state leaves NO stale state", crashed and not os.path.exists(state))
-    jl = [e for e in events if e[:2] == ("write", "POUL.jsonl")]
-    fs = [i for i, e in enumerate(events) if e[:2] == ("fsync", "_state")]
-    wi = events.index(jl[0])
-    check("986a G3: the state directory is synced after the delete and before the JSONL write",
-          fs and fs[0] < wi and events[fs[0]][2] is False and jl[0][2] is False, str(events))
-    ids = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
-    check("986a G3: the JSONL was replaced with the narrowed rows", ids == ["3", "2"], str(ids))
+        finally:
+            H.write_atomic = o_wa
+        start = DCX._stored_since(d, "POUL") or "2022-01-01"      # the reader's fallback
+        ids = {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}
+        # invariant: every ORIGINAL row dated on/after the reader's start is still stored
+        lost = [i for i, r in old_rows.items()
+                if H.parse_date(r["date"]) >= dt.datetime.strptime(start, "%Y-%m-%d") and i not in ids]
+        return start, ids, lost, crashed, d, calls
+
+    jan23 = dt.datetime(2023, 1, 1)
+    for label, setup, st_exists, new_since in (
+            ("narrowing with an existing state", dt.datetime(2022, 1, 1), True, jan23),
+            ("narrowing a never-narrowed harvest with no state (reader falls back to 2022-01-01)", dt.datetime(2022, 1, 1), False, jan23),
+            ("widening", jan23, True, dt.datetime(2022, 1, 1)),
+            ("same since", dt.datetime(2022, 1, 1), True, dt.datetime(2022, 1, 1))):
+        for k in (1, 2, 3, 4):
+            start, ids, lost, crashed, d, calls = crash_run(setup, st_exists, new_since, k)
+            check("986j J1: %s, interrupted before write %d: no original row at or after the reader's start is lost%s"
+                  % (label, k, "" if crashed else " (no interruption: completed)"), lost == [], str((start, sorted(ids), lost, calls)))
+    # the narrowing order itself: state first (pending), then JSONL, then the final state
+    start, ids, lost, crashed, d, calls = crash_run(dt.datetime(2022, 1, 1), True, jan23, 99)
+    check("986j J1: narrowing writes pending state, JSONL, final state in that order", calls == ["POUL.json", "POUL.jsonl", "POUL.json"], str(calls))
+    st_final = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("986j J1: the final state is the complete one for the new since", st_final["since"] == "2023-01-01" and st_final["stopped"] == "isLast", str(st_final))
+    check("986j J1: widening writes the JSONL first, then the state",
+          crash_run(jan23, True, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
+    check("986j J1: an equal since writes the JSONL first (no pending state needed)",
+          crash_run(dt.datetime(2022, 1, 1), True, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
+    check("986j J1: a no-state store at the default start (2022-01-01) is not a narrowing: JSONL first",
+          crash_run(dt.datetime(2022, 1, 1), False, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
+    # a crash after the pending state: narrowed start, old JSONL kept, and a rerun with the same since refetches
+    start, ids, lost, crashed, d, calls = crash_run(dt.datetime(2022, 1, 1), True, jan23, 2)
+    check("986j J1: after the pending-state crash the reader starts at the new since and the old rows are all still stored",
+          crashed and start == "2023-01-01" and ids == {"1", "2", "4"}, str((start, ids)))
     with contextlib.redirect_stdout(io.StringIO()) as buf:
-        d2 = d
-        H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00")]])
+        H.http_get = fake([[item(4, "20-Mar-2023 09:00"), item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00")]])
         try:
-            rc = H.main(["--tickers", "POUL", "--out", d2, "--pause", "0", "--since", "2023-01-01"])
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
         finally:
             H.http_get = o_get
-    check("986a G3: with no state the next run does not skip the ticker", "skipped" not in buf.getvalue() and rc == 0 and os.path.exists(state), buf.getvalue())
+    st_after = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("986j J1: a pending state is not treated as done: the rerun fetches and completes",
+          "skipped" not in buf.getvalue() and rc == 0 and st_after["stopped"] == "isLast"
+          and "3" in {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}, buf.getvalue())
+    # a first narrowed store with nothing stored: pending state first, so a crash never leaves a narrowed JSONL with no state
+    d = tempfile.mkdtemp()
+    o_wa = H.write_atomic
+    seq = []
+    def wa2(path, text):
+        seq.append(os.path.basename(path))
+        if len(seq) == 3:
+            raise OSError("crash before the final state")
+        return o_wa(path, text)
+    H.write_atomic = wa2
+    try:
+        try:
+            H.store(d, "POUL", dict(full), meta, jan23)
+        except OSError:
+            pass
+    finally:
+        H.write_atomic = o_wa
+    check("986j J1: a first narrowed store crashed before its final state still has a state naming the new start",
+          DCX._stored_since(d, "POUL") == "2023-01-01" and os.path.exists(os.path.join(d, "POUL.jsonl")), str(seq))
+    # 986i behaviour kept: a plain missing state on a never-narrowed harvest reads as the DATA_START fallback
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", dict(full), meta, dt.datetime(2022, 1, 1))
+    os.unlink(os.path.join(d, "_state", "POUL.json"))
+    check("986i kept: no state on a full harvest leaves the reader with no start (fallback applies)", DCX._stored_since(d, "POUL") is None)
     # a first store with no earlier state still works
     d3 = tempfile.mkdtemp()
     H.store(d3, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00"))}, meta, dt.datetime(2022, 1, 1))
