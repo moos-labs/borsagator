@@ -30,24 +30,48 @@ R, A, ens_mod = E.R, E.A, E.ens_mod
 K = ens_mod.V2_BAND_K["day"]
 
 
-def variant_pairs(rows, naive, mult_on):
-    """Day pairs from build_rows-shaped rows. naive: 'row' | 's60'."""
+def variant_pairs(rows, naive, mult_on, skipped=None):
+    """Day pairs from build_rows-shaped rows. naive: 'row' | 's60'.
+    995g (Moos's 995f decision): a day row that is dropped is LISTED, not silent. `skipped` is an
+    optional out-list (backward compatible, my design choice) that receives one dict per dropped day
+    row, {ticker, as_of, cell, reason}, with the SAME reasons and the same check order as the
+    canonical path (replay_ewma94_day.score_rows); a row that is not a day row is out of scope, not
+    a drop. The s60 naive adds one reason of its own."""
     out = []
+
+    def drop(r, reason):
+        if skipped is not None:
+            skipped.append({"ticker": r["ticker"], "as_of": r["as_of"], "cell": r.get("cell"), "reason": reason})
     for r in rows:
         se, s60 = (r.get("sig") or {}).get("ewma94"), (r.get("sig") or {}).get("s60")
         v2s = r.get("v2_sigma")
-        if r["horizon"] != "day" or not se or not v2s:
+        if r["horizon"] != "day":
             continue
         if R.bs.fnum(r.get("real")) is None:    # 995f: the canonical E.score_rows population (no missing or non-finite realised move)
+            drop(r, "missing or non-finite realised move")
+            continue
+        if not v2s:
+            drop(r, "no usable v2 sigma")
+            continue
+        if not se:
+            drop(r, "no usable ewma94 sigma (fewer than 25 returns)")
             continue
         if naive == "s60" and not s60:    # 995d d-1: only the s60 naive reads s60; the row baseline does not
+            drop(r, "no usable s60 (the s60 naive reads it)")
             continue
         m = r["mult"] if mult_on else 1.0
         ch, v2 = R.half_pct(se, "day", K, m), R.half_pct(v2s, "day", K, m)
         nh = r["naive_half"] if naive == "row" else R.half_pct(s60, "day", 1.2816)
+        try:
+            sc = (R.row_is(r, nh), R.row_is(r, v2), R.row_is(r, ch))
+        except (OverflowError, ValueError):
+            sc = (float("nan"),)
+        if len(sc) != 3 or not all(math.isfinite(x) for x in sc):
+            drop(r, "non-finite interval score")     # as the canonical path (995f)
+            continue
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
-                    "is_naive": R.row_is(r, nh), "is_v2": R.row_is(r, v2),
-                    "is_ch": R.row_is(r, ch), "in_ch": abs(r["real"]) <= ch})
+                    "is_naive": sc[0], "is_v2": sc[1],
+                    "is_ch": sc[2], "in_ch": abs(r["real"]) <= ch})
     return out
 
 
@@ -113,10 +137,13 @@ def part_a(rows):
            "v2sigma_over_s60_nonfinite_excluded": ratio_stats(rows)[1],
            "v2sigma_over_s60_note": ratio_stats(rows)[2],
            "variants": {}}
+    out["dropped"] = {}
     for naive in ("row", "s60"):
         for m in (True, False):
-            out["variants"]["naive=%s,mult=%s" % (naive, m)] = summary(
-                variant_pairs(rows, naive, m))
+            sk = []
+            k_ = "naive=%s,mult=%s" % (naive, m)
+            out["variants"][k_] = summary(variant_pairs(rows, naive, m, sk))
+            out["dropped"][k_] = sk
     p = variant_pairs(rows, "row", True)
     out["per_ticker"] = {t: summary([x for x in p if x["ticker"] == t])
                          for t in sorted({x["ticker"] for x in p})}
@@ -172,6 +199,10 @@ def main(argv=None):
     L.append("  mean v2 sigma / OHLC s60: %s" % ("MISSING (%s)" % (pa["v2sigma_over_s60_note"] or "no rows with both a v2 sigma and an s60") if m is None else "%.6f" % m))
     L.append("  rows with a non-finite v2 sigma / s60 ratio, excluded from the mean: %d" % pa["v2sigma_over_s60_nonfinite_excluded"])
     L += ["  ticker %s: %s" % (t, fmt(v)) for t, v in pa["per_ticker"].items()]
+    # 995g: every dropped day row is listed with its reason, per variant
+    for k_, sk in pa["dropped"].items():
+        L.append("  dropped day rows, %s: %d" % (k_, len(sk)))
+        L += ["    %s %s cell %s: %s" % (x["ticker"], x["as_of"], x["cell"], x["reason"]) for x in sk]
     print("\n".join(L))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:

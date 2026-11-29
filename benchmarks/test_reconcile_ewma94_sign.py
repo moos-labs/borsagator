@@ -190,7 +190,46 @@ def test_995e_finite_skill():
     check("995e e-1: the summary serialises as strict JSON", _j.dumps(M.summary(den), allow_nan=False) is not None)
 
 
+def test_995g_dropped_rows_listed():
+    import replay_ewma94_day as E
+    nan = float("nan")
+    rows = [row("A", "d1", 1.0), row("B", "d1", nan), row("C", "d1", None), row("D", "d1", 1.0, v2=None),
+            row("E", "d1", 1.0, se=None), row("F", "d1", 1e308), row("G", "d1", 1.0, h="week")]
+    for i, r in enumerate(rows):
+        r["cell"] = i + 1
+    sk = []
+    got = M.variant_pairs(rows, "row", True, sk)
+    want = [("B", "missing or non-finite realised move"), ("C", "missing or non-finite realised move"),
+            ("D", "no usable v2 sigma"), ("E", "no usable ewma94 sigma (fewer than 25 returns)")]
+    check("995g: every dropped day row is listed with its reason and cell (the week row is out of scope, not a drop)",
+          [(x["ticker"], x["reason"]) for x in sk if x["ticker"] != "F"] == want and all(x["cell"] for x in sk), str(sk))
+    check("995g: an overflowed interval score is listed as 'non-finite interval score'",
+          [x["reason"] for x in sk if x["ticker"] == "F"] == ["non-finite interval score"] and [p["ticker"] for p in got] == ["A"], str((sk, got)))
+    # the two paths agree on what was dropped, and why
+    pairs, excluded, other = E.score_rows(rows)
+    canon = sorted((x["ticker"], x["reason"]) for x in excluded)
+    mine = sorted((x["ticker"], x["reason"]) for x in sk)
+    check("995g: the canonical path and variant_pairs drop the same rows for the same reasons",
+          canon == mine and sorted(p["ticker"] for p in pairs) == ["A"], str((canon, mine)))
+    both = [row("I", "d1", 1.0, v2=None, se=None), row("J", "d1", None, v2=None, se=None)]
+    skb = []
+    M.variant_pairs(both, "row", True, skb)
+    check("995g: with several causes the first in the canonical order is listed (realised, then v2, then ewma94), same as the canonical path",
+          [(x["ticker"], x["reason"]) for x in skb] == [("I", "no usable v2 sigma"), ("J", "missing or non-finite realised move")]
+          and [(x["ticker"], x["reason"]) for x in E.score_rows(both)[1]] == [(x["ticker"], x["reason"]) for x in skb], str(skb))
+    s60 = []
+    M.variant_pairs([row("H", "d1", 1.0, s60=None)], "s60", True, s60)
+    rw = []
+    M.variant_pairs([row("H", "d1", 1.0, s60=None)], "row", True, rw)
+    check("995g: a missing s60 is listed for the s60 naive only", [x["reason"] for x in s60] == ["no usable s60 (the s60 naive reads it)"] and rw == [], str((s60, rw)))
+    check("995g: the skipped out-list is optional (default call unchanged)", len(M.variant_pairs(rows, "row", True)) == 1)
+    pa = M.part_a(rows)
+    check("995g: part_a carries the dropped rows per variant (JSON-serialisable)",
+          len(pa["dropped"]["naive=row,mult=True"]) == 5 and len(pa["dropped"]) == 4, str(pa["dropped"].keys()))
+
+
 def main():
+    test_995g_dropped_rows_listed()
     test_995d_d1_d2()
     test_995e_finite_skill()
     for t in (test_995f_nonfinite_real_skipped, test_variants, test_summary_and_keys, test_995a_part_b_empty_post_regime, test_995c_ratio_mean_missing, test_guard):
