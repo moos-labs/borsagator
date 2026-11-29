@@ -307,6 +307,25 @@ def build_rows(capture_dirs, ref_dirs=None, excluded=None):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
+        # 994i i-2/i-3: exclusions are recorded BEFORE the history guard, so a row that cannot be
+        # scored for lack of indicator history is still listed. i-3: a matured dividend_gap
+        # naive-range row. i-2: an invalid naive-range row (for example a split in the first realised
+        # session: status "invalid" with invalid_reason, returned inside a non-empty result), with its
+        # reason; it stays out of the scored rows.
+        if excluded is not None:
+            for r in scored:
+                if r.get("entrant") != "naive-range":
+                    continue
+                if r.get("status") == "matured" and r.get("dividend_gap"):
+                    excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                     "as_of": r["as_of"], "horizon": r["horizon"],
+                                     "reason": "dividend_gap"})
+                elif r.get("status") == "invalid":
+                    excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                     "as_of": r["as_of"], "horizon": r["horizon"],
+                                     "reason": "invalid: %s" % (r.get("invalid_reason")
+                                                                or "no reason given")})
+        ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
                                         or "")[:10]))
         v2sig = A._sigma60(ens or {})
@@ -314,11 +333,6 @@ def build_rows(capture_dirs, ref_dirs=None, excluded=None):
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
             continue
         for r in scored:
-            if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
-                    and r.get("dividend_gap") and excluded is not None):
-                excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
-                                 "as_of": r["as_of"], "horizon": r["horizon"],
-                                 "reason": "dividend_gap"})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):

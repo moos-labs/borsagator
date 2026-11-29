@@ -173,6 +173,9 @@ def load_ledger_rows(ledger_path, archive, after=None):
             excluded.append(dict(who, reason="missing or non-finite band "
                                  "or realised move"))
             continue
+        # 994i i-1: store what was validated. fnum accepts a finite numeric string such as "-1.15";
+        # the stored band and realised move are its float value, so later arithmetic cannot raise.
+        lo, hi, real = R.bs.fnum(lo), R.bs.fnum(hi), R.bs.fnum(real)
         sweep = r.get("sweep") or ""
         sdir = os.path.join(archive, sweep)
         # 994j j-1: ONE boundary per row, its as_of. The sigma history keeps only bars dated on or
@@ -363,8 +366,21 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         rows, gaps = R.build_rows(kept, kept, cap_excl)
         # 994e: matured dividend-gap day rows are registered exclusions: identity kept, same shape
         # and reason as the ledger path (other horizons are not this challenger's scope)
-        pre_excl = [{"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
-                    for e in cap_excl if e["horizon"] in (HORIZON, "all")]
+        # 994i i-4: one excluded day row per capture/day. Several whole-capture ("all") records for the
+        # same capture (one per gap message) are combined into one entry that keeps every reason, in
+        # order, joined by "; ". Day-horizon records (dividend_gap, invalid) are unchanged.
+        pre_excl, merged = [], {}
+        for e in cap_excl:
+            if e["horizon"] not in (HORIZON, "all"):
+                continue
+            ent = {"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
+            if e["horizon"] == "all":
+                k_ = (e["cell"], e["ticker"], e["as_of"])
+                if k_ in merged:
+                    merged[k_]["reason"] += "; " + e["reason"]
+                    continue
+                merged[k_] = ent
+            pre_excl.append(ent)
         other0 = 0
     pairs, excluded, other = score_rows(rows)
     excluded = pre_excl + excluded

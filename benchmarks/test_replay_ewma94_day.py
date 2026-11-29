@@ -580,6 +580,88 @@ def test_994j_sigma_bound_at_row_as_of():
         E.load_ledger_rows(led2, d2)
     check("994j j-1: a non-date as_of falls back to base_date for the history cutoff", seen2 == ["2026-10-15"], str(seen2))
 
+def test_994i_findings():
+    import unittest.mock as um
+    import json as _j
+    # i-1: a numeric-string band is stored as floats and measure() does not raise
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw")
+    led = os.path.join(d, "led.json")
+    _j.dump({"forecasts_detail": [_lrow("T1", "sw", range_low_pct="-1.15", range_high_pct="2.25", realized_move_pct="0.5"),
+                                  _lrow("T2", "sw", range_low_pct="abc")]}, open(led, "w"))
+    rows, excl, gaps, other = E.load_ledger_rows(led, d)
+    check("994i i-1: a finite numeric string is stored as a float (band and realised move)",
+          len(rows) == 1 and rows[0]["pub_lo"] == -1.15 and rows[0]["pub_hi"] == 2.25 and rows[0]["real"] == 0.5
+          and all(type(rows[0][k]) is float for k in ("pub_lo", "pub_hi", "real")), str(rows))
+    check("994i i-1: a non-numeric band value is still excluded with a reason", len(excl) == 1 and excl[0]["ticker"] == "T2", str(excl))
+    import measure_ledger_sigma as M
+    rows[0]["sig"] = {"ewma94": 0.01}
+    try:
+        out = M.measure(rows)
+        ok = len(out) == 1 and out[0]["centre"] == (2.25 + -1.15) / 2.0
+    except TypeError as e:
+        ok = False
+    check("994i i-1: measure() runs on the loader's output", ok)
+    # i-2 / i-3: build_rows records invalid and dividend rows, also when history is missing
+    cap = os.path.join(tempfile.mkdtemp(), "x-cell91", "2026-02-02", "T91")
+    os.makedirs(os.path.join(cap, "digest"))
+    def nr(status, **kw):
+        r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+             "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+        r.update(kw)
+        return r
+    def build(scored, s60=0.02):
+        with um.patch.object(R, "price_reference", lambda refs: {}), \
+                um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
+                um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                um.patch.object(R, "sigmas", lambda o: {"s60": s60}), \
+                um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+            ex = []
+            rows, g = R.build_rows([cap], [cap], ex)
+            return rows, ex
+    inv = nr("invalid", invalid_reason="split in first realised session")
+    rows, ex = build([inv, nr("matured", horizon="week")])
+    check("994i i-2: an invalid naive-range row is recorded with its reason and kept out of the rows",
+          [e for e in ex if e["horizon"] == "day"] == [{"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day",
+                                                       "reason": "invalid: split in first realised session"}]
+          and all(r["horizon"] != "day" for r in rows), str((rows, ex)))
+    rows, ex = build([nr("invalid")])
+    check("994i i-2: a missing invalid_reason gets a stated reason", len(ex) == 1 and ex[0]["reason"] == "invalid: no reason given", str(ex))
+    rows, ex = build([dict(inv, entrant="other")])
+    check("994i i-2: only the naive-range entrant is recorded", ex == [], str(ex))
+    rows, ex = build([nr("matured", dividend_gap=True)], s60=None)
+    check("994i i-3: a dividend exclusion is recorded even when the history guard skips the capture",
+          rows == [] and len(ex) == 1 and ex[0]["reason"] == "dividend_gap", str((rows, ex)))
+    rows, ex = build([inv], s60=None)
+    check("994i i-2/i-3: an invalid row is also recorded when history is missing", len(ex) == 1, str(ex))
+    rows, ex = build([nr("pending")])
+    check("994i i-2: a pending row is not an exclusion", ex == [] and rows == [], str((rows, ex)))
+    # i-4: several gap messages for one capture are one excluded day row with every reason
+    def fake_build(gaps_):
+        def fb(caps, refs=None, excluded=None):
+            for g_ in gaps_:
+                excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "all", "reason": "capture not scored: " + g_})
+            return [], []
+        return fb
+    with um.patch.object(R, "build_rows", fake_build(["a", "b", "c"])), \
+            um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
+        c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
+    check("994i i-4: three gap messages for one capture are one excluded row with all reasons in order",
+          len(excluded) == 1 and excluded[0]["reason"] == "capture not scored: a; capture not scored: b; capture not scored: c", str(excluded))
+    def fb2(caps, refs=None, excluded=None):
+        for t_, g_ in (("T91", "a"), ("T92", "b"), ("T91", "c")):
+            excluded.append({"cell": 91, "ticker": t_, "as_of": "2026-02-02", "horizon": "all", "reason": g_})
+        excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day", "reason": "dividend_gap"})
+        excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "week", "reason": "dividend_gap"})
+        return [], []
+    with um.patch.object(R, "build_rows", fb2), um.patch.object(E, "select_captures", lambda c, mn, mx, af: ([cap], [])):
+        c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
+    check("994i i-4: different captures stay separate; day-horizon records stay; other horizons are not this scope",
+          [(e["ticker"], e["reason"]) for e in excluded] == [("T91", "a; c"), ("T92", "b"), ("T91", "dividend_gap")], str(excluded))
+
 
 
 def main():
@@ -588,6 +670,7 @@ def main():
     test_994h_capture_gaps_recorded()
     test_994f_ledger_cutoff_scope()
     test_994j_scoring_failure_recorded()
+    test_994i_findings()
     test_994j_sigma_bound_at_row_as_of()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
