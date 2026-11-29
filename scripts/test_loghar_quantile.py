@@ -208,6 +208,50 @@ def test_944_f2_describe_skips_unfitted_control_horizon():
     check("944 F2: day and week control lines are printed", "day plain log-HAR control" in out and "week plain log-HAR control" in out)
 
 
+def test_944c_counts_only_output():
+    import tempfile, json as _json
+    k = {"day": 1.2, "week": 1.4, "month": 1.6}
+    few = _train_rows()                                  # 4 as_of dates per horizon: under 10 clusters
+    many = _train_rows()
+    for i, r in enumerate(many):
+        r["as_of"] = "d%d" % (i % 12)                     # 12 clusters on every horizon
+    fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
+                     "plain_k_control": k, "fit_cells": [1, 47]}}
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number)
+    Q.A.find_captures = lambda roots, x: ["c91", "c92"]
+    Q.A.cell_number = lambda c: int(c[1:])
+    def run(rows):
+        Q.H.build_rows = lambda caps, allc: (rows, None)
+        with tempfile.TemporaryDirectory() as d:
+            fp = os.path.join(d, "f.json"); _json.dump(fz, open(fp, "w"))
+            jp = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = Q.main(["score", "--frozen", fp, "--captures", "x", "--reps", "50", "--json", jp])
+            return rc, buf.getvalue(), _json.load(open(jp))
+    try:
+        rc, out, js = run(few)
+        rc2, out2, js2 = run(many)
+    finally:
+        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number = saved
+    check("944c: a COUNTS ONLY run returns 0 and prints the verdict with its reasons",
+          rc == 0 and "LOOP BAR: COUNTS ONLY (day has 4 cutoff clusters, need 10" in out, out[-400:])
+    check("944c: stdout has no coverage, RangeSkill or CI text",
+          not any(w in out for w in ("coverage", "RangeSkill", "CI")), out)
+    check("944c: stdout still has rows and cutoff clusters per horizon",
+          all("%s: n=12 cutoffs=4" % h in out for h in Q.HORIZONS), out)
+    txt = _json.dumps(js)
+    check("944c: the JSON keeps verdict and reasons",
+          js.get("verdict") == "COUNTS ONLY" and len(js.get("reasons", [])) == 3, txt)
+    check("944c: the JSON has counts only per horizon, no coverage, RangeSkill or CI values",
+          all(set(js["results"][h]) == {"n", "cutoffs"} for h in Q.HORIZONS)
+          and not any(w in txt for w in ("coverage", "range_skill", "ci_cutoff", "ch_ci")), txt)
+    check("944c: a run with >= 10 clusters on every horizon still prints the full lines",
+          rc2 == 0 and js2["verdict"] != "COUNTS ONLY" and out2.count("coverage") >= 3 and "RangeSkill" in out2 and "CI cutoff" in out2, out2[-400:])
+    check("944c: and its JSON keeps the full per-horizon results",
+          all("ch" in js2["results"][h] and "ch_ci_cutoff" in js2["results"][h] for h in Q.HORIZONS))
+
+
 def test_944b_fit_excludes_cell0():
     import tempfile
     saved = (Q.A.find_captures, Q.H.build_rows, Q.fit, Q.fit_report)
@@ -235,7 +279,7 @@ def run_all():
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
-               test_944b_fit_excludes_cell0):
+               test_944b_fit_excludes_cell0, test_944c_counts_only_output):
         fn()
 
 

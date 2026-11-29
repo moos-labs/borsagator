@@ -240,6 +240,19 @@ def main(argv=None):
         return 0
     v, why = loop_bar.loop_bar_verdict(res)
     print("CLEAN SCORING cells >= %d" % a.min_cell)
+    if v == "COUNTS ONLY":
+        # 944c: fewer than 10 cutoff clusters on a horizon means counts only.
+        # stdout and --json carry rows and cutoff clusters plus the reasons;
+        # no coverage, RangeSkill or CI value leaves a COUNTS ONLY run.
+        for h in HORIZONS:
+            print("%s: n=%d cutoffs=%d" % (h, res[h]["n"], res[h]["cutoffs"]))
+        print("LOOP BAR: %s%s" % (v, " (" + "; ".join(why) + ")" if why else ""))
+        if a.json:
+            json.dump({"results": {h: {"n": res[h]["n"], "cutoffs": res[h]["cutoffs"]}
+                                   for h in HORIZONS},
+                       "verdict": v, "reasons": why},
+                      open(a.json, "w", encoding="utf-8"), indent=1)
+        return 0
     for h in HORIZONS:
         print(_line(h, res[h], "quantile") + " | v2 coverage %s RangeSkill %s" % (
             R._f(res[h]["v2"]["coverage"]), R._f(res[h]["v2"]["range_skill"])))
