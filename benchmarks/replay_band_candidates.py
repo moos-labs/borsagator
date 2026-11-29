@@ -544,11 +544,14 @@ def _boot(pairs, by, reps, seed):
         draw = []
         for _ in keys:
             draw.extend(groups[rng.choice(keys)])
+        # 995m F2: the draw's coverage is recorded whether or not its skill is defined
+        # (range_skill is None on an aggregate overflow with all-finite rows too); skill semantics
+        # are unchanged: an undefined skill is still dropped from the skill list.
+        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
         s = A.range_skill(draw, "ch")
         if s is None:
             continue
         skill.append(s)
-        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
     return skill, cov
 
 

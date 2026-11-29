@@ -454,8 +454,51 @@ def test_995l_l1_fit_and_score_report_dropped_rows():
                   _j.load(open(sj))["dropped"] == drop and _j.load(open(sj))["results"] == {"p": [{"r": 1}]})
 
 
+def test_995m_f1_inverted_bound_is_for_cell_scoring_only():
+    """995m F1: the ledger source ignores both cell bounds, so --max-cell 90 with the default
+    minimum 91 must reach ledger discovery (run), not return 2; cell scoring keeps the refusal."""
+    class _Reached(Exception):
+        pass
+    calls = []
+    orig = E.run
+    def stub(captures, source, min_cell, max_cell, *a, **k):
+        calls.append((source, min_cell, max_cell))
+        raise _Reached()
+    E.run = stub
+    d = tempfile.mkdtemp()
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                rc = E.main(["score", "--captures", d, "--source", "ledger", "--max-cell", "90"])
+            except _Reached:
+                rc = "reached"
+            calls_ledger = list(calls)
+            del calls[:]
+            rc_cells = E.main(["score", "--captures", d, "--max-cell", "90"])
+    finally:
+        E.run = orig
+    check("995m F1: a ledger score with --max-cell 90 proceeds to discovery (run is reached)",
+          rc == "reached" and calls_ledger == [("ledger", 91, 90)], str((rc, calls_ledger)))
+    check("995m F1: cell scoring with an inverted pair is still refused (2) and reads nothing",
+          rc_cells == 2 and calls == [], str((rc_cells, calls)))
+    # the boundary: min == max is one cell and is valid
+    calls[:] = []
+    E.run = stub
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                rc_eq = E.main(["score", "--captures", d, "--min-cell", "91", "--max-cell", "91"])
+            except _Reached:
+                rc_eq = "reached"
+    finally:
+        E.run = orig
+    check("995m F1: min-cell equal to max-cell is accepted for cell scoring", rc_eq == "reached" and calls == [("cells", 91, 91)], str((rc_eq, calls)))
+    check("995m F1: the refusal text is kept", "above --max-cell" in buf.getvalue(), buf.getvalue())
+
+
 def main():
-    for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
+    for t in (test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_995a_bounds_before_dedup,
               test_995a_overlap_only_coverage, test_995b_scorer_gaps_propagate,

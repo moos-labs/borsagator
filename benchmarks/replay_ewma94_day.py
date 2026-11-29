@@ -398,7 +398,9 @@ def main(argv=None):
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
         return 2
-    if a.max_cell is not None and a.min_cell > a.max_cell:
+    if a.source == "cells" and a.max_cell is not None and a.min_cell > a.max_cell:
+        # 995m F1: the ledger source ignores both cell bounds, so an inverted pair is refused for
+        # cell scoring only (a ledger run with --max-cell 90 and the default min 91 proceeds)
         print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
               % (a.min_cell, a.max_cell))
         return 2
