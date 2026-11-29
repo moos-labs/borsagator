@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Tests for scripts/score_conformal_qrf_91plus.py on fixed synthetic inputs."""
+import contextlib
+import io
+import json
 import os
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -199,6 +203,58 @@ def test_1005_f5_usable_history():
     check("1005 f-5: inputs not mutated", len(hist) == 7 and len(targets) == 3)
 
 
+def test_1005r_conformal_records_rejected_rows():
+    rej = [("AAA.CA", "2024-01-02", ("d5", "r21")), ("BBB.CA", "2024-01-03", ("r21",))]
+    names = ("S.RM.load_decisions", "Q.load_cpi", "S.DC.load_counts", "A.find_captures", "R.build_rows",
+             "S.training_pool", "S.evaluate")
+    def get(n):
+        o = C
+        for part in n.split("."):
+            o = getattr(o, part)
+        return o
+    def put(n, v):
+        o = C
+        parts = n.split(".")
+        for part in parts[:-1]:
+            o = getattr(o, part)
+        setattr(o, parts[-1], v)
+    saved = {n: get(n) for n in names}
+    saved_bp, saved_sr = C.band_pairs, C.select_rows
+    res1 = {"n": 0, "cutoffs": 0, "tickers": 0, "cov_qrf": None, "cov_qrf_ci_cutoff": [None, None], "rs_qrf": None,
+            "rs_qrf_ci_cutoff": [None, None], "cov_v2": None, "rs_v2": None, "delta": None, "delta_ci_cutoff": [None, None]}
+    def pool(store, counts, dec, cpi, rejected=None):
+        if rejected is not None:
+            rejected.extend(rej)
+        return {}, {}
+    stubs = {"S.RM.load_decisions": lambda p: ({}, 0), "Q.load_cpi": lambda p: {},
+             "S.DC.load_counts": lambda p: {}, "A.find_captures": lambda c, lo, hi: [],
+             "R.build_rows": lambda a, b: ([], []), "S.training_pool": pool,
+             "S.evaluate": lambda pairs, reps, seed: {h: dict(res1) for h in C.HORIZONS}}
+    buf = io.StringIO()
+    with tempfile.TemporaryDirectory() as d:
+        out_json = os.path.join(d, "o.json")
+        try:
+            for n, v in stubs.items():
+                put(n, v)
+            C.select_rows = lambda t, h, w: ([], [])
+            C.band_pairs = lambda *a, **k: ([], [], {})
+            with contextlib.redirect_stdout(buf):
+                C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
+                        "--decisions", "x", "--cpi", "x", "--json", out_json])
+        finally:
+            for n, v in saved.items():
+                put(n, v)
+            C.band_pairs, C.select_rows = saved_bp, saved_sr
+        doc = json.load(open(out_json))
+    out = buf.getvalue()
+    check("1005r conformal: the rejected rows are printed with a count and each listed",
+          "REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): 2" in out
+          and "AAA.CA 2024-01-02: undefined d5,r21" in out and "BBB.CA 2024-01-03: undefined r21" in out, out[-900:])
+    check("1005r conformal: the rejected rows are in the JSON",
+          doc.get("training_rejected") == [["AAA.CA", "2024-01-02", ["d5", "r21"]], ["BBB.CA", "2024-01-03", ["r21"]]],
+          str(doc.get("training_rejected")))
+
+
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
@@ -209,5 +265,6 @@ if __name__ == "__main__":
     test_guards()
     test_1005f_f2_no_sigma_rows_reach_centres()
     test_1005_f5_usable_history()
+    test_1005r_conformal_records_rejected_rows()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

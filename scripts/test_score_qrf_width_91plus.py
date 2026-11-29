@@ -2,6 +2,7 @@
 """Tests for scripts/score_qrf_width_91plus.py on fixed synthetic inputs."""
 import contextlib
 import io
+import json
 import os
 import sys
 
@@ -212,6 +213,46 @@ def test_1005f_f4_repairs_not_exclusions():
     check("1005f f-4: the repair is not listed as excluded", "excluded: POUL" not in out and "repaired: POUL" in out, out)
 
 
+def test_1005r_width_records_rejected_rows():
+    import tempfile
+    rej = [("AAA.CA", "2024-01-02", ("d5", "r21")), ("BBB.CA", "2024-01-03", ("r21",))]
+    saved = (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+             W.S.training_pool, W.band_pairs, W.S.evaluate, W.mean_ratio)
+    res1 = {"n": 0, "cutoffs": 0, "tickers": 0, "cov_qrf": None, "cov_qrf_ci_cutoff": [None, None], "rs_qrf": None,
+            "rs_qrf_ci_cutoff": [None, None], "cov_v2": None, "rs_v2": None, "delta": None, "delta_ci_cutoff": [None, None]}
+    def pool(store, counts, dec, cpi, rejected=None):
+        if rejected is not None:
+            rejected.extend(rej)
+        return {}, {}
+    W.S.RM.load_decisions = lambda p: ({}, 0)
+    W.Q.load_cpi = lambda p: {}
+    W.S.DC.load_counts = lambda p: {}
+    W.A.find_captures = lambda c, lo, hi: []
+    W.R.build_rows = lambda a, b: ([], [])
+    W.S.training_pool = pool
+    W.band_pairs = lambda *a, **k: ([], [], [], {})
+    W.S.evaluate = lambda pairs, reps, seed: {h: dict(res1) for h in W.HORIZONS}
+    W.mean_ratio = lambda pairs, h: None
+    buf = io.StringIO()
+    with tempfile.TemporaryDirectory() as d:
+        out_json = os.path.join(d, "o.json")
+        try:
+            with contextlib.redirect_stdout(buf):
+                W.main(["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x",
+                        "--json", out_json])
+        finally:
+            (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+             W.S.training_pool, W.band_pairs, W.S.evaluate, W.mean_ratio) = saved
+        doc = json.load(open(out_json))
+    out = buf.getvalue()
+    check("1005r width: the rejected rows are printed with a count and each listed",
+          "REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): 2" in out
+          and "AAA.CA 2024-01-02: undefined d5,r21" in out and "BBB.CA 2024-01-03: undefined r21" in out, out[-900:])
+    check("1005r width: the rejected rows are in the JSON",
+          doc.get("training_rejected") == [["AAA.CA", "2024-01-02", ["d5", "r21"]], ["BBB.CA", "2024-01-03", ["r21"]]],
+          str(doc.get("training_rejected")))
+
+
 if __name__ == "__main__":
     test_quantiles()
     test_band_arithmetic()
@@ -220,5 +261,6 @@ if __name__ == "__main__":
     test_1005b_7_fit_info_is_this_runs_keys()
     test_guards()
     test_1005f_f4_repairs_not_exclusions()
+    test_1005r_width_records_rejected_rows()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

@@ -206,7 +206,8 @@ def main(argv=None):
     hrows, hgaps = R.build_rows(hcaps, hcaps)
     targets, hist = select_rows(trows_all, hrows, want)
     hist, hist_pruned = usable_history(targets, hist)
-    pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi)
+    rejected = []
+    pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi, rejected)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -248,6 +249,8 @@ def main(argv=None):
                  len([r for r in hres if r["horizon"] == h])))
     print("history rows not fitted (no target cutoff can use them, 35-day maturity): %d"
           % len(hist_pruned))
+    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
+    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
@@ -256,7 +259,8 @@ def main(argv=None):
     for k, v in qinfo.items():
         print("  %s: q_a %s alpha_a %s | q_r %s alpha_r %s"
               % (k, f3(v["q_a"]), f3(v["alpha_a"]), f3(v["q_r"]), f3(v["alpha_r"])))
-    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo, "arms": {}}
+    out = {"descriptive": True, "excluded": ex, "repairs": repairs, "q": qinfo,
+           "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre + ACI (conformal-QRF)"),
                                ("r", pr, "reference: frozen v2 centre + ACI")):
         res = S.evaluate(pairs, a.reps, a.seed)

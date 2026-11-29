@@ -163,7 +163,8 @@ def main(argv=None):
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
-    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)
+    rejected = []
+    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi, rejected)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -190,12 +191,15 @@ def main(argv=None):
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))
+    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
+    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
     out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": repairs,
-           "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
+           "training_rows": fit_info,
+           "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):
         res = S.evaluate(pairs, a.reps, a.seed)
