@@ -1,5 +1,6 @@
 {
  "cid": 1317,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ACGC"
+ "symbol": "ACGC",
+ "fetch_started": 0
 }

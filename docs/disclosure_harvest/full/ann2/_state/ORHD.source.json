@@ -1,5 +1,6 @@
 {
  "cid": 13628,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ORHD"
+ "symbol": "ORHD",
+ "fetch_started": 0
 }

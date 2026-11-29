@@ -1,5 +1,6 @@
 {
  "cid": 35779,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "EFIH"
+ "symbol": "EFIH",
+ "fetch_started": 0
 }

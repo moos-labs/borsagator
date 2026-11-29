@@ -1,5 +1,6 @@
 {
  "cid": 1262,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "AMOC"
+ "symbol": "AMOC",
+ "fetch_started": 0
 }

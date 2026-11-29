@@ -10,5 +10,6 @@
  "since": "2022-01-01",
  "base": "https://english.mubasher.info/api/v1/tadawuly",
  "archive_rejected": 0,
- "finished_at": "2026-11-29T04:16:15.961537+00:00"
+ "finished_at": "2026-11-29T04:16:15.961537+00:00",
+ "fetch_started": 0
 }

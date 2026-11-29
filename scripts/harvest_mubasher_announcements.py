@@ -220,7 +220,11 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
             with _OPENER.open(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403, 404):
+            if 400 <= e.code < 500:
+                # 981y y-1 (Moos refinement): any 4xx (401/403/404 and now 400, 410, 429 ...) is a
+                # permanent client failure: raise Fatal on the first attempt, no retry or backoff.
+                # 5xx and network failures keep retrying. Applying it to every 4xx, not only
+                # 400/429, is my choice.
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
@@ -613,6 +617,8 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     source_file = os.path.join(out_dir, "_state", sym + ".source.json")
     known = False
     proven = False   # 981m 981-1: some readable record names the source (carries `base`)
+    legacy_info = None   # 981y y-2: (cutoff, unordered?) of the archive on disk, from state or source
+    state_ok = False
     for _pf in (state_file, source_file):
         try:
             with open(_pf, encoding="utf-8") as _f:
@@ -623,6 +629,12 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
             continue
         known = True
         _fs = _old.get("fetch_started")
+        if _pf == state_file:
+            state_ok = True
+            if isinstance(_old.get("since"), str):
+                legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
+        elif (not state_ok and legacy_info is None and isinstance(_old.get("archive_since"), str)):
+            legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
         if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
                 and _fs > fetched_at):
             _is_state = _pf == state_file
@@ -651,6 +663,25 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                                  "this publication would narrow it from %s to %s"
                                  % (sym, _old["since"], since.strftime("%Y-%m-%d")),
                                  committed_since=_old["since"],
+                                 committed_base=((BASE if _old.get("base") is None else _old.get("base"))
+                                                 if "base" in _old else _NO_BASE),
+                                 committed_cid=_old.get("cid"))
+        # 981y y-2: a forced same-cutoff refresh removes the state marker before the archive is
+        # replaced. If that replacement fails, the legacy cutoff would be gone. The source record
+        # therefore carries the last published cutoff and whether it was unordered (legacy); with
+        # the state marker gone, the same no-narrowing rule is applied from it. A successful
+        # ordered publication rewrites the record with archive_legacy false.
+        if (_pf == source_file and not state_ok and fetched_at is not None and os.path.exists(path)
+                and legacy_info is not None and legacy_info[1]):
+            try:
+                _rs = dt.datetime.strptime(legacy_info[0], "%Y-%m-%d")
+            except ValueError:
+                _rs = None
+            if _rs is not None and since > _rs:
+                raise Superseded("the stored archive for %s still has only a legacy (unordered) "
+                                 "cutoff %s and this publication would narrow it to %s"
+                                 % (sym, legacy_info[0], since.strftime("%Y-%m-%d")),
+                                 committed_since=legacy_info[0],
                                  committed_base=((BASE if _old.get("base") is None else _old.get("base"))
                                                  if "base" in _old else _NO_BASE),
                                  committed_cid=_old.get("cid"))
@@ -709,9 +740,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     # 981r r-3: the source record is written BEFORE the marker is removed, so
     # at every interruption point at least one provenance record survives (a
     # failed source write leaves the marker and the archive untouched).
-    write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
-                                          "symbol": sym,
-                                          "fetch_started": fetched_at}, indent=1))
+    _src = {"cid": meta.get("cid"), "base": base, "symbol": sym, "fetch_started": fetched_at}
+    if legacy_info is not None and os.path.exists(path):
+        _src["archive_since"], _src["archive_legacy"] = legacy_info[0], legacy_info[1]
+    write_atomic(source_file, json.dumps(_src, indent=1))
     try:
         os.remove(state_path)
     except FileNotFoundError:
@@ -737,6 +769,14 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         except FileNotFoundError:
             pass
         raise
+    if fetched_at is not None and (os.path.exists(source_file)):
+        # 981y y-2: the ordered publication succeeded; the source record no longer carries a
+        # legacy restriction (best effort: a stale legacy note is ignored while a state exists).
+        try:
+            _src2 = {k: v for k, v in _src.items() if k not in ("archive_since", "archive_legacy")}
+            write_atomic(source_file, json.dumps(_src2, indent=1))
+        except OSError:
+            pass
     return ordered, st
 
 
@@ -868,10 +908,15 @@ def table_path_conflict(out_dir, syms, table):
             # a report destination that resolves to where it really lives collides too.
             if rt == p or rt == os.path.realpath(p):
                 return "the harvest file %s" % p
+            # 981y y-3: a report path BELOW a reserved file (POUL.jsonl/report.tsv) would make
+            # main() create that file as a directory and block the archive afterwards.
+            for _q in (p, os.path.realpath(p)):
+                if rt.startswith(_q.rstrip(os.sep) + os.sep):
+                    return "below the harvest file %s (it would become a directory)" % p
     return None
 
 
-def write_table(out_dir, syms, path, failed=None, since=None):
+def write_table(out_dir, syms, path, failed=None, since=None, unpublished=None):
     """Writes the report and returns the tickers whose row was reason-only because the stored
     archive is for another cutoff (981x x-5: that status comes from the same read that built
     the row, so a ticker this run stored and another run replaced is caught as well)."""
@@ -881,6 +926,12 @@ def write_table(out_dir, syms, path, failed=None, since=None):
         r = count_row(out_dir, sym, failed, since)
         if r.get("_since_mismatch"):
             mismatched.append(sym)
+        elif ("cid" not in r and unpublished is not None
+              and not (failed and sym in failed)):
+            # 981y y-4: a ticker this run did not mark failed (it was stored or skipped as done)
+            # whose report read finds no valid publication (state missing or unreadable, archive
+            # missing, state changed during the read, invalid metadata) is not complete.
+            unpublished[sym] = r.get("stop_reason")
         lines.append("\t".join(tsv_cell(r.get(c)) for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
@@ -1073,6 +1124,27 @@ def main(argv=None):
         try:
             try:
                 _lk.enter_context(ticker_lock(a.out, sym))
+            except OSError as e:
+                print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
+                incomplete.append(sym)
+                failed[sym] = "fetch ordering: %s" % e
+                continue
+            if not a.force:
+                # 981y y-5: the skip decision is repeated INSIDE the ticker lock. Another run may
+                # have published this ticker while we waited for the lock; a plain run must then
+                # skip instead of repeating the full fetch (whose network error would mark the
+                # ticker incomplete although the archive already matches). --force is unchanged.
+                try:
+                    _skip_locked = _skip_decision(a, sym, sp)
+                except OSError as e:
+                    print("  %s: failed state read %s; continuing (re-run resumes)" % (sym, e))
+                    incomplete.append(sym)
+                    failed[sym] = "state read: %s" % e
+                    continue
+                if _skip_locked:
+                    skipped.append(sym)
+                    continue
+            try:
                 fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
             except OSError as e:
                 print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
@@ -1187,12 +1259,18 @@ def main(argv=None):
             failed[sym] = "state changed after skip"
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
-        for sym in write_table(a.out, syms, a.table, failed, a.since):
+        _unpub = {}
+        for sym in write_table(a.out, syms, a.table, failed, a.since, _unpub):
             if sym not in incomplete:
                 print("  %s: the stored archive is for another cutoff than --since %s when "
                       "the report was built (republished by another run)" % (sym, a.since))
                 incomplete.append(sym)
                 failed[sym] = "state changed before the report"
+        for sym, why in _unpub.items():
+            if sym not in incomplete:
+                print("  %s: INCOMPLETE, the report read found no valid publication (%s)" % (sym, why))
+                incomplete.append(sym)
+                failed[sym] = "no valid publication at report time"
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
         return 3

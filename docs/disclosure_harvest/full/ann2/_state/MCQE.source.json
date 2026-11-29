@@ -1,5 +1,6 @@
 {
  "cid": 237,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "MCQE"
+ "symbol": "MCQE",
+ "fetch_started": 0
 }

@@ -2379,10 +2379,11 @@ def test_981x_findings():
         return ({nm: row(1 if nm == "A" else 2)}, dict(meta, symbol=sym))
     results = {}
     def work(nm, tick):
-        buf = io.StringIO()
-        with um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
-            results[nm] = H.main(["--tickers", tick, "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"])
-    with contextlib.redirect_stdout(io.StringIO()):
+        results[nm] = H.main(["--tickers", tick, "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"])
+    # 981y y-7: the patches are installed ONCE in the parent thread and held through every join,
+    # so no worker's enter/exit can restore the real function while another worker still runs.
+    with contextlib.redirect_stdout(io.StringIO()), \
+            um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
         ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
         ta.start()
         a_in_fetch.wait(5)
@@ -2466,6 +2467,169 @@ def test_981x_findings():
         sup = True
     check("981ap-2: an integer fetch_started still orders publications", sup)
 
+    # 981y y-2: a failed same-cutoff refresh of a legacy archive must not lose the cutoff record
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Mar-2023 09:00"))},
+            meta, since, H.BASE, 10)
+    legacy(d)
+    arch = os.path.join(d, "POUL.jsonl")
+    before = open(arch, "rb").read()
+    o_wa = H.write_atomic
+    def failing(pth, body, *a_, **k_):
+        if pth == arch:
+            raise OSError("disk full")
+        return o_wa(pth, body, *a_, **k_)
+    H.write_atomic = failing
+    try:
+        try:
+            H.store(d, "POUL", {"3": row(3)}, meta, since, H.BASE, 20)
+        except OSError:
+            pass
+    finally:
+        H.write_atomic = o_wa
+    check("981y y-2: the failed refresh left no state marker (precondition)", not os.path.exists(os.path.join(d, "_state", "POUL.json")))
+    try:
+        H.store(d, "POUL", {"4": row(4)}, meta, dt.datetime(2023, 1, 1), H.BASE, 30)
+        refused = False
+    except H.Superseded as e:
+        refused = e.committed_since == "2022-01-01"
+    check("981y y-2: after the failed refresh a LATER --since is still refused (legacy cutoff kept in the source record)", refused)
+    check("981y y-2: the pre-2023 row is still archived", open(arch, "rb").read() == before and b'"1"' in before)
+    o, _ = H.store(d, "POUL", {"5": row(5)}, meta, since, H.BASE, 40)
+    check("981y y-2: a successful same-cutoff refresh publishes and keeps the pre-2023 row",
+          "1" in [r["id"] for r in o] and "5" in [r["id"] for r in o])
+    o, _ = H.store(d, "POUL", {"6": row(6)}, meta, dt.datetime(2023, 1, 1), H.BASE, 50)
+    check("981y y-2: after that ordered publication a later narrowing is allowed (state and source carry the ordering)",
+          "6" in [r["id"] for r in o] and "1" not in [r["id"] for r in o], str([r["id"] for r in o]))
+
+
+def test_981y_findings():
+    import contextlib, io, tempfile as _tf
+    import urllib.error as _ue
+    # y-1: a permanent 4xx fails on the first attempt without backoff; 5xx and network errors retry
+    def attempts(exc_factory):
+        calls, sleeps = [], []
+        o_op = H._OPENER
+        def fn(*a, **k):
+            calls.append(1)
+            raise exc_factory()
+        H._OPENER = Opener(fn)
+        try:
+            try:
+                H.http_get("https://english.mubasher.info/x", sleep=sleeps.append)
+                kind = "returned"
+            except H.Fatal:
+                kind = "Fatal"
+            except OSError:
+                kind = "OSError"
+        finally:
+            H._OPENER = o_op
+        return kind, len(calls), len(sleeps)
+    herr = lambda c: (lambda: _ue.HTTPError("https://x", c, "m", None, None))
+    for code in (400, 401, 403, 404, 410, 429):
+        check("981y y-1: HTTP %d raises Fatal on the first attempt, no retry, no sleep" % code,
+              attempts(herr(code)) == ("Fatal", 1, 0), str(attempts(herr(code))))
+    check("981y y-1: HTTP 503 still retries (3 attempts, 2 sleeps) and ends as OSError", attempts(herr(503)) == ("OSError", 3, 2), str(attempts(herr(503))))
+    check("981y y-1: a network error still retries", attempts(lambda: _ue.URLError("down")) == ("OSError", 3, 2))
+    # y-5: a publication that lands between the unlocked skip check and the ticker lock is skipped
+    with _tf.TemporaryDirectory() as d5:
+        os.makedirs(os.path.join(d5, "_state"))
+        o_get, o_rl = H.http_get, H.read_lock
+        calls = []
+
+        @contextlib.contextmanager
+        def racing_read_lock(out_dir, sym):
+            yield   # the unlocked check ran (state absent -> not skipped); now another run publishes
+            json.dump({"cid": 1, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0,
+                       "stopped": "isLast", "since": "2022-01-01", "base": None, "fetch_started": 1},
+                      open(os.path.join(out_dir, "_state", sym + ".json"), "w"))
+            open(os.path.join(out_dir, sym + ".jsonl"), "w").write('{"id": "1", "date": "01-Mar-2023 09:00"}\n')
+        H.read_lock = racing_read_lock
+        H.http_get = lambda u, **k: calls.append(u) or (_ for _ in ()).throw(OSError("network down"))
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "AAA", "--out", d5, "--pause", "0", "--since", "2022-01-01"])
+        finally:
+            H.http_get, H.read_lock = o_get, o_rl
+        check("981y y-5: a publication made while waiting for the lock is skipped: no fetch, exit 0, not incomplete",
+              rc == 0 and not calls and "skipped (state exists" in buf.getvalue(), "%s %s %s" % (rc, calls, buf.getvalue()[-200:]))
+    # y-4: a ticker this run stored whose report read finds no valid publication is INCOMPLETE (exit 3)
+    import unittest.mock as _um
+    ymeta = {"symbol": "AAA", "cid": 1, "pages_read": 1, "total_elements": 1, "order_ok": True,
+             "stopped": "isLast", "undated": 0}
+    def y4(label, damage):
+        d4 = _tf.mkdtemp()
+        tbl = os.path.join(d4, "rep", "t.tsv")
+        o_store = H.store
+        def store2(out, sym, *a_, **k_):
+            res = o_store(out, sym, *a_, **k_)
+            damage(out, sym)
+            return res
+        buf = io.StringIO()
+        with _um.patch.object(H, "harvest_ticker", lambda sym, *a_, **k_: ({"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, dict(ymeta, symbol=sym))), \
+                _um.patch.object(H, "store", store2), contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA", "--out", d4, "--pause", "0", "--since", "2022-01-01", "--table", tbl])
+        check("981y y-4: %s -> exit 3 with INCOMPLETE listing AAA" % label,
+              rc == 3 and "INCOMPLETE tickers (1): AAA" in buf.getvalue(), "%s %s" % (rc, buf.getvalue()[-300:]))
+    y4("state file missing at report time", lambda o, s_: os.remove(os.path.join(o, "_state", s_ + ".json")))
+    y4("archive missing at report time", lambda o, s_: os.remove(os.path.join(o, s_ + ".jsonl")))
+    y4("state unreadable at report time", lambda o, s_: open(os.path.join(o, "_state", s_ + ".json"), "w").write("{"))
+    o_le = H.load_existing
+    def chg(path, *a_, **k_):
+        r_ = o_le(path, *a_, **k_)
+        sp_ = os.path.join(os.path.dirname(os.path.dirname(path)) if "_state" in path else os.path.dirname(path), "_state", "AAA.json")
+        if os.path.exists(sp_) and not chg.done:
+            chg.done = True
+            st_ = json.load(open(sp_)); st_["finished_at"] = "x"; json.dump(st_, open(sp_, "w"))
+        return r_
+    chg.done = False
+    with _um.patch.object(H, "load_existing", chg):
+        y4("state changed during the report read", lambda o, s_: None)
+    d4 = _tf.mkdtemp(); buf = io.StringIO()
+    with _um.patch.object(H, "harvest_ticker", lambda sym, *a_, **k_: ({"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, dict(ymeta, symbol=sym))), contextlib.redirect_stdout(buf):
+        rc = H.main(["--tickers", "AAA", "--out", d4, "--pause", "0", "--since", "2022-01-01", "--table", os.path.join(d4, "t.tsv")])
+    check("981y y-4: an intact publication with numeric rows stays successful (exit 0)", rc == 0, str(rc))
+    # b-1: the committed full/ann2 records carry an integer ordering baseline (0, below the first
+    # generation a run can reserve, which is 1), so a later --since is not refused as legacy
+    import glob as _g
+    ann2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "disclosure_harvest", "full", "ann2", "_state")
+    recs = sorted(_g.glob(os.path.join(ann2, "*.json")))
+    if recs:
+        bad = [os.path.basename(r_) for r_ in recs
+               if not (isinstance(json.load(open(r_)).get("fetch_started"), int)
+                       and not isinstance(json.load(open(r_)).get("fetch_started"), bool))]
+        check("981y b-1: all %d committed ann2 state and source records carry an integer fetch_started" % len(recs), not bad, str(bad[:5]))
+        d6 = _tf.mkdtemp()
+        import shutil as _sh
+        os.makedirs(os.path.join(d6, "_state"))
+        for nm in ("ARCC.json", "ARCC.source.json"):
+            _sh.copy(os.path.join(ann2, nm), os.path.join(d6, "_state", nm))
+        _sh.copy(os.path.join(ann2, "..", "ARCC.jsonl"), os.path.join(d6, "ARCC.jsonl")) if os.path.exists(os.path.join(ann2, "..", "ARCC.jsonl")) else None
+        if os.path.exists(os.path.join(d6, "ARCC.jsonl")):
+            cm = json.load(open(os.path.join(ann2, "ARCC.json")))
+            o, _ = H.store(d6, "ARCC", {}, dict(cm), dt.datetime(2023, 1, 1), cm["base"], 1)
+            check("981y b-1: a later --since over the migrated ARCC record is published, not refused as legacy", True)
+    # y-3: a report path below a reserved harvest file is refused; ordinary report directories stay valid
+    with _tf.TemporaryDirectory() as out:
+        for rel in ("POUL.jsonl/report.tsv", "_state/POUL.json/report.tsv", "_state/POUL.lock/a/b.tsv",
+                    "_state/POUL.source.json/r.tsv"):
+            check("981y y-3: %s is refused" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is not None)
+        for rel in ("reports/report.tsv", "OTHER/report.tsv", "POULX.jsonl.d/report.tsv"):
+            check("981y y-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
+        o_get = H.http_get
+        H.http_get = lambda u, **k: (_ for _ in ()).throw(AssertionError("network reached"))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    rc = H.main(["--tickers", "POUL", "--out", out, "--pause", "0", "--table", os.path.join(out, "POUL.jsonl", "report.tsv")])
+                except SystemExit as e:
+                    rc = e.code
+        finally:
+            H.http_get = o_get
+        check("981y y-3: main refuses that --table (exit 2) and creates no POUL.jsonl directory",
+              rc == 2 and not os.path.exists(os.path.join(out, "POUL.jsonl")), str(rc))
+
 
 def main():
     import unittest.mock as _um
@@ -2499,6 +2663,7 @@ def main():
         _guard(test_981t_findings)
         _guard(test_981v_findings)
         _guard(test_981x_findings)
+        _guard(test_981y_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

@@ -1,5 +1,6 @@
 {
  "cid": 51,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "OCDI"
+ "symbol": "OCDI",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 1267,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "SKPC"
+ "symbol": "SKPC",
+ "fetch_started": 0
 }

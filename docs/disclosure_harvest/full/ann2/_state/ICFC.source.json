@@ -1,5 +1,6 @@
 {
  "cid": 1231,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ICFC"
+ "symbol": "ICFC",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 13355,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "JUFO"
+ "symbol": "JUFO",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 111939,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "CLHO"
+ "symbol": "CLHO",
+ "fetch_started": 0
 }

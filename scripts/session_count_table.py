@@ -82,6 +82,12 @@ def main(argv=None):
     # write silently replace the first and still report success.
     if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
         ap.error("--summary and --sessions name the same file: %s" % a.summary)
+    # 981y y-6: two existing outputs that are hard links (or other aliases) of one file have
+    # different canonical paths; samefile compares (device, inode). The realpath check above
+    # stays for outputs that do not exist yet.
+    if os.path.exists(a.summary) and os.path.exists(a.sessions) \
+            and os.path.samefile(a.summary, a.sessions):
+        ap.error("--summary and --sessions are the same file (an alias): %s, %s" % (a.summary, a.sessions))
     # 981v v-6: a report destination must not be a scanned archive. samefile
     # compares (device, inode), so symlink aliases and existing hard links of a
     # DIR/<T>.jsonl are refused as well as the path itself; the check runs before

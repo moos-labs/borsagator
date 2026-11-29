@@ -1,5 +1,6 @@
 {
  "cid": 15,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ETEL"
+ "symbol": "ETEL",
+ "fetch_started": 0
 }

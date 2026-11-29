@@ -1,5 +1,6 @@
 {
  "cid": 1407,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "EGAS"
+ "symbol": "EGAS",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 46,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "MASR"
+ "symbol": "MASR",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 80550,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ISPH"
+ "symbol": "ISPH",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 812,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "PHDC"
+ "symbol": "PHDC",
+ "fetch_started": 0
 }

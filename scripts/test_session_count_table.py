@@ -124,7 +124,30 @@ def test_981v_report_destination_is_not_an_archive():
         check("981v v-6: distinct report destinations stay valid", p.returncode == 0 and os.path.exists(a) and os.path.exists(b), p.stderr)
 
 
+def test_981y_hardlink_alias_between_reports():
+    import subprocess
+    sc = os.path.join(HERE, "session_count_table.py")
+    with tempfile.TemporaryDirectory() as d:
+        arcd = os.path.join(d, "arch"); os.makedirs(arcd)
+        with open(os.path.join(arcd, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        one, two = os.path.join(d, "one.tsv"), os.path.join(d, "two.tsv")
+        with open(one, "w") as f:
+            f.write("keep\n")
+        os.link(one, two)
+        p = subprocess.run([sys.executable, sc, arcd, "--summary", one, "--sessions", two], capture_output=True, text=True)
+        check("981y y-6: two existing hard-linked report files are refused (exit 2) and left unwritten",
+              p.returncode == 2 and open(one).read() == "keep\n", p.stderr)
+        os.unlink(two)
+        three = os.path.join(d, "three.tsv")
+        with open(three, "w") as f:
+            f.write("other\n")
+        p = subprocess.run([sys.executable, sc, arcd, "--summary", one, "--sessions", three], capture_output=True, text=True)
+        check("981y y-6: two distinct existing report files stay valid", p.returncode == 0 and open(one).read() != "keep\n", p.stderr)
+
+
 def main():
+    test_981y_hardlink_alias_between_reports()
     test_summarise()
     test_981r_out_of_range_session()
     test_981s_same_destination()

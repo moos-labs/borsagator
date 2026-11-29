@@ -1,5 +1,6 @@
 {
  "cid": 309,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "SAUD"
+ "symbol": "SAUD",
+ "fetch_started": 0
 }

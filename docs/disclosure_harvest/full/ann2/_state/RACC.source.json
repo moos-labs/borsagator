@@ -1,5 +1,6 @@
 {
  "cid": 35509,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "RACC"
+ "symbol": "RACC",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 308,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ADIB"
+ "symbol": "ADIB",
+ "fetch_started": 0
 }

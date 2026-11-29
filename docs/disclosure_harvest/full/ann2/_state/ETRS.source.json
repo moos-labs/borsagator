@@ -1,5 +1,6 @@
 {
  "cid": 559,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "ETRS"
+ "symbol": "ETRS",
+ "fetch_started": 0
 }

@@ -1,5 +1,6 @@
 {
  "cid": 35794,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "RMDA"
+ "symbol": "RMDA",
+ "fetch_started": 0
 }

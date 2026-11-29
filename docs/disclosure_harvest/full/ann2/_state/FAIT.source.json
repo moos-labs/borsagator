@@ -1,5 +1,6 @@
 {
  "cid": 306,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "FAIT"
+ "symbol": "FAIT",
+ "fetch_started": 0
 }

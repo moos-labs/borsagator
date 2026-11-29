@@ -1,5 +1,6 @@
 {
  "cid": 119411,
  "base": "https://english.mubasher.info/api/v1/tadawuly",
- "symbol": "GOUR"
+ "symbol": "GOUR",
+ "fetch_started": 0
 }
