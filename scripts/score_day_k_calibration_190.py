@@ -73,6 +73,9 @@ def fit_m(rows):
     return min(tied, key=lambda m: (round(abs(m - 1.0), 9), m)), table
 
 
+OUTSIDE = "outside the 179 row set: "
+
+
 def score_pairs(rows, want, sig, m):
     pairs, dropped = [], []
     k = ens_mod.V2_BAND_K[DAY]
@@ -82,7 +85,7 @@ def score_pairs(rows, want, sig, m):
         a = str(r["as_of"])[:10]
         tag = "%s %s day" % (r["ticker"], a)
         if (r["ticker"], a, DAY) not in want:
-            dropped.append("outside the 179 row set: %s" % tag)
+            dropped.append(OUTSIDE + tag)
             continue
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
@@ -181,7 +184,8 @@ def main(argv=None):
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     pairs, dropped = score_pairs(rows, want, sig, m)
     rebuilt = [g for g in gaps if "realised window rebuilt" in g]
-    ex = ["excluded: %s" % g for g in gaps if g not in rebuilt] + [d for d in dropped if not d.startswith("outside the 179")]
+    ex = ["excluded: %s" % g for g in gaps if g not in rebuilt] + [d for d in dropped if not d.startswith(OUTSIDE)]
+    outside = [d for d in dropped if d.startswith(OUTSIDE)]   # 1006f f-6: listed, not counted as exclusions (design choice, mine)
     day_want = sorted(w for w in want if w[2] == DAY)
     unscored = sorted(set(day_want) - {(p["ticker"], p["as_of"], DAY) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d, frozen m_day=%s" % (lo, hi, m))
@@ -192,6 +196,8 @@ def main(argv=None):
     print("REBUILT WINDOWS (scored, not exclusions): %d" % len(rebuilt))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("OUTSIDE THE 179 ROW SET (day rows of the captures that are not scored; listed, not exclusions): %d" % len(outside))
+    print("\n".join(outside))
     res = S.evaluate(pairs, o.reps, o.seed)[DAY]
     res["above"] = AS.share(pairs, "above"); res["below"] = AS.share(pairs, "below")
     res["above_v2"] = AS.share(pairs, "above_v2"); res["below_v2"] = AS.share(pairs, "below_v2")
@@ -210,7 +216,7 @@ def main(argv=None):
     if o.json:
         with open(o.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "m_day": m, "excluded": ex,
-                       "not_scored": [list(u) for u in unscored], "result": res, "rows": pairs},
+                       "not_scored": [list(u) for u in unscored], "outside_179_set": outside, "result": res, "rows": pairs},
                       fh, indent=1, allow_nan=False)
     return 0
 

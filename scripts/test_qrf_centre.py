@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for scripts/qrf_centre.py (INS-IMPROVE-176). Standalone, stdlib
 only, fixed synthetic inputs (no repo data, no returns)."""
+import datetime as dt
 import json
 import os
 import sys
@@ -9,6 +10,7 @@ import tempfile
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import disclosure_counts as DC
 import qrf_centre as Q  # noqa: E402
 
 CHECKS = {"pass": 0, "fail": 0}
@@ -204,7 +206,30 @@ def test_1006d_d6_main_prints_it():
           "disclosure_proximity" in out and "items_total=3" in out and "near_cbe_decision=2" in out, out[-500:])
 
 
+def test_1006f_f1_measured_start():
+    sessions = Q.make_sessions("2021-12-01", "2024-01-31")
+    i = sessions.index("2023-06-15")
+    first = sessions[i - Q.HIST - 20]
+    cnt = {x: 1 for x in sessions if x >= first}
+    plain = Q.build_features(cnt, sessions, i, [], [])
+    check("f-1 plain dict: window start on/after DATA_START -> r21 defined", plain["r21"] is not None, plain["r21"])
+    late = (dt.date.fromisoformat(first) + dt.timedelta(days=1)).isoformat()
+    per = DC.TickerCounts(cnt)
+    per.start = late
+    check("f-1 harvest start one day after the earliest window session -> r21 None",
+          Q.build_features(per, sessions, i, [], [])["r21"] is None)
+    per.start = first
+    check("f-1 harvest start equal to the earliest window session -> r21 defined",
+          Q.build_features(per, sessions, i, [], [])["r21"] is not None)
+    per.start = "2020-01-01"
+    check("f-1 an earlier stored start never goes below DATA_START",
+          Q.effective_start(per) == Q.DATA_START and Q.effective_start({}) == Q.DATA_START)
+    per.start = "2023-02-01"
+    check("f-1 effective_start is the later of DATA_START and the harvest start", Q.effective_start(per) == "2023-02-01")
+
+
 def main():
+    test_1006f_f1_measured_start()
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()
     test_1006b_3_coverage_empty()

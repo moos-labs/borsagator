@@ -322,7 +322,44 @@ def test_1006d_d5_pause_between_all_requests():
     check("d-5: main creates the pacer with --pause", seen[:1] == [3.0], str(seen))
 
 
+def test_1006f_f7_incomplete_read():
+    import http.client
+    class Resp:
+        def __init__(self, body, boom):
+            self.body, self.boom = body, boom
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            if self.boom:
+                raise http.client.IncompleteRead(b"{", 10)
+            return self.body
+    class Op:
+        def __init__(self, seq):
+            self.seq, self.n = list(seq), 0
+        def open(self, req, timeout=None):
+            self.n += 1
+            return Resp(b'{"ok": 1}', self.seq.pop(0))
+    saved, naps = H._opener, []
+    try:
+        H._opener = Op([True, False])
+        got = H.http_get("https://x.example/a", sleep=naps.append)
+        check("f-7: one truncated body is retried and the next good body returned", got == {"ok": 1} and H._opener.n == 2 and naps == [2], str((got, naps)))
+        H._opener = Op([True, True, True])
+        naps2 = []
+        try:
+            H.http_get("https://x.example/a", sleep=naps2.append); raised = None
+        except OSError as e:
+            raised = e
+        check("f-7: three truncated bodies end in OSError (giving up), 3 attempts, not an uncaught IncompleteRead",
+              isinstance(raised, OSError) and "giving up" in str(raised) and H._opener.n == 3, repr(raised))
+    finally:
+        H._opener = saved
+
+
 def main():
+    test_1006f_f7_incomplete_read()
     test_1006d_d5_pause_between_all_requests()
     test_1006b_redirect_and_unordered_stop()
     test_1006a_f1_f2()

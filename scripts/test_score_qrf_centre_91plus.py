@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import score_qrf_centre_91plus as S  # noqa: E402
 import qrf_centre as Q  # noqa: E402
+import disclosure_counts as DC  # noqa: E402
 
 PASSED = FAILED = 0
 
@@ -222,7 +223,29 @@ def test_1006c_c4_cpi_at_cutoff():
           v_thu[5] == 3.0 and v_thu[6] == Q.MISSING, str(v_thu))
 
 
+def test_1006f_f1_dense_respects_start():
+    dates = bar_dates()
+    cb = S.counts_by_bar({dates[i]: 1 for i in range(0, 700)}, dates)
+    i = 400
+    first = dates[i - Q.HIST - 20]
+    check("f-1 counts_by_bar carries start (None for a plain dict)", cb.start is None)
+    check("f-1 plain: r21 defined at 400", S.dense_features(cb, dates, DEC, CPI)[i]["r21"] is not None)
+    src = DC.TickerCounts({dates[k]: 1 for k in range(700)})
+    src.start = dates[i - Q.HIST - 19]
+    cb2 = S.counts_by_bar(src, dates)
+    check("f-1 counts_by_bar keeps the harvest start", cb2.start == src.start)
+    dense = S.dense_features(cb2, dates, DEC, CPI)
+    check("f-1 dense: harvest start one session after the earliest window session -> r21 None",
+          dense[i]["r21"] is None and Q.build_features(cb2, dates, i, DEC, CPI)["r21"] is None)
+    src.start = first
+    cb3 = S.counts_by_bar(src, dates)
+    check("f-1 dense: start on the earliest window session -> r21 defined and equal to build_features",
+          S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] == Q.build_features(cb3, dates, i, DEC, CPI)["r21"]
+          and S.dense_features(cb3, dates, DEC, CPI)[i]["r21"] is not None)
+
+
 def main():
+    test_1006f_f1_dense_respects_start()
     test_dense_equals_build_features()
     test_1006c_c4_cpi_at_cutoff()
     test_counts_roll()

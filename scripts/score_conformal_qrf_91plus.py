@@ -36,6 +36,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
 import score_qrf_centre_91plus as S  # noqa: E402
+import score_asymmetric_band_91plus as AS  # noqa: E402
 import replay_aci_conformal as RA  # noqa: E402
 
 Q, R, A, bs, ens_mod = S.Q, S.R, S.A, S.bs, S.ens_mod
@@ -162,10 +163,10 @@ def main(argv=None):
     decisions, _rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    tcaps = [c for c in A.find_captures(a.captures, a.min_cell)
-             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    hcaps = [c for c in A.find_captures(a.hist_captures, 1)
-             if A.cell_number(c) is not None and A.cell_number(c) <= HIST_MAX_CELL]
+    # 1006f f-5: both cell bounds BEFORE the (cutoff, ticker) rerun dedup (caps_in), so a later
+    # cell's rerun cannot win the dedup and then be filtered out, losing the in-range capture
+    tcaps = AS.caps_in(a.captures, a.min_cell, a.max_cell)
+    hcaps = AS.caps_in(a.hist_captures, 1, HIST_MAX_CELL)
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
     targets = [r for r in trows_all if key3(r) in want and r.get("v2_sigma")]

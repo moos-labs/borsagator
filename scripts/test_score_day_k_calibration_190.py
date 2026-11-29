@@ -213,7 +213,43 @@ def test_1006d_d1_main_wires_the_capture_keys():
         check("d-1: the fit finds the capture's sigmas through main's keys (1 row, no exclusion)", rc == 0 and art.get("rows") == 1, str((rc, art.get("rows"))))
 
 
+def test_1006f_f6_outside_rows_listed():
+    class Stop(Exception):
+        pass
+    def boom(*a, **k):
+        raise Stop()
+    with tempfile.TemporaryDirectory() as root:
+        d = os.path.join(root, "2026-01-01", "x-cell91", "2025-01-01", "ZZZ")
+        os.makedirs(os.path.join(d, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(d, f), "w").write("{}")
+        cell = M.A.cell_number(d)
+        row = {"horizon": "day", "ticker": "ZZZ", "as_of": "2025-01-01", "cell": cell, "real": 0.1, "mult": 1.0,
+               "v2_sigma": 0.01, "naive_half": 2.0}
+        mf = os.path.join(root, "m.json")
+        json.dump({"m_day": 1.0}, open(mf, "w"))
+        saved = (M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc, M.S.evaluate)
+        M.R.build_rows = lambda a, b: ([row], [])
+        M.AS.side_sigmas = lambda ohlc: S0
+        M.R.read_ohlc = lambda cap, base: []
+        M.S.evaluate = boom
+        buf = io.StringIO()
+        try:
+            try:
+                with contextlib.redirect_stdout(buf):
+                    M.main(["score", "--captures", root, "--m-file", mf])
+            except Stop:
+                pass
+        finally:
+            M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc, M.S.evaluate = saved
+        out = buf.getvalue()
+        check("f-6: a day row outside the 179 set is listed with its reason, not silently dropped",
+              "OUTSIDE THE 179 ROW SET" in out and "outside the 179 row set: ZZZ 2025-01-01 day" in out, out[-500:])
+        check("f-6: it is not counted as an exclusion", "exclusions=0" in out, out[-500:])
+
+
 def main():
+    test_1006f_f6_outside_rows_listed()
     test_1006a_f8_empty_fit_writes_artifact()
     for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_score_pairs,
                test_refusals, test_caps_in_ranges_before_dedup, test_1006d_d1_sigmas_keyed_by_capture_identity,

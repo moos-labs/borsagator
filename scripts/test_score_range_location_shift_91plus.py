@@ -120,6 +120,85 @@ def test_1006c_c5_per_capture_keys():
     assert ok1 and ok2
 
 
+def test_1006f_f2_f3_bounds_and_repairs():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = {}
+    for root, cell in (("a", 91), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        caps[cell] = pth
+    seen = {}
+    note = "%s: realised window rebuilt to 21 sessions from price.csv" % caps[91]
+    removed = "%s: no usable pre-cutoff OHLC history" % caps[91]
+
+    class Stop(Exception):
+        pass
+
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [note, removed], {}
+
+    def fake_hybrid(*a, **k):
+        return [], []
+
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows)
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None: {})
+    M.HA.hybrid_pairs = fake_hybrid
+    M.same_rows = lambda p, q: True
+    buf = io.StringIO()
+    old_eval = M.S.evaluate
+    M.S.evaluate = lambda *a, **k: (_ for _ in ()).throw(Stop())
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows = saved
+        M.S.evaluate = old_eval
+    text = buf.getvalue()
+    check("f-2: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+    check("f-3: a rebuilt window is a repair, not an exclusion",
+          "repaired: " + str(note) in text and "excluded: " + str(note) not in text, text[-600:])
+    check("f-3: a removed capture is still an exclusion and the count excludes the repair",
+          "excluded: " + removed in text and "exclusions=1" in text, text[-600:])
+    check("f-3: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
+
+
+def test_1006f_f4_non_object_ensemble():
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = []
+    for name, body in (("A", "[1, 2]"), ("B", "null"), ("C", '"x"'), ("D", "{}"), ("E", '{"base_date": "2025-08-15"}')):
+        p = os.path.join(d, "cell91", "2025-08-15", name)
+        os.makedirs(os.path.join(p, "digest"))
+        open(os.path.join(p, "digest", "ensemble.json"), "w").write(body)
+        caps.append(p)
+    saved = (M.R.read_ohlc, M.location_mean)
+    reads = []
+    M.R.read_ohlc = lambda cap, base: reads.append((cap, base)) or [1]
+    M.location_mean = lambda ohlc: 0.5
+    nb = []
+    try:
+        mom = M.build_mom(caps, nb)
+        mom2 = M.build_mom(caps)
+    finally:
+        M.R.read_ohlc, M.location_mean = saved
+    check("f-4: list, null, string and empty-object ensembles give no location mean and are never read uncut",
+          [mom[M.AS.cap_key(c)] for c in caps] == [None, None, None, None, 0.5]
+          and reads == [(caps[4], "2025-08-15")] * 2, str((mom, reads)))
+    check("f-4: the captures without a base date are listed", nb == caps[:4], str(nb))
+    check("f-4: no_base is optional", mom2 == mom)
+
+
 if __name__ == "__main__":
+    test_1006f_f2_f3_bounds_and_repairs()
+    test_1006f_f4_non_object_ensemble()
     test_1006c_c5_per_capture_keys()
     sys.exit(main())

@@ -37,6 +37,7 @@ read as Cairo local, UNVERIFIED).
 import argparse
 import datetime as dt
 import html.parser
+import http.client
 import json
 import os
 import sys
@@ -130,7 +131,11 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
             if e.code in (401, 403, 404):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError,
+                http.client.IncompleteRead) as e:
+            # 1006f f-7: a truncated body (IncompleteRead inherits HTTPException, not OSError or
+            # ValueError) is retried like a network error; after the last attempt it leaves
+            # through the OSError below, so main records the failed ticker.
             last = e
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))

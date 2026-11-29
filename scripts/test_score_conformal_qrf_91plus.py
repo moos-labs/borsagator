@@ -125,7 +125,55 @@ def test_guards():
         check("guard %s refused" % argv, rc == 2 and "refusing" in buf.getvalue(), buf.getvalue())
 
 
+def test_1006f_f5_bounds_before_dedup():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = {}
+    for root, cell in (("a", 91), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        caps[cell] = pth
+    hd = tempfile.mkdtemp()
+    hcaps = {}
+    for root, cell in (("a", 40), ("z", 95)):
+        pth = os.path.join(hd, root + "-cell%d" % cell, "2025-01-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        hcaps[cell] = pth
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_rows(a, b):
+        seen.append(list(a))
+        if len(seen) == 2:
+            raise Stop()
+        return [], []
+    saved = (C.R.build_rows, C.S.RM.load_decisions, C.Q.load_cpi, C.S.DC.load_counts)
+    C.R.build_rows, C.S.RM.load_decisions = fake_rows, (lambda p: ([], []))
+    C.Q.load_cpi, C.S.DC.load_counts = (lambda p: []), (lambda p: {})
+    try:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                C.main(["--captures", d, "--hist-captures", hd, "--store", "x", "--harvest", "x",
+                        "--decisions", "x", "--cpi", "x"])
+        except Stop:
+            pass
+    finally:
+        C.R.build_rows, C.S.RM.load_decisions, C.Q.load_cpi, C.S.DC.load_counts = saved
+    check("f-5: the cell91 target capture survives a later cell103 rerun", seen and seen[0] == [caps[91]], str(seen))
+    check("f-5: the cell40 history capture survives a later cell95 rerun (history cells 1-90)",
+          len(seen) == 2 and seen[1] == [hcaps[40]], str(seen))
+
+
 if __name__ == "__main__":
+    test_1006f_f5_bounds_before_dedup()
     test_residual_rows()
     test_band_pairs_with_fixed_q()
     test_guards()

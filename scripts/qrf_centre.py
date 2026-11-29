@@ -204,6 +204,16 @@ def cpi_at(cpi, as_of):
     return ok[-1]["value"], chg
 
 
+def effective_start(per):
+    """1006f f-1: first date with measured counts for this ticker: the later of
+    DATA_START and the harvest's stored --since (carried as per.start, read by
+    disclosure_counts.load_counts). A harvest narrowed with --since holds no older
+    items, so earlier sessions are unmeasured, not zero. With no stored start (a
+    plain dict, or no readable state) DATA_START applies."""
+    s = getattr(per, "start", None)
+    return max(DATA_START, s) if s else DATA_START
+
+
 def build_features(counts_by_session, sessions, i, decisions, cpi):
     """Feature dict for session position i, point in time. Each value is a
     number or None (listed, never filled). counts_by_session is
@@ -222,7 +232,7 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
     # sessions"): 1/HIST of the sum of those windows, not 21 x the mean daily
     # count over a differently sized span. The earliest window starts at
     # i-HIST-20, so that session must be on or after DATA_START.
-    if i >= HIST + 20 and sessions[i - HIST - 20] >= DATA_START:
+    if i >= HIST + 20 and sessions[i - HIST - 20] >= effective_start(counts_by_session):
         m = sum(pre[j + 1] - pre[j + 1 - 21] for j in range(i - HIST, i)) / float(HIST)
         if m > 0 and d21 is not None:
             r21 = d21 / m
