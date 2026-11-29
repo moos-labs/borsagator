@@ -48,6 +48,13 @@ def key3(r):
     return (r["ticker"], str(r["as_of"])[:10], r["horizon"])
 
 
+def select_rows(trows_all, hrows, want):
+    """(targets, hist). 1005f f-2: rows are NOT filtered on v2_sigma here, so a
+    row with no sigma reaches S.centres, which reports it in its exclusion
+    drops; band_pairs and residual_rows skip rows that have no centre."""
+    return [r for r in trows_all if key3(r) in want], list(hrows)
+
+
 def residual_rows(hist_rows, centre_by_key):
     """History rows whose 'real' is the residual real - centre (a row with no
     centre is skipped). The ACI code then scores |residual| / half_v2."""
@@ -177,8 +184,7 @@ def main(argv=None):
              if A.cell_number(c) is not None and A.cell_number(c) <= HIST_MAX_CELL]
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
-    targets = [r for r in trows_all if key3(r) in want and r.get("v2_sigma")]
-    hist = [r for r in hrows if r.get("v2_sigma")]
+    targets, hist = select_rows(trows_all, hrows, want)
     pool, _tinfo = S.training_pool(a.store, counts, decisions, cpi)
     cache = {}
     if a.cache and os.path.exists(a.cache):

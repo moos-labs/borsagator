@@ -176,7 +176,7 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -192,7 +192,9 @@ def main(argv=None):
         print("  %s: %d" % (k, fit_info[k]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex,
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
+    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": repairs,
            "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):

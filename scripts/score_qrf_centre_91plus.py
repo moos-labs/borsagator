@@ -200,6 +200,20 @@ def fingerprint(tr, n_trees, need):
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def split_gaps(gaps):
+    """1005f f-3: a "realised window rebuilt" gap is a repair the row survives
+    (the row is kept and scored); every other gap is an exclusion. Same rule
+    as the conformal scorer's split_gaps."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+
+
+def gap_report(gaps, dropped):
+    """(repairs, exclusion lines): only true exclusions are listed and counted."""
+    repairs, excl = split_gaps(gaps)
+    return repairs, ["excluded: %s" % g for g in excl] + list(dropped)
+
+
 def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             cache=None, save=None):
     """(pairs, dropped lines, fit info). One fit per (as_of, horizon).
@@ -351,10 +365,12 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pairs, dropped, fit_info = centres(rows, pool, a.store, counts, decisions,
                                        cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    repairs, ex = gap_report(gaps, dropped)
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
@@ -381,7 +397,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex,
+            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": repairs,
                        "training_rows": fit_info, "training_tickers": tinfo,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

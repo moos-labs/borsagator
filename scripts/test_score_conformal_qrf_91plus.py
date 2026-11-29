@@ -152,6 +152,33 @@ def test_guards():
           rc == 2 and "refusing: --budget needs --cache" in buf.getvalue(), buf.getvalue())
 
 
+def test_1005f_f2_no_sigma_rows_reach_centres():
+    import score_qrf_centre_91plus as SC
+    want = {("A", "2024-01-31", "day"), ("B", "2024-01-31", "day")}
+    trows = [row("A", "2024-01-31", "day", 0.01, sigma=None), row("B", "2024-01-31", "day", 0.02),
+             row("Z", "2024-01-31", "day", 0.02)]
+    hrows = [row("A", "2024-01-02", "day", 0.01, sigma=None), row("B", "2024-01-02", "day", 0.02)]
+    targets, hist = C.select_rows(trows, hrows, want)
+    check("1005f f-2: a target row with no sigma is kept (only the 179-set filter applies)",
+          [r["ticker"] for r in targets] == ["A", "B"], str(targets))
+    check("1005f f-2: a history row with no sigma is kept", len(hist) == 2, str(hist))
+    o_sv = SC.scored_vector
+    SC.scored_vector = lambda *a: (None, "no feature row (test stub)")
+    try:
+        pairs, dropped, _ = SC.centres(targets + hist, {}, None, {}, {}, {})
+    finally:
+        SC.scored_vector = o_sv
+    check("1005f f-2: S.centres reports each no-sigma row in its exclusion drops",
+          sum("missing or zero v2_sigma" in d for d in dropped) == 2 and pairs == [], str((pairs, dropped)))
+    check("1005f f-2: rows with a sigma are not mislabelled as sigma drops",
+          sum("test stub" in d for d in dropped) == 2, str(dropped))
+    centre = {("B", "2024-01-31", "day"): 0.0}
+    res = C.residual_rows(hist, {("B", "2024-01-02", "day"): 0.0})
+    pa, pr, _ = C.band_pairs(targets, centre, hist, res)
+    check("1005f f-2: band_pairs skips the no-sigma target (it has no centre) without a KeyError",
+          all(p["ticker"] == "B" for p in pa), str(pa))
+
+
 if __name__ == "__main__":
     test_residual_rows()
     test_band_pairs_with_fixed_q()
@@ -160,5 +187,6 @@ if __name__ == "__main__":
     test_1005b_3_resumable_checks_fingerprint()
     test_1005b_5_repairs_are_not_exclusions()
     test_guards()
+    test_1005f_f2_no_sigma_rows_reach_centres()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

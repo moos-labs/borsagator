@@ -174,6 +174,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             break
         old_seen, stamps = False, []
         for it in content:
+            if not isinstance(it, dict):
+                # 1005f f-1: a non-dict item (for example null) is a malformed
+                # page: the per-ticker failure path records it and the batch continues.
+                raise OSError("malformed announcement item on page %d for %s" % (p, sym))
             r = to_row(it)
             if r is None:
                 continue

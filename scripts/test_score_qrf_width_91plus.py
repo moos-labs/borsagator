@@ -180,6 +180,38 @@ def test_guards():
               "%r %r" % (rc, buf.getvalue()))
 
 
+def test_1005f_f4_repairs_not_exclusions():
+    gaps = ["POUL 2025-01-02 day: realised window rebuilt from the bars", "NVDA 2025-01-02 day: no capture"]
+    saved = (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+             W.S.training_pool, W.band_pairs, W.S.evaluate)
+    class _Stop(Exception):
+        pass
+    def stop(*a, **k):
+        raise _Stop()
+    W.S.RM.load_decisions = lambda p: ({}, 0)
+    W.Q.load_cpi = lambda p: {}
+    W.S.DC.load_counts = lambda p: {}
+    W.A.find_captures = lambda c, lo, hi: []
+    W.R.build_rows = lambda a, b: ([], list(gaps))
+    W.S.training_pool = lambda *a: ({}, {})
+    W.band_pairs = lambda *a, **k: ([], [], ["excluded row X: missing"], {})
+    W.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                W.main(["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+            except _Stop:
+                pass
+    finally:
+        (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.A.find_captures, W.R.build_rows,
+         W.S.training_pool, W.band_pairs, W.S.evaluate) = saved
+    out = buf.getvalue()
+    check("1005f f-4: width counts two exclusions (the true gap and the dropped row) and one repair",
+          "exclusions=2" in out and "REPAIRS (rows kept and scored; not exclusions): 1" in out, out)
+    check("1005f f-4: the repair is not listed as excluded", "excluded: POUL" not in out and "repaired: POUL" in out, out)
+
+
 if __name__ == "__main__":
     test_quantiles()
     test_band_arithmetic()
@@ -187,5 +219,6 @@ if __name__ == "__main__":
     test_1005a_14_cache_miss_fit()
     test_1005b_7_fit_info_is_this_runs_keys()
     test_guards()
+    test_1005f_f4_repairs_not_exclusions()
     print("passed %d failed %d" % (PASSED, FAILED))
     sys.exit(1 if FAILED else 0)

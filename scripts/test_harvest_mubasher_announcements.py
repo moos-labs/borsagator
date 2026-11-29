@@ -370,8 +370,40 @@ def test_1005e():
     check("1005e e-3: a valid content: [] stays an accepted empty page", rows == {} and m["stopped"] == "empty page", str(m))
 
 
+def test_1005f_f1():
+    import contextlib, io
+    good = {"id": "9", "title": "t", "date": "10-Jun-2023 09:00"}
+    def mk(items_for):
+        seq = []
+        def get(url):
+            if "/search/global" in url:
+                seq.append("POUL" if "POUL" in url else "TMGH")
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": seq[-1], "market": "CASE"}]}}}
+            return {"data": {"content": items_for(seq[-1]), "totalElements": 1, "isLast": True}}
+        return get
+    for label, bad in (("null", None), ("a string", "x"), ("a list", [])):
+        get = mk(lambda _s, _b=bad: [_b])
+        try:
+            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None); err = None
+        except OSError as e:
+            err = e
+        check("1005f f-1: a %s item in content is an OSError, not an AttributeError" % label, err is not None)
+    d = tempfile.mkdtemp()
+    o_get = H.http_get
+    H.http_get = mk(lambda s: [None] if s == "POUL" else [good])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,TMGH", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("1005f f-1: the batch continues past the malformed ticker (exit 3, INCOMPLETE lists POUL only)",
+          rc == 3 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
+    check("1005f f-1: the next ticker was stored", os.path.exists(os.path.join(d, "TMGH.jsonl")), str(os.listdir(d)))
+
+
 def main():
     test_1005e()
+    test_1005f_f1()
     test_1005d_f6_table_in_fresh_out()
     test_parse_and_text()
     test_harvest()

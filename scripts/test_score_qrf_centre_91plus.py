@@ -264,8 +264,45 @@ def main():
     test_1005a_10_cache_fingerprint()
     test_boot_and_refusals()
     test_1005e_4_fit_info_current_run_only()
+    test_1005f_f3_repairs_not_exclusions()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
+
+
+def test_1005f_f3_repairs_not_exclusions():
+    gaps = ["POUL 2025-01-02 day: realised window rebuilt from the bars", "NVDA 2025-01-02 day: no capture"]
+    rep, ex = S.gap_report(gaps, ["excluded row X: missing"])
+    check("1005f f-3: a rebuilt-window gap is a repair, not an exclusion", len(rep) == 1 and "rebuilt" in rep[0], str(rep))
+    check("1005f f-3: only the true gap and the dropped row are exclusions",
+          ex == ["excluded: NVDA 2025-01-02 day: no capture", "excluded row X: missing"], str(ex))
+    # main: the printed COUNTS exclusion number and EXCLUSIONS list leave the repair out
+    saved = (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.A.find_captures, S.R.build_rows,
+             S.training_pool, S.centres, S.evaluate)
+    class _Stop(Exception):
+        pass
+    def stop(*a, **k):
+        raise _Stop()
+    S.RM.load_decisions = lambda p: ({}, 0)
+    S.Q.load_cpi = lambda p: {}
+    S.DC.load_counts = lambda p: {}
+    S.A.find_captures = lambda c, lo, hi: []
+    S.R.build_rows = lambda a, b: ([], list(gaps))
+    S.training_pool = lambda *a: ({}, {})
+    S.centres = lambda *a, **k: ([], [], {})
+    S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                S.main(["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+            except _Stop:
+                pass
+    finally:
+        (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.A.find_captures, S.R.build_rows,
+         S.training_pool, S.centres, S.evaluate) = saved
+    out = buf.getvalue()
+    check("1005f f-3: main counts one exclusion and one repair", "exclusions=1" in out and "REPAIRS (rows kept and scored; not exclusions): 1" in out, out)
+    check("1005f f-3: the repair is not listed as excluded", "excluded: POUL" not in out and "repaired: POUL" in out, out)
 
 
 if __name__ == "__main__":
