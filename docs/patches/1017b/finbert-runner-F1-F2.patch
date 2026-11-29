@@ -1,0 +1,216 @@
+--- a/scripts/fetch_headlines.py	2026-11-29 12:58:19.950793226 +0200
++++ b/scripts/fetch_headlines.py	2026-11-29 12:58:19.952217017 +0200
+@@ -91,6 +91,13 @@
+               "food", "foods", "for", "and", "the", "of"}
+ 
+ 
++# 1017b F1: short forms verified as distinctive for one company, so a headline
++# that carries only the short form passes the short-form check. Seeded with
++# OCDI.CA / SODIC (the brand name of the company, not a place). ATQA.CA is
++# deliberately NOT here: its short form also names a district.
++VERIFIED_SHORT = {"OCDI.CA": ("سوديك", "sodic")}
++
++
+ def _ar_stem(w):
+     for p in ("وال", "لل", "ال", "ل", "و"):
+         if w.startswith(p) and len(w) - len(p) >= 3:
+@@ -105,7 +112,8 @@
+ def distinctive_tokens(alias, ticker, short):
+     """(arabic stems, english words, ticker code) that identify the company
+     beyond the short-form query (1017). The short form itself, generic words
+-    and words shorter than 3 (Arabic) or 4 (English) letters never count."""
++    and words shorter than 3 (Arabic) or 4 (English) letters never count,
++    except a short form listed in VERIFIED_SHORT for this ticker (1017b F1)."""
+     ar_full = alias.get("ar", "")
+     short_stems = {_ar_stem(w) for w in _ar_words(short)}
+     ar = set()
+@@ -118,6 +126,11 @@
+     en = {w.lower() for w in _ar_words(alias.get("en", ""))
+           if w.isascii() and len(w) >= 4 and w.lower() not in GENERIC_EN
+           and w.lower() not in {x.lower() for x in _ar_words(short) if x.isascii()}}
++    for tok in VERIFIED_SHORT.get(ticker.upper(), ()):
++        if tok.isascii():
++            en.add(tok.lower())
++        elif len(_ar_stem(tok)) >= 3:
++            ar.add(_ar_stem(tok))
+     return ar, en, ticker.split(".")[0].lower()
+ 
+ 
+@@ -174,6 +187,51 @@
+     return out
+ 
+ 
++def sortkey(it):
++    try:
++        return datetime.strptime(it["date"], "%a, %d %b %Y %H:%M:%S %Z")
++    except Exception:
++        return datetime.min.replace(tzinfo=timezone.utc)
++
++
++def build_scored(items, max_n, tr):
++    """Scored input in recency order: English originals as-is, Arabic headlines
++    translated (capped by tr["left"] across calls; tr["cache"] holds results, a
++    failure is cached as None); a failed translation falls back to the old
++    behaviour for that headline, counted and skipped.
++    Returns (scored, provenance, n_en, n_tr, n_ar_skip)."""
++    scored, provenance, scored_keys = [], [], set()
++    n_en = n_tr = n_ar_skip = 0
++    for i in items:
++        if len(scored) >= max_n:
++            break
++        title = i["title"]
++        if not is_arabic(title):
++            scored.append(title)
++            scored_keys.add(title.strip().lower())
++            provenance.append({"title": title, "lang": "en",
++                               "translated": False, "text": title})
++            n_en += 1
++            continue
++        if title in tr["cache"]:
++            en_text = tr["cache"][title]
++        elif tr["left"] > 0:
++            tr["left"] -= 1
++            en_text = translate_ar_en(title)
++            tr["cache"][title] = en_text
++        else:
++            en_text = None
++        if en_text and en_text.strip().lower() not in scored_keys:
++            scored.append(en_text)
++            scored_keys.add(en_text.strip().lower())
++            provenance.append({"title": title, "lang": "ar",
++                               "translated": True, "text": en_text})
++            n_tr += 1
++        else:
++            n_ar_skip += 1
++    return scored, provenance, n_en, n_tr, n_ar_skip
++
++
+ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument("--ticker", required=True)
+@@ -211,6 +269,8 @@
+ 
+     days = args.days
+     items, seen = [], set()
++    tr = {"cache": {}, "left": MAX_TRANSLATE}   # translations are shared by both passes
++    scored, provenance, n_en, n_tr, n_ar_skip = [], [], 0, 0, 0
+     for _ in range(2):  # widen the window once if English coverage is thin
+         for q, lang, country, short in queries:
+             try:
+@@ -225,47 +285,14 @@
+                 if key and key not in seen:
+                     seen.add(key)
+                     items.append(it)
+-        if len(items) >= 3 or days >= 90:
++        # 1017b F2: widen on the SCORABLE count after translation, not on the raw
++        # item count: three Arabic headlines that all fail translation score nothing.
++        items.sort(key=sortkey, reverse=True)
++        scored, provenance, n_en, n_tr, n_ar_skip = build_scored(items, args.max, tr)
++        if len(scored) >= 3 or days >= 90:
+             break
+         days = 90
+ 
+-    def sortkey(it):
+-        try:
+-            return datetime.strptime(it["date"], "%a, %d %b %Y %H:%M:%S %Z")
+-        except Exception:
+-            return datetime.min.replace(tzinfo=timezone.utc)
+-
+-    items.sort(key=sortkey, reverse=True)
+-
+-    # Build the scored input in recency order: English originals as-is,
+-    # Arabic headlines translated (capped); a failed translation falls
+-    # back to the old behaviour for that headline — counted, skipped.
+-    scored, provenance, scored_keys = [], [], set()
+-    n_en = n_tr = n_ar_skip = 0
+-    translate_budget = MAX_TRANSLATE
+-    for i in items:
+-        if len(scored) >= args.max:
+-            break
+-        title = i["title"]
+-        if not is_arabic(title):
+-            scored.append(title)
+-            scored_keys.add(title.strip().lower())
+-            provenance.append({"title": title, "lang": "en",
+-                               "translated": False, "text": title})
+-            n_en += 1
+-            continue
+-        en_text = None
+-        if translate_budget > 0:
+-            translate_budget -= 1
+-            en_text = translate_ar_en(title)
+-        if en_text and en_text.strip().lower() not in scored_keys:
+-            scored.append(en_text)
+-            scored_keys.add(en_text.strip().lower())
+-            provenance.append({"title": title, "lang": "ar",
+-                               "translated": True, "text": en_text})
+-            n_tr += 1
+-        else:
+-            n_ar_skip += 1
+     ar_total = sum(1 for i in items if is_arabic(i["title"]))
+ 
+     with open(args.out, "w", encoding="utf-8") as f:
+--- a/scripts/test_fetch_headlines.py	2026-11-29 12:58:19.951511535 +0200
++++ b/scripts/test_fetch_headlines.py	2026-11-29 12:58:19.952251904 +0200
+@@ -60,9 +60,21 @@
+ check("a generic word alone (مصر) does not pass",
+       not F.short_form_relevant("عتاقة مصر السويس", F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
+ # parenthesised short form (OCDI / SODIC)
+-check("OCDI: a SODIC-only headline is rejected, one with another name word passes",
+-      not F.short_form_relevant("سوديك تطلق مشروع", F.ALIASES["OCDI.CA"], "OCDI.CA", "سوديك")
+-      and F.short_form_relevant("السادس من اكتوبر للتنميه (سوديك) توزع", F.ALIASES["OCDI.CA"], "OCDI.CA", "سوديك"))
++# 1017b F1: OCDI's short form (SODIC) is a verified distinctive name, so a SODIC-only
++# headline passes. This replaces the 1017 check that rejected it. ATQA stays strict.
++OC = F.ALIASES["OCDI.CA"]
++check("1017b F1: OCDI SODIC-only headline passes",
++      F.short_form_relevant("سوديك تحقق أرباحا قياسية - Reuters", OC, "OCDI.CA", "سوديك"))
++check("1017b F1: OCDI headline with an attached prefix (لسوديك) passes",
++      F.short_form_relevant("أرباح لسوديك ترتفع", OC, "OCDI.CA", "سوديك"))
++check("1017b F1: OCDI headline with another name word still passes",
++      F.short_form_relevant("السادس من اكتوبر للتنميه (سوديك) توزع", OC, "OCDI.CA", "سوديك"))
++check("1017b F1: OCDI headline that names no company word is still rejected",
++      not F.short_form_relevant("حريق في منطقة بالسويس", OC, "OCDI.CA", "سوديك"))
++check("1017b F1: the same short form for another ticker is NOT verified (ATQA district still rejected)",
++      not F.short_form_relevant("سوديك تحقق أرباحا", F.ALIASES["ATQA.CA"], "ATQA.CA", "سوديك")
++      and not F.short_form_relevant(district, F.ALIASES["ATQA.CA"], "ATQA.CA", "عتاقة"))
++check("1017b F1: ATQA is not in VERIFIED_SHORT", "ATQA.CA" not in F.VERIFIED_SHORT)
+ # whole flow
+ scored, seen = run("ATQA.CA", {ATQA: [], "عتاقة": [district, company],
+                                "Misr National Steel - Ataqa": ["Ataqa Steel in English"]})
+@@ -72,5 +84,36 @@
+       str(scored))
+ scored, _ = run("ATQA.CA", {ATQA: [district]})
+ check("flow: a full-name query result is NOT filtered (district text kept)", scored == ["EN:" + district], str(scored))
++# 1017b F2: the 90-day widening gate counts SCORABLE headlines after translation.
++def run_days(ticker, by_days, translate):
++    seen_days = []
++    def fake(q, lang, country, days):
++        seen_days.append(days)
++        return [{"title": t, "date": ""} for t in by_days.get(days, []) if q == F.ALIASES[ticker]["ar"]]
++    og, ot, oa = F.gnews, F.translate_ar_en, sys.argv
++    F.gnews, F.translate_ar_en = fake, translate
++    out = os.path.join(tempfile.mkdtemp(), "h.json")
++    sys.argv = ["x", "--ticker", ticker, "--out", out]
++    try:
++        F.main()
++    finally:
++        F.gnews, F.translate_ar_en, sys.argv = og, ot, oa
++    return json.load(open(out)), seen_days
++
++
++three_ar = ["خبر أول عن الشركة", "خبر ثان عن الشركة", "خبر ثالث عن الشركة"]
++calls = []
++def tr_fail_30(t):
++    calls.append(t)
++    return None if t in three_ar else "EN:" + t
++scored, days_seen = run_days("POUL.CA", {30: three_ar, 90: three_ar + ["English headline one", "English headline two",
++                                                                      "English headline three"]}, tr_fail_30)
++check("1017b F2: 3 Arabic headlines at 30d that all fail translation widen to 90d", 90 in days_seen, str(days_seen))
++check("1017b F2: the 90d English headlines are scored", len(scored) == 3 and all(x.startswith("English") for x in scored), str(scored))
++check("1017b F2: a failed translation is not retried at 90d (cached)", sorted(calls) == sorted(three_ar), str(calls))
++scored, days_seen = run_days("POUL.CA", {30: three_ar}, lambda t: "EN:" + t)
++check("1017b F2: 3 translatable Arabic headlines do NOT widen", 90 not in days_seen and len(scored) == 3, str((days_seen, scored)))
++scored, days_seen = run_days("POUL.CA", {30: three_ar[:2], 90: ["x one", "x two"]}, lambda t: "EN:" + t)
++check("1017b F2: fewer than 3 scorable at 30d widens", 90 in days_seen, str(days_seen))
+ print("test_fetch_headlines: %d passed, %d failed" % (N["pass"], N["fail"]))
+ sys.exit(1 if N["fail"] else 0)

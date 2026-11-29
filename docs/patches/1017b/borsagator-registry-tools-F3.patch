@@ -1,0 +1,31 @@
+diff --git a/registry/tools.json b/registry/tools.json
+index ae56d5964..412520aad 100644
+--- a/registry/tools.json
++++ b/registry/tools.json
+@@ -121,7 +121,7 @@
+   },
+   {
+    "category": "sentiment",
+-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/finbert_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
++   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/finbert_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
+    "fixed_target": "samples/poul_headlines.txt",
+    "id": "finbert",
+    "repo": "finbert-runner",
+@@ -137,7 +137,7 @@
+   },
+   {
+    "category": "sentiment",
+-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/tone_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
++   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/tone_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
+    "fixed_target": "samples/poul_headlines.txt",
+    "id": "finbert-tone",
+    "repo": "finbert-tone-runner",
+@@ -153,7 +153,7 @@
+   },
+   {
+    "category": "sentiment",
+-   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out headlines.json\npython scripts/roberta_sentiment.py --input headlines.json --label live 2>&1 | tee results/run.log",
++   "command": "set -o pipefail\nmkdir -p results\npython scripts/fetch_headlines.py --ticker {ticker} --out results/headlines.json\npython scripts/roberta_sentiment.py --input results/headlines.json --label live 2>&1 | tee results/run.log",
+    "fixed_target": "samples/poul_headlines.txt",
+    "id": "financial-roberta",
+    "repo": "roberta-sentiment-runner",
