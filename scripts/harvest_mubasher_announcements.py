@@ -441,6 +441,8 @@ def load_existing(path, rejected=None):
     return out
 
 
+LOCK_WAIT_S = 120   # 981ad ad-1: how long the no-flock fallback waits for another writer
+
 _HELD = threading.local()   # 981x x-4: the locks THIS thread holds
 
 
@@ -457,11 +459,33 @@ def ticker_lock(out_dir, sym):
         yield
         return
     if fcntl is None:
+        # 981ad ad-1: without flock the per-ticker publication is still serialised, by an
+        # exclusively created lock file (O_CREAT|O_EXCL is atomic on every platform), never
+        # silently unlocked. A writer that cannot take it within LOCK_WAIT_S raises OSError, so
+        # its ticker is failed BEFORE publication. A crash leaves the file behind; the error
+        # names it and it is removed by hand once no run is active (design choice, mine).
+        os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+        lpath = os.path.join(out_dir, "_state", sym + ".lock.excl")
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                xfd = os.open(lpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                break
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    raise OSError("another run holds the publication lock for %s (%s); not "
+                                  "publishing. Remove the file if no run is active." % (sym, lpath))
+                time.sleep(0.05)
         held.add(key)
         try:
             yield
         finally:
             held.discard(key)
+            os.close(xfd)
+            try:
+                os.remove(lpath)
+            except FileNotFoundError:
+                pass
         return
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"),
@@ -572,7 +596,9 @@ def next_generation(out_dir):
             try:
                 with open(os.path.join(sdir, _fn), encoding="utf-8") as _mf:
                     _m = json.load(_mf)
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
+                # 981ad ad-2: a marker nested past the JSON depth limit raises RecursionError;
+                # it is an invalid marker here (skipped), valid integer generations still set the floor.
                 continue
             _mfs = _m.get("fetch_started") if isinstance(_m, dict) else None
             if isinstance(_mfs, int) and not isinstance(_mfs, bool) and _mfs > cur:
@@ -580,7 +606,7 @@ def next_generation(out_dir):
         gen = cur + 1
         data = str(gen).encode("ascii")
         # 981ac ac-1 (CWE-59): the staging file is created EXCLUSIVELY (O_EXCL, which also never
-        # follows a symlink at the final component) under a unique name, so a pre-planted
+        # follows a symlink at the final component; 981ad: O_NOFOLLOW was redundant and is removed) under a unique name, so a pre-planted
         # symlink or file in _state cannot make a truncating open modify a file outside _state.
         # An existing entry of that name is a collision: another name is tried, and after a few
         # collisions the run fails with OSError (the caller reports the ticker incomplete).
@@ -588,7 +614,7 @@ def next_generation(out_dir):
         for _try in range(5):
             tmp = "%s.%s.tmp" % (cpath, os.urandom(6).hex())
             try:
-                tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
                               0o644)
                 break
             except FileExistsError:
@@ -664,7 +690,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
     known = False
     proven = False   # 981m 981-1: some readable record names the source (carries `base`)
     legacy_info = None   # 981y y-2: (cutoff, unordered?) of the archive on disk, from state or source
-    state_ok = False
+    _weak = False   # 981ad ad-3: legacy_info came from an incomplete non-LEGACY_STOP marker
     for _pf in (state_file, source_file):
         try:
             with open(_pf, encoding="utf-8") as _f:
@@ -691,17 +717,28 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
             # uses). A max_pages marker is incomplete history: it must not lift the source record's
             # legacy narrowing guard.
             if (_cut_ok and not (isinstance(_fs, int) and not isinstance(_fs, bool))
-                    and _old.get("stopped") == LEGACY_STOP):
+                    and _old.get("stopped") not in DONE_STOPS):
+                # 981ad ad-3: ANY unordered, not-completed stop reason (LEGACY_STOP, max_pages left by
+                # an earlier version, or none) keeps its parseable cutoff; state_ok stays False.
                 # 981ac ac-2: an UNORDERED archive stopped at "reached before --since" is not a
                 # completed marker (state_ok stays False), but its cutoff is remembered, so a
                 # same-cutoff refresh copies it to the source record and a failed refresh cannot
                 # let a later, narrower --since delete the older rows.
                 legacy_info = (_old["since"], True)
+                _weak = _old.get("stopped") != LEGACY_STOP
             if _cut_ok and _old.get("stopped") in DONE_STOPS:
-                state_ok = True   # 981z z-2: only a marker that carries a cutoff counts
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
-        elif (not state_ok and legacy_info is None and isinstance(_old.get("archive_since"), str)):
-            legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
+        elif ((legacy_info is None or _weak) and isinstance(_old.get("archive_since"), str)):
+            if legacy_info is None:
+                legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
+            else:
+                # 981ad ad-3 with 981ab ab-1: an incomplete (max_pages) marker must not LIFT the
+                # source record's narrowing guard, so the earlier of the two cutoffs stays
+                try:
+                    if dt.datetime.strptime(_old["archive_since"], "%Y-%m-%d") < dt.datetime.strptime(legacy_info[0], "%Y-%m-%d"):
+                        legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
+                except ValueError:
+                    pass
         if (fetched_at is not None and isinstance(_fs, int) and not isinstance(_fs, bool)
                 and _fs > fetched_at):
             _is_state = _pf == state_file
@@ -739,7 +776,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         # therefore carries the last published cutoff and whether it was unordered (legacy); with
         # the state marker gone, the same no-narrowing rule is applied from it. A successful
         # ordered publication rewrites the record with archive_legacy false.
-        if (_pf == source_file and not state_ok and fetched_at is not None and os.path.exists(path)
+        if (_pf == source_file and fetched_at is not None and os.path.exists(path)
                 and legacy_info is not None and legacy_info[1]):
             try:
                 _rs = dt.datetime.strptime(legacy_info[0], "%Y-%m-%d")

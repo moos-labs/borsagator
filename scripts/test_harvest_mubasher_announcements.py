@@ -19,6 +19,16 @@ _MADE = []
 _real_mkdtemp = tempfile.mkdtemp
 
 
+def _poul_block_ok(readme_text):
+    """981ad ad-4: the documented POUL proof is a shell block that allocates OUT with mktemp -d
+    and passes --out "$OUT" to the POUL command, never a committed archive path."""
+    for blk in re.findall(r"```sh\n(.*?)```", readme_text, re.S):
+        if ("--tickers POUL" in blk and re.search(r'^OUT=\$\(mktemp -d [^)]*\)\s*$', blk, re.M)
+                and re.search(r'--tickers POUL --out "\$OUT"', blk) and "disclosure_harvest/ann2" not in blk):
+            return True
+    return False
+
+
 def _tracked_mkdtemp(*a, **k):
     d = _real_mkdtemp(*a, **k)
     _MADE.append(d)
@@ -1214,8 +1224,7 @@ def test_981j_fixes():
     # 981n N2: this encoded the bug (the documented command wrote into the committed
     # legacy archive, which the store refuses since 981m); it now uses a fresh --out.
     check("981j I1: the POUL proof command writes to a fresh --out, not the committed archive",
-          any("--tickers POUL --out /tmp/poul-proof --force" in c for c in cmds)
-          and not any("--tickers POUL --out docs/disclosure_harvest/ann2" in c for c in cmds), str(cmds))
+          _poul_block_ok(txt) and not any("--tickers POUL --out docs/disclosure_harvest/ann2" in c for c in cmds), str(cmds))
     # I2/I8: a newer item on the page AFTER the first old item is still fetched
     rows, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(7, "08-Mar-2023 09:00")]])
     check("981j I2: a cross-page newer item after the cutoff page is fetched and kept, no early stop",
@@ -1704,9 +1713,8 @@ def test_981n_findings():
           "2/4/8" not in readme and "0.5 s sleep between pages" not in readme
           and "no 8 s wait exists" in readme and "lookup, every page request and each ticker transition" in readme)
     # N2: the documented POUL command uses a fresh --out; the committed legacy archive refuses in place
-    m = re.search(r"Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out (\S+)", readme)
     check("981n N2: the documented POUL command does not point at the committed archive",
-          m is not None and "disclosure_harvest/ann2" not in m.group(1), str(m and m.group(1)))
+          _poul_block_ok(readme), "")
     pages = [[item(5, "10-Mar-2023 09:00")]]
     committed = os.path.join(root, "docs", "disclosure_harvest", "ann2")
     scratch = os.path.join(tempfile.mkdtemp(), "ann2")
@@ -2383,8 +2391,7 @@ def test_981x_findings():
     # (a nested store() that deadlocks while worker A holds the ticker lock) is REPORTED
     # instead of hanging the suite. The offline mocks stay installed inside the child until
     # its workers finish (the untimed joins are inside the child); the parent stops the child.
-    def x4_scenario():
-        d = tempfile.mkdtemp()
+    def x4_scenario(d):   # 981ad ad-5: the PARENT allocates and registers d, so it is cleaned even when the child dies
         log = []
         a_in_fetch, release_a = threading.Event(), threading.Event()
         counter = [0]
@@ -2436,11 +2443,12 @@ def test_981x_findings():
                 release_a.set()
                 for _t in started:
                     _t.join()
-        return d, log, results, lock_free_during_fetch, b_reserved_early, c_done
+        return log, results, lock_free_during_fetch, b_reserved_early, c_done
     import multiprocessing as _mp
     _ctx = _mp.get_context("fork")
     _q = _ctx.Queue()
-    _proc = _ctx.Process(target=lambda: _q.put(x4_scenario()))
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    _proc = _ctx.Process(target=lambda: _q.put(x4_scenario(d)))
     _proc.start()
     _res = None
     try:
@@ -2452,22 +2460,21 @@ def test_981x_findings():
         _proc.terminate()
         _proc.join(5)
     check("981ac ac-6: the x-4 lock scenario finished inside its 60 s bound (a deadlock would report here)", _res is not None)
-    if _res is None:
-        _res = (tempfile.mkdtemp(), [], {}, True, True, False)
-    d, log, results, lock_free_during_fetch, b_reserved_early, c_done = _res
-    check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
-    check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
-    check("981z z-5: the exclusive ticker lock is held during the fetch", not lock_free_during_fetch)
-    seq = [(e[0], e[1]) for e in log if e[1] in ("A", "B") and (e[0] == "res" or e[2] == "POUL")]
-    check("981x x-4: for one ticker reservation then fetch, A entirely before B",
-          seq == [("res", "A"), ("fetch", "A"), ("res", "B"), ("fetch", "B")], str(log))
-    check("981x x-4: both runs exit 0 and B's row is the published archive",
-          results.get("A") == 0 and results.get("B") == 0
-          and [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")] == ["2", "1"]
-          and json.load(open(os.path.join(d, "_state", "POUL.json")))["fetch_started"] == [e[2] for e in log if e[0] == "res" and e[1] == "B"][0],
-          "%s %s %s" % (results, open(os.path.join(d, "POUL.jsonl"), encoding="utf-8").read()[:200], json.load(open(os.path.join(d, "_state", "POUL.json"))).get("fetch_started")))
-    check("981x x-4: B's generation is greater than A's",
-          [e[2] for e in log if e[0] == "res" and e[1] == "A"][0] < [e[2] for e in log if e[0] == "res" and e[1] == "B"][0], str(log))
+    if _res is not None:   # 981ad ad-6: a missing child result is recorded above; no archive assertions on an empty directory
+        log, results, lock_free_during_fetch, b_reserved_early, c_done = _res
+        check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
+        check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
+        check("981z z-5: the exclusive ticker lock is held during the fetch", not lock_free_during_fetch)
+        seq = [(e[0], e[1]) for e in log if e[1] in ("A", "B") and (e[0] == "res" or e[2] == "POUL")]
+        check("981x x-4: for one ticker reservation then fetch, A entirely before B",
+              seq == [("res", "A"), ("fetch", "A"), ("res", "B"), ("fetch", "B")], str(log))
+        check("981x x-4: both runs exit 0 and B's row is the published archive",
+              results.get("A") == 0 and results.get("B") == 0
+              and [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")] == ["2", "1"]
+              and json.load(open(os.path.join(d, "_state", "POUL.json")))["fetch_started"] == [e[2] for e in log if e[0] == "res" and e[1] == "B"][0],
+              "%s %s %s" % (results, open(os.path.join(d, "POUL.jsonl"), encoding="utf-8").read()[:200], json.load(open(os.path.join(d, "_state", "POUL.json"))).get("fetch_started")))
+        check("981x x-4: B's generation is greater than A's",
+              [e[2] for e in log if e[0] == "res" and e[1] == "A"][0] < [e[2] for e in log if e[0] == "res" and e[1] == "B"][0], str(log))
 
     # x-5: the cutoff mismatch seen by the report read makes a STORED ticker incomplete
     d = tempfile.mkdtemp()
@@ -3130,12 +3137,69 @@ def test_981ac_findings():
     src2 = json.load(open(os.path.join(d2, "_state", "POUL.source.json")))
     check("981ac ac-2: an ordered marker is not recorded as a legacy cutoff", "archive_since" not in src2, str(src2))
     # control: the marker itself is still NOT complete (skip check unchanged) and an ordered marker is untouched
-    ns = type("NS", (), {"since": "2022-01-01", "base": None, "out": d})()
+    # 981ad ad-7: the request uses H.BASE (the marker's base), so the stop reason is what decides
+    ns = type("NS", (), {"since": "2022-01-01", "base": H.BASE, "out": d})()
     json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "reached before --since", "rows": 1},
               open(os.path.join(sd, "POUL.json"), "w"))
+    open(arch, "w").write(json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n")   # archive present (earlier store left it)
     with contextlib.redirect_stdout(io.StringIO()):
         skip = H._skip_decision(ns, "POUL", os.path.join(sd, "POUL.json"))
     check("981ac ac-2 control: the legacy stop reason is still not a completed marker (no skip)", skip is False)
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "isLast", "rows": 1},
+              open(os.path.join(sd, "POUL.json"), "w"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        skip2 = H._skip_decision(ns, "POUL", os.path.join(sd, "POUL.json"))
+    check("981ad ad-7: the same marker with stopped=isLast DOES skip (so the control above tests the stop reason)", skip2 is True)
+    # 981ad ad-3: an unordered max_pages marker (left by an earlier version) keeps its cutoff too
+    d3 = tempfile.mkdtemp()
+    sd3 = os.path.join(d3, "_state")
+    os.makedirs(sd3)
+    arch3 = os.path.join(d3, "POUL.jsonl")
+    open(arch3, "w").write(json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n")
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "max_pages", "rows": 1},
+              open(os.path.join(sd3, "POUL.json"), "w"))
+    def failing3(path, text):
+        if path == arch3:
+            raise OSError("disk full")
+        return real_wa(path, text)
+    with um.patch.object(H, "write_atomic", failing3):
+        try:
+            H.store(d3, "POUL", {"2": rowx}, mt, dt_("2022-01-01", "%Y-%m-%d"), None, 5)
+            failed3 = False
+        except OSError:
+            failed3 = True
+    src3 = json.load(open(os.path.join(sd3, "POUL.source.json")))
+    check("981ad ad-3: a failed same-cutoff refresh of a max_pages archive leaves the 2022 cutoff on the source record",
+          failed3 and not os.path.exists(os.path.join(sd3, "POUL.json")) and src3.get("archive_since") == "2022-01-01"
+          and src3.get("archive_legacy") is True, str(src3))
+    try:
+        H.store(d3, "POUL", {"2": rowx}, mt, dt_("2023-01-01", "%Y-%m-%d"), None, 6)
+        narrowed3 = True
+    except H.Superseded:
+        narrowed3 = False
+    check("981ad ad-3: a later 2023-01-01 run is refused and the 2022 row stays", narrowed3 is False and "2022-03-01" in open(arch3).read())
+    # a max_pages marker must not LIFT the source record's older cutoff (981ab ab-1 kept): the source
+    # record from the failed 2022 refresh above says 2022; a marker now says 2023; a 2023 run is still refused
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2023-01-01", "stopped": "max_pages", "rows": 1},
+              open(os.path.join(sd3, "POUL.json"), "w"))
+    try:
+        H.store(d3, "POUL", {"2": rowx}, mt, dt_("2023-01-01", "%Y-%m-%d"), None, 7)
+        lifted = True
+    except H.Superseded:
+        lifted = False
+    check("981ad ad-3: a later-cutoff max_pages marker does not lift the source record's 2022 cutoff (2023 run refused, row kept)",
+          lifted is False and "2022-03-01" in open(arch3).read())
+    d4 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d4, "_state"))
+    open(os.path.join(d4, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": "2022-03-01 09:00:00", "headline": "old"}) + "\n")
+    json.dump({"cid": 62, "symbol": "POUL", "base": H.BASE, "since": "2022-01-01", "stopped": "max_pages", "rows": 1},
+              open(os.path.join(d4, "_state", "POUL.json"), "w"))
+    try:
+        H.store(d4, "POUL", {"2": rowx}, mt, dt_("2023-01-01", "%Y-%m-%d"), None, 5)
+        direct = True
+    except H.Superseded:
+        direct = False
+    check("981ad ad-3 control: a direct 2023-01-01 run against the max_pages marker is refused (unchanged)", direct is False)
     # ac-3: superseded result needs a completed stop reason
     for stopped, want_rc in (("isLast", 0), ("empty page", 0), ("max_pages", 3), (None, 3)):
         d = tempfile.mkdtemp()
@@ -3159,12 +3223,97 @@ def test_981ac_findings():
                   "INCOMPLETE tickers (1): POUL" in out_txt and "not a completed run" in out_txt and "is not published" not in out_txt, out_txt[-300:])
 
 
+def test_981ad_lock_fallback_and_marker_scan():
+    import threading
+    import unittest.mock as um
+    # ad-1: without fcntl a second writer for one ticker is serialised, not silently unlocked
+    d = tempfile.mkdtemp()
+    with um.patch.object(H, "fcntl", None), um.patch.object(H, "LOCK_WAIT_S", 0.3):
+        order = []
+        a_in, a_go = threading.Event(), threading.Event()
+        def wa():
+            with H.ticker_lock(d, "POUL"):
+                order.append("A in")
+                a_in.set()
+                a_go.wait(5)
+                order.append("A out")
+        ta = threading.Thread(target=wa)
+        ta.start()
+        a_in.wait(5)
+        err = None
+        try:
+            with H.ticker_lock(d, "POUL"):
+                order.append("B in (wrong)")
+        except OSError as e:
+            err = e
+        check("981ad ad-1: no fcntl, a second writer of the same ticker cannot enter while the first holds the lock (OSError after the wait)",
+              isinstance(err, OSError) and "B in (wrong)" not in order, str((err, order)))
+        with H.ticker_lock(d, "OTHR"):
+            other_ok = True
+        check("981ad ad-1: a different ticker is not blocked", other_ok)
+        a_go.set()
+        ta.join()
+        with H.ticker_lock(d, "POUL"):
+            again = True
+        check("981ad ad-1: after the first writer leaves the lock file is gone and the ticker can be locked again",
+              again and not os.path.exists(os.path.join(d, "_state", "POUL.lock.excl")))
+        # the publication path fails the ticker before touching state when the lock cannot be taken
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        open(os.path.join(d, "_state", "POUL.lock.excl"), "w").close()   # another run holds it
+        mt = {"cid": 62, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "POUL"}
+        try:
+            H.store(d, "POUL", {"2": {"id": "2", "date": "2022-06-01 09:00:00", "headline": "n"}}, mt,
+                    dt.datetime.strptime("2022-01-01", "%Y-%m-%d"), None, 5)
+            stored = True
+        except OSError:
+            stored = False
+        check("981ad ad-1: store() refuses (OSError) and writes neither archive nor state while the lock is held elsewhere",
+              stored is False and not os.path.exists(os.path.join(d, "POUL.jsonl"))
+              and not os.path.exists(os.path.join(d, "_state", "POUL.json")))
+    # survivor proof: O_NOFOLLOW at the staging open is redundant, O_CREAT|O_EXCL already refuses a symlink
+    # (dangling or to a file) at the final component and never writes through it, so removing O_NOFOLLOW
+    # changes no behaviour and no test can tell the two apart; this check pins the O_EXCL property itself
+    dz = tempfile.mkdtemp()
+    victim = os.path.join(dz, "victim.txt")
+    open(victim, "w").write("keep")
+    for target in (victim, os.path.join(dz, "missing.txt")):
+        lk = os.path.join(dz, "stage.tmp")
+        os.symlink(target, lk)
+        try:
+            os.open(lk, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            refused = False
+        except FileExistsError:
+            refused = True
+        os.remove(lk)
+        check("981ad survivor proof: O_CREAT|O_EXCL alone refuses a symlink staging name (%s target)" % ("existing" if target == victim else "dangling"),
+              refused and open(victim).read() == "keep" and not os.path.exists(os.path.join(dz, "missing.txt")))
+    # the direct-child .jsonl rule (981ac ac-4) answers with its own reason for an upper-case extension;
+    # without .lower() that branch is skipped and the later first-component rule answers with another reason
+    do = tempfile.mkdtemp()
+    r_up = H.table_path_conflict(do, ["POUL"], os.path.join(do, "REPORT.JSONL"))
+    check("981ad survivor: an upper-case .JSONL report directly in --out is refused by the direct-child rule (its own reason)",
+          r_up is not None and r_up.startswith("a .jsonl file directly in --out"), str(r_up))
+    # ad-2: a marker nested past the JSON depth limit does not stop reservation
+    d2 = tempfile.mkdtemp()
+    sd = os.path.join(d2, "_state")
+    os.makedirs(sd)
+    with open(os.path.join(sd, "DEEP.json"), "w") as f:
+        f.write("[" * 200000 + "]" * 200000)
+    json.dump({"fetch_started": 41}, open(os.path.join(sd, "GOOD.json"), "w"))
+    try:
+        g = H.next_generation(d2)
+    except RecursionError:
+        g = "RecursionError"
+    check("981ad ad-2: an undecodable (too deeply nested) marker is skipped; the valid marker still sets the floor (42)", g == 42, str(g))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
     # this module leaves tempfile.mkdtemp untouched.
     with _um.patch.object(tempfile, "mkdtemp", _tracked_mkdtemp):
         _guard(test_parse_and_text)
+        _guard(test_981ad_lock_fallback_and_marker_scan)
         _guard(test_harvest)
         _guard(test_store)
         _guard(test_table)
