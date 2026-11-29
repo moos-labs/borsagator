@@ -2735,6 +2735,10 @@ def test_959au_2_legacy_stream_from_committed_rows():
             for fn, sm in rows_by_file:
                 f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "x"}) + "\n")
             f.write("[]\nnot json\n")
+        if macro_rows:
+            with open(os.path.join(out, "macro_matches.jsonl"), "w") as f:
+                for fn, sm in macro_rows:
+                    f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "m"}) + "\n")
         return d, st, out
     def run(st, out, stream):
         try:
@@ -2760,6 +2764,11 @@ def test_959au_2_legacy_stream_from_committed_rows():
     code, _ = run(st, out, "english")
     check("959au au-2: rows of a different archive do not establish the stream",
           isinstance(code, str) and "explicit migration" in code, str(code))
+    # the macro channel's committed rows alone establish the stream too (no company rows)
+    d, st, out = legacy([], macro_rows=[(name, "english")])
+    code, _ = run(st, out, "translation")
+    check("959au au-2: macro-only committed rows establish english, a translation listing is refused",
+          isinstance(code, str) and "stream english from committed rows" in code, str(code))
     # translation rows + translation listing resumes under translation
     d, st, out = legacy([(name, "translation")])
     code, fetched = run(st, out, "translation")
@@ -2983,6 +2992,17 @@ def test_959ar_1_duplicate_winner_is_order_independent():
     check("959ar ar-1: two conflicting duplicates export the same company rows in both input orders", e1["matches.csv"] == e2["matches.csv"], str((e1["matches.csv"], e2["matches.csv"]))[:300])
     check("959ar ar-1: and the same macro rows in both input orders", e1["macro_matches.csv"] == e2["macro_matches.csv"], str((e1["macro_matches.csv"], e2["macro_matches.csv"]))[:300])
     check("959ar ar-1: the winner is the smaller canonical JSON (-1.5)", "-1.5" in e1["matches.csv"] and "2.5" not in e1["matches.csv"], e1["matches.csv"][:300])
+    # 959au au-13: the macro winner is checked by FIELD VALUE (CSV or Parquet rows), not by substring
+    def tones(txt):
+        try:
+            rows_ = json.loads(txt)
+            return [str(r_.get("tone")) for r_ in rows_]
+        except ValueError:
+            import csv as _csv
+            return [str(r_.get("tone")) for r_ in _csv.DictReader(io.StringIO(txt))]
+    mt1, mt2 = tones(e1["macro_matches.csv"]), tones(e2["macro_matches.csv"])
+    check("959au au-13: the exported macro winner's tone is -1.5 (not 2.5) in both input orders, one row each",
+          len(mt1) == 1 and len(mt2) == 1 and float(mt1[0]) == -1.5 and float(mt2[0]) == -1.5, str((mt1, mt2)))
 
 
 def test_959au_1_late_404_is_retryable():

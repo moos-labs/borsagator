@@ -3519,6 +3519,7 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
         out = Path(_tok(cmd, "--out"))
         (out / "matches.jsonl").write_text('{"a": 1}\n')
         (Path(_tok(cmd, "--state")) / "done.txt").write_text("f1\n")
+        _bound_config(worker.OUT / "t959aq15-post")
         return _Res()
     worker.shutil.copy2 = raiser(_errno.ENOSPC)
     try:
@@ -3528,6 +3529,19 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
     check("959aq-15: staging ENOSPC after a safe filter run is the retryable no-publish setup-io-failed, not checkpoint-io-failed",
           res == {"gdelt-fetch": "setup-io-failed"}, str(res))
     check("959aq-15: the local checkpoint is untouched", (worker.OUT / "t959aq15-post" / "gdelt-out" / "matches.jsonl").read_text() == '{"a": 1}\n')
+    # 959au au-8: the retained checkpoint must be one the NEXT run accepts: a bound config sits beside the
+    # completed ledger, the copy fault is removed, and the next run reaches the filter with the same ledger
+    pw = worker.OUT / "t959aq15-post"
+    check("959au au-8: the ENOSPC fixture's checkpoint carries a bound config.json", (pw / "gdelt-state" / "config.json").exists())
+    seen8 = []
+    def runner8(cmd):
+        st8 = Path(_tok(cmd, "--state"))
+        seen8.append(((st8 / "done.txt").read_text() if (st8 / "done.txt").exists() else None, (st8 / "config.json").exists()))
+        (Path(_tok(cmd, "--out")) / "matches.jsonl").write_text('{"a": 1}\n')
+        return _Res()
+    res8, _ = _run_capture({"id": "aq15-post", "job": base}, pw, runner8)
+    check("959au au-8: with the fault removed the next run reaches the filter with the same checkpoint (f1 ledger, config kept)",
+          len(seen8) == 1 and seen8[0] == ("f1\n", True), str((seen8, res8)))
     # a non-space copy failure still quarantines (unchanged)
     worker.shutil.copy2 = raiser(_errno.EIO)
     try:
@@ -3685,6 +3699,8 @@ def test_959ar_2_bus_checkouts_are_disposable():
 
 def test_959aq_17_claim_obligation_before_the_intent_goes():
     _fixtures_env()
+    _ensure_remote()      # 959au au-9: a local archive, so dispatch reaches publish() whatever GATOR_BUS_URL is
+    published = []
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
     def claim(jid, attempt):
         cl = worker.BUS / "queue" / "claims" / (jid + ".json")
@@ -3696,7 +3712,7 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
                 (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
             return {"gdelt-fetch": status}
         o_pub, o_run = worker.publish, worker.run_gdelt_fetch
-        worker.publish = lambda job, wd, m: "sha-aq17"
+        worker.publish = lambda job, wd, m: published.append(job["id"]) or "sha-aq17"
         worker.run_gdelt_fetch = fake_run
         try:
             return worker._execute({"id": jid, "job": fix})
@@ -3706,6 +3722,7 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
     worker._gdelt_progress_clear("aq17-a")
     claim("aq17-a", "ATT-PRODUCER")
     r = run_dispatch("aq17-a", "timeout")
+    check("959au au-9: the publisher ran for the case that depends on a successful publication (a)", published == ["aq17-a"], str(published))
     mp = worker._gdelt_cleanup_marker("aq17-a")
     data = json.loads(mp.read_text()) if mp.exists() else None
     check("959aq-17: an incomplete published attempt leaves the claim obligation durable after the intent is gone",
@@ -3743,6 +3760,7 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
         r = run_dispatch("aq17-d", "timeout")
     finally:
         worker._gdelt_persist_claim_obligation = o_pers
+    check("959au au-9: the publisher ran for the obligation-failure case (d) too", published == ["aq17-a", "aq17-d"], str(published))
     check("959aq-17: when the obligation cannot be written the intent is kept and nothing is released (job held)",
           r is None and worker._intent_path("aq17-d").exists(), str(r))
     worker._intent_path("aq17-d").unlink(missing_ok=True)
@@ -6437,16 +6455,19 @@ def test_959ar_4_failed_clone_removes_partial_checkout():
             return _Res(128, "")
         return _Res(0, "")
     had = root.exists()
+    moved = False      # 959au au-10: delete/restore only after the backup move succeeded
     try:
         if had:
             _sh.move(str(root), str(root) + ".ar4bak")
+            moved = True
         worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
         r = worker._gdelt_ensure_archive_checkout()
         left = root.exists()
     finally:
         worker.sh, worker._archive_url = saved
-        _sh.rmtree(root, ignore_errors=True)
-        if had:
+        if moved or not had:
+            _sh.rmtree(root, ignore_errors=True)
+        if moved:
             _sh.move(str(root) + ".ar4bak", str(root))
     check("959ar-4: a failed clone returns False", r is False)
     check("959ar-4: the partial archive-push directory and its sentinel are removed", not left)
@@ -6466,9 +6487,11 @@ def test_959ar_5_probe_after_clone_reports_absent():
     had = root.exists()
     cpath = worker._gdelt_candidate_path("ar5")
     out = {}
+    moved = False      # 959au au-10: delete/restore only after the backup move succeeded
     try:
         if had:
             _sh.move(str(root), str(root) + ".ar5bak")
+            moved = True
         cpath.parent.mkdir(parents=True, exist_ok=True)
         cpath.write_text(json.dumps({"done_sha256": "x", "publication_id": "pub-none", "status": "ok"}))
         worker._archive_url = lambda: str(bare)
@@ -6481,8 +6504,9 @@ def test_959ar_5_probe_after_clone_reports_absent():
     finally:
         worker._archive_url = saved_url
         cpath.unlink(missing_ok=True)
-        _sh.rmtree(root, ignore_errors=True)
-        if had:
+        if moved or not had:
+            _sh.rmtree(root, ignore_errors=True)
+        if moved:
             _sh.move(str(root) + ".ar5bak", str(root))
     check("959ar-5: after cloning a local archive with no matching publication the probe says absent", out["cloned_absent"] == ("absent",) and out["checkout"], str(out))
     check("959ar-5: control, an unreadable archive stays unknown", out["unreadable"] == ("unknown",), str(out))
@@ -6527,9 +6551,11 @@ def test_959ao_11_archive_checkout_before_candidate():
     state = {"clone_ok": True}
     worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
     had = root.exists()
+    moved = False      # 959au au-10: delete/restore only after the backup move succeeded
     try:
         if had:
             _sh.move(str(root), str(root) + ".ao11bak")
+            moved = True
         r_ok = worker._gdelt_ensure_archive_checkout()
         made = root.exists()
         _sh.rmtree(root, ignore_errors=True)
@@ -6549,8 +6575,9 @@ def test_959ao_11_archive_checkout_before_candidate():
         probe_cloned = any(c.startswith("git clone") for c in calls[-4:]) and root.exists()
     finally:
         worker.sh, worker._archive_url = saved
-        _sh.rmtree(root, ignore_errors=True)
-        if had:
+        if moved or not had:
+            _sh.rmtree(root, ignore_errors=True)
+        if moved:
             _sh.move(str(root) + ".ao11bak", str(root))
         worker._gdelt_candidate_path("ao11").unlink(missing_ok=True)
     check("959ao-11: a missing archive checkout is cloned from the origin", r_ok is True and made)
@@ -6570,9 +6597,11 @@ def test_959ap_6_origin_is_one_git_argument():
         return _Res(1, "")        # every clone fails: only the command line is under test
     worker.sh, worker._archive_url = fake_sh, lambda: origin
     had = root.exists()
+    moved = False      # 959au au-10: delete/restore only after the backup move succeeded
     try:
         if had:
             _sh.move(str(root), str(root) + ".ap6bak")
+            moved = True
         worker._gdelt_ensure_archive_checkout()
         c_ensure = [c for c in calls if "git clone" in c]
         calls.clear()
@@ -6584,8 +6613,9 @@ def test_959ap_6_origin_is_one_git_argument():
         c_fetch = [c for c in calls if "git clone" in c]
     finally:
         worker.sh, worker._archive_url = saved
-        _sh.rmtree(root, ignore_errors=True)
-        if had:
+        if moved or not had:
+            _sh.rmtree(root, ignore_errors=True)
+        if moved:
             _sh.move(str(root) + ".ap6bak", str(root))
     for label, got in (("_gdelt_ensure_archive_checkout", c_ensure), ("_publish_run", c_pub), ("run_gdelt_fetch lookup", c_fetch)):
         argv = shlex.split(got[0]) if got else []
@@ -6921,10 +6951,19 @@ def test_959as_13_15_recovery_needs_a_dead_writer_and_finished_quarantine():
         # as-15: an unsafe outcome must finish quarantine before the attempt reopens
         calls = []
         intent("as15a"); quiet_state("as15a"); worker._gdelt_candidate_clear("as15a"); worker._gdelt_prepub_mark("as15a")
-        worker._gdelt_quarantine_checkpoint = lambda jid, wd, ident=None: calls.append(jid) or False
+        inside = []      # 959au au-11: the phase record as seen INSIDE each quarantine call
+        def q_fail(jid, wd, ident=None):
+            try:
+                inside.append(json.loads(worker._gdelt_prepub_path(jid).read_text()).get("unsafe"))
+            except Exception:
+                inside.append("unreadable")
+            calls.append(jid)
+            return False
+        worker._gdelt_quarantine_checkpoint = q_fail
         check("959as-15: marking then a failed quarantine reports failure", worker._gdelt_quarantine_checkpoint_marked("as15a", worker.OUT / "as15a", "i") is False)
         rec15 = json.loads(worker._gdelt_prepub_path("as15a").read_text())
         check("959as-15: the unsafe outcome is recorded durably BEFORE quarantine (record kept, flagged)", rec15.get("unsafe") is True, str(rec15))
+        check("959au au-11: the first quarantine call already saw unsafe: true in the phase record", inside[:1] == [True], str(inside))
         r = worker._gdelt_reconcile_at_admission("as15a")
         check("959as-15: recovery with an unresolved unsafe outcome and a failing quarantine keeps the intent",
               r == ("unknown",) and worker._intent_path("as15a").exists() and calls.count("as15a") == 2, str((r, calls)))
@@ -7044,6 +7083,9 @@ def test_959ap_11_local_pair_incomplete_has_a_recovery_route():
         finally:
             Path.read_text = real_rt
         check("959as-10: the injected ledger read fault fired (the ledger read was reached)", len(faults) >= 1, str((faults, r2)))
+        check("959au au-12: the unreadable ledger leaves the job retryable: incomplete, no filter launch, intent released (not pending)",
+              r2 == "incomplete" and ran == [] and worker._done_or_pending("ap11b") is False,
+              str((r2, ran, worker._done_or_pending("ap11b"))))
         check("959ap-11: an unreadable ledger keeps the pair in place (non-destructive retry)",
               (wd / "gdelt-state" / "done.txt").exists() and (wd / "gdelt-out").exists(), str(r2))
         # a present zero-byte matches file is a complete pair: the filter runs
