@@ -331,6 +331,16 @@ def build_rows(capture_dirs, ref_dirs=None, excluded=None):
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
+            if excluded is not None:
+                # 994k k-3: each matured, non-gap naive-range row is excluded for the missing
+                # history, with its identity. Invalid and dividend_gap rows were recorded above
+                # and are not repeated; the return value is unchanged for other callers.
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                         "as_of": r["as_of"], "horizon": r["horizon"],
+                                         "reason": "no usable pre-cutoff OHLC history"})
             continue
         for r in scored:
             if (r.get("entrant") != "naive-range"

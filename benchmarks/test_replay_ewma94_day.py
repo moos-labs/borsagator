@@ -662,6 +662,71 @@ def test_994i_findings():
     check("994i i-4: different captures stay separate; day-horizon records stay; other horizons are not this scope",
           [(e["ticker"], e["reason"]) for e in excluded] == [("T91", "a; c"), ("T92", "b"), ("T91", "dividend_gap")], str(excluded))
 
+def test_994k_missing_history_recorded():
+    import unittest.mock as um
+    cap = os.path.join(tempfile.mkdtemp(), "x-cell91", "2026-02-02", "T91")
+    os.makedirs(os.path.join(cap, "digest"))
+    def nr(status, **kw):
+        r = {"entrant": "naive-range", "status": status, "dividend_gap": False, "ticker": "T91", "as_of": "2026-02-02",
+             "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}
+        r.update(kw)
+        return r
+    def build(scored, with_list=True):
+        with um.patch.object(R, "price_reference", lambda refs: {}), \
+                um.patch.object(R.A, "_stage", lambda c, n, t: c), \
+                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                um.patch.object(R.bs, "score_capture", lambda staged: (scored, [])), \
+                um.patch.object(R.bs, "load_json", lambda p: {"base_date": "2026-02-02"}), \
+                um.patch.object(R, "sigmas", lambda o: {"s60": None}), \
+                um.patch.object(R, "read_ohlc", lambda c, b: []), \
+                um.patch.object(R.A, "_sigma60", lambda e: 0.02):
+            ex = []
+            out = R.build_rows([cap], [cap], ex) if with_list else R.build_rows([cap], [cap])
+            return out, ex
+    scored = [nr("matured"), nr("matured", horizon="week"), nr("matured", dividend_gap=True),
+              nr("invalid", invalid_reason="split"), nr("pending"), dict(nr("matured"), entrant="other")]
+    (rows, gaps), ex = build(scored)
+    got = sorted((e["horizon"], e["reason"]) for e in ex)
+    check("994k k-3: matured clean rows are recorded with the history reason (day and week), once each",
+          got == [("day", "dividend_gap"), ("day", "invalid: split"), ("day", "no usable pre-cutoff OHLC history"),
+                  ("week", "no usable pre-cutoff OHLC history")], str(got))
+    check("994k k-3: identity is carried", all(e["ticker"] == "T91" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
+    (rows2, gaps2), ex2 = build(scored, with_list=False)
+    check("994k k-3: without the out-list the return value is unchanged (no rows, the gap message)", rows2 == [] and len(gaps2) == 1 and ex2 == [], str((rows2, gaps2)))
+
+
+def test_994k_cutoff_fallback_chain():
+    """The j-1 survivor: `base = X if False else Y` was an equivalent mutant (a constant False
+    condition returns Y whatever X is). The real fallback chain is pinned here instead: as_of valid,
+    else ensemble base_date, else ensemble date, else empty."""
+    import json as _j
+    import unittest.mock as um
+    def seen_for(as_of, ens_extra):
+        d = tempfile.mkdtemp()
+        _mk_archive(d, "sw")
+        ej = os.path.join(d, "sw", "ensemble.json")
+        e_ = _j.load(open(ej))
+        e_.pop("base_date", None)
+        e_.update(ens_extra)
+        _j.dump(e_, open(ej, "w"))
+        led = os.path.join(d, "led.json")
+        _j.dump({"forecasts_detail": [_lrow("T", "sw", as_of=as_of)]}, open(led, "w"))
+        seen = []
+        real = E.R.read_ohlc
+        def spy(sdir, base):
+            seen.append(base)
+            return real(sdir, base)
+        with um.patch.object(E.R, "read_ohlc", spy):
+            E.load_ledger_rows(led, d)
+        return seen
+    check("994k j-1: a valid as_of wins over both ensemble dates",
+          seen_for("2026-10-20", {"base_date": "2026-10-15", "date": "2026-10-12"}) == ["2026-10-20"])
+    check("994k j-1: a bad as_of uses base_date, not date, when both exist",
+          seen_for("zzz", {"base_date": "2026-10-15", "date": "2026-10-12"}) == ["2026-10-15"])
+    check("994k j-1: a bad as_of with no base_date uses the ensemble date",
+          seen_for("zzz", {"date": "2026-10-12"}) == ["2026-10-12"])
+    check("994k j-1: a bad as_of with neither gives an empty cutoff", seen_for("zzz", {}) == [""])
+
 
 
 def main():
@@ -671,6 +736,8 @@ def main():
     test_994f_ledger_cutoff_scope()
     test_994j_scoring_failure_recorded()
     test_994i_findings()
+    test_994k_missing_history_recorded()
+    test_994k_cutoff_fallback_chain()
     test_994j_sigma_bound_at_row_as_of()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,

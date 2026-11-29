@@ -163,9 +163,36 @@ def test_994c_allow_nan_false_is_a_real_guard():
     text = open(out).read() if os.path.exists(out) else ""
     check("994c: and no NaN token reached the file", "NaN" not in text, text[:100])
 
+def test_994k_findings():
+    import contextlib, io
+    # k-2: a row with no usable sigma is recorded with its identity and a reason
+    ex = []
+    ms = M.measure([row("A", -1.15, 1.15, 0.02), row("B", -1, 1, 0.02, se=None), row("C", -1, 1, None),
+                    row("D", -1, 1, 0.02, se=0.0)], ex)
+    check("994k k-2: only the usable row is measured", [m["ticker"] for m in ms] == ["A"], str(ms))
+    why = {t: w for t, _d, w in ex}
+    check("994k k-2: the three skipped rows are recorded with identity and a reason",
+          set(why) == {"B", "C", "D"} and "ewma94" in why["B"] and "v2 sigma" in why["C"] and "ewma94" in why["D"], str(ex))
+    check("994k k-2: without the out-list nothing changes", M.measure([row("B", -1, 1, 0.02, se=None)]) == [])
+    saved = M.E.load_ledger_rows
+    M.E.load_ledger_rows = lambda l, a: ([row("A", -1.15, 1.15, 0.02), row("B", -1, 1, 0.02, se=None)], [], [], [])
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.main(["--ledger", "x", "--archive", "y"])
+    finally:
+        M.E.load_ledger_rows = saved
+    check("994k k-2: the report lists the excluded row and counts it", "EXCLUDED rows (1)" in buf.getvalue() and "B d: no usable ewma94" in buf.getvalue(), buf.getvalue()[-300:])
+    # k-1: the zero-centre group is described as centre-only, not as calibration status
+    check("994k k-1: the report calls the split centre-only and does not call a zero centre uncalibrated",
+          "centre-only" in buf.getvalue() and "uncalibrated band" not in buf.getvalue().replace("calibrated and uncalibrated rows both possible", ""), buf.getvalue()[:400])
+    src = open(os.path.join(HERE, "measure_ledger_sigma.py"), encoding="utf-8").read()
+    check("994k k-1: the module doc states a zero centre is not an uncalibrated band", "NOT\nan uncalibrated band" in src)
+
+
 
 def main():
-    for t in (test_994c_loader_exclusions_reported, test_994c_allow_nan_false_is_a_real_guard):
+    for t in (test_994c_loader_exclusions_reported, test_994c_allow_nan_false_is_a_real_guard, test_994k_findings):
         t()
     for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
         t()

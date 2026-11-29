@@ -8,8 +8,9 @@ half-width = (range_high_pct - range_low_pct) / 2 from the ledger row and
 RISK_MULT from the row's sweep. recomputed = the loader's v2_sigma
 (sigma60_daily else sigma_daily of the row's sweep ensemble.json).
 Rows: those the 168 loader scores (matured day, usable v2 and ewma94
-sigma). Also splits rows by published centre (0 = no calibration layer
-applied at publication, per scripts/ensemble.py #593 recentre/rescale).
+sigma). Also splits rows by published centre (a centre-only split: a zero centre is NOT
+an uncalibrated band; a calibration entry with b' = 0 keeps the centre at 0 and still widens the band
+(scripts/ensemble.py). 994k k-1. For calibration status, split on band_calibration.applied instead).
 Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
        [--json OUT]
 """
@@ -39,6 +40,12 @@ def measure(rows, excluded=None):
     for r in rows:
         rec = r.get("v2_sigma")
         if not rec or not (r.get("sig") or {}).get("ewma94"):
+            # 994k k-2: a row without a usable sigma stays out of the statistics, and the reason is
+            # recorded (a sweep with ensemble.json but no readable indicator CSV gives ewma94 None)
+            if excluded is not None:
+                excluded.append((r.get("ticker"), r.get("as_of"),
+                                 "no usable v2 sigma" if not rec else
+                                 "no usable ewma94 sigma (missing or zero: no readable indicator history)"))
             continue
         half = (r["pub_hi"] - r["pub_lo"]) / 2.0
         imp = half / (K * r["mult"] * 100.0)
@@ -121,10 +128,10 @@ def text_lines(ms, zero, nonzero, res, excluded):
                    "rows rel>10%% %d; implied/recomputed min %.4f max %.4f" % (
                        s["rows"], s["abs_mean"], s["abs_max"], s["rel_mean"], s["rel_median"],
                        s["rel_max"], s["rel_gt_10pct"], s["ratio_min"], s["ratio_max"]))
-    print_("COUNTS\n  rows compared %d (centre 0: %d, centre non-zero: %d)"
+    print_("COUNTS\n  rows compared %d (centre-only split: centre 0: %d, centre non-zero: %d)"
           % (len(ms), len(zero), len(nonzero)))
     print_("ALL: " + f(res["all"]))
-    print_("CENTRE 0: " + f(res["centre_zero"]))
+    print_("CENTRE 0 (centre-only split, calibrated and uncalibrated rows both possible): " + f(res["centre_zero"]))
     print_("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
     print_("RISK_MULT counts: %s" % res["mult_counts"])
     print_("EXCLUDED rows (%d), left out before any statistic:" % len(excluded))
