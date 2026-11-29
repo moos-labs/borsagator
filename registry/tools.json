@@ -125,7 +125,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert",
    "repo": "finbert-runner",
-   "ref": "ae0ddf38c4d8808dc839e788069b4cd73c3aea65",
+   "ref": "c24b567379491fa0c307f9016e445261d8cc074f",
    "status": "active",
    "markets": [
     "EGX"
@@ -141,7 +141,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "finbert-tone",
    "repo": "finbert-tone-runner",
-   "ref": "7b519f612cd34b74cf52f377b7b429b4c632e844",
+   "ref": "df29b9f520302c24d6c20704d18870f05faddcda",
    "status": "active",
    "markets": [
     "EGX"
@@ -157,7 +157,7 @@
    "fixed_target": "samples/poul_headlines.txt",
    "id": "financial-roberta",
    "repo": "roberta-sentiment-runner",
-   "ref": "7339a9047af70677c5bf15f0573ee854109a9617",
+   "ref": "186dd0ab6df0561b09127844367040b6eb55e788",
    "status": "active",
    "markets": [
     "EGX"
