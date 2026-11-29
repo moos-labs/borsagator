@@ -331,6 +331,45 @@ def coverage(cells_dir, counts, decisions, cpi):
     return rows
 
 
+def decision_proximity(counts, decisions, closures=()):
+    """1005l l-1 (docs/round175_qrf_design_prereg.md section 2): the number of announcement items
+    whose session is within ONE session of a CBE decision date or a listed closure date. Printed
+    only: no row is dropped and the items stay in every count and feature. Items are counted
+    once even when near two dates. Session distance uses this module's Sun-Thu calendar
+    (make_sessions): a decision on a session is near that session and the one before and after;
+    a decision on a non-session day (Fri/Sat) is near the previous and the next session. There is
+    no sourced closure list in the repo (section 2, option B), so `closures` is empty unless a
+    caller passes one. Returns {"items", "near", "outside_calendar", "dates"}."""
+    dates = sorted({d["published_date"] for d in decisions if RM.usable_decision(d)} | set(closures))
+    items = sum(n for per in counts.values() for n in per.values())
+    days = [x for per in counts.values() for x in per] + dates
+    if not days:
+        return {"items": items, "near": 0, "outside_calendar": 0, "dates": 0}
+    sessions = make_sessions("2021-12-01", max(days))
+    pos = {x: i for i, x in enumerate(sessions)}
+    near_idx = set()
+    for d in dates:
+        k = bisect.bisect_left(sessions, d)
+        p = k if k < len(sessions) and sessions[k] == d else k - 0.5
+        near_idx.update(i for i in range(max(0, int(p) - 2), min(len(sessions), int(p) + 3))
+                        if abs(i - p) <= 1)
+    near = outside = 0
+    for per in counts.values():
+        for x, n in per.items():
+            if x not in pos:
+                outside += n
+            elif pos[x] in near_idx:
+                near += n
+    return {"items": items, "near": near, "outside_calendar": outside, "dates": len(dates)}
+
+
+def print_proximity(prox):
+    print("items_within_one_session_of_a_CBE_decision_or_listed_closure=%d of %d items "
+          "(decision/closure dates=%d, closures listed=0: no sourced list in the repo; printed only, "
+          "no row dropped; items before the calendar start=%d)"
+          % (prox["near"], prox["items"], prox["dates"], prox["outside_calendar"]))
+
+
 def print_counts(rows):
     n = len(rows)
     harv = [r for r in rows if r.get("has_harvest")]
@@ -357,12 +396,15 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     decisions, rej = RM.load_decisions(a.decisions)
-    rows = coverage(a.cells, DC.load_counts(a.harvest), decisions, load_cpi(a.cpi))
+    counts_all = DC.load_counts(a.harvest)
+    rows = coverage(a.cells, counts_all, decisions, load_cpi(a.cpi))
     print_counts(rows)
     print("decisions_usable=%d rejected=%d" % (len(decisions), rej))
+    prox = decision_proximity(counts_all, decisions)
+    print_proximity(prox)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"rows": rows}, f, indent=1, allow_nan=False)
+            json.dump({"rows": rows, "decision_proximity": prox}, f, indent=1, allow_nan=False)
     return 0
 
 

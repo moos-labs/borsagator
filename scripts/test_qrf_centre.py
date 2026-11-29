@@ -181,8 +181,56 @@ def test_1005a_cpi_calendar_month():
     check("1005a-5: nothing published gives (None, None)", Q.cpi_at(full, "2024-01-01") == (None, None))
 
 
+def test_1005l_decision_proximity():
+    dec = lambda d: {"published_date": d, "change_bps": 100.0, "source_url": "u", "source_name": "n"}
+    # Sun-Thu sessions: Sun 06-11, Mon 12, Tue 13, Wed 14, Thu 15, (Fri 16, Sat 17 not sessions), Sun 18
+    counts = {"A.CA": {"2023-06-15": 2, "2023-06-13": 1, "2023-06-12": 1},
+              "B.CA": {"2023-06-11": 1, "2023-06-18": 1, "2023-06-14": 0}}
+    p = Q.decision_proximity(counts, [dec("2023-06-14")])
+    check("1005l l-1: two items on 06-15 next to the 06-14 decision count 2, plus one on 06-13; 06-12, 06-11, 06-18 are not near",
+          p == {"items": 6, "near": 3, "outside_calendar": 0, "dates": 1}, str(p))
+    p = Q.decision_proximity({"A.CA": {"2023-06-14": 1, "2023-06-15": 1, "2023-06-18": 1, "2023-06-13": 1, "2023-06-19": 1}}, [dec("2023-06-16")])
+    check("1005l l-1: a decision on a non-session Friday is near the previous (Thu) and next (Sun) session only",
+          p["near"] == 2 and p["items"] == 5, str(p))
+    p = Q.decision_proximity({"A.CA": {"2023-06-14": 1, "2023-06-20": 1}}, [dec("2023-06-14"), dec("2023-06-15")])
+    check("1005l l-1: an item near two decisions is counted once; a far item is not counted",
+          p["near"] == 1 and p["items"] == 2 and p["dates"] == 2, str(p))
+    check("1005l l-1: an unusable decision is ignored",
+          Q.decision_proximity({"A.CA": {"2023-06-14": 1}}, [{"published_date": "2023-06-14"}])["near"] == 0)
+    check("1005l l-1: a listed closure counts like a decision date",
+          Q.decision_proximity({"A.CA": {"2023-06-14": 1}}, [], closures=["2023-06-15"])["near"] == 1)
+    check("1005l l-1: no inputs gives zeros", Q.decision_proximity({}, []) == {"items": 0, "near": 0, "outside_calendar": 0, "dates": 0})
+    # CLI: text and JSON both carry the count, and no item is dropped from the coverage rows
+    import contextlib, io
+    with tempfile.TemporaryDirectory() as d:
+        cd, hd = os.path.join(d, "cells"), os.path.join(d, "harv")
+        os.makedirs(cd); os.makedirs(hd)
+        with open(os.path.join(cd, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-06-15", "horizon": "day"}]}, fh)
+        with open(os.path.join(hd, "ETEL.jsonl"), "w") as fh:
+            for i in ("a", "b"):
+                fh.write(json.dumps({"id": i, "date": "15-Jun-2023 10:00"}) + "\n")
+            fh.write(json.dumps({"id": "c", "date": "20-Jun-2023 10:00"}) + "\n")
+        dp = os.path.join(d, "dec.json")
+        with open(dp, "w") as fh:
+            json.dump([dec("2023-06-14")], fh)
+        cp = os.path.join(d, "cpi.csv")
+        with open(cp, "w") as fh:
+            fh.write("observed_date,published_date,value\n2023-05-31,2023-06-10,30.0\n")
+        jp = os.path.join(d, "o.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = Q.main(["--cells", cd, "--harvest", hd, "--decisions", dp, "--cpi", cp, "--json", jp])
+        out = buf.getvalue()
+        js = json.load(open(jp))
+    check("1005l l-1: the coverage output prints the proximity count (2 of 3 items)",
+          rc == 0 and "items_within_one_session_of_a_CBE_decision_or_listed_closure=2 of 3 items" in out, out[-400:])
+    check("1005l l-1: the JSON carries the same count and the coverage rows are unchanged in number",
+          js["decision_proximity"]["near"] == 2 and js["decision_proximity"]["items"] == 3 and len(js["rows"]) == 1, str(js["decision_proximity"]))
+
+
 def main():
-    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month):
+    for fn in (test_qrf, test_walk_forward, test_features, test_vector, test_cells, test_1005a_cpi_calendar_month, test_1005l_decision_proximity):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
