@@ -295,6 +295,9 @@ def write_table(out_dir, syms, path):
         r = count_row(out_dir, sym)
         lines.append("\t".join("" if r.get(c) is None else str(r.get(c))
                                for c in TABLE_COLS))
+    # 1005d F6: a ticker with no CASE id never reaches store(), so the report
+    # directory may not exist yet (fresh --out with --table inside it).
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
 

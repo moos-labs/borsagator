@@ -275,7 +275,23 @@ def test_1005a_harvest():
     check("1005a-4: full success still exits 0", rc == 0, str(rc))
 
 
+def test_1005d_f6_table_in_fresh_out():
+    import io, contextlib
+    out = os.path.join(tempfile.mkdtemp(), "fresh", "ann")      # does not exist yet
+    tbl = os.path.join(out, "table.tsv")
+    o_get = H.http_get
+    H.http_get = lambda u, **k: {"data": {"companies": {"items": []}}}     # no CASE id for any ticker
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = H.main(["--tickers", "NOPE", "--out", out, "--pause", "0", "--table", tbl])
+    finally:
+        H.http_get = o_get
+    check("1005d F6: a ticker with no CASE id and a fresh --out still writes the reason-only table",
+          os.path.exists(tbl) and "NOPE" in open(tbl).read(), "rc=%r" % rc)
+
+
 def main():
+    test_1005d_f6_table_in_fresh_out()
     test_parse_and_text()
     test_harvest()
     test_store()

@@ -85,7 +85,7 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
     pairs, dropped = hybrid_pairs(rows, want, centres, sig)

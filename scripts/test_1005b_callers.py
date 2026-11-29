@@ -16,6 +16,8 @@ sys.path.insert(0, HERE)
 import score_asymmetric_band_91plus as ASYM  # noqa: E402
 import score_conformal_qrf_91plus as CONF  # noqa: E402
 import score_hybrid_park_har_91plus as HPH  # noqa: E402
+import score_hybrid_qrf_asymmetric_91plus as HQA  # noqa: E402
+import score_hybrid_qrf_parkinson_91plus as HQP  # noqa: E402
 import score_qrf_width_91plus as WID  # noqa: E402
 import score_range_location_shift_91plus as RLS  # noqa: E402
 import score_shift_plus_asymmetric_91plus as SPA  # noqa: E402
@@ -88,6 +90,8 @@ def main():
             cases = [
                 ("1005b-2 asymmetric band", ASYM.main, ["--captures", tmp], ASYM.A),
                 ("1005b-6 hybrid park-har", HPH.main, ["--captures", tmp], HPH.A),
+                ("1005d-8 hybrid qrf parkinson", HQP.main, ["--captures", tmp], HQP.A),
+                ("1005d-8 hybrid qrf asymmetric", HQA.main, ["--captures", tmp], HQA.A),
                 ("1005b-8 qrf width", WID.main, ["--captures", tmp] + extra, WID.A),
                 ("1005b-9 range location shift", RLS.main, ["--captures", tmp], RLS.A),
                 ("1005b-9 shift plus asymmetric", SPA.main, ["--captures", tmp], SPA.SH.A),

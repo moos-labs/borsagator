@@ -160,6 +160,11 @@ def main(argv=None):
     if a.reps != REPS or a.seed != SEED:
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
+    if a.budget is not None and not a.cache:
+        # 1005d F7: the budget stop saves fits only into --cache; without it every
+        # fit is lost while the stop message says the cache was saved.
+        print("refusing: --budget needs --cache (the budget stop saves its fits only there)")
+        return 2
     t0 = time.time()
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}

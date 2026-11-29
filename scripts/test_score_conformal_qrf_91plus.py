@@ -142,6 +142,14 @@ def test_guards():
             rc = C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
                          "--decisions", "x", "--cpi", "x"] + argv)
         check("guard %s refused" % argv, rc == 2 and "refusing" in buf.getvalue(), buf.getvalue())
+    # 1005d F7: --budget without --cache would lose every fit while saying the cache was saved
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
+                     "--decisions", "x", "--cpi", "x", "--budget", "5"])
+    check("1005d F7: --budget without --cache is refused before any work",
+          rc == 2 and "refusing: --budget needs --cache" in buf.getvalue(), buf.getvalue())
 
 
 if __name__ == "__main__":
