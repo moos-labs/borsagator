@@ -17,6 +17,25 @@ ROOT = os.path.dirname(HERE)
 CHECKS = {"pass": 0, "fail": 0}
 
 
+def _pycache_set(root):
+    """Every __pycache__ dir and .pyc file under root (the .git dir skipped)."""
+    found = set()
+    for dp, dn, fn in os.walk(root):
+        if ".git" in dp.split(os.sep):
+            continue
+        for x in dn + fn:
+            if "pycache" in x or x.endswith(".pyc"):
+                found.add(os.path.join(dp, x))
+    return found
+
+
+# 991f: the snapshot is taken BEFORE the code under test is imported (and after bytecode writing is
+# switched off for this process). A stale __pycache__ from an earlier import (pytest writes this
+# module's own .pyc before the body runs; a used checkout keeps older ones) is in the snapshot and so
+# is not a finding; only an artefact created after it, by the code under test, is.
+PYCACHE_BEFORE = _pycache_set(ROOT)
+
+
 def check(name, ok, detail=""):
     if ok:
         CHECKS["pass"] += 1
@@ -273,14 +292,32 @@ def test_dedup_prefers_numbered_and_cell_anchor():
 
 
 def test_no_pycache_written():
-    bad = []
-    for dp, dn, fn in os.walk(ROOT):
-        if ".git" in dp.split(os.sep):
-            continue
-        for x in dn + fn:
-            if "pycache" in x or x.endswith(".pyc"):
-                bad.append(os.path.join(dp, x))
-    check("no pycache artefacts", not bad, repr(bad[:3]))
+    new = sorted(_pycache_set(ROOT) - PYCACHE_BEFORE)
+    check("no new pycache artefacts written by the code under test", not new, repr(new[:3]))
+
+
+def test_991f_pycache_check_is_hermetic():
+    """991f: the check ignores stale artefacts that existed before and still catches a new one."""
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "scripts", "__pycache__"))
+        stale = os.path.join(d, "scripts", "__pycache__", "test_adoption_594.cpython-310.pyc")
+        open(stale, "w").close()
+        before = _pycache_set(d)
+        check("991f: the stale artefact is in the snapshot", stale in before and len(before) == 2, repr(before))
+        check("991f: with only stale artefacts nothing is new", sorted(_pycache_set(d) - before) == [])
+        os.makedirs(os.path.join(d, "benchmarks", "__pycache__"))
+        fresh = os.path.join(d, "benchmarks", "__pycache__", "score_adoption_594.cpython-310.pyc")
+        open(fresh, "w").close()
+        new = sorted(_pycache_set(d) - before)
+        check("991f: a new __pycache__ dir and .pyc written after the snapshot are both found",
+              new == sorted([os.path.dirname(fresh), fresh]), repr(new))
+        before2 = _pycache_set(d)
+        open(os.path.join(d, "loose.pyc"), "w").close()
+        check("991f: a loose new .pyc is found", sorted(_pycache_set(d) - before2) == [os.path.join(d, "loose.pyc")])
+        before3 = _pycache_set(d)
+        with open(os.path.join(d, "scripts", "notes.txt"), "w") as fh:
+            fh.write("x")
+        check("991f: an unrelated new file is not an artefact", sorted(_pycache_set(d) - before3) == [])
 
 
 if __name__ == "__main__":
@@ -292,6 +329,7 @@ if __name__ == "__main__":
     test_cutoff_cluster_bootstrap()
     test_discovery_and_end_to_end()
     test_dedup_prefers_numbered_and_cell_anchor()
+    test_991f_pycache_check_is_hermetic()
     test_no_pycache_written()
     print("test_adoption_594: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
