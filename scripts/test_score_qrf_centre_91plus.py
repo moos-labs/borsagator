@@ -361,6 +361,27 @@ def test_986c_p3_rebuild_notes_not_exclusions():
           not any("/c/1" in e for e in js["excluded"]) and len(js["excluded"]) == 2 and js["rebuilt_captures"] == [str(note)], str(js["excluded"]))
 
 
+def test_986_3_fit_info_current_keys_only():
+    orig_sv, orig_q = S.scored_vector, S.Q.QRF
+    class Fake:
+        def __init__(self, n_trees=100, seed=0, **kw): pass
+        def fit(self, X, y): return self
+        def quantile(self, x, q): return x[0]
+    S.Q.QRF = Fake
+    S.scored_vector = lambda store, t, a, c, d, p: ([0.5], None)
+    rows = [{"ticker": "AAA", "as_of": "2025-08-15", "horizon": "day", "real": 1.0,
+             "naive_half": 2.0, "v2_sigma": 0.01, "mult": 1.0}]
+    pool = {"day": [("2025-08-01", [float(i)], 0.01 * i) for i in range(9)], "week": [], "month": []}
+    try:
+        cache = {"2020-01-01 week": {"n": 77, "id": "old", "c": {"ZZZ": 1.0}, "xs": {}}}
+        pairs, dropped, info = S.centres(rows, pool, None, None, None, None, cache=cache)
+    finally:
+        S.scored_vector, S.Q.QRF = orig_sv, orig_q
+    check("986-3: fit_info lists only this run's fit", info == {"2025-08-15 day": 9}, str(info))
+    check("986-3: the inactive cache entry stays in the cache for resume", cache.get("2020-01-01 week", {}).get("n") == 77, str(cache))
+    check("986-3: pairs and dropped are unchanged (one pair, nothing dropped)", len(pairs) == 1 and dropped == [], str((len(pairs), dropped)))
+
+
 def main():
     test_986d_p3_cell_bounds_before_dedup()
     test_dense_equals_build_features()
@@ -372,6 +393,7 @@ def main():
     test_986a_g7_cache_identity()
     test_986a_g5_needs_fit()
     test_986c_p3_rebuild_notes_not_exclusions()
+    test_986_3_fit_info_current_keys_only()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

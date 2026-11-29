@@ -161,7 +161,26 @@ def test_refuses_seen_cells():
     check("refuses cells below 73", rc == 2)
 
 
+def test_986_1_identity_skip_gaps_kept():
+    ident = ("c/2024-01-01/AAA: manifest ticker/cutoff 'BBB'/'2024-01-01' != cell path "
+             "2024-01-01/AAA — skipped")
+    other = "c/2024-01-01/CCC: no ensemble.json / no base — skipped"
+    saved = (R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised)
+    R.bs.score_capture = lambda staged: ([], [ident, other, "index baseline note"])
+    R.A._stage = lambda cap, v, tmp: tmp
+    R.price_reference = lambda d: {}
+    R._extend_realised = lambda staged, p: False
+    try:
+        rows, gaps = R.build_rows(["/cap/2024-01-01/AAA"], [])
+    finally:
+        R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised = saved
+    check("986-1: an identity-skip gap reaches the returned gaps", ident in gaps, str(gaps))
+    check("986-1: no other score_capture gap kind is propagated", other not in gaps and "index baseline note" not in gaps, str(gaps))
+    check("986-1: an identity-skipped capture yields no rows", rows == [])
+
+
 if __name__ == "__main__":
+    test_986_1_identity_skip_gaps_kept()
     test_estimators()
     test_fit_k()
     test_keep_rule()

@@ -50,7 +50,7 @@ excluded row NVDA 2026-09-30 day: no disclosure file
 excluded row NVDA 2026-09-30 month: no disclosure file
 excluded row NVDA 2026-09-30 week: no disclosure file
 NOT SCORED from the 179 set (scope, not row removals): 0
-REBUILT CAPTURES (realised window rebuilt to 21 sessions; kept in history and calibration, not exclusions): 40
+REBUILT CAPTURES (realised window rebuilt to 21 sessions; completed rebuilds whose rows remain subject to eligibility checks, not calibration inclusions and not exclusions): 40
 rebuilt: /tmp/arch/worker-runs/2026-11-23/150649__run-backtest-2023-12-29-etel-ca__w5-backtest-436-cell2-r2/backtest/2023-12-29/ETEL.CA: realised window rebuilt to 21 sessions from price.csv
 rebuilt: /tmp/arch/worker-runs/2026-11-23/181052__run-backtest-2023-12-29-hrho-ca__w5-backtest-436-cell15/backtest/2023-12-29/HRHO.CA: realised window rebuilt to 21 sessions from price.csv
 rebuilt: /tmp/arch/worker-runs/2026-11-23/151256__run-backtest-2023-12-29-nvda__w5-backtest-436-cell5/backtest/2023-12-29/NVDA: realised window rebuilt to 21 sessions from price.csv

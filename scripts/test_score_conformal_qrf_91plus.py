@@ -247,7 +247,25 @@ def test_986e_c_upper_bounds_before_dedup():
               len(seen) == 2 and seen[1] == [h90], str(seen))
 
 
+def test_986_2_rebuilt_wording():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "scripts", "score_conformal_qrf_91plus.py"), encoding="utf-8").read()
+    docs = {n: open(os.path.join(root, "docs", "conformal_qrf_91plus", n), encoding="utf-8").read()
+            for n in ("README.md", "score_conformal_91_102.txt")}
+    check("986-2: the script no longer claims rebuilds are kept in history and calibration",
+          "kept in history and calibration" not in src and "stays in\n    the history and the calibration" not in src)
+    check("986-2: the script heading and split_gaps docstring say completed rebuilds, eligibility checks, not calibration inclusions",
+          "completed rebuilds whose rows" in src and "remain subject to eligibility checks" in src
+          and "not calibration inclusions" in src and "remain subject to the eligibility checks" in (C.split_gaps.__doc__ or ""))
+    check("986-2: the committed README and report heading carry the same wording",
+          "kept in history and calibration" not in docs["score_conformal_91_102.txt"]
+          and "completed rebuilds whose rows remain subject to eligibility checks, not calibration inclusions" in docs["score_conformal_91_102.txt"]
+          and "stay in the history and in the calibration" not in docs["README.md"]
+          and "not calibration inclusions" in docs["README.md"])
+
+
 if __name__ == "__main__":
+    test_986_2_rebuilt_wording()
     test_986e_c_upper_bounds_before_dedup()
     test_residual_rows()
     test_band_pairs_with_fixed_q()

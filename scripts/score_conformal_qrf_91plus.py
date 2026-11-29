@@ -104,9 +104,11 @@ def unscored_keys(want, pairs):
 
 
 def split_gaps(gaps):
-    """(rebuild notes, removed gap notes). 986a G1: a rebuilt capture stays in
-    the history and the calibration, so it is not an exclusion. Told apart
-    by record type (R.RebuildNote), not by the note's wording."""
+    """(rebuild notes, removed gap notes). 986a G1: a rebuilt capture is a
+    completed rebuild whose rows remain subject to the eligibility checks (it
+    is not a calibration inclusion), and the rebuild itself is not an
+    exclusion. Told apart by record type (R.RebuildNote), not by the note's
+    wording."""
     notes = [g for g in gaps if isinstance(g, R.RebuildNote)]
     removed = [g for g in gaps if not isinstance(g, R.RebuildNote)]
     return notes, removed
@@ -216,8 +218,8 @@ def main(argv=None):
     print("NOT SCORED from the 179 set (scope, not row removals): %d" % len(unscored))
     for u in unscored:
         print("not scored from the 179 set: %s %s %s" % u)
-    print("REBUILT CAPTURES (realised window rebuilt to 21 sessions; kept in history and calibration, "
-          "not exclusions): %d" % len(rebuilt))
+    print("REBUILT CAPTURES (realised window rebuilt to 21 sessions; completed rebuilds whose rows "
+          "remain subject to eligibility checks, not calibration inclusions and not exclusions): %d" % len(rebuilt))
     print("\n".join("rebuilt: %s" % g for g in rebuilt))
     print("ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)")
     for k, v in qinfo.items():

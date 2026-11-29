@@ -286,6 +286,15 @@ def build_rows(capture_dirs, ref_dirs=None):
                     "%s: realised window rebuilt to 21 sessions "
                     "from price.csv" % cap))
             scored, _g = bs.score_capture(staged)
+            # 986-1: keep ONLY the identity-skip gaps (a manifest whose
+            # ticker/cutoff differs from its cell path), so a skipped history
+            # or target capture stays in the exclusion list. No other
+            # score_capture gap kind is propagated.
+            _ident = [g for g in _g if isinstance(g, str)
+                      and "manifest ticker/cutoff" in g and "!= cell path" in g]
+            if _ident and not scored:
+                gaps.extend(_ident)
+                continue
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue
