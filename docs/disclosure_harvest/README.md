@@ -34,6 +34,13 @@ not measured by me; everything marked "measured" was run in this task.
   refresh the old completion marker is removed before the new one is published, so after such a loss
   neither the old nor the new file (or marker) is guaranteed to be present. A rerun re-harvests from
   whatever survived (a missing marker is not a completed run).
+- **Per-ticker lock by platform (981ak ak-2)**: POSIX uses flock on `_state/<TICKER>.lock` and Windows
+  with `msvcrt` uses a byte-range lock on the same file; the OS releases both when the process ends, so a
+  crash needs no cleanup and the lock file is never deleted. Only a platform with neither falls back to the
+  exclusively created `_state/<TICKER>.lock.excl`: a crash can leave it behind and a rerun waits up to 120 s
+  for it, then that ticker fails (exit 3). Recovery there is manual: once no harvest run is active, delete
+  that one `.lock.excl` file and rerun. (Windows with `msvcrt` is covered by a test that uses a fake
+  `msvcrt`, not a real Windows run: not verified on Windows.)
 - **Recovery when only the JSONL survives (981ah ah-7)**: three states are different.
   (1) The marker is gone but `_state/<TICKER>.source.json` survives: a rerun re-harvests the ticker and
   merges into the archive, because the source record proves which source and company id wrote it.

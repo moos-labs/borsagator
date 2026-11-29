@@ -4273,6 +4273,76 @@ def _marker_published_empty(d, sym):
     json.dump(st, open(sp, "w"))
 
 
+_FAKE_MSVCRT_981AK = """
+import fcntl
+LK_NBLCK, LK_UNLCK = 2, 0
+def locking(fd, mode, n):
+    if mode == LK_NBLCK:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+"""
+
+
+def test_981ak_windows_lock():
+    """981ak ak-2: with fcntl absent and msvcrt present the per-ticker lock is an OS-released byte
+    lock. A fake msvcrt backed by the real flock stands in (not a real Windows run). A SIGKILLed
+    holder leaves the lock file; a rerun locks it without deleting anything."""
+    import subprocess
+    import types
+    import unittest.mock as um
+    d = tempfile.mkdtemp()
+    _MADE.append(d)
+    fake = types.ModuleType("fake_msvcrt")
+    exec(_FAKE_MSVCRT_981AK, fake.__dict__)
+    lock = os.path.join(d, "_state", "POUL.lock")
+    ready = os.path.join(d, "ready")
+    child = (
+        "import sys, time, types\n"
+        "sys.path.insert(0, %r)\n"
+        "import harvest_mubasher_announcements as H\n"
+        "fake = types.ModuleType('f'); exec(%r, fake.__dict__)\n"
+        "H.fcntl = None; H.msvcrt = fake\n"
+        "with H.ticker_lock(%r, 'POUL'):\n"
+        "    open(%r, 'w').close()\n"
+        "    time.sleep(60)\n" % (os.path.dirname(os.path.abspath(__file__)), _FAKE_MSVCRT_981AK, d, ready))
+    proc = subprocess.Popen([sys.executable, "-c", child])
+    try:
+        t0 = __import__("time").monotonic()
+        while not os.path.exists(ready) and __import__("time").monotonic() - t0 < 20:
+            __import__("time").sleep(0.05)
+        check("981ak ak-2: the child holds the lock", os.path.exists(ready) and os.path.exists(lock))
+        with um.patch.object(H, "fcntl", None), um.patch.object(H, "msvcrt", fake), um.patch.object(H, "LOCK_WAIT_S", 0.3):
+            try:
+                with H.ticker_lock(d, "POUL"):
+                    got = True
+            except OSError as e:
+                got = False
+                msg = str(e)
+        check("981ak ak-2: a live holder excludes (OSError after the wait)", got is False and "holds the publication lock" in msg)
+        proc.kill()
+        proc.wait()
+        check("981ak ak-2: the crashed holder left its lock file", os.path.exists(lock))
+        with um.patch.object(H, "fcntl", None), um.patch.object(H, "msvcrt", fake), um.patch.object(H, "LOCK_WAIT_S", 5):
+            try:
+                with H.ticker_lock(d, "POUL"):
+                    got2 = True
+                    inner = os.path.exists(lock)
+            except OSError:
+                got2, inner = False, False
+        check("981ak ak-2: a rerun takes the lock after the crash with nothing deleted by hand", got2 and inner)
+        check("981ak ak-2: the lock file is not removed on release and no .lock.excl is used",
+              os.path.exists(lock) and not os.path.exists(lock + ".excl"))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    # the README documents both the OS-released locks and the manual removal of the fallback file
+    rd = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    check("981ak ak-2: README documents msvcrt locking and the manual .lock.excl removal",
+          "981ak ak-2" in rd and "msvcrt" in rd and "delete" in rd and ".lock.excl" in rd)
+
+
 def test_981ak_findings():
     """981ak ak-3 (the archive must be opened), ak-4 (rejected line, marker without a row count),
     ak-5 (drive-qualified tickers). Fixed synthetic archives."""
@@ -4476,6 +4546,7 @@ def main():
         _guard(test_981af_findings)
         _guard(test_981aj_findings)
         _guard(test_981ak_findings)
+        _guard(test_981ak_windows_lock)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

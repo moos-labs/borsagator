@@ -56,6 +56,10 @@ try:
     import fcntl
 except ImportError:          # non-POSIX: no per-ticker lock (981h H7)
     fcntl = None
+try:
+    import msvcrt            # 981ak ak-2: Windows byte-range locks are released by the OS at process exit
+except ImportError:
+    msvcrt = None
 
 sys.dont_write_bytecode = True
 MAX_PAUSE = 9223372036.0   # 981p-5: the largest timeout time.sleep accepts (threading.TIMEOUT_MAX)
@@ -529,6 +533,44 @@ def ticker_lock(out_dir, sym):
     held = _HELD.__dict__.setdefault("keys", set())
     if key in held:
         yield
+        return
+    if fcntl is None and msvcrt is not None:
+        # 981ak ak-2: Windows. A byte-range lock (msvcrt.locking, non-blocking, polled until
+        # LOCK_WAIT_S) on _state/<sym>.lock. The OS releases it when the process ends, so a crash
+        # leaves a lock file that the next run locks again WITHOUT deleting anything (the file is
+        # never removed). A live holder still ends in OSError after LOCK_WAIT_S (design choice, mine).
+        _makedirs_synced(os.path.join(out_dir, "_state"))
+        lpath = os.path.join(out_dir, "_state", sym + ".lock")
+        wfd = os.open(lpath, os.O_RDWR | os.O_CREAT, 0o644)
+        deadline = time.monotonic() + LOCK_WAIT_S
+        try:
+            while True:
+                try:
+                    os.lseek(wfd, 0, 0)
+                    msvcrt.locking(wfd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise OSError("another run holds the publication lock for %s (%s); not "
+                                      "publishing." % (sym, lpath))
+                    time.sleep(0.05)
+        except BaseException:
+            os.close(wfd)
+            raise
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
+            try:
+                os.lseek(wfd, 0, 0)
+                msvcrt.locking(wfd, msvcrt.LK_UNLCK, 1)
+            except OSError as _e:
+                _say("  %s: lock release warning (unlock): %s (lock file %s)" % (sym, _e, lpath))
+            try:
+                os.close(wfd)
+            except OSError as _e:
+                _say("  %s: lock release warning (close): %s (lock file %s)" % (sym, _e, lpath))
         return
     if fcntl is None:
         # 981ad ad-1: without flock the per-ticker publication is still serialised, by an
