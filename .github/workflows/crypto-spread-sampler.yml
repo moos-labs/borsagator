@@ -22,7 +22,7 @@ concurrency:
   group: crypto-spread-sampler
   cancel-in-progress: false
 
-# 989c c-1 (Moos): rows never go to the default branch by a direct push. Each run commits its rows
+# 989c c-1: rows never go to the default branch by a direct push. Each run commits its rows
 # to a staging branch (staging/crypto-spread-<UTC stamp>-<run id>), opens a PR, and tries to merge
 # it through the PR. On ANY failure (push rejected, PR not opened, merge blocked) the rows stay on
 # the staging branch (and in the run artifact), the job fails, and nothing is dropped or forced.
