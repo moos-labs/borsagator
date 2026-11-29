@@ -91,8 +91,10 @@ def main(argv=None):
     ap.add_argument("--archive", required=True)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
-    rows, _ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
-    excluded = []
+    rows, loader_ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
+    # 994c item 1: the loader's own exclusions (e.g. a missing or non-finite band) are part of the
+    # report, listed before the measurement's, so the report cannot claim zero exclusions
+    excluded = [(e["ticker"], e["as_of"], e["reason"]) for e in loader_ex]
     ms = measure(rows, excluded)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]

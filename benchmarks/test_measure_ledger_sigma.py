@@ -107,7 +107,66 @@ def test_994a_json_has_no_nan_tokens():
           and d["summary"]["all"]["rows"] == 1 and "EXCLUDED rows (1)" in buf.getvalue() and "Z d:" in buf.getvalue())
 
 
+def test_994c_loader_exclusions_reported():
+    import tempfile
+    import io
+    import contextlib
+    import json
+    saved = M.E.load_ledger_rows
+    bad = [{"ticker": "L", "as_of": "e", "cell": None, "reason": "missing or non-finite band or realised move"}]
+    M.E.load_ledger_rows = lambda l, a: ([row("G", -1.15, 1.15, 0.01), row("Z", 2.0, 2.0, 0.01)], bad, [], [])
+    try:
+        out = os.path.join(tempfile.mkdtemp(), "o.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+        d = json.loads(open(out).read())
+    finally:
+        M.E.load_ledger_rows = saved
+    txt = buf.getvalue()
+    check("994c-1: the loader exclusion is in the JSON, before the measurement's",
+          rc == 0 and d["excluded"][0] == ["L", "e", "missing or non-finite band or realised move"]
+          and len(d["excluded"]) == 2, str(d["excluded"]))
+    check("994c-1: the text report counts and lists both", "EXCLUDED rows (2)" in txt and "L e: missing or non-finite band" in txt, txt[-400:])
+    # only loader exclusions, no measured exclusion: the report must not claim zero
+    M.E.load_ledger_rows = lambda l, a: ([row("G", -1.15, 1.15, 0.01)], bad, [], [])
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.main(["--ledger", "x", "--archive", "y"])
+    finally:
+        M.E.load_ledger_rows = saved
+    check("994c-1: a loader-only exclusion is not reported as zero", "EXCLUDED rows (1)" in buf.getvalue())
+
+
+def test_994c_allow_nan_false_is_a_real_guard():
+    import tempfile
+    """Survivor from 994a: dropping allow_nan=False in main()'s json.dump. With finite_or_none
+    replaced by the identity (the first line of defence removed), a NaN that reaches the dump must
+    raise ValueError; without allow_nan=False it would be written as a bare NaN token."""
+    import io
+    import contextlib
+    saved = (M.E.load_ledger_rows, M.finite_or_none)
+    bad = [{"ticker": "L", "as_of": "e", "cell": None, "reason": float("nan")}]
+    M.E.load_ledger_rows = lambda l, a: ([row("G", -1.15, 1.15, 0.01)], bad, [], [])
+    M.finite_or_none = lambda x: x
+    raised = None
+    out = os.path.join(tempfile.mkdtemp(), "o.json")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            M.main(["--ledger", "x", "--archive", "y", "--json", out])
+    except ValueError as e:
+        raised = e
+    finally:
+        M.E.load_ledger_rows, M.finite_or_none = saved
+    check("994c: with finite_or_none removed, a NaN at the dump is refused by allow_nan=False", raised is not None, repr(raised))
+    text = open(out).read() if os.path.exists(out) else ""
+    check("994c: and no NaN token reached the file", "NaN" not in text, text[:100])
+
+
 def main():
+    for t in (test_994c_loader_exclusions_reported, test_994c_allow_nan_false_is_a_real_guard):
+        t()
     for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
