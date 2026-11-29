@@ -26,7 +26,10 @@ append can leave, counting them. STATE/config.json binds the state dir to
 the alias table hash, date range and out dir; it is written atomically
 (temp file, fsync, os.replace) before any archive is recorded done. A
 mismatch or unreadable config refuses to run: rebind with a FRESH --out
-directory (delete config.json + done.txt + absent.txt + absent_urls.txt +
+directory AND a FRESH --state directory when both channels (--themes) are enabled: a
+macro_config.json left in the old state stays bound to the old output and the filter refuses it
+after writing the new company config, so give --state and --out together. For rebuilding only the
+company channel in place (delete config.json + done.txt + absent.txt + absent_urls.txt +
 transient.txt: the absence and transient checkpoints are NOT bound to the
 configuration, so a stale absent.txt, or a stale (name, URL) binding in
 absent_urls.txt, would exclude a basename a fresh master serves from
@@ -363,7 +366,6 @@ def list_files(master_specs, start, end, skipped=None):
     entries keep the http/https dedup."""
     files = []
     seen = {}   # (stream, basename) -> url: 959n F3 dedup / conflict check
-    base_stream = {}   # basename -> stream: 959r F2 cross-stream check
     for path, stream in master_specs:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -437,10 +439,14 @@ def list_files(master_specs, start, end, skipped=None):
                         if skipped is not None:
                             skipped.append(base)
                         continue
-                    if base_stream.setdefault(base, stream) != stream:
-                        sys.exit(f"master listing assigns {base} to more "
-                                 f"than one stream ({base_stream[base]}, "
-                                 f"{stream}); refusing")
+                    # 959ay F2: the worker's basename-to-stream check (<ts>.translation.gkg.csv.zip is the
+                    # translation stream, anything else english). An entry whose basename contradicts the
+                    # selected stream (e.g. a translation archive under --master) is skipped, never
+                    # registered under the wrong stream; correctly labelled entries stay valid.
+                    if ("translation" if base.endswith(".translation.gkg.csv.zip") else "english") != stream:
+                        if skipped is not None:
+                            skipped.append(base)
+                        continue
                     eff = eff_url(url)
                     if key in seen:
                         if seen[key] != eff:
@@ -1078,7 +1084,7 @@ def run_fetch(a):
     if macro is None:
         with ck_setup():
             try:
-                with open(md_path, encoding="utf-8", newline="") as _f:   # 959av av-1: no newline translation
+                with open(md_path, "rb") as _f:   # 959ay F3: bytes, so an incomplete tail is dropped before decoding
                     # 959at at-1: only LF-terminated records count; a trailing fragment
                     # without a newline is an interrupted append, not a completion mark
                     # (the themes-enabled path truncates the same fragment before reading).
@@ -1087,7 +1093,10 @@ def run_fetch(a):
                     # 959aw aw-4: surrounding whitespace is stripped from each complete record (the
                     # themes-enabled reader uses set(read().split()), so a space-padded basename is a
                     # mark there too); this also covers the "N\r\n" CRLF case.
-                    macro_done_saved = _done_markers(_f.read(), terminated_only=True)
+                    # 959ay F3: discard the bytes after the last physical LF BEFORE decoding: a fragment cut
+                    # inside a UTF-8 character must not stop the resume. The file is not modified.
+                    _raw = _f.read()
+                    macro_done_saved = _done_markers(_raw[:_raw.rfind(b"\n") + 1].decode("utf-8"))
             except FileNotFoundError:
                 pass
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
@@ -1158,7 +1167,9 @@ def run_fetch(a):
                 # 959ax ax-3: no stream, or SEVERAL streams, in committed rows establishes no single
                 # stream: migration-required (the operator records one), not a verified-mismatch refusal.
                 legacy_unbound.append(_n)
-    if legacy_unbound and not stream_conflicts:
+    if legacy_unbound:
+        # 959ay F4: emitted whenever a migration is required, also together with a stream conflict
+        # (the worker keeps the job open so the operator can migrate and retry); both are reported.
         # 959av av-11: a DISTINCT marker for the legacy-migration refusal, so the worker can keep the
         # job open for a retry after the operator migrates; every other string exit keeps only
         # the generic gkg-filter-refusal marker (terminal).
@@ -1166,7 +1177,9 @@ def run_fetch(a):
         sys.exit("a completed archive has no saved stream in " + streams_path + " and its committed "
                  "rows do not establish one: " + ", ".join(legacy_unbound[:20])
                  + "; it is not bound to the listing's stream. Add a line \"NAME STREAM\" for each to "
-                 "that file (explicit migration) or use a fresh --state AND a fresh --out directory.")
+                 "that file (explicit migration) or use a fresh --state AND a fresh --out directory."
+                 + ((" Also, a completed archive is listed under a different stream than the one saved: "
+                     + ", ".join(stream_conflicts[:20])) if stream_conflicts else ""))
     if stream_conflicts:
         sys.exit("a completed archive is listed under a different stream than the one "
                  "saved in " + streams_path + ": " + ", ".join(stream_conflicts[:20])
@@ -1408,7 +1421,9 @@ class _JoinedJsonl:
     def exists(self):
         return os.path.exists(self.path) or bool(self.parts)
 
-    def __enter__(self):
+    def validate(self):
+        """959ay F5: the layout checks alone (whole file and parts, part contiguity), so --finalize can
+        refuse a bad input layout before it writes any artifact."""
         if self.parts and os.path.exists(self.path):
             sys.exit(f"both {self.path} and its parts are present; refusing")
         # 959aq-3: the worker numbers parts consecutively from zero; a missing index
@@ -1418,6 +1433,9 @@ class _JoinedJsonl:
             if idx != list(range(len(idx))):
                 sys.exit(f"parts of {self.path} are not contiguous from part0000 "
                          f"(found {', '.join('%04d' % i for i in idx)}); refusing")
+
+    def __enter__(self):
+        self.validate()
         return self
 
     def __exit__(self, *exc):
@@ -1484,6 +1502,11 @@ def _record_ok(r, keys):
 
 
 def run_finalize(a):
+    # 959ay F5: both input layouts (company and macro, including macro part contiguity) are validated before
+    # either channel's artifacts are written. The company layout is validated when its ledger is opened just
+    # below (before any write); the macro layout is validated here, because it is otherwise opened only after
+    # the company export was replaced. A company-only run (no macro input) is unchanged.
+    _JoinedJsonl(os.path.join(a.out, "macro_matches.jsonl")).validate()
     rows, seen, n_corrupt = [], {}, 0
     with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
         for raw_line in f:

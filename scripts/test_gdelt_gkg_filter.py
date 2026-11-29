@@ -286,6 +286,30 @@ def test_list_files_and_range():
         check("stream tag", all(s == "english" for _, s in files))
 
 
+def test_959ay_f1_docstring_rebind():
+    doc = " ".join(G.__doc__.split())
+    check("959ay F1: the rebind instructions name a fresh --state and --out together and macro_config.json",
+          "FRESH --state directory when both channels" in doc and "macro_config.json" in doc and "--state and --out together" in doc, doc[:200])
+    check("959ay F1: the separate company-only in-place rebuild procedure is kept",
+          "rebuilding only the company channel in place" in doc and "also delete matches.jsonl to reuse the out dir" in doc)
+
+
+def test_959ay_f2_stream_label():
+    base = "https://data.gdeltproject.org/gdeltv2/"
+    with tempfile.TemporaryDirectory() as d:
+        m = os.path.join(d, "m.txt")
+        with open(m, "w") as f:
+            f.write("1 m %s20240515090000.translation.gkg.csv.zip\n1 m %s20240515091500.gkg.csv.zip\n" % (base, base))
+        sk = []
+        files = G.list_files([(m, "english")], "20240501000000", "20240531235959", sk)
+        check("959ay F2: a translation archive passed as the english master is skipped, never filed as english",
+              files == [(base + "20240515091500.gkg.csv.zip", "english")] and sk == ["20240515090000.translation.gkg.csv.zip"], str((files, sk)))
+        sk = []
+        files = G.list_files([(m, "translation")], "20240501000000", "20240531235959", sk)
+        check("959ay F2: as the translation master, only the translation archive is kept and the english one skipped",
+              files == [(base + "20240515090000.translation.gkg.csv.zip", "translation")] and sk == ["20240515091500.gkg.csv.zip"], str((files, sk)))
+
+
 def test_959t_filter_f1_f2():
     """959t F1: a malformed URL sharing a basename with a valid entry in the
     other stream is skipped, the valid entry is kept. F2: non-string file
@@ -297,18 +321,19 @@ def test_959t_filter_f1_f2():
         open(en, "w").write("1 m " + good + "\n")
         open(tr, "w").write("1 m " + bad + "\n")
         sk = []
-        files = G.list_files([(en, "english"), (tr, "translation")],
+        files = G.list_files([(en, "english"), (tr, "english")],
                              "20240501000000", "20240531235959", sk)
         check("959t F1: valid entry kept, malformed skipped",
               files == [(good, "english")] and sk == ["20240515090000.gkg.csv.zip"], str(files) + str(sk))
-        # two parseable entries in two streams still conflict
+        # 959ay F2: the same plain basename listed under the translation stream contradicts its stream: it is
+        # skipped (counted), the english entry is kept, nothing is refused (the old cross-stream refusal is
+        # unreachable once every entry's basename fixes its stream)
         open(tr, "w").write("1 m " + good + "\n")
-        try:
-            G.list_files([(en, "english"), (tr, "translation")],
-                         "20240501000000", "20240531235959", [])
-            check("959t F1: parseable cross-stream conflict still refused", False)
-        except SystemExit as e:
-            check("959t F1: parseable cross-stream conflict still refused", "more than one stream" in str(e))
+        sk2 = []
+        f2 = G.list_files([(en, "english"), (tr, "translation")],
+                          "20240501000000", "20240531235959", sk2)
+        check("959t F1: a plain basename under the translation stream is skipped, the english entry kept",
+              f2 == [(good, "english")] and sk2 == ["20240515090000.gkg.csv.zip"], str((f2, sk2)))
         p = os.path.join(d, "m.jsonl")
         rows = [{"file": "a"}, {"file": []}, {"file": {"x": 1}}, {"file": "gone"}, {"file": 5}]
         open(p, "w").write("".join(json.dumps(r) + "\n" for r in rows))
@@ -338,12 +363,12 @@ def test_959u_f1_host_scheme_before_registration():
                 open(tr, "w").write("1 m " + b + "\n")
                 sk = []
                 try:
-                    files = G.list_files([(en, "english"), (tr, "translation")],
+                    files = G.list_files([(en, "english"), (tr, "english")],
                                          "20240501000000", "20240531235959", sk)
                 except SystemExit as e:
                     check("959u F1: %s, %s: no abort" % (name, order), False, str(e))
                     continue
-                stream = "english" if order == "valid first" else "translation"
+                stream = "english"
                 check("959u F1: %s, %s: valid kept, rejected skipped" % (name, order),
                       files == [(good, stream)] and sk == [base], str(files) + str(sk))
         # skipped=None must not crash on a rejected entry
@@ -355,15 +380,13 @@ def test_959u_f1_host_scheme_before_registration():
         open(en, "w").write("1 m http://data.gdeltproject.org/gdeltv2/" + base + "\n1 m " + good + "\n")
         files = G.list_files([(en, "english")], "20240501000000", "20240531235959", [])
         check("959u F1: allowed-host http and https dedup to one entry", len(files) == 1, str(files))
-        # two usable URLs in two streams still conflict
+        # 959ay F2: a usable URL for the same plain basename under the translation stream is skipped, not refused
         open(en, "w").write("1 m " + good + "\n")
         open(tr, "w").write("1 m http://data.gdeltproject.org/gdeltv2/" + base + "\n")
-        try:
-            G.list_files([(en, "english"), (tr, "translation")],
-                         "20240501000000", "20240531235959", [])
-            check("959u F1: usable cross-stream conflict still refused", False)
-        except SystemExit as e:
-            check("959u F1: usable cross-stream conflict still refused", "more than one stream" in str(e))
+        sk3 = []
+        f3 = G.list_files([(en, "english"), (tr, "translation")], "20240501000000", "20240531235959", sk3)
+        check("959u F1: the same plain basename under the translation stream is skipped, english kept",
+              f3 == [(good, "english")] and sk3 == [base], str((f3, sk3)))
 
 
 def test_fetch_guards():
@@ -1526,28 +1549,24 @@ def test_959n_filter_f1_f2_f3():
 
 def test_959r_filter_f2_f3():
     base = "https://data.gdeltproject.org/gdeltv2/"
-    # F2: one basename in two streams is refused before scheduling.
+    # F2 (959ay: changed): a basename fixes its stream (.translation.gkg.csv.zip is translation, else english).
+    # The same plain basename listed under both streams is no longer refused: the translation entry contradicts
+    # its basename and is skipped, the english one is scheduled once.
     with tempfile.TemporaryDirectory() as d:
         a, b = os.path.join(d, "a.txt"), os.path.join(d, "b.txt")
         with open(a, "w") as f:
             f.write("1 m %s20240515090000.gkg.csv.zip\n" % base)
         with open(b, "w") as f:
             f.write("1 m %sother/20240515090000.gkg.csv.zip\n" % base)
-        try:
-            G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
-            msg = None
-        except SystemExit as e:
-            msg = str(e)
-        check("959r F2: same basename in two streams refused", msg is not None and "more than one stream" in msg, str(msg))
-        # same URL in two streams is also the same basename: refused
+        sk = []
+        files = G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959", sk)
+        check("959r F2: same basename listed under both streams: english kept once, translation entry skipped, no refusal",
+              files == [(base + "20240515090000.gkg.csv.zip", "english")] and sk == ["20240515090000.gkg.csv.zip"], str((files, sk)))
         with open(b, "w") as f:
             f.write("1 m %s20240515090000.gkg.csv.zip\n" % base)
-        try:
-            G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
-            msg2 = None
-        except SystemExit as e:
-            msg2 = str(e)
-        check("959r F2: even an identical URL under two streams is refused", msg2 is not None, str(msg2))
+        sk = []
+        files = G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959", sk)
+        check("959r F2: an identical URL under both streams: english kept, translation skipped", len(files) == 1 and files[0][1] == "english" and len(sk) == 1, str((files, sk)))
         # equivalent http/https duplicate inside ONE stream still dedups
         with open(b, "w") as f:
             f.write("1 m http://data.gdeltproject.org/gdeltv2/20240515090000.gkg.csv.zip\n")
@@ -1555,9 +1574,10 @@ def test_959r_filter_f2_f3():
         check("959r F2: equivalent urls inside one stream scheduled once", len(files) == 1, str(files))
         # distinct basenames across streams are accepted
         with open(b, "w") as f:
-            f.write("1 m %s20240515091500.gkg.csv.zip\n" % base)
+            f.write("1 m %s20240515091500.translation.gkg.csv.zip\n" % base)
         files = G.list_files([(a, "english"), (b, "translation")], "20240501000000", "20240531235959")
-        check("959r F2: distinct basenames across streams accepted", len(files) == 2, str(files))
+        check("959r F2: distinct basenames across streams accepted (each labelled for its stream)",
+              len(files) == 2 and sorted(st for _, st in files) == ["english", "translation"], str(files))
     # F3: undecodable record is kept unchanged; valid orphans still dropped.
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "m.jsonl")
@@ -2864,6 +2884,44 @@ def test_959au_2_legacy_stream_from_committed_rows():
     code, _ = run(st, out, "translation")
     check("959av av-1: macro_done.txt 'N<CR><LF>' is a valid mark and its macro row establishes english",
           isinstance(code, str) and "stream english from committed rows" in code, str(code))
+    # 959ay F3: a final fragment cut inside a UTF-8 character is dropped before decoding (company-only resume);
+    # the complete record before it stays a mark, and the file is left unchanged
+    raw3 = (name + "\n").encode() + b"n2\xe2\x82"
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=raw3)
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959ay F3: an incomplete macro marker cut inside a UTF-8 character does not stop the resume; the complete record still counts",
+          isinstance(code, str) and "stream english from committed rows" in code and "UnicodeDecodeError" not in code, str(code))
+    check("959ay F3: macro_done.txt is left unchanged", open(os.path.join(st, "macro_done.txt"), "rb").read() == raw3)
+    d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=b"\xe2\x82")
+    os.remove(os.path.join(st, "done.txt"))
+    code, _ = run(st, out, "translation")
+    check("959ay F3: a ledger holding only an undecodable fragment is no mark and does not raise (the unmarked macro row establishes no stream)",
+          code is None, str(code))
+    # 959ay F4: a migration-required archive together with a verified stream conflict still emits the
+    # migration marker (the worker keeps the job open) and reports both; a conflict-only run keeps the generic refusal
+    def two(rows):
+        d2 = os.path.realpath(tempfile.mkdtemp())
+        st2, out2 = os.path.join(d2, "st"), os.path.join(d2, "out")
+        os.makedirs(out2)
+        _run_fetch_with(st2, out2, ["n1", "n2"], lambda u: good, stream="english")
+        os.remove(os.path.join(st2, "done_streams.txt"))
+        with open(os.path.join(out2, "matches.jsonl"), "w") as f:
+            for fn, sm in rows:
+                f.write(json.dumps({"file": fn, "stream": sm, "gkg_record_id": "x"}) + "\n")
+        try:
+            _run_fetch_with(st2, out2, ["n1", "n2"], lambda u: good, stream="translation")
+            return None, ""
+        except SystemExit as e:
+            return e.code, getattr(e, "stdout", "")
+    code, so = two([("n2.gkg.csv.zip", "english")])
+    check("959ay F4: one unbound archive plus one verified conflict emits the migration marker on its own line",
+          "gkg-filter-migration-refusal" in so.split("\n"), repr(so[-200:]))
+    check("959ay F4: the refusal reports both conditions",
+          isinstance(code, str) and "explicit migration" in code and "n2.gkg.csv.zip" in code and "stream english" in code and "n1.gkg.csv.zip" in code, str(code))
+    code, so = two([("n1.gkg.csv.zip", "english"), ("n2.gkg.csv.zip", "english")])
+    check("959ay F4: a conflict-only run keeps the generic refusal, no migration marker",
+          isinstance(code, str) and "different stream" in code and "gkg-filter-migration-refusal" not in so.split("\n"), str(code) + repr(so[-200:]))
     # 959aw aw-4: a space-padded basename followed by LF is a mark with or without --themes
     for nm, raw in (("leading and trailing spaces", ("  " + name + "  \n").encode()), ("tab padding", ("\t" + name + "\t\n").encode())):
         d, st, out = legacy([], macro_rows=[(name, "english")], macro_mark=False, macro_raw=raw)
@@ -3162,6 +3220,45 @@ def test_959aq_finalize_parts_and_records():
         except SystemExit as e:
             code = e.code
         check("959aq-3: parts that do not start at 0000 are refused", isinstance(code, str) and "not contiguous" in code, str(code))
+        # 959ay F5: a valid company input with a macro part gap is refused BEFORE any company artifact is written
+        mix = os.path.join(d, "mix"); os.makedirs(mix)
+        open(os.path.join(mix, "matches.jsonl"), "wb").write(lines([rec(1, "1")]))
+        open(os.path.join(mix, "macro_matches.jsonl.part0000"), "wb").write(b"")
+        open(os.path.join(mix, "macro_matches.jsonl.part0002"), "wb").write(b"")
+        open(os.path.join(mix, "matches.csv"), "w").write("OLD")
+        open(os.path.join(mix, "alias_hit_summary.csv"), "w").write("OLD")
+        code = None
+        try:
+            finalize(mix)
+        except SystemExit as e:
+            code = e.code
+        check("959ay F5: a macro part gap is refused before the company export is replaced",
+              isinstance(code, str) and "not contiguous" in code and "macro_matches.jsonl" in code
+              and open(os.path.join(mix, "matches.csv")).read() == "OLD"
+              and open(os.path.join(mix, "alias_hit_summary.csv")).read() == "OLD"
+              and not os.path.exists(os.path.join(mix, "matches.parquet")), str(code))
+        both = os.path.join(d, "both"); os.makedirs(both)
+        open(os.path.join(both, "matches.jsonl"), "wb").write(lines([rec(1, "1")]))
+        open(os.path.join(both, "macro_matches.jsonl"), "wb").write(b"")
+        open(os.path.join(both, "macro_matches.jsonl.part0000"), "wb").write(b"")
+        open(os.path.join(both, "matches.csv"), "w").write("OLD")
+        code = None
+        try:
+            finalize(both)
+        except SystemExit as e:
+            code = e.code
+        check("959ay F5: a macro file together with its parts is refused before the company export is replaced",
+              isinstance(code, str) and "its parts are present" in code and open(os.path.join(both, "matches.csv")).read() == "OLD", str(code))
+        solo = os.path.join(d, "solo"); os.makedirs(solo)
+        open(os.path.join(solo, "matches.jsonl"), "wb").write(lines([rec(1, "1")]))
+        out_solo = finalize(solo)
+        check("959ay F5: company-only finalization (no macro input) is unchanged", "rows=1" in out_solo and not os.path.exists(os.path.join(solo, "macro_matches.csv")), out_solo)
+        okm = os.path.join(d, "okm"); os.makedirs(okm)
+        open(os.path.join(okm, "matches.jsonl"), "wb").write(lines([rec(1, "1")]))
+        open(os.path.join(okm, "macro_matches.jsonl.part0000"), "wb").write(b"")
+        open(os.path.join(okm, "macro_matches.jsonl.part0001"), "wb").write(b"")
+        out_ok = finalize(okm)
+        check("959ay F5: contiguous macro parts finalize both channels", "rows=1" in out_ok and "macro_rows=0" in out_ok, out_ok)
         ok = os.path.join(d, "ok"); os.makedirs(ok)
         # same dedup key in two parts with different exported values: 959ar ar-1 makes the winner the
         # smaller canonical JSON ("FIRST" < "SECOND"), not the earlier part; the order test is below
@@ -3584,7 +3681,7 @@ def test_959ax_filter():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
