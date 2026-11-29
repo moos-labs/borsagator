@@ -452,7 +452,15 @@ def main(argv=None):
                   % (sym, meta["pages_read"]))
             incomplete.append(sym)
             continue
-        ordered, st = store(a.out, sym, rows, meta, since)
+        try:
+            ordered, st = store(a.out, sym, rows, meta, since)
+        except OSError as e:
+            # 1005s s-1: a storage failure (unreadable POUL.jsonl, failed write) marks this ticker
+            # incomplete and the batch goes on; store() removes the completion marker before it
+            # writes, so an interrupted write stays retryable (order unchanged).
+            print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
+            incomplete.append(sym)
+            continue
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
               "order_ok %s undated %d by-year %s"

@@ -188,8 +188,19 @@ def load_cpi(path, skipped=None):
             try:
                 v = float(r["value"])
             except (TypeError, ValueError, KeyError):
+                if skipped is not None:   # 1005s s-2: every rejected row is recorded
+                    skipped.append("CPI csv line %d: value %r is not a number (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
                 continue
-            if not math.isfinite(v) or not RM.valid_date(r.get("published_date")):
+            if not math.isfinite(v):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: value %r is not finite (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
+                continue
+            if not RM.valid_date(r.get("published_date")):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: published_date %r is not a valid YYYY-MM-DD date (value %s)"
+                                   % (n, r.get("published_date"), r.get("value")))
                 continue
             if not RM.valid_date(r.get("observed_date")):
                 if skipped is not None:

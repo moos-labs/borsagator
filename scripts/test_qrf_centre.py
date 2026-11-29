@@ -259,6 +259,23 @@ def test_1005r_review_r3_cpi_observation_month_validated_at_load():
         sk = []
         check("r-3: a file without an observed_date column skips its rows without a KeyError",
               Q.load_cpi(os.path.join(d, "nocol.csv"), sk) == [] and len(sk) == 1, str(sk))
+        with open(os.path.join(d, "bad.csv"), "w") as fh:
+            fh.write("observed_date,published_date,value\n"
+                     "2023-04-30,2023-05-10,20.0\n"
+                     "2023-05-31,2023-06-10,abc\n"
+                     "2023-05-31,2023-06-10,\n"
+                     "2023-05-31,2023-06-10,nan\n"
+                     "2023-05-31,2023-06-10,inf\n"
+                     "2023-06-30,2023-13-10,30.0\n"
+                     "2023-06-30,,31.0\n"
+                     "2023-07-31,2023-07-10,25.0\n")
+        sb = []
+        rb = Q.load_cpi(os.path.join(d, "bad.csv"), sb)
+        check("1005s s-2: the two valid rows stay", [r["observed"] for r in rb] == ["2023-04-30", "2023-07-31"], str(rb))
+        check("1005s s-2: every rejected row is recorded with its csv line (invalid value, empty, nan, inf, bad and empty published_date)",
+              len(sb) == 6 and all(("line %d" % k) in x for k, x in zip((3, 4, 5, 6, 7, 8), sb)), str(sb))
+        check("1005s s-2: the reasons name the failing field",
+              all("value" in x for x in sb[:4]) and all("published_date" in x for x in sb[4:]), str(sb))
         buf = io.StringIO()
         cd, hd = os.path.join(d, "cells"), os.path.join(d, "h")
         os.makedirs(cd)

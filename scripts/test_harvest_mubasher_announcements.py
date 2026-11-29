@@ -533,6 +533,67 @@ def test_1005g_types_and_search_structure():
           H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
 
 
+def test_1005s_store_failure_continues():
+    import contextlib, io
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "POUL.jsonl"))            # unreadable as a file: open() raises IsADirectoryError (OSError)
+    os.makedirs(os.path.join(d, "_state"))
+    sp = os.path.join(d, "_state", "POUL.json")
+    open(sp, "w").write(json.dumps({"since": "2020-01-01", "stopped": "isLast"}))   # old marker, different --since
+    tbl = os.path.join(d, "table.tsv")
+    o_get = H.http_get
+    seen = []
+    def get(url):
+        seen.append(url)
+        return fake([[item(1, "10-Jun-2023 09:00")]])(url)
+    H.http_get = get
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01", "--table", tbl])
+    finally:
+        H.http_get = o_get
+    out = buf.getvalue()
+    check("1005s s-1: a store failure does not raise out of main, the ticker is listed incomplete, rc 3",
+          rc == 3 and "INCOMPLETE tickers (1): POUL" in out and "store failed" in out, "rc=%r %s" % (rc, out[-300:]))
+    check("1005s s-1: --table is still written after the failed ticker", os.path.exists(tbl) and "POUL" in open(tbl).read())
+    check("1005s s-1: a read failure happens before anything is written, the old marker still describes the untouched data",
+          os.path.exists(sp))
+    # a failure DURING the data write: the marker was removed first, so the re-run retries
+    d3 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d3, "_state"))
+    sp3 = os.path.join(d3, "_state", "POUL.json")
+    open(sp3, "w").write(json.dumps({"since": "2020-01-01", "stopped": "isLast"}))
+    o_w = H.write_atomic
+    def boom(path, text):
+        raise OSError("disk full")
+    H.write_atomic = boom
+    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]])
+    buf3 = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf3):
+            rc3 = H.main(["--tickers", "POUL", "--out", d3, "--pause", "0", "--since", "2022-01-01"])
+    finally:
+        H.write_atomic = o_w
+        H.http_get = o_get
+    check("1005s s-1: a write failure marks the ticker incomplete (rc 3) and the old marker was removed first, so a re-run retries",
+          rc3 == 3 and "store failed" in buf3.getvalue() and not os.path.exists(sp3), "rc=%r %s" % (rc3, buf3.getvalue()[-200:]))
+    # a later ticker still runs: two tickers, the first fails to store, the second is stored
+    d2 = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d2, "POUL.jsonl"))
+    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]], search_items=[{"id": 62, "symbol": "POUL", "market": "CASE"},
+                                                                       {"id": 63, "symbol": "ABCD", "market": "CASE"}])
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc2 = H.main(["--tickers", "POUL,ABCD", "--out", d2, "--pause", "0", "--since", "2022-01-01"])
+    finally:
+        H.http_get = o_get
+    out2 = buf.getvalue()
+    check("1005s s-1: the batch reports both tickers (POUL failed, later ticker processed)",
+          rc2 == 3 and "ABCD:" in out2 and "POUL: store failed" in out2, out2[-500:])
+
+
 def test_1005p_findings():
     import contextlib, io
     # p-1: closing block tags are text boundaries; inline tags stay joined
@@ -586,6 +647,7 @@ def main():
     test_http_guard()
     test_981_fixes()
     test_1005a_harvest()
+    test_1005s_store_failure_continues()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
