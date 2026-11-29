@@ -21,7 +21,7 @@ Derived files (built by the harvest script, labelled DERIVED-cross-rate-not-fetc
 - The Friday-close to Monday-open gap belongs to Monday's range.
 - Day = next session, week = 5 sessions, month = 21 sessions.
 - Futures keep Mon-Fri sessions and are never pooled with FX.
-- Null-close and holiday sessions are dropped and counted (counts reported, nothing filled).
+- Only NULL-CLOSE sessions are dropped and counted (counts reported, nothing filled). AMENDED 2026-11-29 (990i, per the dispatch relayed by the parent as Moos's decision on 990h item 1, option c; I did not read the Slack message): the earlier wording also said holiday sessions are dropped, but the scorers never applied a holiday calendar. No holiday session is dropped: a Mon-Fri session with a positive close stays, 12-25 and 01-01 included. Holiday handling is DEFERRED until a verified FX holiday calendar is registered. A holiday-calendar prototype exists only as an uncommitted patch and moves the fitted values, so it is not applied.
 - DESIGN CHOICE: a Saturday bar (USDJPY has some) merges into the following Monday the same way as Sunday. Open = earliest bar's open, close = Monday's close, high/low = extremes. A merged session counts once.
 
 ## 3. Close and regime
