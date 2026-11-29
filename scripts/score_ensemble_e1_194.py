@@ -55,13 +55,37 @@ def key(r):
 
 
 def load_rows(path):
+    """-> (rows by key, the file's own top-level 'excluded' records). 1009a 1: the records are
+    carried, not dropped; they are NOT scoring validation failures."""
     with open(path, encoding="utf-8") as f:
-        return {key(r): r for r in json.load(f)["rows"]}
+        d = json.load(f)
+    ex = d.get("excluded") if isinstance(d, dict) else None
+    return {key(r): r for r in d["rows"]}, [str(x) for x in (ex if isinstance(ex, list) else [])]
+
+
+def merge_excluded(*lists):
+    """The component files' 'excluded' records, deduplicated across the files (first-seen order)."""
+    seen, out = set(), []
+    for lst in lists:
+        for x in lst:
+            if x not in seen:
+                seen.add(x)
+                out.append(x)
+    return out
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def component_edges(a_row, h_row, s_row):
-    """{component: (lo, hi)} in pp from the committed per-row fields."""
-    c_h = h_row.get("centre") or 0.0
+    """{component: (lo, hi)} in pp from the committed per-row fields. A missing or null centre is
+    an error (1009a 8): it is never defaulted to 0.0; an explicit 0.0 is a valid centre."""
+    c_h = h_row.get("centre")
+    if not _num(c_h):
+        raise ValueError("H centre missing")
+    if not _num(s_row.get("centre")):
+        raise ValueError("S centre missing")
     return {"P": (-h_row["half_park"], h_row["half_park"]),
             "A": (-a_row["half_down"], a_row["half_up"]),
             "H": (c_h - h_row["half_park"], c_h + h_row["half_park"]),
@@ -100,10 +124,18 @@ def build_score_rows(a_rows, h_rows, s_rows):
         if bad:
             notes.append("not scored, component files disagree on %s: %s" % ("/".join(bad), tag))
             continue
+        nocen = [n for n, r_ in (("H", hr), ("S", sr)) if not _num(r_.get("centre"))]
+        if nocen:
+            notes.append("not scored, %s centre missing or null: %s" % ("/".join(nocen), tag))
+            continue
         edges = component_edges(ar, hr, sr)
         stored = {"A": ar.get("is_ch"), "H": hr.get("is_ch"), "S": sr.get("is_ch")}
+        nostored = [n for n, v in stored.items() if not _num(v)]
+        if nostored:
+            notes.append("not scored, stored Winkler score missing or null for %s: %s" % ("/".join(nostored), tag))
+            continue
         mism = [n for n, v in stored.items()
-                if v is not None and abs(bs.winkler_is(ar["real"], *edges[n]) - v) > 1e-6]
+                if abs(bs.winkler_is(ar["real"], *edges[n]) - v) > 1e-6]
         if mism:
             notes.append("not scored, stored Winkler score differs from the edges for %s: %s" % ("/".join(mism), tag))
             continue
@@ -185,6 +217,9 @@ def refuse_args(a):
     lo, hi = SCORE_CELLS if a.mode == "score" else DESCRIBE_CELLS
     if not (lo <= a.min_cell <= a.max_cell <= hi):
         return "refusing: %s covers cells %d-%d only" % (a.mode, lo, hi)
+    if a.mode == "score" and (a.min_cell, a.max_cell) != SCORE_CELLS:
+        # 1009a 3: score mode reads whole committed files; a narrower range would be a label only
+        return "refusing: score covers cells %d-%d exactly, not %d-%d" % (SCORE_CELLS + (a.min_cell, a.max_cell))
     if a.reps != REPS or a.seed != SEED:
         return "refusing: --reps %d and --seed %d are registered" % (REPS, SEED)
     return None
@@ -211,26 +246,38 @@ def main(argv=None):
         print(msg)
         return 2
     if a.mode == "score":
-        rows, notes = build_score_rows(load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json))
+        (ra_, ea_), (rh_, eh_), (rs_, es_) = load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json)
+        rows, notes = build_score_rows(ra_, rh_, rs_)
+        upstream = merge_excluded(ea_, eh_, es_)
+        repairs = []
         comps, partial = COMPONENTS, False
     else:
         if not a.captures:
             print("refusing: describe needs --captures")
             return 2
-        caps = [c for c in A.find_captures(a.captures, a.min_cell)
+        rejects = []
+        caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects=rejects)
                 if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-        rows, notes = build_partial_rows(caps)
+        rows, notes, repairs = build_partial_rows(caps)
+        notes = notes + ["excluded: %s" % x for x in rejects]   # 1009a 4a, separate from the cell filter
+        upstream = []
         comps, partial = ("P", "A"), True
     arms = arms_from_rows(rows, comps)
     print("COUNTS (printed before any statistic), %s cells %d-%d%s" % (
         a.mode, a.min_cell, a.max_cell, ", PARTIAL describe: P and A only" if partial else ""))
     print("rows scored=%d, not scored=%d" % (len(rows), len(notes)))
+    print("excluded upstream (listed by the component files, not scoring failures)=%d, repaired and still scored=%d" % (
+        len(upstream), len(repairs)))
     for h in HORIZONS:
         hp = [r for r in arms["E1"] if r["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs %d clusters per horizon)" % (
             h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}), MIN_CLUSTERS))
     print("NOT SCORED (every one listed, before any statistic)")
     print("\n".join(notes))
+    print("EXCLUDED UPSTREAM (the component files' own records, every one listed)")
+    print("\n".join(upstream))
+    print("REPAIRED AND STILL SCORED (not exclusions)")
+    print("\n".join(repairs))
     res = run_arms(arms, a.reps, a.seed)
     print("%s, %d reps seed %d, cutoff-clustered bootstrap, DESCRIPTIVE ONLY" % (
         "E1 equal-weight edge mean of P/A/H/S" if not partial else "PARTIAL mean of P and A", a.reps, a.seed))
@@ -252,7 +299,7 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
-                       "not_scored": notes, "results": res, "convexity_gap": gap,
+                       "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
                        "rows": {n: p for n, p in arms.items()}}, fh, indent=1, allow_nan=False)
     return 0
@@ -262,7 +309,11 @@ def build_partial_rows(caps):
     """48-90 describe: P and A edges from the capture's own bars (no QRF centre needed)."""
     rows, gaps, sig = AS.build(caps)
     want = {key(r) for r in rows}
-    out, notes = [], ["excluded: %s" % g for g in gaps]
+    # 1009a 6: a realised-window repair (R.RebuildNote) keeps the capture scored; it is reported
+    # apart from the genuine exclusions and is not counted as not scored.
+    out = []
+    repairs = [str(g) for g in gaps if isinstance(g, R.RebuildNote)]
+    notes = ["excluded: %s" % g for g in gaps if not isinstance(g, R.RebuildNote)]
     pairs, dropped = AS.asym_pairs(rows, {(t, a, h) for t, a, h in want}, sig)
     notes += dropped
     by = {key(p): p for p in pairs}
@@ -274,7 +325,7 @@ def build_partial_rows(caps):
         k = ens_mod.V2_BAND_K[r["horizon"]]
         hp = R.half_pct(s[0], r["horizon"], k, r["mult"])
         out.append({"base": p, "edges": {"P": (-hp, hp), "A": (-p["half_down"], p["half_up"])}})
-    return out, notes
+    return out, notes, repairs
 
 
 if __name__ == "__main__":

@@ -255,8 +255,8 @@ def test_partial_describe_main():
                         "is_v2": 2.0, "in_v2": True}
                 rows.append({"base": base, "edges": {"P": (-2.0, 2.0), "A": (-1.0, 3.0)}})
     saved = (E.build_partial_rows, E.A.find_captures)
-    E.build_partial_rows = lambda caps: (rows, [])
-    E.A.find_captures = lambda roots, lo: ["/x/c/48"]
+    E.build_partial_rows = lambda caps: (rows, [], [])
+    E.A.find_captures = lambda roots, lo=None, hi=None, rejects=None: ["/x/c/48"]
     try:
         rc, out = run_main(["describe", "--captures", "/x"])
     finally:
@@ -284,11 +284,11 @@ def test_partial_rows_real_function_f7():
     saved = E.AS.build
     E.AS.build = lambda caps: (rows, [], sig)
     try:
-        out, notes = E.build_partial_rows(["c"])
+        out, notes, repairs = E.build_partial_rows(["c"])
     finally:
         E.AS.build = saved
     check("1009a F7: the real build_partial_rows works with sig keyed by (cell, cutoff, TICKER) (no KeyError)",
-          len(out) == 9 and not notes, str((len(out), notes)))
+          len(out) == 9 and not notes and not repairs, str((len(out), notes)))
     o0 = out[0]
     k = E.ens_mod.V2_BAND_K[o0["base"]["horizon"]]
     want = E.R.half_pct(sig[(48, "2025-08-15", "T1")][0], o0["base"]["horizon"], k, 1.0)
@@ -301,6 +301,121 @@ def test_partial_rows_real_function_f7():
     check("1009a F7: the partial rows feed the arms", len(arms["E1"]) == 9)
 
 
+def test_1009a_rest():
+    # 1: component files' own 'excluded' records are carried, deduplicated, apart from scoring failures
+    with tempfile.TemporaryDirectory() as d:
+        a, h, s, p = make_files(7, d=d)
+        for n, ex in (("a", ["outside the 179 row set: X 2025-08-15 day", "shared record"]),
+                      ("h", ["shared record", "outside the 179 row set: Y 2025-08-15 week"]), ("s", ["shared record"])):
+            js = json.load(open(p[n])); js["excluded"] = ex; json.dump(js, open(p[n], "w"))
+        rows_a, ex_a = E.load_rows(p["a"])
+        check("1009a 1: load_rows returns the file's excluded records", len(rows_a) == 18 and ex_a == ["outside the 179 row set: X 2025-08-15 day", "shared record"], str(ex_a))
+        check("1009a 1: a file with no 'excluded' key gives an empty list", E.load_rows(make_files(7, d=tempfile.mkdtemp(dir=d))[3]["a"])[1] == [])
+        check("1009a 1: merge_excluded deduplicates across files and keeps first-seen order",
+              E.merge_excluded(ex_a, E.load_rows(p["h"])[1], E.load_rows(p["s"])[1])
+              == ["outside the 179 row set: X 2025-08-15 day", "shared record", "outside the 179 row set: Y 2025-08-15 week"])
+        jf = os.path.join(d, "o.json")
+        rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf])
+        js = json.load(open(jf))
+        check("1009a 1: the report prints the three distinct upstream records before any statistic and counts them",
+              rc == 0 and "excluded upstream (listed by the component files, not scoring failures)=3" in out
+              and out.count("shared record") == 1 and out.index("EXCLUDED UPSTREAM") < out.index("RangeSkill"), out[:900])
+        check("1009a 1: the JSON carries excluded_upstream, apart from not_scored (still 0 scoring failures)",
+              js["excluded_upstream"][1] == "shared record" and len(js["excluded_upstream"]) == 3 and js["not_scored"] == [], str((js["excluded_upstream"], js["not_scored"])))
+    # 2: a missing or null stored is_ch no longer passes; a present score keeps its 1e-6 tolerance
+    for who in ("A", "H", "S"):
+        for how in ("missing", "null"):
+            a, h, s, _ = make_files(7)
+            tgt = {"A": a, "H": h, "S": s}[who]
+            k0 = E.key(tgt[0])
+            if how == "missing":
+                del tgt[0]["is_ch"]
+            else:
+                tgt[0]["is_ch"] = None
+            rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+            check("1009a 2: stored is_ch %s in %s excludes the row with a reason" % (how, who),
+                  len(rows) == 17 and len(notes) == 1 and "stored Winkler score missing or null for %s" % who in notes[0] and "%s %s %s" % k0 in notes[0], str(notes))
+    a, h, s, _ = make_files(7)
+    a[0]["is_ch"] += 5e-7
+    rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+    check("1009a 2: a stored score within 1e-6 is still scored", len(rows) == 18 and not notes, str(notes))
+    a[0]["is_ch"] += 1e-3
+    rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+    check("1009a 2: a stored score off by more than 1e-6 is still listed", len(rows) == 17 and any("differs from the edges" in n for n in notes), str(notes))
+    # 3: score mode needs exactly 91-102
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        base = ["--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        for extra, name in ((["--min-cell", "92"], "min 92"), (["--max-cell", "101"], "max 101"), (["--min-cell", "95", "--max-cell", "99"], "95-99")):
+            rc, out = run_main(["score"] + extra + base)
+            check("1009a 3: score with %s is refused" % name, rc == 2 and "covers cells 91-102 exactly" in out, out)
+        rc, out = run_main(["score", "--min-cell", "91", "--max-cell", "102"] + base)
+        check("1009a 3: score with the explicit 91-102 runs", rc == 0 and "score cells 91-102" in out, out[:200])
+        rc, out = run_main(["score"] + base)
+        check("1009a 3: the default score run is unchanged", rc == 0, out[:200])
+    # 8: a missing H or S centre is an exclusion, never 0.0; an explicit 0.0 is valid
+    for who in ("H", "S"):
+        for how in ("missing", "null"):
+            a, h, s, _ = make_files(7)
+            tgt = {"H": h, "S": s}[who]
+            if how == "missing":
+                del tgt[0]["centre"]
+            else:
+                tgt[0]["centre"] = None
+            rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+            check("1009a 8: %s centre %s excludes the row with a reason" % (who, how),
+                  len(rows) == 17 and len(notes) == 1 and "%s centre missing or null" % who in notes[0], str(notes))
+    a, h, s, _ = make_files(7)
+    h[0]["centre"] = 0.0
+    h[0]["is_ch"] = E.bs.winkler_is(h[0]["real"], -h[0]["half_park"], h[0]["half_park"])
+    rows, notes = E.build_score_rows(rows_by_key(a), rows_by_key(h), rows_by_key(s))
+    check("1009a 8: an explicit 0.0 centre stays valid and is scored with centre 0", len(rows) == 18 and not notes
+          and rows[0]["edges"]["H"] == (-h[0]["half_park"], h[0]["half_park"]), str(notes))
+    raised = False
+    try:
+        E.component_edges(a[0], {k: v for k, v in h[0].items() if k != "centre"}, s[0])
+    except ValueError:
+        raised = True
+    check("1009a 8: component_edges never defaults a missing centre to zero", raised)
+    # 6: realised-window repairs are reported apart and not counted as not scored
+    rows_, sig_ = _partial_fixture()
+    rn = E.R.RebuildNote("T1 2025-08-15: realised window rebuilt")
+    saved = E.AS.build
+    E.AS.build = lambda caps: (rows_, [rn, "T9 2025-08-15: capture rejected"], sig_)
+    try:
+        out, notes, repairs = E.build_partial_rows(["c"])
+    finally:
+        E.AS.build = saved
+    check("1009a 6: a RebuildNote goes to repairs, not to the exclusions; the capture stays scored",
+          repairs == [str(rn)] and notes == ["excluded: T9 2025-08-15: capture rejected"] and len(out) == 9, str((repairs, notes, len(out))))
+    E.build_partial_rows, saved_b = (lambda caps: (out, notes, repairs)), E.build_partial_rows
+    E.A.find_captures, saved_f = (lambda roots, lo=None, hi=None, rejects=None: ["/x/c/48"]), E.A.find_captures
+    try:
+        rc, o = run_main(["describe", "--captures", "/x"])
+    finally:
+        E.build_partial_rows, E.A.find_captures = saved_b, saved_f
+    check("1009a 6: main counts only the genuine exclusion as not scored and prints the repair apart",
+          rc == 0 and "rows scored=9, not scored=1" in o and "repaired and still scored=1" in o
+          and o.index("REPAIRED AND STILL SCORED") < o.index("RangeSkill") and str(rn) in o.split("REPAIRED AND STILL SCORED")[1].split("\n")[1], o[:700])
+    # 4a / 5b: describe passes max_cell to find_captures and lists its rejects
+    seen = {}
+    def fake_find(roots, lo=None, hi=None, rejects=None):
+        seen.update(lo=lo, hi=hi, has_rejects=rejects is not None)
+        rejects.append("incomplete capture /x/2025-08-15/T1-cell60: missing realised.json")
+        return ["/x/2025-08-15/T1-cell60", "/x/2025-08-15/T2-cell95"]
+    E.A.find_captures, saved_f = fake_find, E.A.find_captures
+    got = []
+    E.build_partial_rows, saved_b = (lambda caps: (got.append(list(caps)) or ([], [], []))), E.build_partial_rows
+    try:
+        rc, o = run_main(["describe", "--captures", "/x", "--max-cell", "80"])
+    finally:
+        E.build_partial_rows, E.A.find_captures = saved_b, saved_f
+    check("1009a 5b: describe passes min and max cell to find_captures", seen.get("lo") == 48 and seen.get("hi") == 80, str(seen))
+    check("1009a 4a: describe passes a rejects list and prints its records in the not-scored notes",
+          seen.get("has_rejects") and "excluded: incomplete capture /x/2025-08-15/T1-cell60: missing realised.json" in o and "not scored=1" in o, o[:600])
+    check("1009a 5b: the post-filter still drops a capture outside the cell range", got == [["/x/2025-08-15/T1-cell60"]], str(got))
+
+
 def main():
     test_edges_and_arms()
     test_convexity()
@@ -311,6 +426,7 @@ def main():
     test_partial_describe()
     test_partial_describe_main()
     test_partial_rows_real_function_f7()
+    test_1009a_rest()
     print("test_score_ensemble_e1_194: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
