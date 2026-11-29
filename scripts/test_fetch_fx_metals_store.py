@@ -201,6 +201,21 @@ def run():
         usd = list(csv.reader(open(os.path.join(d, "USDEGP.csv"))))
         check("score run drops the FX final bar dated today", len(usd) == 2 and usd[-1][0] == "2023-02-02", str(usd))
         check("short history refused", F.main(["--out", d, "--fx-years", "4"]) == 2)
+    # 990l l-1 through main(): the FX path keeps a positive-close bar whose high/low are missing, drops only a NULL close
+    fx2 = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [t, t + 86400, t + 2 * 86400],
+        "indicators": {"quote": [{"high": [2.0, None, 3.0], "low": [1.0, None, 1.0], "close": [1.5, 1.6, None], "volume": [0, 0, 0]}]}}]}}
+    F.Y.fetch = lambda sym, s, e: fut_payload() if sym in ("GC=F", "SI=F") else fx2
+    with tempfile.TemporaryDirectory() as d:
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            F.main(["--out", d, "--today", "2026-11-28"])
+        eu = list(csv.reader(open(os.path.join(d, "EURUSD.csv"))))
+        check("990l l-1 main(): the FX csv keeps both positive-close bars (second has empty high/low) and drops the NULL-close bar",
+              len(eu) == 3 and eu[2][1] == "" and eu[2][2] == "" and eu[2][3] == "1.6" and eu[1][1] == "2.0", str(eu))
+        check("990l l-1 main(): the FX status line reports rows 2 skipped 1",
+              any(l.startswith("EURUSD") and "rows 2 skipped 1" in l for l in buf.getvalue().splitlines()), buf.getvalue()[:400])
     F.Y.fetch = o
     # 990k k-1: the registered roll rule is the implemented business-day rule
     import re
