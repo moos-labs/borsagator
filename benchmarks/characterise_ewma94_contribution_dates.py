@@ -17,7 +17,8 @@ joins market-wide statistics for the date:
                 contribution; n_rows, n_tickers.
 Disclosure counts are NOT joined: no per-ticker disclosure history for
 these dates exists in the repository (see the output footer).
-Baselines are the medians over ALL dates of the same regime.
+The comparison column is the medians over the OTHER dates of the same regime, that is every date
+of the regime outside the top N (1025f: not all dates; the top dates are not in their own baseline).
 Usage: python3 benchmarks/characterise_ewma94_contribution_dates.py
          --history DIR [--regime post] [--top 20] [--json OUT]
 """
