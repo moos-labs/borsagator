@@ -1433,6 +1433,31 @@ class _JoinedJsonl:
             if idx != list(range(len(idx))):
                 sys.exit(f"parts of {self.path} are not contiguous from part0000 "
                          f"(found {', '.join('%04d' % i for i in idx)}); refusing")
+        # 959az F11: the worker records the expected part count and digests in <path>.parts.json;
+        # a lost or altered part (including the last one) is refused. No manifest: legacy, unchecked.
+        mp = self.path + ".parts.json"
+        if os.path.exists(mp):
+            import hashlib
+            try:
+                with open(mp) as f:
+                    m = json.load(f)
+                count, digs = m["count"], m["sha256"]
+                ok = (isinstance(count, int) and not isinstance(count, bool) and count >= 1
+                      and isinstance(digs, list) and len(digs) == count
+                      and all(isinstance(d, str) for d in digs))
+            except (OSError, ValueError, KeyError, TypeError):
+                ok = False
+            if not ok:
+                sys.exit(f"parts manifest {mp} is invalid; refusing")
+            if len(self.parts) != count:
+                sys.exit(f"{self.path} has {len(self.parts)} of {count} recorded parts; refusing")
+            for q, d in zip(self.parts, digs):
+                h = hashlib.sha256()
+                with open(q, "rb") as f:
+                    for blk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(blk)
+                if h.hexdigest() != d:
+                    sys.exit(f"{q} differs from its recorded digest; refusing")
 
     def __enter__(self):
         self.validate()

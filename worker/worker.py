@@ -4048,6 +4048,8 @@ def parse_gdelt_fetch_job(job):
                 plan["workers"] = int(parts[i + 1])
             except ValueError:
                 return None
+            if plan["workers"] > GDELT_MAX_WORKERS:
+                return None   # 959az A1
             i += 2
         elif tok == "--mode" and i + 1 < len(parts) \
                 and parts[i + 1] in ("live", "fixtures"):
@@ -4690,13 +4692,51 @@ class GdeltRestoreMismatch(Exception):
 GDELT_BINDING = "restored-from.json"
 
 
+GDELT_MAX_WORKERS = 32   # 959az A1: upper bound for --workers (thread pool and download batch)
 GDELT_MATCH_PART_BYTES = 90 * 1024 * 1024
 _GDELT_PART_RE = re.compile(r"^(matches\.jsonl|macro_matches\.jsonl)\.part(\d{4})$")
+# 959az F11: the split records its expected part count and per-part SHA-256 in
+# <name>.parts.json next to the parts, so a lost trailing part (still a consecutive
+# sequence) is detected before restore and at finalization.
+_GDELT_PARTS_MANIFEST_RE = re.compile(r"^(matches\.jsonl|macro_matches\.jsonl)\.parts\.json$")
+
+
+def _gdelt_check_parts_manifest(dirpath, fn):
+    """959az F11: verify <fn>.partNNNN against <fn>.parts.json when the manifest exists.
+    Raises RuntimeError on a missing, extra or altered part. A directory with no manifest
+    (a legacy split, or a whole file) is not checked here."""
+    import hashlib
+    dirpath = Path(dirpath)
+    mp = dirpath / (fn + ".parts.json")
+    if not mp.exists():
+        return
+    try:
+        m = json.loads(mp.read_text())
+        count, digs = m["count"], m["sha256"]
+        ok = (isinstance(count, int) and not isinstance(count, bool) and count >= 1
+              and isinstance(digs, list) and len(digs) == count
+              and all(isinstance(d, str) for d in digs))
+    except (ValueError, KeyError, TypeError, OSError):
+        ok = False
+    if not ok:
+        raise RuntimeError("%s parts manifest is invalid" % fn)
+    found = sorted(q.name for q in dirpath.glob(fn + ".part[0-9][0-9][0-9][0-9]"))
+    want = ["%s.part%04d" % (fn, i) for i in range(count)]
+    if found != want:
+        raise RuntimeError("%s has %d of %d recorded parts" % (fn, len(found), count))
+    for i, name in enumerate(want):
+        h = hashlib.sha256()
+        with open(dirpath / name, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""):
+                h.update(blk)
+        if h.hexdigest() != digs[i]:
+            raise RuntimeError("%s differs from its recorded digest" % name)
 
 
 def _gdelt_drop_parts(dirpath, fn):
     for q in Path(dirpath).glob(fn + ".part[0-9][0-9][0-9][0-9]"):
         q.unlink()
+    (Path(dirpath) / (fn + ".parts.json")).unlink(missing_ok=True)
 
 
 def _gdelt_terminated_markers(raw):
@@ -4833,21 +4873,29 @@ def _gdelt_copy_matches(src, dst, limit=None):
     if src.stat().st_size <= limit:
         shutil.copy2(src, dst)
         return
-    idx, size, out = 0, 0, None
+    import hashlib
+    idx, size, out, digs, h = 0, 0, None, [], None
     try:
         with open(src, "rb") as f:
             for line in f:
                 if out is None or (size and size + len(line) > limit):
                     if out is not None:
                         out.close()
+                        digs.append(h.hexdigest())
                     out = open(dst.parent / ("%s.part%04d" % (dst.name, idx)), "wb")
+                    h = hashlib.sha256()
                     idx += 1
                     size = 0
                 out.write(line)
+                h.update(line)
                 size += len(line)
     finally:
         if out is not None:
             out.close()
+    if out is not None:
+        digs.append(h.hexdigest())
+        (dst.parent / (dst.name + ".parts.json")).write_text(
+            json.dumps({"count": len(digs), "sha256": digs}))
 
 
 def _gdelt_join_parts(dirpath, fn):
@@ -4855,9 +4903,13 @@ def _gdelt_join_parts(dirpath, fn):
     dirpath = Path(dirpath)
     parts = sorted(dirpath.glob(fn + ".part[0-9][0-9][0-9][0-9]"))
     if not parts:
+        if (dirpath / (fn + ".parts.json")).exists():
+            # 959az F11: a manifest with every part gone is a lost split, not an empty file
+            _gdelt_check_parts_manifest(dirpath, fn)
         return
     if (dirpath / fn).exists():
         raise RuntimeError("both %s and its parts are present" % fn)
+    _gdelt_check_parts_manifest(dirpath, fn)   # 959az F11
     # 959at at-12: a gap (part0000 and part0002 without part0001) would join the surviving
     # parts into a valid-looking file that has lost rows. Require 0000, 0001, ... with no
     # gap before the joined file is created (the parts _gdelt_copy_matches writes are
@@ -4872,6 +4924,7 @@ def _gdelt_join_parts(dirpath, fn):
                 shutil.copyfileobj(f, o, 1 << 20)
     for q in parts:
         q.unlink()
+    (dirpath / (fn + ".parts.json")).unlink(missing_ok=True)
 
 
 def _gdelt_job_runs(arch, src_id):
@@ -4960,7 +5013,8 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
         names += [x for x in _git_out(arch, "ls-tree", "--name-only",
                                       GDELT_RESTORE_REF, run_path + "/gdelt/"
                                       ).decode("utf-8", "replace").splitlines()
-                  if x and _GDELT_PART_RE.match(x.rsplit("/", 1)[-1])]
+                  if x and (_GDELT_PART_RE.match(x.rsplit("/", 1)[-1])
+                            or _GDELT_PARTS_MANIFEST_RE.match(x.rsplit("/", 1)[-1]))]
         if not any(n.startswith(run_path + "/gdelt-state/") for n in names):
             continue
         _cands.append((_gdelt_run_progress(arch, run_path), run_path, names))
@@ -8281,6 +8335,12 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
     now_ts = time.time() if now_ts is None else now_ts
     try:
         prev = _gdelt_progress_read(job_id) or {}
+        # 959az F12: an invalid saved record (nonnumeric total/stalls, negative, bool) is
+        # treated as missing (fail open), never compared or converted.
+        _pt, _ps = prev.get("total"), prev.get("stalls", 0)
+        if not ((_pt is None or (isinstance(_pt, int) and not isinstance(_pt, bool) and _pt >= 0))
+                and isinstance(_ps, int) and not isinstance(_ps, bool) and _ps >= 0):
+            prev = {}
         if pub_id and prev.get("last_pub") == pub_id:
             # 959ax ax-10: an earlier call may have replaced the progress file and failed its directory
             # sync; the replay must make that rename durable before it reports success (a failure
@@ -9078,7 +9138,9 @@ def _gdelt_recover_prepub(job_id):
         # candidate is rechecked by the admission replay, which updates progress with the
         # verified total and the same id
     else:
-        _gdelt_note_incomplete(job_id, 0)
+        # 959az F13: keyed by this attempt's intent identity, so a recovery poll that repeats
+        # after a failed obligation write is deduplicated: one stall per interrupted attempt.
+        _gdelt_note_incomplete(job_id, 0, pub_id="prepub:%s" % ident)
     if not _gdelt_persist_claim_obligation(job_id, rec_claim):
         return ("unknown",)
     if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):

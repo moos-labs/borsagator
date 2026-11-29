@@ -3259,6 +3259,44 @@ def test_959aq_finalize_parts_and_records():
         open(os.path.join(okm, "macro_matches.jsonl.part0001"), "wb").write(b"")
         out_ok = finalize(okm)
         check("959ay F5: contiguous macro parts finalize both channels", "rows=1" in out_ok and "macro_rows=0" in out_ok, out_ok)
+        # 959az F11: a manifest (count + per-part SHA-256) makes a lost trailing part, an extra part,
+        # an altered part and an invalid manifest refusals; an intact split and an empty file pass.
+        import hashlib as _hl
+        def _split(dd, rows):
+            os.makedirs(dd)
+            digs = []
+            for i, rw in enumerate(rows):
+                open(os.path.join(dd, "matches.jsonl.part%04d" % i), "wb").write(rw)
+                digs.append(_hl.sha256(rw).hexdigest())
+            open(os.path.join(dd, "matches.jsonl.parts.json"), "w").write(json.dumps({"count": len(digs), "sha256": digs}))
+        def _fin(dd):
+            try:
+                return finalize(dd), None
+            except SystemExit as e:
+                return None, e.code
+        r0, r1 = lines([rec(1, "1")]), lines([rec(2, "2")])
+        _split(os.path.join(d, "m_ok"), [r0, r1])
+        o, c = _fin(os.path.join(d, "m_ok"))
+        check("959az F11: an intact manifest-backed split finalizes", c is None and "rows=2" in o, str((o, c)))
+        _split(os.path.join(d, "m_lost"), [r0, r1])
+        os.unlink(os.path.join(d, "m_lost", "matches.jsonl.part0001"))
+        o, c = _fin(os.path.join(d, "m_lost"))
+        check("959az F11: a lost trailing part is refused", isinstance(c, str) and "1 of 2" in c, str((o, c)))
+        _split(os.path.join(d, "m_alt"), [r0, r1])
+        open(os.path.join(d, "m_alt", "matches.jsonl.part0001"), "wb").write(lines([rec(2, "X")]))
+        o, c = _fin(os.path.join(d, "m_alt"))
+        check("959az F11: an altered part is refused", isinstance(c, str) and "digest" in c, str((o, c)))
+        _split(os.path.join(d, "m_all"), [r0])
+        os.unlink(os.path.join(d, "m_all", "matches.jsonl.part0000"))
+        o, c = _fin(os.path.join(d, "m_all"))
+        check("959az F11: a manifest with every part gone is refused", isinstance(c, str) and "0 of 1" in c, str((o, c)))
+        _split(os.path.join(d, "m_bad"), [r0])
+        open(os.path.join(d, "m_bad", "matches.jsonl.parts.json"), "w").write("{nope")
+        o, c = _fin(os.path.join(d, "m_bad"))
+        check("959az F11: an invalid manifest is refused", isinstance(c, str) and "invalid" in c, str((o, c)))
+        _split(os.path.join(d, "m_emp"), [b""])
+        o, c = _fin(os.path.join(d, "m_emp"))
+        check("959az F11: a legitimately empty split part is valid", c is None, str((o, c)))
         ok = os.path.join(d, "ok"); os.makedirs(ok)
         # same dedup key in two parts with different exported values: 959ar ar-1 makes the winner the
         # smaller canonical JSON ("FIRST" < "SECOND"), not the earlier part; the order test is below

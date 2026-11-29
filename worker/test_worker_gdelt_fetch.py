@@ -3243,7 +3243,7 @@ def test_959p_f2_split_matches():
     src.write_bytes(body)
     (dst.parent / "matches.jsonl.part0099").write_text("stale\n")
     worker._gdelt_copy_matches(src, dst, limit=200)
-    parts = sorted(dst.parent.glob("matches.jsonl.part*"))
+    parts = sorted(dst.parent.glob("matches.jsonl.part[0-9][0-9][0-9][0-9]"))
     check("959p F2: oversize file becomes parts, whole file absent, stale part dropped",
           len(parts) > 1 and not dst.exists() and parts[-1].name != "matches.jsonl.part0099", str([q.name for q in parts]))
     check("959p F2: every part within the limit and ends on a line boundary",
@@ -3251,10 +3251,10 @@ def test_959p_f2_split_matches():
     check("959p F2: parts concatenate to the original", b"".join(q.read_bytes() for q in parts) == body)
     worker._gdelt_join_parts(dst.parent, "matches.jsonl")
     check("959p F2: join rebuilds the identical file and removes the parts",
-          dst.read_bytes() == body and not list(dst.parent.glob("matches.jsonl.part*")))
+          dst.read_bytes() == body and not list(dst.parent.glob("matches.jsonl.part[0-9][0-9][0-9][0-9]")))
     worker._gdelt_copy_matches(src, dst, limit=len(body))
     check("959p F2: a file at the limit is copied whole, no parts",
-          dst.read_bytes() == body and not list(dst.parent.glob("matches.jsonl.part*")))
+          dst.read_bytes() == body and not list(dst.parent.glob("matches.jsonl.part[0-9][0-9][0-9][0-9]")))
     (dst.parent / "matches.jsonl.part0000").write_text("x\n")
     try:
         worker._gdelt_join_parts(dst.parent, "matches.jsonl"); both = False
@@ -3589,7 +3589,7 @@ def test_959q_findings():
     check("959q N1: publish() returned a commit sha", bool(sha), str(res))
     tree = _git("ls-tree", "-r", "--name-only", "HEAD", cwd=arch).splitlines()
     mine = [t for t in tree if "__" + jid in t]
-    parts = sorted(t for t in mine if "/gdelt/matches.jsonl.part" in t)
+    parts = sorted(t for t in mine if "/gdelt/matches.jsonl.part" in t and not t.endswith(".parts.json"))
     check("959q N1: committed tree holds the parts and no unsplit duplicate",
           len(parts) > 1 and not any(t.endswith("/gdelt/matches.jsonl") for t in mine), str(mine))
     check("959q F9: committed tree has no gdelt-out/ entries, but keeps gdelt-state/",
@@ -7688,6 +7688,7 @@ def _main_tests():
     test_959w_f4_to_f8()
     test_959x_worker_findings()
     test_959z_worker_findings()
+    test_959az_worker_findings()
     test_959aa_worker_findings()
     test_959ab_worker_findings()
     test_959ac_worker_findings()
@@ -8674,6 +8675,118 @@ def test_959z_worker_findings():
     os.utime(wd, (1, 1))
     worker.prune_out()
     check("959z N10: retention resumes once the record is readable (gone)", not wd.exists())
+
+
+def test_959az_worker_findings():
+    """959az F11-F13 and A1 (review 6105186283)."""
+    # F11: manifest written by the split; lost / extra / altered part and a lost split are refused
+    def mk(rows):
+        d = Path(_test_tmp.mkdtemp())
+        src = d / "src.jsonl"; src.write_bytes(b"".join(rows))
+        dst = d / "o" / "matches.jsonl"; dst.parent.mkdir()
+        worker._gdelt_copy_matches(src, dst, limit=len(rows[0]))
+        return dst.parent
+    rows = [b'{"a":1}\n', b'{"a":2}\n', b'{"a":3}\n']
+    d = mk(rows)
+    check("959az F11: the split records a manifest with count 3", json.loads((d / "matches.jsonl.parts.json").read_text())["count"] == 3
+          and len(list(d.glob("matches.jsonl.part0*"))) == 3)
+    worker._gdelt_join_parts(d, "matches.jsonl")
+    check("959az F11: an intact split joins and the manifest goes", (d / "matches.jsonl").read_bytes() == b"".join(rows)
+          and not (d / "matches.jsonl.parts.json").exists() and not list(d.glob("*.part*")))
+    d = mk(rows); (d / "matches.jsonl.part0002").unlink()
+    try:
+        worker._gdelt_join_parts(d, "matches.jsonl"); err = None
+    except RuntimeError as e:
+        err = str(e)
+    check("959az F11: a lost trailing part is refused, parts untouched, no joined file", err and "2 of 3" in err
+          and not (d / "matches.jsonl").exists() and len(list(d.glob("matches.jsonl.part0*"))) == 2, str(err))
+    d = mk(rows); (d / "matches.jsonl.part0001").write_bytes(b'{"a":9}\n')
+    try:
+        worker._gdelt_join_parts(d, "matches.jsonl"); err = None
+    except RuntimeError as e:
+        err = str(e)
+    check("959az F11: an altered part is refused", err and "digest" in err and not (d / "matches.jsonl").exists(), str(err))
+    d = mk(rows)
+    for q in d.glob("matches.jsonl.part0*"):
+        q.unlink()
+    try:
+        worker._gdelt_join_parts(d, "matches.jsonl"); err = None
+    except RuntimeError as e:
+        err = str(e)
+    check("959az F11: a manifest with every part gone is refused", err and "0 of 3" in err, str(err))
+    d = Path(_test_tmp.mkdtemp()); (d / "matches.jsonl.part0000").write_bytes(b"x\n")
+    worker._gdelt_join_parts(d, "matches.jsonl")
+    check("959az F11: a legacy split without a manifest still joins", (d / "matches.jsonl").read_bytes() == b"x\n")
+    d = Path(_test_tmp.mkdtemp()); (d / "e.jsonl").write_bytes(b"")
+    worker._gdelt_copy_matches(d / "e.jsonl", d / "matches.jsonl", limit=10)
+    check("959az F11: an empty file is copied whole, no manifest", (d / "matches.jsonl").exists() and not (d / "matches.jsonl.parts.json").exists())
+    d = Path(_test_tmp.mkdtemp()); (d / "e.jsonl").write_bytes(b""); (d / "matches.jsonl.parts.json").write_text("{}")
+    worker._gdelt_copy_matches(d / "e.jsonl", d / "matches.jsonl", limit=10)
+    check("959az F11: a re-copy as a whole file drops the old manifest", not (d / "matches.jsonl.parts.json").exists())
+    # F12: invalid saved progress is treated as missing
+    for label, rec in (("nonnumeric total", {"total": "unknown", "stalls": 0}), ("nonnumeric stalls", {"total": 5, "stalls": "x"}),
+                       ("bool total", {"total": True, "stalls": 0}), ("negative total", {"total": -3, "stalls": 0})):
+        jid = "az-f12"; worker._gdelt_progress_clear(jid)
+        pp = worker._gdelt_progress_path(jid); pp.parent.mkdir(parents=True, exist_ok=True); pp.write_text(json.dumps(rec))
+        r = worker._gdelt_note_incomplete(jid, 124, pub_id="P1")
+        check("959az F12: %s is treated as missing (record written, not None)" % label,
+              r is not None and r["total"] == 124 and r["stalls"] == 0, str(r))
+    jid = "az-f12"; worker._gdelt_progress_clear(jid)
+    pp = worker._gdelt_progress_path(jid); pp.parent.mkdir(parents=True, exist_ok=True); pp.write_text(json.dumps({"total": True, "stalls": 0}))
+    r = worker._gdelt_note_incomplete(jid, 1)
+    check("959az F12: a boolean saved total is missing, so total 1 is progress (not 1 > True)", r and r["stalls"] == 0 and r["total"] == 1, str(r))
+    jid = "az-f12"; worker._gdelt_progress_clear(jid)
+    pp = worker._gdelt_progress_path(jid); pp.parent.mkdir(parents=True, exist_ok=True); pp.write_text(json.dumps({"total": 10, "stalls": 1}))
+    r = worker._gdelt_note_incomplete(jid, 10)
+    check("959az F12: a valid record still counts a stall", r and r["stalls"] == 2 and r["total"] == 10, str(r))
+    o_wr = worker._write_receipt
+    def boom(*a, **k): raise OSError("disk")
+    worker._write_receipt = boom
+    try:
+        r = worker._gdelt_note_incomplete(jid, 99)
+    finally:
+        worker._write_receipt = o_wr
+    check("959az F12: a storage failure still returns None", r is None)
+    worker._gdelt_progress_clear(jid)
+    # F13: recovery polls with a failing obligation write count ONE stall for the attempt
+    fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    jid = "az-f13"
+    worker._intent_path(jid).parent.mkdir(parents=True, exist_ok=True)
+    worker._write_receipt(worker._intent_path(jid), json.dumps({"job": fix, "started": "x"}))
+    _d = worker.OUT / jid / "gdelt-state"; _d.mkdir(parents=True, exist_ok=True)
+    _f = _d / "done.txt"; _f.write_text("f1\n")
+    _od = worker.OUT / jid / "gdelt-out"; _od.mkdir(parents=True, exist_ok=True)
+    _t = time.time() - 3600
+    os.utime(_f, (_t, _t)); os.utime(_d, (_t, _t)); os.utime(_od, (_t, _t))
+    worker._gdelt_candidate_clear(jid); worker._gdelt_progress_clear(jid)
+    o_rc, o_lca, o_po = worker._release_claim, worker._local_claim_attempt, worker._gdelt_persist_claim_obligation
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True
+    worker._local_claim_attempt = lambda j: "cF13"
+    worker._gdelt_prepub_mark(jid)
+    try:
+        worker._gdelt_persist_claim_obligation = lambda j, c: False
+        rs = [worker._gdelt_recover_prepub(jid) for _ in range(5)]
+        rec = worker._gdelt_progress_read(jid) or {}
+        check("959az F13: five polls with a failing obligation write count ONE stall and no deferral",
+              all(r == ("unknown",) for r in rs) and rec.get("stalls") == 1 and rec.get("deferred_until") == 0, str((rs, rec)))
+        worker._gdelt_persist_claim_obligation = o_po
+        r = worker._gdelt_recover_prepub(jid)
+        rec = worker._gdelt_progress_read(jid) or {}
+        check("959az F13: the recovery then completes with still one stall and no deferral",
+              r == ("recovered",) and rec.get("stalls") == 1 and not worker._gdelt_deferred(jid), str((r, rec)))
+        # real incomplete runs (distinct publications, no progress) still defer
+        worker._gdelt_note_incomplete(jid, 0, pub_id="R2")
+        rec = worker._gdelt_note_incomplete(jid, 0, pub_id="R3")
+        check("959az F13: repeated stalls from real runs still defer the job", rec and rec["stalls"] == 3 and worker._gdelt_deferred(jid), str(rec))
+    finally:
+        worker._release_claim, worker._local_claim_attempt, worker._gdelt_persist_claim_obligation = o_rc, o_lca, o_po
+        worker._gdelt_progress_clear(jid)
+    # A1: worker cap
+    base = "gdelt-fetch --start 20260101000000 --end 20260102000000 --workers %d"
+    check("959az A1: the cap itself parses", (worker.parse_gdelt_fetch_job(base % worker.GDELT_MAX_WORKERS) or {}).get("workers") == worker.GDELT_MAX_WORKERS)
+    check("959az A1: one above the cap is refused", worker.parse_gdelt_fetch_job(base % (worker.GDELT_MAX_WORKERS + 1)) is None)
+    check("959az A1: a huge count is refused", worker.parse_gdelt_fetch_job(base % 10**9) is None)
+    check("959az A1: 1 parses and 0 is refused", worker.parse_gdelt_fetch_job(base % 1) is not None and worker.parse_gdelt_fetch_job(base % 0) is None)
 
 
 def main():
