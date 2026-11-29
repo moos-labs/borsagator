@@ -41,8 +41,9 @@ not measured by me; everything marked "measured" was run in this task.
   pages. A failed request is retried up to 3 attempts on 5xx or network
   errors, waiting max(2, pause) s then max(4, pause) s between them and not
   waiting after the third failure (no 8 s wait exists); 401/403/404 stop the run
-  (Fatal, never retried); a failed ticker is skipped and the run
-  continues; a re-run skips tickers whose state file carries the same
+  (Fatal, never retried); any other 4xx (400, 410, 429 ...) is not retried and
+  fails only that ticker on its first attempt; a failed ticker is skipped and the run
+  continues and the table is still written; a re-run skips tickers whose state file carries the same
   `--since`
   and the same `--base` (981j: the state records the source, and a different
   source or company id is refused instead of merged into the archive).
@@ -190,6 +191,10 @@ local, 14:30 close, Sun-Thu, no holiday calendar; the rule is still PENDING Moos
 the 20-item EGX NewsDetails timestamp check is still not done, so these are counts under that rule).
 Files: `full/session_summary.tsv` (one row per ticker file, 34 rows) and `full/session_counts.tsv`
 (ticker, session, n; 5,257 rows with n > 0), made by `scripts/session_count_table.py`.
+Count semantics (981z z-4): in the summary, `items` and `parsed` count input rows (two rows with the
+same id count twice in both); `assigned` and the sessions table count distinct ids (rows sharing an
+id within a ticker count once; a row with no id always counts); `unparsed` is items minus parsed.
+Non-object and malformed lines are not rows.
 
 Compatibility run: `disclosure_counts.load_counts()` on `full/ann2/` loads all 34 files with no
 change needed. Per file, every JSONL line parses (unparsed 0 on all 34), ids are unique within each

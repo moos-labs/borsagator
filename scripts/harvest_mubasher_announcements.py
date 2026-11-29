@@ -220,12 +220,16 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
             with _OPENER.open(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
-            if 400 <= e.code < 500:
-                # 981y y-1 (Moos refinement): any 4xx (401/403/404 and now 400, 410, 429 ...) is a
-                # permanent client failure: raise Fatal on the first attempt, no retry or backoff.
-                # 5xx and network failures keep retrying. Applying it to every 4xx, not only
-                # 400/429, is my choice.
+            if e.code in (401, 403, 404):
+                # 981z z-1: 401/403/404 stop the whole run (Fatal), never retried.
                 raise Fatal("HTTP %d for %s" % (e.code, url))
+            if 400 <= e.code < 500:
+                # 981z z-1: any other 4xx (400, 410, 429 ...) is a permanent failure of this
+                # request: no retry, no backoff. It is an OSError, so it fails only this ticker
+                # (the per-ticker path), the batch continues and the table is still written.
+                # 5xx and network failures keep retrying. Which codes are Fatal follows the
+                # README; treating every other 4xx as non-retryable is my choice.
+                raise OSError("HTTP %d for %s (permanent client error, not retried)" % (e.code, url))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
                 http.client.IncompleteRead) as e:
@@ -630,8 +634,8 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
         known = True
         _fs = _old.get("fetch_started")
         if _pf == state_file:
-            state_ok = True
             if isinstance(_old.get("since"), str):
+                state_ok = True   # 981z z-2: only a marker that carries a cutoff counts
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
         elif (not state_ok and legacy_info is None and isinstance(_old.get("archive_since"), str)):
             legacy_info = (_old["archive_since"], bool(_old.get("archive_legacy")))
@@ -900,6 +904,13 @@ def table_path_conflict(out_dir, syms, table):
         return "inside the harvest state directory %s" % rs
     if os.path.dirname(rt) == ro and rt.endswith(".jsonl"):
         return "a .jsonl file directly in --out (ticker archive namespace)"
+    # 981z z-3: the FIRST component under --out ending in .jsonl is archive namespace, whether the
+    # report is that component or sits anywhere below it (main() would create it as a directory,
+    # blocking that ticker's later archive even when the ticker is not in this run).
+    _rel = os.path.relpath(rt, ro)
+    if _rel != os.curdir and not _rel.startswith(os.pardir + os.sep) and _rel != os.pardir:
+        if _rel.split(os.sep)[0].endswith(".jsonl"):
+            return "under a .jsonl path directly in --out (ticker archive namespace)"
     for s in syms:
         for p in (os.path.join(ro, s + ".jsonl"),
                   os.path.join(rs, s + ".json"), os.path.join(rs, s + ".source.json"),

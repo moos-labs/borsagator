@@ -2237,9 +2237,16 @@ def test_981s_findings():
         code = "request"
     check("981s s-6: the q-4 collision guard still refuses", code == 2 and not os.path.exists(os.path.join(d, "POUL.jsonl")), str(code))
 
-    # s-8: the UTF-8 fixture is written with an explicit encoding
-    src = open(os.path.abspath(__file__), encoding="utf-8").read()
-    check("981s s-8: the Unicode fixture writes UTF-8", 'open(sp, "w", encoding="utf-8").write(json.dumps(st, ensure_ascii=False))' in src)
+    # s-8 / 981z z-6: behavioural check. Run the q-3 Unicode round trip in a child process whose
+    # default encoding is ASCII: a fixture written without an explicit encoding fails there.
+    import subprocess
+    code = ("import sys; sys.path.insert(0, %r); import test_harvest_mubasher_announcements as T; "
+            "import locale; assert locale.getpreferredencoding(False).upper().startswith(('ANSI_X3', 'ASCII', 'US-ASCII')), locale.getpreferredencoding(False); "
+            "T.test_981q_findings(); print('FAILED=%%d' %% T.FAILED)" % os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", LC_ALL="C", LANG="C", PYTHONIOENCODING="utf-8")
+    pr = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+    check("981z z-6: the Unicode fixture round-trips under an ASCII default encoding",
+          pr.returncode == 0 and "FAILED=0" in pr.stdout, (pr.stdout + pr.stderr)[-400:])
 
 
 def test_981t_findings():
@@ -2387,6 +2394,17 @@ def test_981x_findings():
         ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
         ta.start()
         a_in_fetch.wait(5)
+        # 981z z-5: while A is inside its fetch, the exclusive ticker lock cannot be taken on a separate descriptor
+        import fcntl as _fc
+        _fd = os.open(os.path.join(d, "_state", "POUL.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            _fc.flock(_fd, _fc.LOCK_EX | _fc.LOCK_NB)
+            lock_free_during_fetch = True
+            _fc.flock(_fd, _fc.LOCK_UN)
+        except BlockingIOError:
+            lock_free_during_fetch = False
+        finally:
+            os.close(_fd)
         tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
         tb.start()
         tb.join(0.4)
@@ -2400,6 +2418,7 @@ def test_981x_findings():
         tb.join(5)
     check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
     check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
+    check("981z z-5: the exclusive ticker lock is held during the fetch", not lock_free_during_fetch)
     seq = [(e[0], e[1]) for e in log if e[1] in ("A", "B") and (e[0] == "res" or e[2] == "POUL")]
     check("981x x-4: for one ticker reservation then fetch, A entirely before B",
           seq == [("res", "A"), ("fetch", "A"), ("res", "B"), ("fetch", "B")], str(log))
@@ -2526,9 +2545,12 @@ def test_981y_findings():
             H._OPENER = o_op
         return kind, len(calls), len(sleeps)
     herr = lambda c: (lambda: _ue.HTTPError("https://x", c, "m", None, None))
-    for code in (400, 401, 403, 404, 410, 429):
+    for code in (401, 403, 404):   # 981z z-1: only these stop the run
         check("981y y-1: HTTP %d raises Fatal on the first attempt, no retry, no sleep" % code,
               attempts(herr(code)) == ("Fatal", 1, 0), str(attempts(herr(code))))
+    for code in (400, 410, 429):   # 981z z-1: other permanent 4xx fail the ticker (OSError), no retry
+        check("981z z-1: HTTP %d is an OSError on the first attempt, no retry, no sleep" % code,
+              attempts(herr(code)) == ("OSError", 1, 0), str(attempts(herr(code))))
     check("981y y-1: HTTP 503 still retries (3 attempts, 2 sleeps) and ends as OSError", attempts(herr(503)) == ("OSError", 3, 2), str(attempts(herr(503))))
     check("981y y-1: a network error still retries", attempts(lambda: _ue.URLError("down")) == ("OSError", 3, 2))
     # y-5: a publication that lands between the unlocked skip check and the ticker lock is skipped
@@ -2631,6 +2653,52 @@ def test_981y_findings():
               rc == 2 and not os.path.exists(os.path.join(out, "POUL.jsonl")), str(rc))
 
 
+def um_patch(*a, **k):
+    import unittest.mock as _u
+    return _u.patch.object(*a, **k)
+
+
+def test_981z_findings():
+    import contextlib, io, tempfile as _tf
+    # z-2: a state marker without a string since does not count as a state marker; the source
+    # record's legacy cutoff stays in force and a narrowing publication is refused
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+    sp = os.path.join(d, "_state", "POUL.json"); sf = os.path.join(d, "_state", "POUL.source.json")
+    src = json.load(open(sf)); src["archive_since"] = "2022-01-01"; src["archive_legacy"] = True
+    json.dump(src, open(sf, "w"))
+    st = json.load(open(sp)); st.pop("since", None); st.pop("fetch_started", None); json.dump(st, open(sp, "w"))
+    try:
+        H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2023, 1, 1), None, 6)
+        refused = False
+    except H.Superseded:
+        refused = True
+    check("981z z-2: a cutoff-less state marker falls through to the source record's legacy cutoff", refused)
+    # z-3: the first component under --out ending in .jsonl is archive namespace
+    with _tf.TemporaryDirectory() as out:
+        for rel in ("ADIB.jsonl/report.tsv", "ADIB.jsonl/sub/r.tsv", "ADIB.jsonl"):
+            check("981z z-3: %s is refused for a ticker not in the run" % rel,
+                  H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is not None)
+        for rel in ("reports/ADIB.jsonl", "reports/report.tsv", "x.jsonl.d/r.tsv".replace("x.jsonl.d", "xjsonl")):
+            check("981z z-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
+    # z-1 end to end: a 429 on one ticker fails only that ticker; the next ticker is harvested, the table is written
+    import urllib.error as _ue
+    d2 = tempfile.mkdtemp(); _MADE.append(d2)
+    n = []
+    def get(u, **k):
+        n.append(u)
+        if "BAD" in u or "query=BAD" in u:
+            raise OSError("HTTP 429 for x (permanent client error, not retried)")
+        return {"data": {"companies": {"items": []}}}
+    tbl = os.path.join(d2, "t.tsv")
+    with um_patch(H, "http_get", get), contextlib.redirect_stdout(io.StringIO()):
+        rc = H.main(["--tickers", "BAD,POUL", "--out", d2, "--pause", "0", "--table", tbl, "--since", "2022-01-01"])
+    check("981z z-1: a failed ticker does not stop the batch; the second ticker was requested and the table written",
+          any("POUL" in u for u in n) and os.path.exists(tbl) and rc == 3, "%s %s" % (rc, n))
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -2664,6 +2732,7 @@ def main():
         _guard(test_981v_findings)
         _guard(test_981x_findings)
         _guard(test_981y_findings)
+        _guard(test_981z_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

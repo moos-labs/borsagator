@@ -9,8 +9,11 @@ no holiday calendar; the rule is pending Moos's confirmation).
 summary columns: ticker, items, parsed, unparsed, distinct_ids, sessions_with_items,
 first_session, last_session, max_items_in_a_session, assigned.
 sessions columns: ticker, session, n (one row per ticker and session with n > 0).
-Items sharing an id within a ticker count once (as load_counts does); unparsed
-stamps are listed in the summary count, never dropped silently.
+Count semantics (981z z-4): `items` and `parsed` count INPUT ROWS (every JSON object line,
+so two rows with the same id count twice in both); `assigned` and the sessions table count
+DISTINCT ids (rows sharing an id within a ticker count once, as load_counts does; a row with no
+id always counts). `unparsed` = items - parsed (rows whose stamp has no session date) and is
+listed, never dropped silently. Non-object and malformed lines are not rows.
 """
 import argparse
 import json
