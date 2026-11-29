@@ -45,6 +45,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -431,21 +432,37 @@ def load_existing(path, rejected=None):
     return out
 
 
+_HELD = threading.local()   # 981x x-4: the locks THIS thread holds
+
+
 @contextlib.contextmanager
 def ticker_lock(out_dir, sym):
     """981h H7: exclusive per-ticker lock (flock on _state/<sym>.lock,
     released when the process ends, so a crash leaves nothing stale). It
     serialises the archive-plus-state rewrite of two concurrent runs."""
-    if fcntl is None:
+    # 981x x-4: re-entrant inside one process (main() holds the lock across fetch and
+    # store, and store() takes it again); flock on a second descriptor would deadlock.
+    key = (os.path.realpath(out_dir), sym)
+    held = _HELD.__dict__.setdefault("keys", set())
+    if key in held:
         yield
+        return
+    if fcntl is None:
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
         return
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
     fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"),
                  os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        held.add(key)
         yield
     finally:
+        held.discard(key)
         os.close(fd)
 
 
@@ -615,6 +632,28 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                              committed_base=((BASE if _old.get("base") is None else _old.get("base"))
                                              if _is_state and "base" in _old else _NO_BASE),
                              committed_cid=(_old.get("cid") if _is_state else None))
+        # 981ap-2: a state record with NO integer fetch_started (a legacy record) cannot order
+        # this publication, so the ordering check above is skipped. An archive it describes
+        # must not be narrowed by a publication whose --since is LATER than the recorded one
+        # (the merge would drop every archived row dated before the new cutoff). That publication
+        # is refused like a superseded one, carrying the recorded cutoff so main reports the
+        # ticker incomplete. Same or earlier --since (an ordinary refresh) is allowed. Only an ordered
+        # publication (fetched_at given) is checked; None keeps the unordered behaviour.
+        if (_pf == state_file and fetched_at is not None and os.path.exists(path)
+                and not (isinstance(_fs, int) and not isinstance(_fs, bool))
+                and isinstance(_old.get("since"), str)):
+            try:
+                _rec_since = dt.datetime.strptime(_old["since"], "%Y-%m-%d")
+            except ValueError:
+                _rec_since = None
+            if _rec_since is not None and since > _rec_since:
+                raise Superseded("the stored archive for %s has no ordering value (legacy state) and "
+                                 "this publication would narrow it from %s to %s"
+                                 % (sym, _old["since"], since.strftime("%Y-%m-%d")),
+                                 committed_since=_old["since"],
+                                 committed_base=((BASE if _old.get("base") is None else _old.get("base"))
+                                                 if "base" in _old else _NO_BASE),
+                                 committed_cid=_old.get("cid"))
         # 981o: a stored null base (written by an earlier store(base=None)) means
         # the default source; a record with no `base` key at all stays legacy.
         _ob = (BASE if _old.get("base") is None else _old.get("base")) if "base" in _old else None
@@ -756,6 +795,7 @@ def _count_row_read(out_dir, sym, since=None):
         # 981p-6: the archive was produced for another cutoff (a concurrent
         # run with a different --since): its counts are not this run's.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "_since_mismatch": True,   # 981x x-5: the status of THIS read, used by write_table
                 "stop_reason": "stored since %s differs from this run's %s (not counted)"
                                % (st.get("since") if (isinstance(st.get("since"), str)
                                                       and _utf8_ok(st.get("since")))
@@ -824,18 +864,27 @@ def table_path_conflict(out_dir, syms, table):
         for p in (os.path.join(ro, s + ".jsonl"),
                   os.path.join(rs, s + ".json"), os.path.join(rs, s + ".source.json"),
                   os.path.join(rs, s + ".lock")):
-            if rt == p:
+            # 981x x-2: the protected FILE itself may be a symlink (POUL.jsonl -> elsewhere):
+            # a report destination that resolves to where it really lives collides too.
+            if rt == p or rt == os.path.realpath(p):
                 return "the harvest file %s" % p
     return None
 
 
 def write_table(out_dir, syms, path, failed=None, since=None):
+    """Writes the report and returns the tickers whose row was reason-only because the stored
+    archive is for another cutoff (981x x-5: that status comes from the same read that built
+    the row, so a ticker this run stored and another run replaced is caught as well)."""
     lines = ["\t".join(TABLE_COLS)]
+    mismatched = []
     for sym in syms:
         r = count_row(out_dir, sym, failed, since)
+        if r.get("_since_mismatch"):
+            mismatched.append(sym)
         lines.append("\t".join(tsv_cell(r.get(c)) for c in TABLE_COLS))
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
+    return mismatched
 
 
 def _old_marker(out_dir, sym, since_str, base=None):
@@ -952,6 +1001,11 @@ def main(argv=None):
     if bad:
         ap.error("invalid ticker(s) (empty, path separator or NUL): %s"
                  % ", ".join(repr(x) for x in bad))
+    # 981x x-3: after normalisation a ticker must be encodable as UTF-8 (an escaped lone
+    # surrogate passes the checks above and raises UnicodeEncodeError in urlencode, ending the run).
+    bad = [x for x in syms if not _utf8_ok(x)]
+    if bad:
+        ap.error("invalid ticker(s) (not valid UTF-8 text): %s" % ", ".join(ascii(x) for x in bad))
     try:
         since = dt.datetime.strptime(a.since, "%Y-%m-%d")
     except ValueError:
@@ -1012,87 +1066,104 @@ def main(argv=None):
             if skip:
                 skipped.append(sym)
                 continue
+        # 981x x-4: the generation is reserved INSIDE the ticker lock and the lock is held
+        # across fetch and store, so for one ticker the reservation order is the fetch order
+        # and the later-starting fetch is the later publication. Other tickers are independent.
+        _lk = contextlib.ExitStack()
         try:
-            fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
-        except OSError as e:
-            print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
-            incomplete.append(sym)
-            failed[sym] = "fetch ordering: %s" % e
-            continue
-        try:
-            rows, meta = harvest_ticker(sym, a.base, since,
-                                        lambda u: http_get(u, pause=a.pause),
-                                        pause=a.pause,
-                                        throttle=throttle)
-        except Fatal as e:
-            print("  %s: FATAL %s; stopping" % (sym, e))
-            stale_hint(sym)
-            return 2
-        except OSError as e:
-            print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
-            incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
-            failed[sym] = str(e)
-            stale_hint(sym)
-            continue
-        if meta["cid"] is None:
-            print("  %s: no CASE company id (not stored)" % sym)
-            failed[sym] = "no CASE company id"
-            stale_hint(sym)
-            continue
-        if meta["stopped"] == "max_pages":
-            # 981 F2: the remaining history was never fetched. Fail visibly,
-            # write no completion state, so a re-run fetches this ticker.
-            print("  %s: INCOMPLETE, max_pages reached after %d pages; "
-                  "not stored, no completion state written"
-                  % (sym, meta["pages_read"]))
-            incomplete.append(sym)
-            failed[sym] = "max_pages reached"
-            stale_hint(sym)
-            continue
-        try:
-            ordered, st = store(a.out, sym, rows, meta, since, a.base, fetch_started)
-        except Superseded as e:
-            # 981q q-2: a newer committed result stands; nothing was written.
-            # 981v v-4: the success path needs the committed result to match the
-            # requested --since AND --base AND this run's company id; another
-            # source's newer result is not this run's result.
-            _same_src = (e.committed_base is not _NO_BASE
-                         and e.committed_base == (BASE if a.base is None else a.base)
-                         and e.committed_cid is not None
-                         and str(e.committed_cid) == str(meta["cid"]))
-            if e.committed_since == a.since and _same_src:
-                print("  %s: %s; this older fetch is not published" % (sym, e))
-                continue
-            if e.committed_since == a.since:
-                print("  %s: %s; the committed result is for another --base or company "
-                      "id; this older fetch is not published; INCOMPLETE" % (sym, e))
+            try:
+                _lk.enter_context(ticker_lock(a.out, sym))
+                fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
+            except OSError as e:
+                print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
                 incomplete.append(sym)
-                failed[sym] = "superseded by a result for another base or company id"
+                failed[sym] = "fetch ordering: %s" % e
                 continue
-            # 981s s-2/s-5: either only a source record is newer (the newer
-            # attempt may have stopped before or after replacing the archive;
-            # no completion state proves a publication) or the committed
-            # result used another --since: nothing here covers this run's
-            # cutoff, so the ticker is incomplete (exit 3), not silently done.
-            print("  %s: %s; this older fetch is not published and no committed "
-                  "result covers --since %s; INCOMPLETE" % (sym, e, a.since))
-            incomplete.append(sym)
-            failed[sym] = ("superseded: newer attempt has no completion state"
-                           if e.committed_since is None else
-                           "superseded by a result for another --since")
-            continue
-        except (OSError, UnicodeEncodeError) as e:
-            # 981j I3: UnicodeEncodeError joins OSError here, so one bad row
-            # fails its ticker and later tickers still run.
-            # 981d: a persistence failure (unremovable state, fsync or write
-            # error) marks this ticker incomplete and the run continues. The
-            # state is invalidated before the archive is replaced (981b), so
-            # a failure leaves no state that could skip the ticker.
-            print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
-            incomplete.append(sym)
-            failed[sym] = "store failed: %s" % e
-            stale_hint(sym)
-            continue
+            try:
+                rows, meta = harvest_ticker(sym, a.base, since,
+                                            lambda u: http_get(u, pause=a.pause),
+                                            pause=a.pause,
+                                            throttle=throttle)
+            except Fatal as e:
+                print("  %s: FATAL %s; stopping" % (sym, e))
+                stale_hint(sym)
+                return 2
+            except OSError as e:
+                print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+                incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
+                failed[sym] = str(e)
+                stale_hint(sym)
+                continue
+            if meta["cid"] is None:
+                print("  %s: no CASE company id (not stored)" % sym)
+                failed[sym] = "no CASE company id"
+                stale_hint(sym)
+                continue
+            if meta["stopped"] == "max_pages":
+                # 981 F2: the remaining history was never fetched. Fail visibly,
+                # write no completion state, so a re-run fetches this ticker.
+                print("  %s: INCOMPLETE, max_pages reached after %d pages; "
+                      "not stored, no completion state written"
+                      % (sym, meta["pages_read"]))
+                incomplete.append(sym)
+                failed[sym] = "max_pages reached"
+                stale_hint(sym)
+                continue
+            try:
+                ordered, st = store(a.out, sym, rows, meta, since, a.base, fetch_started)
+            except Superseded as e:
+                # 981q q-2: a newer committed result stands; nothing was written.
+                # 981v v-4: the success path needs the committed result to match the
+                # requested --since AND --base AND this run's company id; another
+                # source's newer result is not this run's result.
+                _same_src = (e.committed_base is not _NO_BASE
+                             and e.committed_base == (BASE if a.base is None else a.base)
+                             and e.committed_cid is not None
+                             and str(e.committed_cid) == str(meta["cid"]))
+                if e.committed_since == a.since and _same_src:
+                    # 981x x-1: a matching committed state completes this ticker only with its
+                    # archive present (the plain-run rule in _skip_decision); a state whose archive
+                    # is gone is a recovery case, so the ticker is incomplete.
+                    if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
+                        print("  %s: %s; this older fetch is not published" % (sym, e))
+                        continue
+                    print("  %s: %s; the committed state matches but its archive is missing; "
+                          "INCOMPLETE" % (sym, e))
+                    incomplete.append(sym)
+                    failed[sym] = "superseded: committed archive missing"
+                    continue
+                if e.committed_since == a.since:
+                    print("  %s: %s; the committed result is for another --base or company "
+                          "id; this older fetch is not published; INCOMPLETE" % (sym, e))
+                    incomplete.append(sym)
+                    failed[sym] = "superseded by a result for another base or company id"
+                    continue
+                # 981s s-2/s-5: either only a source record is newer (the newer
+                # attempt may have stopped before or after replacing the archive;
+                # no completion state proves a publication) or the committed
+                # result used another --since: nothing here covers this run's
+                # cutoff, so the ticker is incomplete (exit 3), not silently done.
+                print("  %s: %s; this older fetch is not published and no committed "
+                      "result covers --since %s; INCOMPLETE" % (sym, e, a.since))
+                incomplete.append(sym)
+                failed[sym] = ("superseded: newer attempt has no completion state"
+                               if e.committed_since is None else
+                               "superseded by a result for another --since")
+                continue
+            except (OSError, UnicodeEncodeError) as e:
+                # 981j I3: UnicodeEncodeError joins OSError here, so one bad row
+                # fails its ticker and later tickers still run.
+                # 981d: a persistence failure (unremovable state, fsync or write
+                # error) marks this ticker incomplete and the run continues. The
+                # state is invalidated before the archive is replaced (981b), so
+                # a failure leaves no state that could skip the ticker.
+                print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
+                incomplete.append(sym)
+                failed[sym] = "store failed: %s" % e
+                stale_hint(sym)
+                continue
+        finally:
+            _lk.close()
         yc = year_counts(ordered)
         _say("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
              "order_ok %s undated %d by-year %s"
@@ -1116,7 +1187,12 @@ def main(argv=None):
             failed[sym] = "state changed after skip"
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
-        write_table(a.out, syms, a.table, failed, a.since)
+        for sym in write_table(a.out, syms, a.table, failed, a.since):
+            if sym not in incomplete:
+                print("  %s: the stored archive is for another cutoff than --since %s when "
+                      "the report was built (republished by another run)" % (sym, a.since))
+                incomplete.append(sym)
+                failed[sym] = "state changed before the report"
     if incomplete:
         print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
         return 3

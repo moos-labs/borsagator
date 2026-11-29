@@ -385,7 +385,7 @@ def test_981d_store_failure_continues():
         old_state = os.path.join(d, "_state", "AAA.json")
         old_arch = os.path.join(d, "AAA.jsonl")
         with open(old_state, "w") as f:
-            json.dump({"since": "2020-01-01", "stopped": "reached before --since", "base": H.BASE}, f)   # 981m: carries its source
+            json.dump({"since": "2022-01-01", "stopped": "reached before --since", "base": H.BASE}, f)   # 981m: carries its source; 981x: same cutoff = an ordinary refresh (a legacy state with a LATER run cutoff is refused, 981ap-2)
         with open(old_arch, "w") as f:
             f.write('{"id": "7", "date": "05-Mar-2023 09:00"}\n')
         fs_state = {"n": 0}
@@ -2282,6 +2282,191 @@ def test_981t_findings():
     check("981t t-3: an untouched skip stays complete (exit 0)", rc == 0, str(rc))
 
 
+def test_981x_findings():
+    import contextlib
+    import io
+    import threading
+    import unittest.mock as um
+    row = lambda i: H.to_row(item(int(i), "05-Mar-2023 09:00"))
+    meta = {"symbol": "POUL", "cid": 7, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    since = dt.datetime(2022, 1, 1)
+
+    def run_main(d, extra=(), tickers="POUL", gen=None, ht=None):
+        ht = ht or (lambda sym, *a, **k: ({"1": row("1")}, dict(meta, symbol=sym)))
+        patches = [um.patch.object(H, "harvest_ticker", ht)]
+        if gen is not None:
+            patches.append(um.patch.object(H, "next_generation", lambda out: gen))
+        with contextlib.ExitStack() as st:
+            for pt in patches:
+                st.enter_context(pt)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", tickers, "--out", d, "--pause", "0", "--force",
+                             "--since", "2022-01-01"] + list(extra))
+        return rc, buf.getvalue()
+
+    # x-1: a matching Superseded completes the ticker only with its archive present
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"9": row("9")}, meta, since, H.BASE, 100)
+    rc, out = run_main(d, gen=5)
+    check("981x x-1: matching committed state WITH archive: exit 0, not published", rc == 0 and "not published" in out, out)
+    os.remove(os.path.join(d, "POUL.jsonl"))
+    rc, out = run_main(d, gen=5, extra=["--table", os.path.join(d, "t.tsv")])
+    check("981x x-1: matching committed state, archive missing: INCOMPLETE, exit 3",
+          rc == 3 and "INCOMPLETE tickers (1): POUL" in out, "%s %s" % (rc, out))
+    check("981x x-1: the archive is not recreated by the older run", not os.path.exists(os.path.join(d, "POUL.jsonl")))
+
+    # x-2: a symlinked protected file is protected at its resolved location too
+    d = tempfile.mkdtemp()
+    elsewhere = tempfile.mkdtemp()
+    out_dir = os.path.join(d, "out")
+    os.makedirs(os.path.join(out_dir, "_state"))
+    real = os.path.join(elsewhere, "real.jsonl")
+    open(real, "w").write("")
+    link = os.path.join(out_dir, "POUL.jsonl")
+    os.symlink(real, link)
+    check("981x x-2: the report path that is the symlink's target collides",
+          H.table_path_conflict(out_dir, ["POUL"], real) is not None)
+    check("981x x-2: the symlink path itself collides", H.table_path_conflict(out_dir, ["POUL"], link) is not None)
+    check("981x x-2: an unrelated report path stays valid",
+          H.table_path_conflict(out_dir, ["POUL"], os.path.join(elsewhere, "report.tsv")) is None)
+    sl = os.path.join(out_dir, "_state", "POUL.json")
+    real_state = os.path.join(elsewhere, "state.json")
+    os.symlink(real_state, sl)
+    check("981x x-2: a symlinked state file is protected at its target",
+          H.table_path_conflict(out_dir, ["POUL"], real_state) is not None)
+
+    # x-3: a lone-surrogate ticker from --tickers-json is a parser error; valid Unicode passes
+    d = tempfile.mkdtemp()
+    tj = os.path.join(d, "t.json")
+    with open(tj, "w", encoding="utf-8") as f:
+        f.write('{"rows": [{"ticker": "\\ud800"}]}')
+    code = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            H.main(["--tickers-json", tj, "--out", os.path.join(d, "o"), "--pause", "0"])
+    except SystemExit as e:
+        code = e.code
+    check("981x x-3: a lone-surrogate ticker exits through the parser error (2)", code == 2, str(code))
+    with open(tj, "w", encoding="utf-8") as f:
+        json.dump({"rows": [{"ticker": "\u00e9a"}]}, f)
+    code = None
+    try:
+        with um.patch.object(H, "harvest_ticker", lambda *a, **k: ({}, {"cid": None, "stopped": "isLast", "pages_read": 0})):
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = H.main(["--tickers-json", tj, "--out", os.path.join(d, "o2"), "--pause", "0", "--force"])
+    except SystemExit as e:
+        code = "exit %s" % e.code
+    check("981x x-3: a valid Unicode ticker is kept and the run proceeds", code == 0, str(code))
+
+    # x-4: one ticker's reservation and fetch are one step under its lock (the later
+    # fetch is the later generation); other tickers do not wait
+    d = tempfile.mkdtemp()
+    log = []
+    a_in_fetch, release_a = threading.Event(), threading.Event()
+    counter = [0]
+    def gen(out):
+        counter[0] += 1
+        log.append(("res", threading.current_thread().name, counter[0]))
+        return counter[0]
+    def ht(sym, *a, **k):
+        nm = threading.current_thread().name
+        log.append(("fetch", nm, sym))
+        if nm == "A" and sym == "POUL":
+            a_in_fetch.set()
+            release_a.wait(5)
+        return ({nm: row(1 if nm == "A" else 2)}, dict(meta, symbol=sym))
+    results = {}
+    def work(nm, tick):
+        buf = io.StringIO()
+        with um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
+            results[nm] = H.main(["--tickers", tick, "--out", d, "--pause", "0", "--force", "--since", "2022-01-01"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
+        ta.start()
+        a_in_fetch.wait(5)
+        tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
+        tb.start()
+        tb.join(0.4)
+        b_reserved_early = any(e[0] == "res" and e[1] == "B" for e in log)
+        tc = threading.Thread(target=work, args=("C", "OTHR"), name="C")
+        tc.start()
+        tc.join(2)
+        c_done = not tc.is_alive()
+        release_a.set()
+        ta.join(5)
+        tb.join(5)
+    check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
+    check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
+    seq = [(e[0], e[1]) for e in log if e[1] in ("A", "B") and (e[0] == "res" or e[2] == "POUL")]
+    check("981x x-4: for one ticker reservation then fetch, A entirely before B",
+          seq == [("res", "A"), ("fetch", "A"), ("res", "B"), ("fetch", "B")], str(log))
+    check("981x x-4: both runs exit 0 and B's row is the published archive",
+          results.get("A") == 0 and results.get("B") == 0
+          and [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")] == ["2", "1"]
+          and json.load(open(os.path.join(d, "_state", "POUL.json")))["fetch_started"] == [e[2] for e in log if e[0] == "res" and e[1] == "B"][0],
+          "%s %s %s" % (results, open(os.path.join(d, "POUL.jsonl"), encoding="utf-8").read()[:200], json.load(open(os.path.join(d, "_state", "POUL.json"))).get("fetch_started")))
+    check("981x x-4: B's generation is greater than A's",
+          [e[2] for e in log if e[0] == "res" and e[1] == "A"][0] < [e[2] for e in log if e[0] == "res" and e[1] == "B"][0], str(log))
+
+    # x-5: the cutoff mismatch seen by the report read makes a STORED ticker incomplete
+    d = tempfile.mkdtemp()
+    o_store = H.store
+    def store_then_republish(out, sym, *a, **k):
+        r = o_store(out, sym, *a, **k)
+        sp = os.path.join(out, "_state", sym + ".json")
+        st = json.load(open(sp))
+        st["since"] = "2021-01-01"
+        json.dump(st, open(sp, "w"))
+        return r
+    tbl = os.path.join(d, "t.tsv")
+    with um.patch.object(H, "store", store_then_republish):
+        rc, out = run_main(d, extra=["--table", tbl])
+    check("981x x-5: a stored ticker whose archive is for another cutoff at report time: INCOMPLETE, exit 3",
+          rc == 3 and "INCOMPLETE tickers (1): POUL" in out, "%s %s" % (rc, out))
+    d = tempfile.mkdtemp()
+    tbl = os.path.join(d, "t.tsv")
+    rc, out = run_main(d, extra=["--table", tbl])
+    lines = open(tbl, encoding="utf-8").read().splitlines()
+    check("981x x-5: an unchanged publication keeps its counts and exits 0",
+          rc == 0 and "INCOMPLETE" not in out and lines[1].split("\t")[0] == "POUL" and lines[1].split("\t")[4] == "1", "%s %s" % (rc, lines))
+
+    # 981ap-2: a legacy state with no ordering value
+    def legacy(d):
+        for nm in ("POUL.json", "POUL.source.json"):
+            pth = os.path.join(d, "_state", nm)
+            st = json.load(open(pth))
+            st.pop("fetch_started", None)
+            json.dump(st, open(pth, "w"))
+    d = tempfile.mkdtemp()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Mar-2023 09:00"))},
+            meta, since, H.BASE, 10)
+    legacy(d)
+    before = open(os.path.join(d, "POUL.jsonl"), "rb").read()
+    try:
+        H.store(d, "POUL", {"3": row(3)}, meta, dt.datetime(2023, 1, 1), H.BASE, 5)
+        refused = False
+    except H.Superseded as e:
+        refused = e.committed_since == "2022-01-01"
+    check("981ap-2: a stale run with a LATER --since over a legacy archive is refused", refused)
+    check("981ap-2: the archived rows are untouched", open(os.path.join(d, "POUL.jsonl"), "rb").read() == before)
+    o, _ = H.store(d, "POUL", {"3": row(3)}, meta, since, H.BASE, 5)
+    check("981ap-2: an ordinary refresh (same --since) is still published and merged",
+          sorted(r["id"] for r in o) == ["1", "2", "3"], str([r["id"] for r in o]))
+    legacy(d)
+    o, _ = H.store(d, "POUL", {"4": row(4)}, meta, dt.datetime(2021, 1, 1), H.BASE, 5)
+    check("981ap-2: an EARLIER --since over a legacy archive is allowed", "4" in [r["id"] for r in o])
+    # the integer check is unchanged
+    H.store(d, "POUL", {"5": row(5)}, meta, since, H.BASE, 50)
+    try:
+        H.store(d, "POUL", {"6": row(6)}, meta, since, H.BASE, 40)
+        sup = False
+    except H.Superseded:
+        sup = True
+    check("981ap-2: an integer fetch_started still orders publications", sup)
+
+
 def main():
     import unittest.mock as _um
     # 981u u-1: the tracking patch lives only while the suite runs; importing
@@ -2313,6 +2498,7 @@ def main():
         _guard(test_981s_findings)
         _guard(test_981t_findings)
         _guard(test_981v_findings)
+        _guard(test_981x_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))
