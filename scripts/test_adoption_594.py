@@ -47,7 +47,7 @@ def make_capture(root, run, cutoff, ticker, closes, sigma=0.02,
                "base_date": cutoff, "sessions": sessions,
                "index_gap": "synthetic"},
               open(os.path.join(d, "realised.json"), "w"))
-    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0,
+    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0, "base_date": cutoff,
                "sigma_daily": sigma, "sigma60_daily": sigma,
                "risk": {"level": "none", "price_mult": 1.0,
                         "conf_cap": 0.6},
@@ -289,6 +289,25 @@ def test_dedup_prefers_numbered_and_cell_anchor():
              if c.endswith("BBB.CA")]
         check("notcell91 is unnumbered, so min-cell does not drop it",
               len(b) == 1 and A.cell_number(b[0]) is None, repr(b))
+        # 1005a-11: max_cell skips an out-of-range numbered capture BEFORE
+        # ranking, so the in-range one for the same key is selected.
+        make_capture(tmp, "r5__w5-backtest-436-cell95", "2025-10-31",
+                     "CCC.CA", closes)
+        make_capture(tmp, "r6__w5-backtest-436-cell130", "2025-10-31",
+                     "CCC.CA", closes)
+        c = [x for x in A.find_captures([tmp], 48, 102) if x.endswith("CCC.CA")]
+        check("1005a-11: in-range cell95 selected over out-of-range cell130",
+              len(c) == 1 and A.cell_number(c[0]) == 95, repr(c))
+        c2 = [x for x in A.find_captures([tmp], 48) if x.endswith("CCC.CA")]
+        check("1005a-11: without max_cell the later cell130 still wins",
+              len(c2) == 1 and A.cell_number(c2[0]) == 130, repr(c2))
+        c4 = [x for x in A.find_captures([tmp], 48, 95) if x.endswith("CCC.CA")]
+        check("1005a-11: max_cell is inclusive (cell95 kept at max 95)",
+              len(c4) == 1 and A.cell_number(c4[0]) == 95, repr(c4))
+        c3 = [x for x in A.find_captures([tmp], 48, 60)
+              if x.endswith("CCC.CA")]
+        check("1005a-11: no in-range capture leaves the key absent",
+              c3 == [], repr(c3))
 
 
 def test_no_pycache_written():

@@ -40,6 +40,7 @@ modules). No network.
 """
 import argparse
 import csv
+import datetime
 import json
 import math
 import os
@@ -83,6 +84,22 @@ def fnum(v):
     return x if math.isfinite(x) else None
 
 
+def ensemble_base_date(ens):
+    """1005n n-2: the canonical ISO date (YYYY-MM-DD, parsed from the first 10 chars) of ens["base_date"], or None when the
+    ensemble is not an object, the field is missing, empty, not text or not an ISO date.
+    Callers reject such a capture: reading OHLC with no usable base_date would keep every
+    bar, including bars after the as-of date."""
+    if not isinstance(ens, dict):
+        return None
+    v = ens.get("base_date")
+    if not isinstance(v, str):
+        return None
+    try:
+        # 1005o o-1: return the PARSED date in canonical YYYY-MM-DD. A compact "20250815" parses
+        # (Python 3.11+) but as raw text sorts after every ISO date, which would keep post-cutoff bars.
+        return datetime.date.fromisoformat(v.strip()[:10]).isoformat()
+    except ValueError:
+        return None
 def _finite_only(o):
     """958t F1: non-finite floats are written as null, never as the
     nonstandard NaN/Infinity JSON literals. Finite values are unchanged."""
@@ -424,6 +441,9 @@ def score_capture(capture_dir):
         return [], gaps
     if not isinstance(ens, dict) or not ens.get("base_price"):
         gaps.append("%s: no ensemble.json / no base — skipped" % rel)
+        return [], gaps
+    if ensemble_base_date(ens) is None:
+        gaps.append("%s: ensemble.json has no valid base_date — skipped" % rel)
         return [], gaps
     if not isinstance(realised, dict):
         gaps.append("%s: no realised.json — not scored" % rel)

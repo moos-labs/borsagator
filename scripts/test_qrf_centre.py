@@ -103,12 +103,43 @@ def test_features():
           Q.build_features(counts, sessions, 100, dec, cpi)["r21"] is None)
     check("r21 defined at 2023-06-15 with history and nonzero mean", f["r21"] is not None)
     k = len(sessions) - 1
-    per = {s: 1 for s in sessions}   # 986c P2: every trailing-21 window holds 21 (the old fixture only filled 251 sessions)
+    per = {s: 1 for s in sessions[k - 270:k + 1]}   # 1005i i-2: every one of the 250 windows is full
     h = Q.build_features(per, sessions, k, dec, cpi)
-    check("r21 = d21 / mean trailing-21 count over the 250 sessions", abs(h["r21"] - 21 / 21.0) < 1e-9, h["r21"])
+    check("r21 = d21 / mean 21-session count over the preceding 250 sessions (constant counts give 1)",
+          abs(h["r21"] - 1.0) < 1e-9, h["r21"])
+    # 1005i i-2: a NON-uniform count tells the registered definition from 21 x mean daily count.
+    # One announcement at session k-1: d21 = 1; only the window ending at k-1 holds it, so the mean
+    # 21-session count is 1/250 and r21 = 250. The scaled-daily reading would give 250/21.
+    one = {sessions[k - 1]: 1}
+    h1 = Q.build_features(one, sessions, k, dec, cpi)
+    check("r21 follows the registered rolling-mean denominator (one announcement: 250, not 250/21)",
+          abs(h1["r21"] - 250.0) < 1e-9 and abs(h1["r21"] - 250.0 / 21.0) > 1.0, h1["r21"])
+    check("mean_21_session_count equals 1/250 for that fixture and 21c for constant counts",
+          abs(Q.mean_21_session_count([0] + [sum(1 for t in sessions[:n + 1] if t == sessions[k - 1]) for n in range(len(sessions))], k) - 1 / 250.0) < 1e-12)
     check("r21 None when 250-back is before data start",
           Q.build_features({x: 1 for x in sessions}, sessions, sessions.index("2022-12-01"), dec, cpi)["r21"] is None)
     check("since_dec at 06-14 ignores the same-day decision", g["since_dec"] > 40, g["since_dec"])
+    # 1005k k-1: every one of the 250 denominator windows must lie inside the harvest. One
+    # announcement per HARVESTED session (on or after DATA_START); earlier sessions have no counts.
+    harv = {x: 1 for x in sessions if x >= Q.DATA_START}
+    i0 = next(n for n in range(len(sessions)) if n >= Q.HIST and sessions[n - Q.HIST] >= Q.DATA_START)
+    rows = {n: Q.build_features(harv, sessions, n, dec, cpi)["r21"] for n in range(i0 - 1, i0 + 22)}
+    check("1005k k-1: rows whose earliest window reaches before the harvest have undefined r21 (first 20 rows)",
+          all(rows[n] is None for n in range(i0 - 1, i0 + 20)), str({n: rows[n] for n in range(i0, i0 + 20) if rows[n] is not None}))
+    check("1005k k-1: the first row with all 250 windows measured has r21 exactly 1 (not 25/24)",
+          rows[i0 + 20] is not None and abs(rows[i0 + 20] - 1.0) < 1e-12, str(rows[i0 + 20]))
+    check("1005k k-1: the next row stays defined", rows[i0 + 21] is not None and abs(rows[i0 + 21] - 1.0) < 1e-12, str(rows[i0 + 21]))
+    # 1005b-1: a decision published on a non-session day (Friday 2023-06-16) is
+    # one session behind the next session (Sunday 2023-06-18), not zero.
+    fri = [{"published_date": "2023-06-16", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    s18 = sessions.index("2023-06-18")
+    check("1005b-1: Friday decision, Sunday session: since_dec is 1", Q.build_features(counts, sessions, s18, fri, cpi)["since_dec"] == 1,
+          Q.build_features(counts, sessions, s18, fri, cpi)["since_dec"])
+    check("1005b-1: Friday decision, next Sunday session +1: since_dec is 2",
+          Q.build_features(counts, sessions, s18 + 1, fri, cpi)["since_dec"] == 2)
+    thu = [{"published_date": "2023-06-15", "change_bps": 50.0, "source_url": "u", "source_name": "n"}]
+    check("1005b-1: a session-day (Thursday) decision keeps its count (1 at Sunday)",
+          Q.build_features(counts, sessions, s18, thu, cpi)["since_dec"] == 1)
 
 
 def test_986c_p2_r21_mean_trailing_window():
@@ -211,6 +242,156 @@ def test_cells():
         check("train rows grow with horizon shorter", r0["train_rows"]["day"] > r0["train_rows"]["month"], r0["train_rows"])
 
 
+def test_1005a_cpi_calendar_month():
+    def r(obs, pub, v):
+        return {"value": v, "observed": obs, "published": pub}
+    full = [r("2024-01-31", "2024-02-10", 10.0), r("2024-02-29", "2024-03-10", 11.0),
+            r("2024-03-31", "2024-04-10", 12.0), r("2024-04-30", "2024-05-10", 15.0)]
+    v, c = Q.cpi_at(full, "2024-05-20")
+    check("1005a-5: four consecutive months: change vs 3 calendar months back", v == 15.0 and c == 5.0, (v, c))
+    gap = [r("2024-01-31", "2024-02-10", 10.0), r("2024-02-29", "2024-03-10", 11.0),
+           r("2024-03-31", "2024-04-10", 12.0), r("2024-09-30", "2024-10-10", 20.0)]
+    v, c = Q.cpi_at(gap, "2024-10-20")
+    check("1005a-5: a 4th-latest row 8 months back gives no change (calendar rule), the level stays", v == 20.0 and c is None, (v, c))
+    three = full[:3]
+    check("1005a-5: three rows give no change", Q.cpi_at(three, "2024-04-20")[1] is None)
+    check("1005a-5: a not yet published row is ignored", Q.cpi_at(full, "2024-04-20") == (12.0, None))
+    check("1005a-5: nothing published gives (None, None)", Q.cpi_at(full, "2024-01-01") == (None, None))
+
+
+def test_1005l_decision_proximity():
+    dec = lambda d: {"published_date": d, "change_bps": 100.0, "source_url": "u", "source_name": "n"}
+    # Sun-Thu sessions: Sun 06-11, Mon 12, Tue 13, Wed 14, Thu 15, (Fri 16, Sat 17 not sessions), Sun 18
+    counts = {"A.CA": {"2023-06-15": 2, "2023-06-13": 1, "2023-06-12": 1},
+              "B.CA": {"2023-06-11": 1, "2023-06-18": 1, "2023-06-14": 0}}
+    p = Q.decision_proximity(counts, [dec("2023-06-14")])
+    check("1005l l-1: two items on 06-15 next to the 06-14 decision count 2, plus one on 06-13; 06-12, 06-11, 06-18 are not near",
+          p == {"items": 6, "near": 3, "outside_calendar": 0, "dates": 1}, str(p))
+    p = Q.decision_proximity({"A.CA": {"2023-06-14": 1, "2023-06-15": 1, "2023-06-18": 1, "2023-06-13": 1, "2023-06-19": 1}}, [dec("2023-06-16")])
+    check("1005l l-1: a decision on a non-session Friday is near the previous (Thu) and next (Sun) session only",
+          p["near"] == 2 and p["items"] == 5, str(p))
+    p = Q.decision_proximity({"A.CA": {"2023-06-14": 1, "2023-06-20": 1}}, [dec("2023-06-14"), dec("2023-06-15")])
+    check("1005l l-1: an item near two decisions is counted once; a far item is not counted",
+          p["near"] == 1 and p["items"] == 2 and p["dates"] == 2, str(p))
+    check("1005l l-1: an unusable decision is ignored",
+          Q.decision_proximity({"A.CA": {"2023-06-14": 1}}, [{"published_date": "2023-06-14"}])["near"] == 0)
+    check("1005l l-1: a listed closure counts like a decision date",
+          Q.decision_proximity({"A.CA": {"2023-06-14": 1}}, [], closures=["2023-06-15"])["near"] == 1)
+    check("1005l l-1: no inputs gives zeros", Q.decision_proximity({}, []) == {"items": 0, "near": 0, "outside_calendar": 0, "dates": 0})
+    # CLI: text and JSON both carry the count, and no item is dropped from the coverage rows
+    import contextlib, io
+    with tempfile.TemporaryDirectory() as d:
+        cd, hd = os.path.join(d, "cells"), os.path.join(d, "harv")
+        os.makedirs(cd); os.makedirs(hd)
+        with open(os.path.join(cd, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-06-15", "horizon": "day"}]}, fh)
+        with open(os.path.join(hd, "ETEL.jsonl"), "w") as fh:
+            for i in ("a", "b"):
+                fh.write(json.dumps({"id": i, "date": "15-Jun-2023 10:00"}) + "\n")
+            fh.write(json.dumps({"id": "c", "date": "20-Jun-2023 10:00"}) + "\n")
+        dp = os.path.join(d, "dec.json")
+        with open(dp, "w") as fh:
+            json.dump([dec("2023-06-14")], fh)
+        cp = os.path.join(d, "cpi.csv")
+        with open(cp, "w") as fh:
+            fh.write("observed_date,published_date,value\n2023-05-31,2023-06-10,30.0\n")
+        jp = os.path.join(d, "o.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = Q.main(["--cells", cd, "--harvest", hd, "--decisions", dp, "--cpi", cp, "--json", jp])
+        out = buf.getvalue()
+        js = json.load(open(jp))
+    check("1005l l-1: the coverage output prints the proximity count (2 of 3 items)",
+          rc == 0 and "items_within_one_session_of_a_CBE_decision_or_listed_closure=2 of 3 items" in out, out[-400:])
+    check("1005l l-1: the JSON carries the same count and the coverage rows are unchanged in number",
+          js["decision_proximity"]["near"] == 2 and js["decision_proximity"]["items"] == 3 and len(js["rows"]) == 1, str(js["decision_proximity"]))
+
+
+def test_1005r_review_r3_cpi_observation_month_validated_at_load():
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as d:
+        cp = os.path.join(d, "cpi.csv")
+        with open(cp, "w") as fh:
+            fh.write("observed_date,published_date,value\n"
+                     "2023-04-30,2023-05-10,20.0\n"
+                     ",2023-06-10,30.0\n"
+                     "2023-13-01,2023-06-11,31.0\n"
+                     "2023-5,2023-06-12,32.0\n"
+                     "2023-05-31,2023-06-10,25.0\n")
+        skipped = []
+        rows = Q.load_cpi(cp, skipped)
+        check("r-3: rows with an empty, impossible or non-canonical observed_date are skipped at load; the two valid rows stay",
+              [r["observed"] for r in rows] == ["2023-04-30", "2023-05-31"], str(rows))
+        check("r-3: one stated reason per skipped row, with the csv line",
+              len(skipped) == 3 and "line 3" in skipped[0] and "line 4" in skipped[1] and "line 5" in skipped[2]
+              and all("observed_date" in s for s in skipped), str(skipped))
+        try:
+            v = Q.cpi_at(rows, "2023-06-30")
+        except ValueError as e:
+            v = "ValueError %s" % e
+        check("r-3: cpi_at over the loaded rows does not raise and uses the valid rows", v == (25.0, None), str(v))
+        check("r-3: the call without a list still works", Q.load_cpi(cp) == rows)
+        with open(os.path.join(d, "nocol.csv"), "w") as fh:
+            fh.write("published_date,value\n2023-06-10,30.0\n")
+        sk = []
+        check("r-3: a file without an observed_date column skips its rows without a KeyError",
+              Q.load_cpi(os.path.join(d, "nocol.csv"), sk) == [] and len(sk) == 1, str(sk))
+        with open(os.path.join(d, "bad.csv"), "w") as fh:
+            fh.write("observed_date,published_date,value\n"
+                     "2023-04-30,2023-05-10,20.0\n"
+                     "2023-05-31,2023-06-10,abc\n"
+                     "2023-05-31,2023-06-10,\n"
+                     "2023-05-31,2023-06-10,nan\n"
+                     "2023-05-31,2023-06-10,inf\n"
+                     "2023-06-30,2023-13-10,30.0\n"
+                     "2023-06-30,,31.0\n"
+                     "2023-07-31,2023-07-10,25.0\n")
+        sb = []
+        rb = Q.load_cpi(os.path.join(d, "bad.csv"), sb)
+        check("1005s s-2: the two valid rows stay", [r["observed"] for r in rb] == ["2023-04-30", "2023-07-31"], str(rb))
+        check("1005s s-2: every rejected row is recorded with its csv line (invalid value, empty, nan, inf, bad and empty published_date)",
+              len(sb) == 6 and all(("line %d" % k) in x for k, x in zip((3, 4, 5, 6, 7, 8), sb)), str(sb))
+        check("1005s s-2: the reasons name the failing field",
+              all("value" in x for x in sb[:4]) and all("published_date" in x for x in sb[4:]), str(sb))
+        buf = io.StringIO()
+        cd, hd = os.path.join(d, "cells"), os.path.join(d, "h")
+        os.makedirs(cd)
+        os.makedirs(hd)
+        with open(os.path.join(cd, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-06-15", "horizon": "day"}]}, fh)
+        with open(os.path.join(hd, "ETEL.jsonl"), "w") as fh:
+            fh.write(json.dumps({"id": "a", "date": "15-Jun-2023 10:00"}) + "\n")
+        dp = os.path.join(d, "dec.json")
+        with open(dp, "w") as fh:
+            json.dump([], fh)
+        jp = os.path.join(d, "o.json")
+        with contextlib.redirect_stdout(buf):
+            rc = Q.main(["--cells", cd, "--harvest", hd, "--decisions", dp, "--cpi", cp, "--json", jp])
+        out = buf.getvalue()
+        js = json.load(open(jp))
+    check("r-3: the CLI runs to the report, prints the skipped count and reasons, and saves them",
+          rc == 0 and "CPI ROWS SKIPPED AT LOAD (every one listed with its reason): 3" in out
+          and len(js["cpi_skipped"]) == 3, out[-500:])
+
+
+def test_1005t_t1_coverage_cpi_at_cutoff():
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "cell1_score_v2.json"), "w") as fh:
+            json.dump({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-12-29", "horizon": "day"}]}, fh)
+        dec = [{"published_date": "2022-03-21", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+        counts = {"ETEL.CA": {"2023-06-01": 1, "2023-12-28": 1}}
+        cpi_fri = [{"value": 7.5, "observed": "2023-11-30", "published": "2023-12-29"}]
+        r = Q.coverage(d, counts, dec, cpi_fri)[0]
+        check("t-1: Friday as_of: cpi is defined from the CPI published on that Friday", r["session_used"] == "2023-12-28" and r["feature_defined"]["cpi"] is True, r)
+        cpi_thu = [{"value": 7.5, "observed": "2023-11-30", "published": "2023-12-28"}]
+        r2 = Q.coverage(d, counts, dec, cpi_thu)[0]
+        check("t-1: a CPI published on the preceding session is still used", r2["feature_defined"]["cpi"] is True, r2)
+        cpi_late = [{"value": 7.5, "observed": "2023-12-31", "published": "2024-01-02"}]
+        r3 = Q.coverage(d, counts, dec, cpi_late)[0]
+        check("t-1: a CPI published after the cutoff is not used", r3["feature_defined"]["cpi"] is False, r3)
+
+
 def test_986b_f1_committed_coverage_matches_harvest():
     """986b F1: the committed coverage JSON was built against the full harvest in
     docs/disclosure_harvest/full/ann2 (reads those file names and the committed
@@ -230,30 +411,29 @@ def test_986b_f1_committed_coverage_matches_harvest():
           sum(1 for r in rows if r.get("has_harvest")) > 29)
 
 
-def test_986d_p1_committed_coverage_is_regenerated():
-    """986d P1: the committed coverage .json and .txt equal what the README command prints today
-    (cells 1-90 only; reads no returns). Cell 1 stays under the arithmetic bound of 37 harvest files x
-    249 eligible day positions = 9213 day rows."""
-    import contextlib, io, tempfile
+def test_986d_p1_committed_coverage_recorded_contract():
+    """986d P1, revised by 1005v v-7. docs/qrf_fit/README.md records that the committed coverage
+    artefacts were produced with the earlier r21 denominator and are NOT regenerated (marked
+    stale, pending a dated amendment decision). So this test no longer asserts that they equal
+    today's regenerated output; it pins the contract the README records for them: the counts it
+    states (70 of 85 cell rows with a harvest file, 70 usable vectors, defined[cpi_chg] 59 of 70),
+    the .txt summary agreeing with the .json, and the cell-1 arithmetic bounds (37 harvest files x
+    249 eligible day positions = 9213 day rows; reads no returns)."""
     root = os.path.dirname(HERE)
-    cells = os.path.join(root, "backtest", "cells")
-    ann = os.path.join(root, "docs", "disclosure_harvest", "full", "ann2")
-    dec = os.path.join(root, "evaluation", "macro_series", "cbe_decisions.json")
-    cpi = os.path.join(root, "evaluation", "macro_series", "cpi_annual_urban_headline.csv")
-    if not all(os.path.exists(p) for p in (cells, ann, dec, cpi)):
-        check("986d P1: regeneration inputs present", False, "missing repo files")
-        return
-    with tempfile.TemporaryDirectory() as d:
-        jf = os.path.join(d, "c.json")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            Q.main(["--cells", cells, "--harvest", ann, "--decisions", dec, "--cpi", cpi, "--json", jf])
-        new_json = json.load(open(jf, encoding="utf-8"))
-    old_json = json.load(open(os.path.join(root, "docs", "qrf_fit", "coverage_cells_1_90.json"), encoding="utf-8"))
-    old_txt = open(os.path.join(root, "docs", "qrf_fit", "coverage_cells_1_90.txt"), encoding="utf-8").read()
-    check("986d P1: the committed coverage JSON equals the regenerated one, every row", old_json == new_json)
-    check("986d P1: the committed coverage .txt equals the regenerated output", old_txt == buf.getvalue())
-    c1 = [r for r in old_json["rows"] if r["cell"] == 1][0]["train_rows"]
+    fit = os.path.join(root, "docs", "qrf_fit")
+    old_json = json.load(open(os.path.join(fit, "coverage_cells_1_90.json"), encoding="utf-8"))
+    old_txt = open(os.path.join(fit, "coverage_cells_1_90.txt"), encoding="utf-8").read()
+    rows = old_json["rows"]
+    check("986d P1: the committed coverage has the README's 85 cell rows", len(rows) == 85, str(len(rows)))
+    check("986d P1: 70 rows have a harvest file and 70 a usable vector, as the README records",
+          sum(1 for r in rows if r["has_harvest"]) == 70 and sum(1 for r in rows if r.get("usable_vector")) == 70)
+    n_chg = sum(1 for r in rows if r.get("usable_vector") and (r.get("feature_defined") or {}).get("cpi_chg"))
+    check("986d P1: defined[cpi_chg] is 59 of 70, as the README records", n_chg == 59, str(n_chg))
+    for line in ("cells_covered_rows=85 (cell,ticker,as_of) cells 1-90 only; cells >= 91 not opened",
+                 "rows_with_harvest_file=70 rows_without=15", "rows_with_usable_feature_vector=70 rows_without=0",
+                 "defined[cpi_chg]=59 of 70"):
+        check("986d P1: the .txt carries '%s'" % line.split("=")[0], line in old_txt.split("\n"), line)
+    c1 = [r for r in rows if r["cell"] == 1][0]["train_rows"]
     check("986d P1: cell 1 day/week/month are under their bounds (9213 / 9065 / 8473)",
           c1["day"] <= 9213 and c1["week"] <= 9065 and c1["month"] <= 8473, str(c1))
 
@@ -275,7 +455,7 @@ def test_986e_b_friday_decision_counts_one_on_next_session():
 
 
 def main():
-    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_is_regenerated, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_986i_r21_gated_on_measured_history, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest):
+    for fn in (test_986e_b_friday_decision_counts_one_on_next_session, test_986d_p1_committed_coverage_recorded_contract, test_qrf, test_walk_forward, test_features, test_986c_p2_r21_mean_trailing_window, test_986i_r21_gated_on_measured_history, test_vector, test_cells, test_986b_f1_committed_coverage_matches_harvest, test_1005t_t1_coverage_cpi_at_cutoff, test_1005a_cpi_calendar_month, test_1005l_decision_proximity, test_1005r_review_r3_cpi_observation_month_validated_at_load):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

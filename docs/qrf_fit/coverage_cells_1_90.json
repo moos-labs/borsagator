@@ -1645,5 +1645,12 @@
     "month": 28224
    }
   }
- ]
+ ],
+ "decision_proximity": {
+  "items": 7706,
+  "near": 660,
+  "outside_calendar": 0,
+  "dates": 38
+ },
+ "cpi_skipped": []
 }

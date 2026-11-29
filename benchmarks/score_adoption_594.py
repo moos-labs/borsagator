@@ -218,6 +218,9 @@ def find_captures(roots, min_cell=None, max_cell=None, rejects=None):
                 if min_cell is not None and num is not None \
                         and num < min_cell:
                     continue
+                # 1005a-11: a numbered capture above max_cell is skipped
+                # BEFORE ranking, so an out-of-range rerun cannot win the dedup
+                # and push the in-range capture out silently.
                 if max_cell is not None and num is not None \
                         and num > max_cell:
                     continue

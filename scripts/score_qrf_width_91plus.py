@@ -29,6 +29,7 @@ NVDA dropped). A row the QRF cannot score is listed. Refuses reps other than
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -83,26 +84,22 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
     for a, h in keys:
         key = "%s %s" % (a, h)
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
+        ent = cache.setdefault(key, {"n": None, "q": {}})
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
-        # 986a G8: an entry is bound to the model settings, the training
-        # rows (S.train_identity) and each ticker's CURRENT scored vector;
-        # a missing or mismatched fingerprint invalidates it.
-        tid = S.train_identity(tr, n_trees, extra=[QLO, QMID, QHI])
-        ent = cache.get(key)
-        if not isinstance(ent, dict) or ent.get("id") != tid:
-            ent = cache[key] = {"n": None, "id": tid, "q": {}, "xs": {}}
-        ent.setdefault("q", {})
-        ent.setdefault("xs", {})
-        stale = S.stale_tickers(ent, tid, need, "q")
-        if not stale and ent["n"] is not None:
+        # 1005a-12: reuse only when the training rows, prediction vectors and
+        # model config match; otherwise the old quantiles are discarded.
+        fp = S.fingerprint(tr, n_trees, need)
+        if ent.get("fp") != fp:
+            ent.clear()
+            ent.update({"n": None, "q": {}, "fp": fp})
+        if ent["n"] is not None and all(t in ent["q"] for t in need):
             continue
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=S.SEED).fit(
                 [v for v, _ in tr], [y for _, y in tr])
-            for t in stale:
-                ent["q"][t] = quantiles(model, need[t], (QLO, QMID, QHI))
-                ent["xs"][t] = S.vector_identity(need[t])
+            for t, x in need.items():
+                ent["q"][t] = quantiles(model, x, (QLO, QMID, QHI))
         if save:
             save(cache)
     pa, pb = [], []
@@ -124,9 +121,23 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         pb.append(dict(base, centre=0.0,
                        is_ch=bs.winkler_is(r["real"], -half, half),
                        in_ch=abs(r["real"]) <= half))
-    # 986j J2: this run's (cutoff, horizon) keys only; other entries in a
-    # --cache file stay in the cache for resume but are not this run's info.
+    # 1005b-7: this run's (cutoff, horizon) keys only, not other runs' cache entries
     return pa, pb, dropped, {"%s %s" % k: cache["%s %s" % k]["n"] for k in keys}
+
+
+def scored_repairs(repairs, pairs):
+    """1005v v-4: a repair notice stands only for a capture whose rows reach scoring. A notice names
+    its capture as .../<cutoff>/<TICKER>: it is kept when a scored pair has that (ticker, as_of), so a
+    repaired capture later dropped in band_pairs (no v2_sigma, no vector, no training quantiles)
+    leaves no notice (it is listed as an exclusion instead). A notice that does not name a capture
+    path is kept, never silently lost."""
+    keys = {(str(p["ticker"]).upper(), str(p["as_of"])[:10]) for p in pairs}
+    out = []
+    for g in repairs:
+        m = re.search(r"/(\d{4}-\d{2}-\d{2})/([^/:]+): realised window rebuilt", g)
+        if m is None or (m.group(2).upper(), m.group(1)) in keys:
+            out.append(g)
+    return out
 
 
 def mean_ratio(pairs, h):
@@ -138,13 +149,6 @@ def mean_ratio(pairs, h):
 
 def f3(v):
     return "n/a" if v is None else "%.3f" % v
-
-
-def split_gaps(gaps):
-    """986b F5: (rebuild notes, removed gap notes). A rebuilt capture stays in
-    scoring, so it is not an exclusion. Told apart by record type (R.RebuildNote)."""
-    return ([g for g in gaps if isinstance(g, R.RebuildNote)],
-            [g for g in gaps if not isinstance(g, R.RebuildNote)])
 
 
 def main(argv=None):
@@ -170,12 +174,14 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, rej = S.RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
-    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)
+    rejected = []
+    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi, rejected)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -188,8 +194,8 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
-    rebuilt, removed = split_gaps(gaps)
-    ex = ["excluded: %s" % g for g in removed] + dropped
+    repairs, ex = S.gap_report(gaps, dropped)
+    repairs = scored_repairs(repairs, pa)   # 1005v v-4: only for rows that reach scoring
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -203,12 +209,16 @@ def main(argv=None):
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))
+    Q.print_cpi_skipped(cpi_skipped)
+    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
+    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REBUILT WINDOWS (realised window rebuilt to 21 sessions; scored, not exclusions): %d" % len(rebuilt))
-    print("\n".join("rebuilt: %s" % g for g in rebuilt))
-    out = {"descriptive": True, "rebuilt_captures": [str(g) for g in rebuilt], "quantile_pair": [QLO, QHI], "excluded": ex,
-           "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
+    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
+    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": repairs,
+           "training_rows": fit_info, "cpi_skipped": cpi_skipped,
+           "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):
         res = S.evaluate(pairs, a.reps, a.seed)

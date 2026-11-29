@@ -178,20 +178,47 @@ def eligible_training(sessions_idx, cutoff_idx, h):
     return [s for s in sessions_idx if s + h <= cutoff_idx]
 
 
-def load_cpi(path):
+def load_cpi(path, skipped=None):
+    """1005r-review r-3: a row needs a finite value, a valid publication date AND a valid observation
+    date (canonical YYYY-MM-DD, a real calendar date); otherwise it is skipped here, never accepted and
+    left to raise in cpi_at. When `skipped` is a list, one reason string per skipped row is appended."""
     rows = []
     with open(path, encoding="utf-8", newline="") as f:
-        for r in csv.DictReader(f):
+        for n, r in enumerate(csv.DictReader(f), 2):
             try:
                 v = float(r["value"])
             except (TypeError, ValueError, KeyError):
+                if skipped is not None:   # 1005s s-2: every rejected row is recorded
+                    skipped.append("CPI csv line %d: value %r is not a number (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
                 continue
-            if not math.isfinite(v) or not RM.valid_date(r.get("published_date")):
+            if not math.isfinite(v):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: value %r is not finite (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
+                continue
+            if not RM.valid_date(r.get("published_date")):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: published_date %r is not a valid YYYY-MM-DD date (value %s)"
+                                   % (n, r.get("published_date"), r.get("value")))
+                continue
+            # 1005 merge-forward (design choice, mine): the committed CPI csv stores the reference
+            # MONTH as YYYY-MM (the 986 data). A canonical YYYY-MM is a valid observation month;
+            # cpi_at reads only the year and month. Other forms (2023-5, empty, 2023-13-01) stay rejected.
+            if not (RM.valid_date(r.get("observed_date")) or re.match(r"^\d{4}-(0[1-9]|1[0-2])$", str(r.get("observed_date")))):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: observed_date %r is not a valid YYYY-MM-DD date (published %s)"
+                                   % (n, r.get("observed_date"), r.get("published_date")))
                 continue
             rows.append({"value": v, "observed": r["observed_date"],
                          "published": r["published_date"]})
     rows.sort(key=lambda r: (r["observed"], r["published"]))
     return rows
+
+
+def print_cpi_skipped(skipped):
+    print("CPI ROWS SKIPPED AT LOAD (every one listed with its reason): %d" % len(skipped))
+    print("\n".join("  " + s for s in skipped))
 
 
 def _month_shift(ym, k):
@@ -230,6 +257,20 @@ def effective_start(per):
     return max(DATA_START, s) if s else DATA_START
 
 
+def mean_21_session_count(pre, i):
+    """1005i i-2: the registered r21 denominator (docs/round175_qrf_design_prereg.md line 20):
+    the ticker's own MEAN 21-SESSION COUNT over the preceding HIST sessions, i.e. the mean over
+    the sessions j = i-HIST .. i-1 of the count in the 21 sessions ending at j. (It is NOT
+    21 x the mean daily count: the two differ whenever counts are not uniform.) `pre` is the
+    prefix sum of per-session counts. Only full 21-session windows (j >= 20) are averaged, so a
+    constant daily count c gives exactly 21c; when i < HIST + 20 fewer than HIST windows are
+    full and the mean is over those (design choice of the editor, flagged). 0 when none."""
+    js = [j for j in range(i - HIST, i) if j >= 20]
+    if not js:
+        return 0.0
+    return sum(pre[j + 1] - pre[j - 20] for j in js) / float(len(js))
+
+
 def build_features(counts_by_session, sessions, i, decisions, cpi):
     """Feature dict for session position i, point in time. Each value is a
     number or None (listed, never filled). counts_by_session is
@@ -242,12 +283,12 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
         return pre[i + 1] - pre[max(0, i + 1 - k)] if i + 1 >= k else None
     d5, d21 = win(5), win(21)
     r21 = None
-    # 986c P2: m is the mean TRAILING 21-session count over the HIST sessions
-    # before i (sessions j in [i-HIST, i), window ending at j), so r21 compares
-    # d21 with a like-for-like 21-session count. The earliest window starts at
-    # i-HIST-20, so that session must be on or after DATA_START.
+    # 1005k k-1: r21 needs measured history for EVERY denominator window, not only the first
+    # session: the earliest window (j = i - HIST) looks back 20 more sessions, and a session
+    # before the ticker's effective start (986i: DATA_START, or its harvest --since) was never
+    # harvested (it must not count as zero). Otherwise r21 is None and the row is unusable.
     if i >= HIST + 20 and sessions[i - HIST - 20] >= effective_start(counts_by_session):
-        m = sum(pre[j + 1] - pre[j + 1 - 21] for j in range(i - HIST, i)) / float(HIST)
+        m = mean_21_session_count(pre, i)
         if m > 0 and d21 is not None:
             r21 = d21 / m
     as_of = sessions[i]
@@ -257,10 +298,9 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
           and d["published_date"] < as_of]
     if ok:
         last = max(d["published_date"] for d in ok)
-        # 986e B: bisect_right + 1, so a decision published on a NON-session day
-        # (a Friday) counts 1 on its first counted session, as the regime feature
-        # does; a session-day decision gives the same value as before.
-        since = i - bisect.bisect_right(sessions, last) + 1
+        # 1005b-1: sessions strictly after last; a non-session `last` (Friday)
+        # must not undercount by one.
+        since = i + 1 - bisect.bisect_right(sessions, last)
     cv, cc = cpi_at(cpi, as_of)
     return {"d5": d5, "d21": d21, "r21": r21,
             "regime": None if reg is None else REGIMES[reg],
@@ -327,6 +367,8 @@ def coverage(cells_dir, counts, decisions, cpi):
                "has_harvest": t in counts}
         if t in counts:
             f = build_features(counts[t], sessions, i, decisions, cpi)
+            # 1005t t-1: CPI is evaluated at the cutoff date, the other features at the last session
+            f["cpi"], f["cpi_chg"] = cpi_at(cpi, a)
             row["feature_defined"] = {k: f[k] is not None for k in FEATURES}
             row["usable_vector"] = to_vector(f) is not None
             row["train_rows"] = {
@@ -335,6 +377,45 @@ def coverage(cells_dir, counts, decisions, cpi):
                 for h, n in HORIZONS.items()}
         rows.append(row)
     return rows
+
+
+def decision_proximity(counts, decisions, closures=()):
+    """1005l l-1 (docs/round175_qrf_design_prereg.md section 2): the number of announcement items
+    whose session is within ONE session of a CBE decision date or a listed closure date. Printed
+    only: no row is dropped and the items stay in every count and feature. Items are counted
+    once even when near two dates. Session distance uses this module's Sun-Thu calendar
+    (make_sessions): a decision on a session is near that session and the one before and after;
+    a decision on a non-session day (Fri/Sat) is near the previous and the next session. There is
+    no sourced closure list in the repo (section 2, option B), so `closures` is empty unless a
+    caller passes one. Returns {"items", "near", "outside_calendar", "dates"}."""
+    dates = sorted({d["published_date"] for d in decisions if RM.usable_decision(d)} | set(closures))
+    items = sum(n for per in counts.values() for n in per.values())
+    days = [x for per in counts.values() for x in per] + dates
+    if not days:
+        return {"items": items, "near": 0, "outside_calendar": 0, "dates": 0}
+    sessions = make_sessions("2021-12-01", max(days))
+    pos = {x: i for i, x in enumerate(sessions)}
+    near_idx = set()
+    for d in dates:
+        k = bisect.bisect_left(sessions, d)
+        p = k if k < len(sessions) and sessions[k] == d else k - 0.5
+        near_idx.update(i for i in range(max(0, int(p) - 2), min(len(sessions), int(p) + 3))
+                        if abs(i - p) <= 1)
+    near = outside = 0
+    for per in counts.values():
+        for x, n in per.items():
+            if x not in pos:
+                outside += n
+            elif pos[x] in near_idx:
+                near += n
+    return {"items": items, "near": near, "outside_calendar": outside, "dates": len(dates)}
+
+
+def print_proximity(prox):
+    print("items_within_one_session_of_a_CBE_decision_or_listed_closure=%d of %d items "
+          "(decision/closure dates=%d, closures listed=0: no sourced list in the repo; printed only, "
+          "no row dropped; items before the calendar start=%d)"
+          % (prox["near"], prox["items"], prox["dates"], prox["outside_calendar"]))
 
 
 def print_counts(rows):
@@ -363,12 +444,17 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     decisions, rej = RM.load_decisions(a.decisions)
-    rows = coverage(a.cells, DC.load_counts(a.harvest), decisions, load_cpi(a.cpi))
+    counts_all = DC.load_counts(a.harvest)
+    cpi_skipped = []
+    rows = coverage(a.cells, counts_all, decisions, load_cpi(a.cpi, cpi_skipped))
     print_counts(rows)
+    print_cpi_skipped(cpi_skipped)
     print("decisions_usable=%d rejected=%d" % (len(decisions), rej))
+    prox = decision_proximity(counts_all, decisions)
+    print_proximity(prox)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"rows": rows}, f, indent=1, allow_nan=False)
+            json.dump({"rows": rows, "decision_proximity": prox, "cpi_skipped": cpi_skipped}, f, indent=1, allow_nan=False)
     return 0
 
 
