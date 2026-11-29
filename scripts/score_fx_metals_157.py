@@ -169,12 +169,12 @@ def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
             # 990f f-2: EGP cells run both row variants (all_rows, jump_days_excluded), as the 159 run does;
             # the fitted k is the same for both (it comes from the training rows only).
             for vname, dj in ([("all_rows", False), ("jump_days_excluded", True)] if egp else [("all_rows", False)]):
-                rows, _ = H.build_rows(sessions, h, egp, dj)
+                rows, dropped_jump = H.build_rows(sessions, h, egp, dj)
                 fill_k(rows, hname, k if k is not None else D.V2_K[hname])
                 mature = H.mature_clusters(rows)
-                prepared.append((name, hname, vname, rows, mature, k, len(tr), cell))
+                prepared.append((name, hname, vname, rows, mature, k, len(tr), cell, dropped_jump))
     failed = False
-    for name, hname, vname, rows, mature, k, ntr, cell in prepared:
+    for name, hname, vname, rows, mature, k, ntr, cell, dropped_jump in prepared:
         scored = [r for r in rows if r["cluster"] in mature]
         if not scored:
             continue
@@ -185,11 +185,14 @@ def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out["gate"]["stop_positive_skill"] = failed
     if failed:
         return out
-    for name, hname, vname, rows, mature, k, ntr, cell in prepared:
+    for name, hname, vname, rows, mature, k, ntr, cell, dropped_jump in prepared:
         # all_rows keeps the plain horizon key (the earlier result, unchanged); the variant adds "<horizon>/<variant>"
         key = hname if vname == "all_rows" else "%s/%s" % (hname, vname)
         info = cell["horizons"][key] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
         info["rows_variant"] = vname
+        # 990h h-2: keep the jump-exclusion count so a variant whose jumps remove every cutoff is not
+        # mistaken for an empty hold-out (0 for the unfiltered variant, as in the descriptive path)
+        info["rows_dropped_for_jump_days"] = dropped_jump
         out["rows"] += serialise_rows(rows, name, hname, vname, mature, info)
     return out
 

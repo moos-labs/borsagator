@@ -39,6 +39,7 @@
      ],
      "range_skill_ch_vs_naive": -0.0007755660410353471,
      "range_skill_v2_vs_naive": 0.011191083179941996,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 206,
      "rows_matured": 205,
      "rows_variant": "all_rows",
@@ -55,6 +56,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "n_train_rows": 351,
+     "rows_dropped_for_jump_days": 205,
      "rows_intended": 1,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
@@ -69,6 +71,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 9,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 10,
      "rows_matured": 9,
      "rows_variant": "all_rows"
@@ -83,6 +86,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 0,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 10,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -123,6 +127,7 @@
      ],
      "range_skill_ch_vs_naive": -0.06821238454187095,
      "range_skill_v2_vs_naive": -0.00013469312841363212,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 42,
      "rows_matured": 41,
      "rows_variant": "all_rows",
@@ -139,6 +144,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "n_train_rows": 70,
+     "rows_dropped_for_jump_days": 42,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -189,6 +195,7 @@
      ],
      "range_skill_ch_vs_naive": -0.0021336690764270916,
      "range_skill_v2_vs_naive": -0.00480843499892436,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 206,
      "rows_matured": 205,
      "rows_variant": "all_rows",
@@ -205,6 +212,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 9,
      "n_train_rows": 73,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 10,
      "rows_matured": 9,
      "rows_variant": "all_rows"
@@ -245,6 +253,7 @@
      ],
      "range_skill_ch_vs_naive": -0.03167134728835963,
      "range_skill_v2_vs_naive": -0.0003253685079798174,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 42,
      "rows_matured": 41,
      "rows_variant": "all_rows",
@@ -296,6 +305,7 @@
      ],
      "range_skill_ch_vs_naive": -0.012628620914214572,
      "range_skill_v2_vs_naive": 0.005880490692317997,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 206,
      "rows_matured": 205,
      "rows_variant": "all_rows",
@@ -312,6 +322,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "n_train_rows": 351,
+     "rows_dropped_for_jump_days": 205,
      "rows_intended": 1,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
@@ -326,6 +337,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 9,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 10,
      "rows_matured": 9,
      "rows_variant": "all_rows"
@@ -340,6 +352,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 0,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 10,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -380,6 +393,7 @@
      ],
      "range_skill_ch_vs_naive": -0.05690163694535744,
      "range_skill_v2_vs_naive": -0.00024114843098144156,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 42,
      "rows_matured": 41,
      "rows_variant": "all_rows",
@@ -396,6 +410,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "n_train_rows": 70,
+     "rows_dropped_for_jump_days": 42,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -446,6 +461,7 @@
      ],
      "range_skill_ch_vs_naive": -0.0011825994554162111,
      "range_skill_v2_vs_naive": 0.011232301983221116,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 206,
      "rows_matured": 205,
      "rows_variant": "all_rows",
@@ -462,6 +478,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "n_train_rows": 351,
+     "rows_dropped_for_jump_days": 205,
      "rows_intended": 1,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
@@ -476,6 +493,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 9,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 10,
      "rows_matured": 9,
      "rows_variant": "all_rows"
@@ -490,6 +508,7 @@
      "keep_rule": "NO FIT (fewer than 20 training rows), counts only",
      "n": 0,
      "n_train_rows": 16,
+     "rows_dropped_for_jump_days": 10,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -530,6 +549,7 @@
      ],
      "range_skill_ch_vs_naive": -0.06776612982432195,
      "range_skill_v2_vs_naive": -0.000133741356327155,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 42,
      "rows_matured": 41,
      "rows_variant": "all_rows",
@@ -546,6 +566,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "n_train_rows": 70,
+     "rows_dropped_for_jump_days": 42,
      "rows_intended": 0,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
@@ -596,6 +617,7 @@
      ],
      "range_skill_ch_vs_naive": 0.011302942313010766,
      "range_skill_v2_vs_naive": 0.017757077398127596,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 206,
      "rows_matured": 205,
      "rows_variant": "all_rows",
@@ -612,6 +634,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 9,
      "n_train_rows": 73,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 10,
      "rows_matured": 9,
      "rows_variant": "all_rows"
@@ -652,6 +675,7 @@
      ],
      "range_skill_ch_vs_naive": 0.008437691067093356,
      "range_skill_v2_vs_naive": 0.00018008401800906348,
+     "rows_dropped_for_jump_days": 0,
      "rows_intended": 42,
      "rows_matured": 41,
      "rows_variant": "all_rows",

@@ -241,6 +241,26 @@ def test_990b():
     gz = {(z["cell"], z["horizon"], z["rows"]): z["positive_skill"] for z in oj["gate"]["zero_move"]}
     check("990f f-2: the gate is per variant: the spike trips week/all_rows but not week/jump_days_excluded",
           gz.get((egp_cells[0], "week", "all_rows")) is True and gz.get((egp_cells[0], "week", "jump_days_excluded")) is False, str(gz))
+    # 990h h-2: the jump-exclusion count is kept per variant, 0 for the unfiltered one, and survives a
+    # complete exclusion (every cutoff dropped) instead of reading as an empty hold-out
+    hj = out["cells"][egp_cells[0]]["horizons"]
+    sess_j = M.H.load_all(os.path.join(dd, egp_cells[0] + ".csv"), "2026-11-28")[0]
+    exp_drop = M.H.build_rows(sess_j, D.HORIZONS["day"], True, True)[1]
+    check("990h h-2: every EGP summary carries the jump count; the unfiltered variant is 0 and the filtered one matches build_rows (a real count)",
+          hj["day"]["rows_dropped_for_jump_days"] == 0 and hj["day/jump_days_excluded"]["rows_dropped_for_jump_days"] == exp_drop 
+          and all("rows_dropped_for_jump_days" in i for cell in out["cells"].values() for i in cell["horizons"].values()), str((exp_drop, hj["day/jump_days_excluded"].get("rows_dropped_for_jump_days"))))
+    orig_br = M.H.build_rows
+    def all_dropped(sessions, h, egp, dj):
+        rows, d = orig_br(sessions, h, egp, dj)
+        return (M.H.Rows() if dj else rows), (9 if dj else d)
+    M.H.build_rows = all_dropped
+    try:
+        oz = M.run_fx(dd, "2026-11-28", reps=100)
+    finally:
+        M.H.build_rows = orig_br
+    zi = oz["cells"][egp_cells[0]]["horizons"]["day/jump_days_excluded"]
+    check("990h h-2: a variant whose jumps remove every cutoff keeps the count (9) with n = 0, distinguishable from an empty hold-out",
+          zi["rows_dropped_for_jump_days"] == 9 and zi["n"] == 0 and zi["rows_intended"] == 0, str(zi))
     # metals: counts-only groups too
     sess = sessions(260)
     dm = tempfile.mkdtemp()
