@@ -614,5 +614,16 @@
    "rel": 0.003041825095057087
   }
  ],
- "excluded": []
+ "excluded": [
+  [
+   "POUL.CA",
+   "2026-11-12",
+   "loader: no positive finite sigma60 in the sweep ensemble: naive baseline cannot be built"
+  ],
+  [
+   "NVDA",
+   "2026-11-12",
+   "loader: no positive finite sigma60 in the sweep ensemble: naive baseline cannot be built"
+  ]
+ ]
 }

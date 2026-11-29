@@ -145,6 +145,12 @@ def load_ledger_rows(ledger_path, archive):
         real = r.get("realized_move_pct")
         who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"),
                "cell": None}
+        # 991d d-3: a day row is a one-session forecast; a ledger row whose `sessions` is not 1 is not
+        # comparable and is excluded with a reason (missing counts as not 1)
+        sess = r.get("sessions")
+        if isinstance(sess, bool) or sess != 1:
+            excluded.append(dict(who, reason="sessions is %r, not 1" % (sess,)))
+            continue
         if lo is None or hi is None or real is None:
             excluded.append(dict(who, reason="missing band or realised "
                                  "move"))

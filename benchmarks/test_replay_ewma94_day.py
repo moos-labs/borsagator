@@ -217,9 +217,27 @@ def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40):
 def _lrow(ticker, sweep, **kw):
     r = {"ticker": ticker, "as_of": "2026-11-10", "sweep": sweep, "horizon": "day",
          "status": "matured", "dividend_gap": None, "range_low_pct": -3.0,
-         "range_high_pct": 5.0, "realized_move_pct": 1.0}
+         "range_high_pct": 5.0, "realized_move_pct": 1.0, "sessions": 1}
     r.update(kw)
     return r
+
+
+def test_991d_sessions_not_one_excluded():
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    det = [_lrow("A", "sw1"), _lrow("B", "sw1", sessions=2), _lrow("C", "sw1", sessions=0),
+           _lrow("D", "sw1", sessions="1"), _lrow("E", "sw1", sessions=True), _lrow("F", "sw1", sessions=1.0)]
+    nos = _lrow("G", "sw1")
+    del nos["sessions"]
+    det.append(nos)
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("991d d-3: only sessions == 1 rows are kept (A, F)", sorted(r["ticker"] for r in rows) == ["A", "F"], str(rows and [r["ticker"] for r in rows]))
+    check("991d d-3: sessions 2, 0, '1', True and missing are excluded one by one with the value in the reason",
+          sorted(why) == ["B", "C", "D", "E", "G"] and all("not 1" in w for w in why.values()) and "2" in why["B"] and "None" in why["G"], str(why))
 
 
 def test_ledger_loader():
@@ -404,7 +422,7 @@ def test_991b_cutoff_after():
 def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
-              test_out_of_range_cells_not_read, test_ledger_loader,
+              test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after):
         t()

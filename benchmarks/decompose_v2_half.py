@@ -36,13 +36,19 @@ def classify(row, ens):
         return None, "no sigma in sweep ensemble.json"
     if not (isinstance(sig, (int, float)) and math.isfinite(sig)):
         return None, "non-finite sigma in sweep ensemble.json"
+    if sig <= 0:
+        # 991d d-1: a negative sigma would give a negative recomputed half and ratio
+        return None, "non-positive sigma in sweep ensemble.json"
     lvl = (ens.get("risk") or {}).get("level")
     mult = ens_mod.RISK_MULT.get(lvl, 1.0)
     hz = (ens.get("horizons") or {}).get("day") or {}
     bc = hz.get("band_calibration")
     bcs = ("applied" if bc and bc.get("applied") else
            "unapplied" if bc else "absent")
-    lo, hi = row["range_low_pct"], row["range_high_pct"]
+    lo, hi = row.get("range_low_pct"), row.get("range_high_pct")
+    # 991d d-2: a null, missing or non-numeric endpoint is a row exclusion, not a TypeError or KeyError
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)):
+        return None, "missing or non-numeric published band endpoint"
     if not (math.isfinite(lo) and math.isfinite(hi)):
         return None, "non-finite published band"
     pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0

@@ -69,5 +69,28 @@ def main():
     check("991c c-4: an overflowing recomputed half (ratio 0 would look finite) is excluded", c is None and "non-finite derived" in (why or ""), str((c, why)))
     c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02))
     check("991c c-4: an ordinary row keeps its finite ratio", c is not None and abs(c["ratio"] - 1.0 / (D.K * 0.02 * 100.0)) < 1e-12 and _j.dumps(c, allow_nan=False))
+    # 991d d-1: a non-positive sigma is excluded; a positive finite one is unchanged
+    for nm, sg in (("negative", -0.02), ("negative sigma60 wins over a good sigma_daily", None)):
+        e = ens(sigma_daily=0.02) if sg is None else ens(sigma_daily=sg)
+        if sg is None:
+            e["sigma60_daily"] = -0.02
+        c, why = D.classify(row(-1.0, 1.0), e)
+        check("991d d-1: %s sigma is excluded with a reason" % nm, c is None and "non-positive sigma" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02))
+    check("991d d-1: a positive finite sigma gives a positive recomputed half", c is not None and c["recomputed_half"] > 0 and c["ratio"] > 0, str((c, why)))
+    # 991d d-2: null, missing, text and bool endpoints are row exclusions, not exceptions
+    bad = [("null low", {"ticker": "T", "as_of": "d", "range_low_pct": None, "range_high_pct": 1.0}),
+           ("null high", {"ticker": "T", "as_of": "d", "range_low_pct": -1.0, "range_high_pct": None}),
+           ("missing low", {"ticker": "T", "as_of": "d", "range_high_pct": 1.0}),
+           ("missing high", {"ticker": "T", "as_of": "d", "range_low_pct": -1.0}),
+           ("text", row("x", 1.0)), ("bool", row(True, 1.0))]
+    for nm, r_ in bad:
+        try:
+            c, why = D.classify(r_, ens(sigma_daily=0.02))
+        except Exception as x:
+            c, why = "RAISED", repr(x)
+        check("991d d-2: %s endpoint is excluded with a reason, no exception" % nm, c is None and "published band endpoint" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1, 1), ens(sigma_daily=0.02))
+    check("991d d-2: integer endpoints still classify", c is not None, str(why))
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())
