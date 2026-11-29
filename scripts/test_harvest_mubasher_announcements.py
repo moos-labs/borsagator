@@ -152,7 +152,7 @@ def test_table():
     rows = {"1": H.to_row(item(1, "01-Jan-2022 09:00")), "2": H.to_row(item(2, "02-Jan-2023 09:00")),
             "3": H.to_row(item(3, "03-Jan-2023 09:00")), "4": H.to_row(item(4, "03-Jan-2024 09:00"))}
     meta = {"symbol": "FAITA", "cid": 306, "pages_read": 3, "total_elements": 928,
-            "order_ok": True, "stopped": "reached before --since", "undated": 0}
+            "order_ok": True, "stopped": "isLast", "undated": 0}
     H.store(d, "FAITA", rows, meta, since)
     r = H.count_row(d, "FAITA")
     check("table row counts by year", (r["rows_since_2022"], r["n_2022"], r["n_2023"]) == (4, 1, 2), str(r))
@@ -385,7 +385,7 @@ def test_981d_store_failure_continues():
         old_state = os.path.join(d, "_state", "AAA.json")
         old_arch = os.path.join(d, "AAA.jsonl")
         with open(old_state, "w") as f:
-            json.dump({"since": "2022-01-01", "stopped": "reached before --since", "base": H.BASE}, f)   # 981m: carries its source; 981x: same cutoff = an ordinary refresh (a legacy state with a LATER run cutoff is refused, 981ap-2)
+            json.dump({"since": "2022-01-01", "stopped": "reached before --since", "base": H.BASE, "cid": 11}, f)   # 981m: carries its source; 981x: same cutoff = an ordinary refresh (a legacy state with a LATER run cutoff is refused, 981ap-2)
         with open(old_arch, "w") as f:
             f.write('{"id": "7", "date": "05-Mar-2023 09:00"}\n')
         fs_state = {"n": 0}
@@ -1655,18 +1655,18 @@ def test_981m_findings():
     sp = os.path.join(d4, "_state", "AAA.json")
     ns = type("A", (), {})(); ns.since, ns.base, ns.out = "2022-01-01", H.BASE, d4
     check("981m 981-3: control, a stable matching state is skipped", H._skip_decision(ns, "AAA", sp) is True)
-    o_ex, flipped = os.path.exists, []
+    o_ex, flipped = os.path.isfile, []   # 981ab ab-5: the archive check is isfile now
     def ex(pth):
         r = o_ex(pth)
         if str(pth).endswith("AAA.jsonl") and not flipped:
             flipped.append(1)   # a run publishes a different cutoff between the two reads
             rec = json.load(open(sp)); rec["since"] = "2019-01-01"; json.dump(rec, open(sp, "w"))
         return r
-    os.path.exists = ex
+    os.path.isfile = ex
     try:
         res = H._skip_decision(ns, "AAA", sp)
     finally:
-        os.path.exists = o_ex
+        os.path.isfile = o_ex
     check("981m 981-3: a state that changes after the archive check is not skipped", res is False and flipped, str(res))
 
 
@@ -1754,7 +1754,7 @@ def test_981o_null_base():
     import tempfile
     d = tempfile.mkdtemp(prefix="981o-")
     try:
-        meta = {"cid": "62", "symbol": "POUL"}
+        meta = {"cid": "62", "symbol": "POUL", "stopped": "isLast"}
         since = dt.datetime(2022, 1, 1)
         H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2023 09:00"))}, meta, since)
         src = json.load(open(os.path.join(d, "_state", "POUL.source.json")))
@@ -1808,7 +1808,7 @@ def test_981p_findings():
     import shutil
     import types
     since = dt.datetime(2022, 1, 1)
-    meta = {"cid": "62", "symbol": "POUL"}
+    meta = {"cid": "62", "symbol": "POUL", "stopped": "isLast"}
     # 2: a correction that moved before --since replaces and removes the archived copy
     d = tempfile.mkdtemp()
     H.store(d, "POUL", {"5": H.to_row(item(5, "10-Jun-2023 09:00")), "6": H.to_row(item(6, "11-Jun-2023 09:00"))}, meta, since)
@@ -2242,7 +2242,7 @@ def test_981s_findings():
     import subprocess
     code = ("import sys; sys.path.insert(0, %r); import test_harvest_mubasher_announcements as T; "
             "import locale; assert locale.getpreferredencoding(False).upper().startswith(('ANSI_X3', 'ASCII', 'US-ASCII')), locale.getpreferredencoding(False); "
-            "T.test_981q_findings(); print('FAILED=%%d' %% T.FAILED)" % os.path.dirname(os.path.abspath(__file__)))
+            "T._guard(T.test_981q_findings); print('FAILED=%%d' %% T.FAILED)" % os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", LC_ALL="C", LANG="C", PYTHONIOENCODING="utf-8")
     pr = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
     check("981z z-6: the Unicode fixture round-trips under an ASCII default encoding",
@@ -2391,31 +2391,36 @@ def test_981x_findings():
     # so no worker's enter/exit can restore the real function while another worker still runs.
     with contextlib.redirect_stdout(io.StringIO()), \
             um.patch.object(H, "harvest_ticker", ht), um.patch.object(H, "next_generation", gen):
-        ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
-        ta.start()
-        a_in_fetch.wait(5)
-        # 981z z-5: while A is inside its fetch, the exclusive ticker lock cannot be taken on a separate descriptor
-        import fcntl as _fc
-        _fd = os.open(os.path.join(d, "_state", "POUL.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        started = []
         try:
-            _fc.flock(_fd, _fc.LOCK_EX | _fc.LOCK_NB)
-            lock_free_during_fetch = True
-            _fc.flock(_fd, _fc.LOCK_UN)
-        except BlockingIOError:
-            lock_free_during_fetch = False
+            ta = threading.Thread(target=work, args=("A", "POUL"), name="A")
+            ta.start(); started.append(ta)
+            a_in_fetch.wait(5)
+            # 981z z-5: while A is inside its fetch, the exclusive ticker lock cannot be taken on a separate descriptor
+            import fcntl as _fc
+            _fd = os.open(os.path.join(d, "_state", "POUL.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                _fc.flock(_fd, _fc.LOCK_EX | _fc.LOCK_NB)
+                lock_free_during_fetch = True
+                _fc.flock(_fd, _fc.LOCK_UN)
+            except BlockingIOError:
+                lock_free_during_fetch = False
+            finally:
+                os.close(_fd)
+            tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
+            tb.start(); started.append(tb)
+            tb.join(0.4)
+            b_reserved_early = any(e[0] == "res" and e[1] == "B" for e in log)
+            tc = threading.Thread(target=work, args=("C", "OTHR"), name="C")
+            tc.start(); started.append(tc)
+            tc.join(2)
+            c_done = not tc.is_alive()
+            release_a.set()
         finally:
-            os.close(_fd)
-        tb = threading.Thread(target=work, args=("B", "POUL"), name="B")
-        tb.start()
-        tb.join(0.4)
-        b_reserved_early = any(e[0] == "res" and e[1] == "B" for e in log)
-        tc = threading.Thread(target=work, args=("C", "OTHR"), name="C")
-        tc.start()
-        tc.join(2)
-        c_done = not tc.is_alive()
-        release_a.set()
-        ta.join(5)
-        tb.join(5)
+            # 981ab ab-9: every worker stops (untimed joins) before the offline patches are released
+            release_a.set()
+            for _t in started:
+                _t.join()
     check("981x x-4: B does not reserve while A's fetch of the same ticker runs", not b_reserved_early, str(log))
     check("981x x-4: a different ticker is not blocked by A's fetch", c_done, str(log))
     check("981z z-5: the exclusive ticker lock is held during the fetch", not lock_free_during_fetch)
@@ -2736,6 +2741,140 @@ def test_981z_findings():
           os.path.exists(os.path.join(d2, "POUL.jsonl")) and os.path.exists(os.path.join(d2, "_state", "POUL.json")))
 
 
+def test_981ab_findings():
+    import contextlib, io, tempfile as _tf
+    row = lambda i: H.to_row({"id": i, "title": "t", "date": "10-Jun-2023 09:00"})
+    meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
+    # ab-1: a max_pages marker must not lift the source record's legacy narrowing guard
+    for stop, narrow_refused in (("max_pages", True), ("isLast", False)):
+        d = tempfile.mkdtemp(); _MADE.append(d)
+        H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+        sp = os.path.join(d, "_state", "POUL.json"); sf = os.path.join(d, "_state", "POUL.source.json")
+        src = json.load(open(sf)); src["archive_since"] = "2021-01-01"; src["archive_legacy"] = True
+        json.dump(src, open(sf, "w"))
+        st = json.load(open(sp)); st["stopped"] = stop; st["fetch_started"] = 3; json.dump(st, open(sp, "w"))
+        try:
+            H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2022, 6, 1), None, 6)
+            refused = False
+        except H.Superseded:
+            refused = True
+        check("981ab ab-1: a %s marker %s the legacy narrowing guard" % (stop, "does not lift" if narrow_refused else "keeps its narrowing permission over"),
+              refused == narrow_refused, str(refused))
+    # ab-2: a marker with the right base but no cid cannot prove provenance
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+    for fn in ("POUL.json", "POUL.source.json"):
+        pth = os.path.join(d, "_state", fn)
+        rec = json.load(open(pth)); rec.pop("cid", None); json.dump(rec, open(pth, "w"))
+    try:
+        H.store(d, "POUL", {"2": row("2")}, dict(meta, cid=8), dt.datetime(2022, 1, 1), None, 6)
+        merged = True
+    except H.SourceMismatch:
+        merged = False
+    check("981ab ab-2: a cid-less marker does not let a forced harvest of another company merge", not merged
+          and list(H.load_existing(os.path.join(d, "POUL.jsonl"))) == ["1"])
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, dict(meta, cid=""), dt.datetime(2022, 1, 1), None, 5)
+    try:
+        H.store(d, "POUL", {"2": row("2")}, dict(meta, cid=""), dt.datetime(2022, 1, 1), None, 6)
+        merged_empty = True
+    except H.SourceMismatch:
+        merged_empty = False
+    check("981ab ab-2: an empty-string cid is not a usable company id either", not merged_empty)
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+    H.store(d, "POUL", {"2": row("2")}, meta, dt.datetime(2022, 1, 1), None, 6)
+    check("981ab ab-2 control: a record with the matching cid still merges",
+          sorted(H.load_existing(os.path.join(d, "POUL.jsonl"))) == ["1", "2"])
+    # ab-4: counts only from a terminal marker
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    for stop in ("isLast", "empty page"):
+        H.store(d, "POUL", {"1": row("1")}, dict(meta, stopped=stop), dt.datetime(2022, 1, 1), None, 5)
+        r = H.count_row(d, "POUL", None, "2022-01-01")
+        check("981ab ab-4: a %s marker still reports counts" % stop, r.get("rows_since_2022") == 1, str(r))
+    sp = os.path.join(d, "_state", "POUL.json")
+    st = json.load(open(sp)); st["stopped"] = "max_pages"; json.dump(st, open(sp, "w"))
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981ab ab-4: a max_pages marker gives a reason-only row, no numbers",
+          r.get("rows_since_2022") is None and r.get("api_total") is None and "not a completed run" in r["stop_reason"], str(r))
+    unpub = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        H.write_table(d, ["POUL"], os.path.join(d, "t.tsv"), None, "2022-01-01", unpub)
+    check("981ab ab-4: write_table marks that ticker incomplete (so the CLI exits 3)", "POUL" in unpub, str(unpub))
+    # ab-5: a regular file only
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    H.store(d, "POUL", {"1": row("1")}, meta, dt.datetime(2022, 1, 1), None, 5)
+    arch = os.path.join(d, "POUL.jsonl"); sp = os.path.join(d, "_state", "POUL.json")
+    ns = type("A", (), {})(); ns.since, ns.base, ns.out = "2022-01-01", H.BASE, d
+    check("981ab ab-5 control: a regular archive skips", H._skip_decision(ns, "POUL", sp) is True)
+    os.remove(arch); os.mkdir(arch)
+    with contextlib.redirect_stdout(io.StringIO()):
+        skip_dir = H._skip_decision(ns, "POUL", sp)
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981ab ab-5: a directory POUL.jsonl does not satisfy the skip, the retry hint or the report",
+          skip_dir is False and H._old_marker(d, "POUL", "2022-01-01") is False
+          and r.get("rows_since_2022") is None and "archive missing" in r["stop_reason"], str((skip_dir, r)))
+    os.rmdir(arch); open(arch, "w").close()
+    with contextlib.redirect_stdout(io.StringIO()):
+        skip_empty = H._skip_decision(ns, "POUL", sp)
+    r = H.count_row(d, "POUL", None, "2022-01-01")
+    check("981ab ab-5: a zero-byte regular file still qualifies", skip_empty is True and H._old_marker(d, "POUL", "2022-01-01") is True
+          and r.get("rows_since_2022") == 0, str((skip_empty, r)))
+    # ab-5 superseded-result path through main
+    for kind in ("dir", "file"):
+        d = tempfile.mkdtemp(); _MADE.append(d)
+        os.makedirs(os.path.join(d, "_state"))
+        if kind == "dir":
+            os.mkdir(os.path.join(d, "POUL.jsonl"))
+        else:
+            open(os.path.join(d, "POUL.jsonl"), "w").close()
+        def sup_store(*a, **k):
+            raise H.Superseded("a newer fetch of POUL is already published", committed_since="2022-01-01",
+                               committed_base=H.BASE, committed_cid=62)
+        o_get, o_st = H.http_get, H.store
+        H.http_get, H.store = fake([[item(1, "10-Jun-2023 09:00")]]), sup_store
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
+        finally:
+            H.http_get, H.store = o_get, o_st
+        check("981ab ab-5: superseded result with a %s archive is %s" % (kind, "INCOMPLETE (exit 3)" if kind == "dir" else "complete (exit 0)"),
+              (rc == 3) if kind == "dir" else (rc == 0), buf.getvalue()[-300:])
+    # ab-6: ticker diagnostics survive a strict-ASCII stdout
+    d = tempfile.mkdtemp(); _MADE.append(d)
+    o_get = H.http_get
+    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]], search_items=[])
+    raw = io.BytesIO()
+    ascii_out = io.TextIOWrapper(raw, encoding="ascii", errors="strict", write_through=True)
+    err = None
+    try:
+        with contextlib.redirect_stdout(ascii_out):
+            H.main(["--tickers", "\u00c9A", "--out", d, "--pause", "0", "--table", os.path.join(d, "t.tsv")])
+    except UnicodeEncodeError as e:
+        err = e
+    finally:
+        H.http_get = o_get
+    ascii_out.flush()
+    check("981ab ab-6: a Unicode ticker with no CASE match prints under strict ASCII without raising",
+          err is None and b"\\xc9A" in raw.getvalue(), str((err, raw.getvalue()[:300])))
+    check("981ab ab-6: the UTF-8 report keeps the ticker unchanged", "\u00c9A" in open(os.path.join(d, "t.tsv"), encoding="utf-8").read())
+    # ab-3: archive and state entries of tickers outside the run are protected through symlinks
+    with _tf.TemporaryDirectory() as base:
+        out = os.path.join(base, "out"); os.makedirs(os.path.join(out, "_state"))
+        elsewhere = os.path.join(base, "elsewhere"); os.makedirs(elsewhere)
+        tgt_a = os.path.join(elsewhere, "adib_archive.jsonl"); open(tgt_a, "w").close()
+        tgt_s = os.path.join(elsewhere, "adib_state.json"); open(tgt_s, "w").close()
+        os.symlink(tgt_a, os.path.join(out, "ADIB.jsonl"))
+        os.symlink(tgt_s, os.path.join(out, "_state", "ADIB.json"))
+        check("981ab ab-3: a symlinked archive of another ticker is protected at its target",
+              H.table_path_conflict(out, ["POUL"], tgt_a) is not None)
+        check("981ab ab-3: a symlinked state file of another ticker is protected at its target",
+              H.table_path_conflict(out, ["POUL"], tgt_s) is not None)
+        check("981ab ab-3: an unrelated report path elsewhere stays valid",
+              H.table_path_conflict(out, ["POUL"], os.path.join(elsewhere, "report.tsv")) is None)
+
+
 def test_981aa_findings():
     import contextlib, io, tempfile as _tf
     meta = {"cid": 7, "total_elements": 1, "pages_read": 1, "order_ok": True, "undated": 0, "stopped": "isLast"}
@@ -2894,6 +3033,7 @@ def main():
         _guard(test_981y_findings)
         _guard(test_981z_findings)
         _guard(test_981aa_findings)
+        _guard(test_981ab_findings)
         _guard(test_981u_import_leaves_tempfile)
         left = [d for d in _MADE if os.path.exists(d)]
         check("981p-7: no temporary directory is left after the suite", not left, str(left[:3]))

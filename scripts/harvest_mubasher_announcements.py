@@ -663,7 +663,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                     _cut_ok = True
                 except ValueError:
                     pass
-            if _cut_ok:
+            # 981ab ab-1: and only a COMPLETED marker (stopped in DONE_STOPS, the rule the skip check
+            # uses). A max_pages marker is incomplete history: it must not lift the source record's
+            # legacy narrowing guard.
+            if _cut_ok and _old.get("stopped") in DONE_STOPS:
                 state_ok = True   # 981z z-2: only a marker that carries a cutoff counts
                 legacy_info = (_old["since"], not (isinstance(_fs, int) and not isinstance(_fs, bool)))
         elif (not state_ok and legacy_info is None and isinstance(_old.get("archive_since"), str)):
@@ -731,7 +734,10 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None, fetched_at=Non
                 "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
                 "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),
                                        meta.get("cid"), base))
-        if "base" in _old:   # store() always writes the key (null = the default source)
+        # 981ab ab-2: provenance needs a usable company id as well as the base. A record with the
+        # right base and no cid proves nothing; conflicting cids were refused above.
+        if ("base" in _old and _old.get("cid") not in (None, "")
+                and str(_old.get("cid")) == str(meta.get("cid"))):   # store() always writes the key (null = the default source)
             proven = True
     if known and not proven and os.path.exists(path):
         # 981n N3: the refusal protects an EXISTING archive of unprovable
@@ -873,8 +879,13 @@ def _count_row_read(out_dir, sym, since=None):
                                % (st.get("since") if (isinstance(st.get("since"), str)
                                                       and _utf8_ok(st.get("since")))
                                   else ascii(st.get("since")), since)}
+    if st.get("stopped") not in DONE_STOPS:
+        # 981ab ab-4: a marker that did not finish (max_pages, or no stop reason) is not a completed
+        # run: no counts, a reason-only row so write_table marks the ticker incomplete.
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "state is not a completed run (stopped=%s; not counted)" % ascii(st.get("stopped"))}
     ap_ = os.path.join(out_dir, sym + ".jsonl")
-    if not os.path.exists(ap_):
+    if not os.path.isfile(ap_):     # 981ab ab-5: a regular file only
         # 981h H10: a missing archive is not an empty one: no counts.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (state present)"}
@@ -942,10 +953,24 @@ def table_path_conflict(out_dir, syms, table):
     if _rel != os.curdir and not _rel.startswith(os.pardir + os.sep) and _rel != os.pardir:
         if _rel.split(os.sep)[0].endswith(".jsonl"):
             return "under a .jsonl path directly in --out (ticker archive namespace)"
+    # 981ab ab-3: tickers outside this run are protected too. An existing archive or state entry
+    # of ANY ticker (ADIB.jsonl may be a symlink to a file outside --out) is a harvest file the
+    # report must not replace, so its resolved location is compared as well.
+    _paths = []
     for s in syms:
-        for p in (os.path.join(ro, s + ".jsonl"),
-                  os.path.join(rs, s + ".json"), os.path.join(rs, s + ".source.json"),
-                  os.path.join(rs, s + ".lock")):
+        _paths.extend((os.path.join(ro, s + ".jsonl"),
+                       os.path.join(rs, s + ".json"), os.path.join(rs, s + ".source.json"),
+                       os.path.join(rs, s + ".lock")))
+    for _dir, _suffixes in ((ro, (".jsonl",)), (rs, (".json", ".lock"))):
+        try:
+            _names = sorted(os.listdir(_dir))
+        except OSError:
+            _names = []
+        for _n in _names:
+            if _n.endswith(_suffixes):
+                _paths.append(os.path.join(_dir, _n))
+    if True:
+        for p in _paths:
             # 981x x-2: the protected FILE itself may be a symlink (POUL.jsonl -> elsewhere):
             # a report destination that resolves to where it really lives collides too.
             if rt == p or rt == os.path.realpath(p):
@@ -992,7 +1017,7 @@ def _old_marker(out_dir, sym, since_str, base=None):
     return (isinstance(st, dict) and st.get("since") == since_str
             and _stored_base(st) == (BASE if base is None else base)
             and st.get("stopped") in DONE_STOPS
-            and os.path.exists(os.path.join(out_dir, sym + ".jsonl")))
+            and os.path.isfile(os.path.join(out_dir, sym + ".jsonl")))
 
 
 def _skip_decision(a, sym, sp):
@@ -1015,7 +1040,7 @@ def _skip_decision(a, sym, sp):
     if _matches(_st):
         # 981h H10: skip only with the archive present; a state whose archive
         # is gone is stale and re-harvested.
-        if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
+        if os.path.isfile(os.path.join(a.out, sym + ".jsonl")):     # 981ab ab-5
             # 981m 981-3: recheck. The state is read again AFTER the archive
             # check, and the skip stands only if it still matches the
             # requested cutoff and source (a run may have published between
@@ -1026,11 +1051,11 @@ def _skip_decision(a, sym, sp):
             except (OSError, ValueError):
                 _st2 = None
             if not _matches(_st2):
-                print("  %s: state changed during the skip check; re-harvesting" % sym)
+                _say("  %s: state changed during the skip check; re-harvesting" % sym)
                 return False
-            print("  %s: skipped (state exists for this --since)" % sym)
+            _say("  %s: skipped (state exists for this --since)" % sym)
             return True
-        print("  %s: state exists but archive is missing; re-harvesting" % sym)
+        _say("  %s: state exists but archive is missing; re-harvesting" % sym)
     return False
 
 
@@ -1119,7 +1144,7 @@ def main(argv=None):
         _or = os.path.realpath(a.out)
         if _tr == _or or _tr.startswith(_or + os.sep):
             os.makedirs(_tr, exist_ok=True)
-    print("COUNTS\n  tickers requested %d, since %s, out %s"
+    _say("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
     t0 = time.time()
     incomplete = []
@@ -1129,7 +1154,7 @@ def main(argv=None):
         # 981i H8: a failed refresh leaves the last good archive and, when it
         # exists, an old state for this --since that a plain rerun will skip.
         if _old_marker(a.out, sym, a.since, a.base):
-            print("  %s: the previous archive and its state for --since %s "
+            _say("  %s: the previous archive and its state for --since %s "
                   "are kept; a plain rerun skips this ticker, so the refresh "
                   "needs another --force" % (sym, a.since))
 
@@ -1151,7 +1176,7 @@ def main(argv=None):
             except OSError as e:
                 # 981e F1: an unreadable state file (or lock) marks this ticker
                 # incomplete and the batch continues.
-                print("  %s: failed state read %s; continuing (re-run resumes)"
+                _say("  %s: failed state read %s; continuing (re-run resumes)"
                       % (sym, e))
                 incomplete.append(sym)
                 failed[sym] = "state read: %s" % e
@@ -1167,7 +1192,7 @@ def main(argv=None):
             try:
                 _lk.enter_context(ticker_lock(a.out, sym))
             except OSError as e:
-                print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
+                _say("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
                 incomplete.append(sym)
                 failed[sym] = "fetch ordering: %s" % e
                 continue
@@ -1179,7 +1204,7 @@ def main(argv=None):
                 try:
                     _skip_locked = _skip_decision(a, sym, sp)
                 except OSError as e:
-                    print("  %s: failed state read %s; continuing (re-run resumes)" % (sym, e))
+                    _say("  %s: failed state read %s; continuing (re-run resumes)" % (sym, e))
                     incomplete.append(sym)
                     failed[sym] = "state read: %s" % e
                     continue
@@ -1189,7 +1214,7 @@ def main(argv=None):
             try:
                 fetch_started = next_generation(a.out)   # 981q q-2 / 981s s-4: orders publications
             except OSError as e:
-                print("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
+                _say("  %s: failed fetch ordering %s; continuing (re-run resumes)" % (sym, e))
                 incomplete.append(sym)
                 failed[sym] = "fetch ordering: %s" % e
                 continue
@@ -1199,24 +1224,24 @@ def main(argv=None):
                                             pause=a.pause,
                                             throttle=throttle)
             except Fatal as e:
-                print("  %s: FATAL %s; stopping" % (sym, e))
+                _say("  %s: FATAL %s; stopping" % (sym, e))
                 stale_hint(sym)
                 return 2
             except OSError as e:
-                print("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
+                _say("  %s: failed %s; continuing (re-run resumes)" % (sym, e))
                 incomplete.append(sym)      # 981c F2: listed in INCOMPLETE, exit 3
                 failed[sym] = str(e)
                 stale_hint(sym)
                 continue
             if meta["cid"] is None:
-                print("  %s: no CASE company id (not stored)" % sym)
+                _say("  %s: no CASE company id (not stored)" % sym)
                 failed[sym] = "no CASE company id"
                 stale_hint(sym)
                 continue
             if meta["stopped"] == "max_pages":
                 # 981 F2: the remaining history was never fetched. Fail visibly,
                 # write no completion state, so a re-run fetches this ticker.
-                print("  %s: INCOMPLETE, max_pages reached after %d pages; "
+                _say("  %s: INCOMPLETE, max_pages reached after %d pages; "
                       "not stored, no completion state written"
                       % (sym, meta["pages_read"]))
                 incomplete.append(sym)
@@ -1238,16 +1263,16 @@ def main(argv=None):
                     # 981x x-1: a matching committed state completes this ticker only with its
                     # archive present (the plain-run rule in _skip_decision); a state whose archive
                     # is gone is a recovery case, so the ticker is incomplete.
-                    if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
-                        print("  %s: %s; this older fetch is not published" % (sym, e))
+                    if os.path.isfile(os.path.join(a.out, sym + ".jsonl")):     # 981ab ab-5
+                        _say("  %s: %s; this older fetch is not published" % (sym, e))
                         continue
-                    print("  %s: %s; the committed state matches but its archive is missing; "
+                    _say("  %s: %s; the committed state matches but its archive is missing; "
                           "INCOMPLETE" % (sym, e))
                     incomplete.append(sym)
                     failed[sym] = "superseded: committed archive missing"
                     continue
                 if e.committed_since == a.since:
-                    print("  %s: %s; the committed result is for another --base or company "
+                    _say("  %s: %s; the committed result is for another --base or company "
                           "id; this older fetch is not published; INCOMPLETE" % (sym, e))
                     incomplete.append(sym)
                     failed[sym] = "superseded by a result for another base or company id"
@@ -1257,7 +1282,7 @@ def main(argv=None):
                 # no completion state proves a publication) or the committed
                 # result used another --since: nothing here covers this run's
                 # cutoff, so the ticker is incomplete (exit 3), not silently done.
-                print("  %s: %s; this older fetch is not published and no committed "
+                _say("  %s: %s; this older fetch is not published and no committed "
                       "result covers --since %s; INCOMPLETE" % (sym, e, a.since))
                 incomplete.append(sym)
                 failed[sym] = ("superseded: newer attempt has no completion state"
@@ -1271,7 +1296,7 @@ def main(argv=None):
                 # error) marks this ticker incomplete and the run continues. The
                 # state is invalidated before the archive is replaced (981b), so
                 # a failure leaves no state that could skip the ticker.
-                print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
+                _say("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
                 incomplete.append(sym)
                 failed[sym] = "store failed: %s" % e
                 stale_hint(sym)
@@ -1295,26 +1320,26 @@ def main(argv=None):
         except (OSError, ValueError):
             _ok = False
         if not _ok:
-            print("  %s: skipped, but the stored state no longer matches --since %s "
+            _say("  %s: skipped, but the stored state no longer matches --since %s "
                   "(republished by another run)" % (sym, a.since))
             incomplete.append(sym)
             failed[sym] = "state changed after skip"
-    print("  elapsed %.1f s" % (time.time() - t0))
+    _say("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         _unpub = {}
         for sym in write_table(a.out, syms, a.table, failed, a.since, _unpub):
             if sym not in incomplete:
-                print("  %s: the stored archive is for another cutoff than --since %s when "
+                _say("  %s: the stored archive is for another cutoff than --since %s when "
                       "the report was built (republished by another run)" % (sym, a.since))
                 incomplete.append(sym)
                 failed[sym] = "state changed before the report"
         for sym, why in _unpub.items():
             if sym not in incomplete:
-                print("  %s: INCOMPLETE, the report read found no valid publication (%s)" % (sym, why))
+                _say("  %s: INCOMPLETE, the report read found no valid publication (%s)" % (sym, why))
                 incomplete.append(sym)
                 failed[sym] = "no valid publication at report time"
     if incomplete:
-        print("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
+        _say("INCOMPLETE tickers (%d): %s" % (len(incomplete), ", ".join(incomplete)))
         return 3
     return 0
 

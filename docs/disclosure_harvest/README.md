@@ -43,7 +43,7 @@ not measured by me; everything marked "measured" was run in this task.
   waiting after the third failure (no 8 s wait exists); 401/403/404 stop the run
   (Fatal, never retried); any other 4xx (400, 410, 429 ...) is not retried and
   fails only that ticker on its first attempt; a failed ticker is skipped and the run
-  continues and the table is still written; a re-run skips tickers whose state file carries the same
+  continues and the table is still written; a re-run skips a ticker only when all of these hold: its state file carries the same
   `--since`
   and the same `--base` (981j: the state records the source, and a different
   source or company id is refused instead of merged into the archive).
@@ -132,7 +132,7 @@ needs a fresh `--out` directory; it pages to `isLast`, so its page counts will d
 (the 60.4 s run used the stop rule that was removed).
 
 Which completion markers let a plain rerun skip a ticker: a matching `--since` and `--base` are not enough.
-The stored stop reason must be `isLast` or `empty page`, and the ticker's JSONL archive must exist. A marker
+The complete skip rule: the state carries the same `--since` and `--base`, the stored stop reason is `isLast` or `empty page` (the last page was read or an empty page ended the run), and the ticker's JSONL archive exists as a regular file (a directory of that name does not count; a zero-byte regular file does). A marker
 with stop reason `reached before --since` (the removed rule) is refetched, as is `max_pages`, a state
 that is readable but not valid JSON or not an object (a corrupt marker), and a state whose archive is gone.
 A marker that cannot be opened at all (for example a PermissionError) is different: that ticker is marked
