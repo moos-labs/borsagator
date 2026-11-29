@@ -67,6 +67,17 @@ class _NoSymlink(Exception):
     pass
 
 
+def _try_symlink(src, dst, label):
+    """981ai ae-7: assertion-level gating. True when the link was created; otherwise the dependent
+    assertion is skipped and reported (never silent) and the caller's other assertions still run."""
+    if not _can_symlink():
+        SKIPPED.append(label)
+        print("SKIP (no symlink support):", label)
+        return False
+    os.symlink(src, dst)
+    return True
+
+
 def _symlink(src, dst, *a, **k):
     if not _can_symlink():
         raise _NoSymlink()
@@ -2038,8 +2049,8 @@ def test_981q_findings():
         check("981q q-4: any .jsonl directly in --out is refused",
               H.table_path_conflict(out, ["POUL"], os.path.join(out, "OTHER.jsonl")) is not None)
         link = os.path.join(out, "lnk.tsv")
-        _symlink(os.path.join(out, "POUL.jsonl"), link)
-        check("981q q-4: a symlink to the archive is refused", H.table_path_conflict(out, ["POUL"], link) is not None)
+        if _try_symlink(os.path.join(out, "POUL.jsonl"), link, "981q q-4 symlink to the archive"):
+            check("981q q-4: a symlink to the archive is refused", H.table_path_conflict(out, ["POUL"], link) is not None)
         check("981q q-4: a separate report path is valid",
               H.table_path_conflict(out, ["POUL"], os.path.join(out, "count.tsv")) is None
               and H.table_path_conflict(out, ["POUL"], os.path.join(tempfile.gettempdir(), "x.tsv")) is None)
@@ -2334,9 +2345,9 @@ def test_981t_findings():
     base = tempfile.mkdtemp()
     out = os.path.join(base, "out"); real = os.path.join(base, "real_state")
     os.makedirs(out); os.makedirs(real)
-    _symlink(real, os.path.join(out, "_state"))
-    r = H.table_path_conflict(out, ["POUL"], os.path.join(real, "report.tsv"))
-    check("981t t-2: a report inside the real directory behind a symlinked _state is refused", r is not None, str(r))
+    if _try_symlink(real, os.path.join(out, "_state"), "981t t-2 symlinked _state"):
+        r = H.table_path_conflict(out, ["POUL"], os.path.join(real, "report.tsv"))
+        check("981t t-2: a report inside the real directory behind a symlinked _state is refused", r is not None, str(r))
     check("981t t-2: a separate report path stays valid", H.table_path_conflict(out, ["POUL"], os.path.join(base, "rep.tsv")) is None)
     # t-3: a skipped ticker republished for another cutoff after the skip decision
     d = tempfile.mkdtemp()
@@ -2415,17 +2426,17 @@ def test_981x_findings():
     real = os.path.join(elsewhere, "real.jsonl")
     open(real, "w").write("")
     link = os.path.join(out_dir, "POUL.jsonl")
-    _symlink(real, link)
-    check("981x x-2: the report path that is the symlink's target collides",
-          H.table_path_conflict(out_dir, ["POUL"], real) is not None)
-    check("981x x-2: the symlink path itself collides", H.table_path_conflict(out_dir, ["POUL"], link) is not None)
+    if _try_symlink(real, link, "981x x-2 symlinked archive"):
+        check("981x x-2: the report path that is the symlink's target collides",
+              H.table_path_conflict(out_dir, ["POUL"], real) is not None)
+        check("981x x-2: the symlink path itself collides", H.table_path_conflict(out_dir, ["POUL"], link) is not None)
     check("981x x-2: an unrelated report path stays valid",
           H.table_path_conflict(out_dir, ["POUL"], os.path.join(elsewhere, "report.tsv")) is None)
     sl = os.path.join(out_dir, "_state", "POUL.json")
     real_state = os.path.join(elsewhere, "state.json")
-    _symlink(real_state, sl)
-    check("981x x-2: a symlinked state file is protected at its target",
-          H.table_path_conflict(out_dir, ["POUL"], real_state) is not None)
+    if _try_symlink(real_state, sl, "981x x-2 symlinked state file"):
+        check("981x x-2: a symlinked state file is protected at its target",
+              H.table_path_conflict(out_dir, ["POUL"], real_state) is not None)
 
     # x-3: a lone-surrogate ticker from --tickers-json is a parser error; valid Unicode passes
     d = tempfile.mkdtemp()
@@ -2975,12 +2986,12 @@ def test_981ab_findings():
         elsewhere = os.path.join(base, "elsewhere"); os.makedirs(elsewhere)
         tgt_a = os.path.join(elsewhere, "adib_archive.jsonl"); open(tgt_a, "w").close()
         tgt_s = os.path.join(elsewhere, "adib_state.json"); open(tgt_s, "w").close()
-        _symlink(tgt_a, os.path.join(out, "ADIB.jsonl"))
-        _symlink(tgt_s, os.path.join(out, "_state", "ADIB.json"))
-        check("981ab ab-3: a symlinked archive of another ticker is protected at its target",
-              H.table_path_conflict(out, ["POUL"], tgt_a) is not None)
-        check("981ab ab-3: a symlinked state file of another ticker is protected at its target",
-              H.table_path_conflict(out, ["POUL"], tgt_s) is not None)
+        if _try_symlink(tgt_a, os.path.join(out, "ADIB.jsonl"), "981ab ab-3 symlinked archive"):
+            check("981ab ab-3: a symlinked archive of another ticker is protected at its target",
+                  H.table_path_conflict(out, ["POUL"], tgt_a) is not None)
+        if _try_symlink(tgt_s, os.path.join(out, "_state", "ADIB.json"), "981ab ab-3 symlinked state file"):
+            check("981ab ab-3: a symlinked state file of another ticker is protected at its target",
+                  H.table_path_conflict(out, ["POUL"], tgt_s) is not None)
         check("981ab ab-3: an unrelated report path elsewhere stays valid",
               H.table_path_conflict(out, ["POUL"], os.path.join(elsewhere, "report.tsv")) is None)
 
@@ -3032,9 +3043,9 @@ def test_981aa_findings():
         for rel in ("reports/report.tsv", "_statex/r.tsv", "report.tsv"):
             check("981aa aa-3: %s stays valid" % rel, H.table_path_conflict(out, ["POUL"], os.path.join(out, rel)) is None)
         link = os.path.join(out, "real_state"); os.makedirs(link)
-        _symlink(link, os.path.join(out, "_state"))
-        check("981aa aa-3: a descendant of a symlinked _state is refused at its real location",
-              H.table_path_conflict(out, ["POUL"], os.path.join(out, "_state", "ADIB.json", "r.tsv")) is not None)
+        if _try_symlink(link, os.path.join(out, "_state"), "981aa aa-3 symlinked _state"):
+            check("981aa aa-3: a descendant of a symlinked _state is refused at its real location",
+                  H.table_path_conflict(out, ["POUL"], os.path.join(out, "_state", "ADIB.json", "r.tsv")) is not None)
     # aa-4: the console copy of the report survives a strict-ASCII stdout; the file keeps UTF-8
     d = tempfile.mkdtemp(); _MADE.append(d)
     tbl = os.path.join(d, "t.tsv")
@@ -3121,28 +3132,29 @@ def test_981ac_findings():
     os.makedirs(sd)
     victim = os.path.join(d, "victim.txt")
     open(victim, "w").write("KEEP")
-    with um.patch.object(H.os, "urandom", lambda n: b"\x01" * n):
-        planted = os.path.join(sd, "_generation.%s.tmp" % ("01" * 6))
-        _symlink(victim, planted)
-        try:
-            H.next_generation(d)
-            raised = False
-        except OSError:
-            raised = True
-    check("981ac ac-1: a planted staging entry is refused after the collision retries (OSError) and the target is untouched",
-          raised and open(victim).read() == "KEEP" and os.path.islink(planted), "raised=%s %r" % (raised, open(victim).read()))
-    check("981ac ac-1: no counter was written by the refused call", not os.path.exists(os.path.join(sd, "_generation")))
-    check("981ac ac-1: with the real random names a call succeeds beside a planted old-style .tmp symlink",
-          (_symlink(victim, os.path.join(sd, "_generation.tmp")), H.next_generation(d))[1] == 1 and open(victim).read() == "KEEP")
-    check("981ac ac-1: no staging file is left behind on success", not [n for n in os.listdir(sd) if n.endswith(".tmp") and n != "_generation.tmp" and not os.path.islink(os.path.join(sd, n))])
+    planted = os.path.join(sd, "_generation.%s.tmp" % ("01" * 6))
+    if _try_symlink(victim, planted, "981ac ac-1 planted staging symlink"):
+        with um.patch.object(H.os, "urandom", lambda n: b"\x01" * n):
+            try:
+                H.next_generation(d)
+                raised = False
+            except OSError:
+                raised = True
+        check("981ac ac-1: a planted staging entry is refused after the collision retries (OSError) and the target is untouched",
+              raised and open(victim).read() == "KEEP" and os.path.islink(planted), "raised=%s %r" % (raised, open(victim).read()))
+        check("981ac ac-1: no counter was written by the refused call", not os.path.exists(os.path.join(sd, "_generation")))
+    if _try_symlink(victim, os.path.join(sd, "_generation.tmp"), "981ac ac-1 old-style .tmp symlink"):
+        check("981ac ac-1: with the real random names a call succeeds beside a planted old-style .tmp symlink",
+              H.next_generation(d) == 1 and open(victim).read() == "KEEP")
+        check("981ac ac-1: no staging file is left behind on success", not [n for n in os.listdir(sd) if n.endswith(".tmp") and n != "_generation.tmp" and not os.path.islink(os.path.join(sd, n))])
     # ac-1: one collision is retried under another name and then succeeds
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
     seq = iter([b"\x01" * 6, b"\x02" * 6])
-    _symlink(victim, os.path.join(d, "_state", "_generation.%s.tmp" % ("01" * 6)))
-    with um.patch.object(H.os, "urandom", lambda n: next(seq)):
-        got = H.next_generation(d)
-    check("981ac ac-1: a single name collision is retried with another name", got == 1 and open(victim).read() == "KEEP")
+    if _try_symlink(victim, os.path.join(d, "_state", "_generation.%s.tmp" % ("01" * 6)), "981ac ac-1 collision symlink"):
+        with um.patch.object(H.os, "urandom", lambda n: next(seq)):
+            got = H.next_generation(d)
+        check("981ac ac-1: a single name collision is retried with another name", got == 1 and open(victim).read() == "KEEP")
     # ac-3: the Superseded error from a real store carries the committed marker's stop reason
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "_state"))
@@ -3349,7 +3361,8 @@ def test_981ad_lock_fallback_and_marker_scan():
     open(victim, "w").write("keep")
     for target in (victim, os.path.join(dz, "missing.txt")):
         lk = os.path.join(dz, "stage.tmp")
-        _symlink(target, lk)
+        if not _try_symlink(target, lk, "981ad survivor proof: O_EXCL refuses a symlink staging name"):
+            continue
         try:
             os.open(lk, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             refused = False
@@ -3677,25 +3690,25 @@ def test_981ae_ae6_other_drive():
             r_plain = "ValueError"
     check("981ae ae-6: a report on another drive (relpath ValueError) is outside the namespace and allowed", r_plain is None, str(r_plain))
     # 981af af-9: only the symlink assertions below need symlink support (skipped and reported otherwise)
-    _symlink(os.path.join(d, "POUL.jsonl"), link)
-    with um.patch.object(os.path, "relpath", bad_rel):
-        try:
-            r_link = H.table_path_conflict(d, ["POUL"], link)
-        except ValueError:
-            r_link = "ValueError"
+    if _try_symlink(os.path.join(d, "POUL.jsonl"), link, "981ae ae-6 symlink to a harvest file"):
+        with um.patch.object(os.path, "relpath", bad_rel):
+            try:
+                r_link = H.table_path_conflict(d, ["POUL"], link)
+            except ValueError:
+                r_link = "ValueError"
+        check("981ae ae-6: a symlink on another drive that resolves to a harvest file is still refused (resolved alias)",
+              isinstance(r_link, str) and r_link != "ValueError", str(r_link))
     d2 = tempfile.mkdtemp()
     target = os.path.join(other, "real_archive.jsonl")
     open(target, "w").write("")
-    _symlink(target, os.path.join(d2, "POUL.jsonl"))
-    with um.patch.object(os.path, "relpath", bad_rel):
-        try:
-            r_al = H.table_path_conflict(d2, ["POUL"], target)
-        except ValueError:
-            r_al = "ValueError"
-    check("981ae ae-6: a report that IS the real file behind a symlinked archive (other drive) is refused by the alias check",
-          isinstance(r_al, str) and r_al.startswith("the harvest file"), str(r_al))
-    check("981ae ae-6: a symlink on another drive that resolves to a harvest file is still refused (resolved alias)",
-          isinstance(r_link, str) and r_link != "ValueError", str(r_link))
+    if _try_symlink(target, os.path.join(d2, "POUL.jsonl"), "981ae ae-6 symlinked archive"):
+        with um.patch.object(os.path, "relpath", bad_rel):
+            try:
+                r_al = H.table_path_conflict(d2, ["POUL"], target)
+            except ValueError:
+                r_al = "ValueError"
+        check("981ae ae-6: a report that IS the real file behind a symlinked archive (other drive) is refused by the alias check",
+              isinstance(r_al, str) and r_al.startswith("the harvest file"), str(r_al))
 
 
 def test_981ae_ae7_readme_mktemp_guarded():
