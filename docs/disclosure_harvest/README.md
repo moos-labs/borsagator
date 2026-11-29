@@ -17,9 +17,11 @@ not measured by me; everything marked "measured" was run in this task.
 - **Script**: `scripts/harvest_mubasher_announcements.py`, stdlib only,
   LLM-free. `--tickers A,B,..` or `@file`, `--since 2022-01-01`,
   `--out DIR`, `--base` (route is a parameter), `--pause 0.5`, `--force`.
-- **History bound**: items older than `--since` are dropped; paging stops
-  after the first page containing one. The newest-first assumption is
-  tracked per ticker as `order_ok`.
+- **History bound**: items older than `--since` are dropped from the store.
+  Paging does not stop at the cutoff: a run reads pages to `isLast` or an
+  empty page (at most `max_pages` = 400; reaching it is INCOMPLETE and
+  nothing is stored). The newest-first assumption is tracked per ticker as
+  `order_ok`.
 - **Store layout**: `ann2/<TICKER>.jsonl` (one line
   `{id, headline, date "DD-Mon-YYYY HH:MM", text, attachments}`, sorted by
   id desc, same schema `scripts/disclosure_counts.py` reads) and
@@ -61,6 +63,10 @@ Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out
       POUL: cid 62 rows 158 (api total 813) pages 2 stop 'reached before --since'
             order_ok True undated 0 by-year {2022: 29, 2023: 36, 2024: 31, 2025: 26, 2026: 36}
 
+(History: this run used the old stop rule, which no longer exists. The code now
+pages to `isLast`, so the same command reads all 9 pages. These figures were
+not re-run.)
+
 - **2022-2023 disclosures for POUL: 65** (2022: 29, 2023: 36), 65 distinct ids.
 - Files: `docs/disclosure_harvest/ann2/POUL.jsonl` (158 rows, 2022-01-01
   onward) and `ann2/_state/POUL.json`.
@@ -69,9 +75,9 @@ Command: `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --out
   page, and the rows dated 2022-01-01 or later were the same 158 ids as the
   stopped pull. This checks the stop rule for POUL only.
   Method (981h H1): `--since` defaults to 2022-01-01, so a pull with no
-  `--since` stops after 2 pages (158 rows, as above); the 9-page pull needs
+  `--since` stopped after 2 pages under the old rule (158 rows, as above); the 9-page pull needs
   a cutoff earlier than the oldest row, for example
-  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out <empty dir>`.
+  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 2000-01-01 --out /tmp/poul-full`.
   The exact `--since` value and output directory used for the original
   9-page pull were not recorded; the 9 pages, 813 rows and oldest date
   2008-11-09 are the figures noted at the time, not re-run for this fix.
@@ -86,7 +92,7 @@ with no CASE id is listed with its reason, never as zero. A per-session
 count table (the 169 disclosure-counts input) is derived afterwards by
 `disclosure_counts.py` from these files.
 
-Timing: measured on POUL, the full 9-page pull plus the search call took
+Timing (history, old stop rule; not re-run): measured on POUL, the full 9-page pull plus the search call took
 7.1 s (about 0.8 s per call including the 0.5 s pause). The stopped pull
 took 1.3 s for 3 calls. Extrapolation, not measured for other tickers:
 with the stop rule a ticker needs ceil(rows_since_2022 / 100) + 1 pages
@@ -109,8 +115,11 @@ stop rule, merge, CASE filter) were each caught.
 
 List: `sharia/benchmark/sources/egx33.json` (blob 9c565849624552708dd813f8a9138fa3a212f0b3 on this
 branch's base, `constituent_count` 34), read with `--tickers-json`; a trailing `.CA` is stripped.
-Command: `python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json
---out docs/disclosure_harvest/full/ann2 --table docs/disclosure_harvest/full/count_table.tsv`
+Command (one line):
+
+```sh
+python3 scripts/harvest_mubasher_announcements.py --tickers-json sharia/benchmark/sources/egx33.json --out docs/disclosure_harvest/full/ann2 --table docs/disclosure_harvest/full/count_table.tsv
+```
 
 - Run time: **60.4 s** for 34 tickers, 87 announcement pages plus 34 id lookups, one run, no retries
   needed, no HTTP errors, every ticker stored. (The earlier 1.5-2.5 min extrapolation was an
@@ -118,7 +127,14 @@ Command: `python3 scripts/harvest_mubasher_announcements.py --tickers-json shari
 - Count table: `docs/disclosure_harvest/full/count_table.tsv` (columns ticker, lookup_symbol, cid,
   api_total, rows_since_2022, n_2022, n_2023, pages_read, order_ok, undated, stop_reason). Per-ticker
   JSONL and state: `docs/disclosure_harvest/full/ann2/` (about 3.76 MB).
-- order_ok True and undated 0 on all 34. 33 tickers stopped by "reached before --since", GOUR by isLast.
+- order_ok True and undated 0 on all 34. In the original run 33 tickers stopped by "reached before --since"
+  (the old stop rule, since removed) and GOUR by isLast.
+- **Re-harvest (981l, measured)**: those 33 tickers were re-harvested with the current rule (paging to
+  `isLast`), and `count_table.tsv` was regenerated from the new archives. All 34 states now carry
+  stop reason isLast (GOUR was not re-run; its files are unchanged). `pages_read` summed over the table is 281
+  (it was 87). Every other table total is unchanged (api_total 26,402, rows_since_2022 7,093, 2022: 1,913,
+  2023: 1,485), and no JSONL file changed. The run time of 60.4 s above is for the old rule and was not
+  re-measured for the re-harvest.
 - **FAIT / FAITA**: both are in the list. FAITA is looked up as FAIT, so both resolve to cid 306
   (api_total 928, 227 rows since 2022, 2022: 45, 2023: 42) and their JSONL files are identical
   (compared row by row: 227 = 227, equal). Both are kept as separate rows and files so the

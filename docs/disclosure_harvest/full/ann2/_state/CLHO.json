@@ -1,12 +1,14 @@
 {
  "symbol": "CLHO",
  "cid": 111939,
- "pages_read": 3,
+ "pages_read": 6,
  "total_elements": 591,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 287,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:06:06.834245+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:13:30.087825+00:00"
 }

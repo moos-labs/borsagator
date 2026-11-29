@@ -1,12 +1,14 @@
 {
  "symbol": "ARCC",
  "cid": 44680,
- "pages_read": 2,
+ "pages_read": 6,
  "total_elements": 514,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 160,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:34.768851+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:13:18.599848+00:00"
 }

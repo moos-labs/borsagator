@@ -1,12 +1,14 @@
 {
  "symbol": "RMDA",
  "cid": 35794,
- "pages_read": 3,
+ "pages_read": 4,
  "total_elements": 358,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 279,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:30.968318+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:16:43.191502+00:00"
 }

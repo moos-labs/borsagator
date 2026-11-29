@@ -1,12 +1,14 @@
 {
  "symbol": "SAUD",
  "cid": 309,
- "pages_read": 2,
+ "pages_read": 7,
  "total_elements": 638,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 150,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:55.464547+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:16:49.046480+00:00"
 }

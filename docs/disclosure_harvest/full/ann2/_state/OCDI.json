@@ -1,12 +1,14 @@
 {
  "symbol": "OCDI",
  "cid": 51,
- "pages_read": 2,
+ "pages_read": 12,
  "total_elements": 1167,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 169,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:28.671575+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:16:05.158342+00:00"
 }

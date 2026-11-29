@@ -777,7 +777,7 @@ def test_981h_fixes():
             except OSError:
                 pass
             check("981h H3: pause=%s retry sleeps" % pause,
-                  sl == ([5, 5, 8] if pause == 5 else [2, 4, 8]), str(sl))
+                  sl == ([5, 5] if pause == 5 else [2, 4]), str(sl))
     finally:
         H._OPENER = o_open
     # H4: matching result needs a usable id
@@ -838,6 +838,8 @@ def test_981h_fixes():
     check("981h H6: five lines rejected with reasons",
           [n for n, _ in rej] == [3, 4, 5, 6, 7] and rej[1][1] == "date is not a string", str(rej))
     check("981h H6: year_counts survives a row with no date", H.year_counts(got.values()) == {2023: 2})
+    os.makedirs(os.path.join(d, "_state"), exist_ok=True)   # 981l F9: the archive's source record
+    open(os.path.join(d, "_state", "AAA.source.json"), "w").write('{"cid": 1, "base": null}')
     o, st = H.store(d, "AAA", {}, {"symbol": "AAA", "cid": 1, "pages_read": 1, "total_elements": 1,
                                     "order_ok": True, "stopped": "isLast", "undated": 0},
                     dt.datetime(2022, 1, 1))
@@ -866,7 +868,7 @@ def test_981h_fixes():
                      "order_ok": True, "stopped": "isLast", "undated": 0}, dt.datetime(2022, 1, 1))
         finally:
             H.write_atomic = o_wa
-        check("981h H7: lock held for both the archive and the state write", seen == ["held", "held"], str(seen))
+        check("981h H7: lock held for the archive, source-record and state writes", seen == ["held", "held", "held"], str(seen))
         fd = os.open(os.path.join(d, "_state", "AAA.lock"), os.O_RDWR)
         try:
             H.fcntl.flock(fd, H.fcntl.LOCK_EX | H.fcntl.LOCK_NB)
@@ -1033,6 +1035,8 @@ def test_981i_fixes():
     with open(os.path.join(d, "AAA.jsonl"), "w", encoding="utf-8") as f:
         for i in ("\u00b2", "2", "abc"):
             f.write(json.dumps({"id": i, "date": "01-Mar-2023 09:00"}, ensure_ascii=False) + "\n")
+    os.makedirs(os.path.join(d, "_state"), exist_ok=True)   # 981l F9: the archive's source record
+    open(os.path.join(d, "_state", "AAA.source.json"), "w").write('{"cid": 1, "base": null}')
     new = {"10": {"id": "10", "date": "02-Mar-2023 09:00"}, "007": {"id": "007", "date": "02-Mar-2023 09:00"}}
     try:
         ordered, _ = H.store(d, "AAA", new, {"cid": 1, "total_elements": 1, "pages_read": 1, "order_ok": True,
@@ -1260,7 +1264,10 @@ def test_981j_fixes():
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     H.write_table(d, ["POUL"], tbl, {})
-                ok = os.path.exists(tbl) and "\t1\t" in open(tbl, encoding="utf-8").read()
+                tl = open(tbl, encoding="utf-8").read().splitlines()
+                hdr, rec = tl[0].split("\t"), tl[1].split("\t")
+                col = dict(zip(hdr, rec))   # 981l F11: assert the named columns, not a bare "\t1\t"
+                ok = col.get("rows_since_2022") == "1" and col.get("stop_reason") == "isLast"
             except OSError as e:
                 ok = False
             finally:
@@ -1355,7 +1362,7 @@ def test_981k_fixes():
     finally:
         H.http_get = o_get
     held, events = [], []
-    o_lock, o_exists = H.ticker_lock, H.os.path.exists
+    o_lock, o_exists = H.read_lock, H.os.path.exists
     @contextlib.contextmanager
     def spylock(out_dir, sym):
         held.append(sym)
@@ -1371,7 +1378,7 @@ def test_981k_fixes():
     def g(url, **kw):
         calls.append(bool(held))
         return fake([[item(1, "01-Mar-2023 09:00")]])(url)
-    H.ticker_lock = spylock
+    H.read_lock = spylock
     H.os.path.exists = spyexists
     H.http_get = g
     try:
@@ -1380,13 +1387,176 @@ def test_981k_fixes():
             n_skip = len(calls)
             H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
     finally:
-        H.ticker_lock, H.os.path.exists, H.http_get = o_lock, o_exists, o_get
+        H.read_lock, H.os.path.exists, H.http_get = o_lock, o_exists, o_get
     skip_events = [e for e in events if e[0] in ("POUL.json", "POUL.jsonl")][:2]
     check("981k K2: a matching state with an intact archive skips with no request", n_skip == 0, str(calls))
     check("981k K2: the state and archive existence checks of the skip decision run under the lock",
           len(skip_events) == 2 and all(h for _, h in skip_events), str(events))
     check("981k K2: the lock is released before harvest_ticker (no request while it is held)",
           len(calls) > 0 and not any(calls), str(calls))
+
+
+
+def test_981l_fixes():
+    import contextlib
+    import io
+    def main_run(argv, get):
+        o = H.http_get
+        H.http_get = get
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = H.main(argv)
+        finally:
+            H.http_get = o
+        return rc, buf.getvalue()
+    meta = {"cid": 1, "total_elements": 1, "pages_read": 1, "order_ok": True, "stopped": "isLast", "undated": 0, "symbol": "AAA"}
+    since = dt.datetime(2022, 1, 1)
+    # F2/F3/F4: docs and --help state the current paging rule; one pasteable command; no placeholder path
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    txt = open(os.path.join(here, "..", "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
+    check("981l F2: the README no longer says paging stops after the first page containing an old item",
+          "paging stops\n  after the first page" not in txt and "paging stops after the first page" not in txt)
+    check("981l F2: the README states the current rule (to isLast or an empty page)",
+          "does not stop at the cutoff" in txt and "isLast` or an\n  empty page" in txt)
+    check("981l F2: the empty-dir placeholder is replaced by a real path", "<empty dir>" not in txt and "/tmp/poul-full" in txt)
+    m = re.search(r"Command \(one line\):\n\n```sh\n(.*?)\n```", txt, re.S)
+    check("981l F3: the full-run command is one fenced shell line with all three flags",
+          m is not None and "\n" not in m.group(1) and "--tickers-json" in m.group(1) and "--out docs/disclosure_harvest/full/ann2" in m.group(1)
+          and "--table docs/disclosure_harvest/full/count_table.tsv" in m.group(1), str(m and m.group(1)))
+    check("981l F4: the docstring (the --help text) states the current rule, not early stopping",
+          "paging stops after the first page" not in H.__doc__ and "does not stop paging" in H.__doc__ and "max_pages=400" in H.__doc__)
+    # F5: no sleep after the final failed attempt
+    import urllib.error
+    o_open = H._OPENER
+    def boom(req, timeout=30):
+        raise urllib.error.URLError("down")
+    H._OPENER = Opener(boom)
+    try:
+        sl = []
+        try:
+            H.http_get("https://x/y", sleep=sl.append, pause=0, retries=3)
+        except OSError:
+            pass
+        check("981l F5: 3 failed attempts sleep twice (between attempts), not after the last", sl == [2, 4], str(sl))
+        sl = []
+        try:
+            H.http_get("https://x/y", sleep=sl.append, pause=0, retries=1)
+        except OSError:
+            pass
+        check("981l F5: a single attempt never sleeps", sl == [], str(sl))
+    finally:
+        H._OPENER = o_open
+    # F6: the id is URL-encoded as one path segment
+    calls = []
+    g = fake([[item(1, "01-Mar-2023 09:00")]], search_items=[{"id": "a/b?c#d e", "symbol": "POUL", "market": "CASE"}], calls=calls)
+    H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    pages = [u for u in calls if "/companyProfiles/" in u]
+    check("981l F6: a reserved-character id is quoted into one path segment",
+          len(pages) == 1 and "/companyProfiles/a%2Fb%3Fc%23d%20e/announcements?size=100&page=0" in pages[0], str(pages))
+    calls = []
+    H.harvest_ticker("POUL", H.BASE, since, fake([[item(1, "01-Mar-2023 09:00")]], calls=calls), sleep=lambda s: None)
+    check("981l F6: a plain numeric id is unchanged", any("/companyProfiles/62/announcements?size=100&page=0" in u for u in calls), str(calls))
+    try:
+        H.lookup_cid("POUL", H.BASE, lambda u: {"data": {"companies": {"items": [{"id": "x\ud800", "symbol": "POUL", "market": "CASE"}]}}})
+        bad = False
+    except H.Malformed:
+        bad = True
+    check("981l F6: an id with an unpaired surrogate is Malformed, not a UnicodeEncodeError", bad)
+    # F7: totalElements must be an integer
+    def with_total(v):
+        def get(url, **kw):
+            r = fake([[item(1, "01-Mar-2023 09:00")]])(url)
+            if "/search/global" not in url:
+                r["data"]["totalElements"] = v
+            return r
+        return get
+    for v in ("5", "x\ud800", 1.5, True, None, [1]):
+        try:
+            H.harvest_ticker("POUL", H.BASE, since, with_total(v), sleep=lambda s: None)
+            raised = False
+        except H.Malformed:
+            raised = True
+        check("981l F7: totalElements %r is Malformed" % (v,), raised)
+    _, meta7 = H.harvest_ticker("POUL", H.BASE, since, with_total(12), sleep=lambda s: None)
+    check("981l F7: an integer totalElements is kept", meta7["total_elements"] == 12, str(meta7))
+    d = tempfile.mkdtemp()
+    rc, out = main_run(["--tickers", "POUL", "--out", d, "--pause", "0"], with_total("x\ud800"))
+    check("981l F7: a surrogate totalElements fails the ticker (exit 3), nothing stored, no crash",
+          rc == 3 and not os.path.exists(os.path.join(d, "POUL.jsonl")) and not os.path.exists(os.path.join(d, "_state", "POUL.json")), str((rc, out[-200:])))
+    class Ascii(io.StringIO):
+        def write(self, s):
+            s.encode("ascii")
+            return super().write(s)
+    a_buf = Ascii()
+    with contextlib.redirect_stdout(a_buf):
+        H._say("  POUL: cid \u00e9\ud800 rows 1")
+    check("981l F7: the status line is printed escaped when its text cannot be encoded", "\\udc" in a_buf.getvalue() or "\\ud800" in a_buf.getvalue(), repr(a_buf.getvalue()))
+    # F8: a count read that sees the state change between the state and archive reads reports the reason only
+    d = tempfile.mkdtemp()
+    rc, _ = main_run(["--tickers", "POUL", "--out", d, "--pause", "0"], fake([[item(1, "01-Mar-2023 09:00")]]))
+    good = H.count_row(d, "POUL")
+    check("981l F8: control: an undisturbed read returns real counts", good.get("rows_since_2022") == 1, str(good))
+    o_load = H.load_existing
+    def disturbing(path, rejected=None):
+        r = o_load(path, rejected)
+        sp = os.path.join(d, "_state", "POUL.json")
+        st = json.load(open(sp))
+        st["finished_at"] = "2099-01-01T00:00:00+00:00"       # a second publication lands mid-read
+        open(sp, "w").write(json.dumps(st))
+        return r
+    H.load_existing = disturbing
+    try:
+        row = H.count_row(d, "POUL")
+    finally:
+        H.load_existing = o_load
+    check("981l F8: a publication landing during the read gives a reason-only row (no counts)",
+          "rows_since_2022" not in row and "changed during read" in row.get("stop_reason", ""), str(row))
+    check("981l F8: the read_lock docstring no longer claims no writer can hold a lock that does not exist",
+          "no writer\n    can have created" not in (H.read_lock.__doc__ or "") and "UNLOCKED" in (H.read_lock.__doc__ or ""))
+    # F9: provenance does not depend on the completion state
+    d = tempfile.mkdtemp()
+    base_a = "https://a.example/api"
+    H.store(d, "AAA", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, dict(meta, cid=1), since, base_a)
+    os.remove(os.path.join(d, "_state", "AAA.json"))              # the 981b window: archive present, state gone
+    try:
+        H.store(d, "AAA", {"2": H.to_row(item(2, "02-Mar-2023 09:00"))}, dict(meta, cid=2), since, "https://b.example/api")
+        merged = True
+    except H.SourceMismatch:
+        merged = False
+    check("981l F9: a run against another source never merges rows after the state is gone", not merged)
+    ids = sorted(json.loads(l)["id"] for l in open(os.path.join(d, "AAA.jsonl")))
+    check("981l F9: the archive still holds only the first source's rows", ids == ["1"], str(ids))
+    o2, _ = H.store(d, "AAA", {"3": H.to_row(item(3, "03-Mar-2023 09:00"))}, dict(meta, cid=1), since, base_a)
+    check("981l F9: the same source still merges after the state is gone", sorted(r["id"] for r in o2) == ["1", "3"], str([r["id"] for r in o2]))
+    d = tempfile.mkdtemp()
+    H.store(d, "AAA", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, dict(meta, cid=1), since, base_a)
+    os.remove(os.path.join(d, "_state", "AAA.json"))
+    os.remove(os.path.join(d, "_state", "AAA.source.json"))
+    try:
+        H.store(d, "AAA", {}, dict(meta, cid=1), since, base_a)
+        unk = False
+    except H.SourceMismatch as e:
+        unk = "unknown" in str(e)
+    check("981l F9: an archive with no readable state or source record is not merged (source unknown)", unk)
+    d = tempfile.mkdtemp()
+    o3, _ = H.store(d, "AAA", {"1": H.to_row(item(1, "01-Mar-2023 09:00"))}, dict(meta, cid=1), since, base_a)
+    check("981l F9: a first store with no archive needs no record", len(o3) == 1 and os.path.exists(os.path.join(d, "_state", "AAA.source.json")))
+    # F10: the skip decision does not need the exclusive ticker lock
+    d = tempfile.mkdtemp()
+    main_run(["--tickers", "POUL", "--out", d, "--pause", "0"], fake([[item(1, "01-Mar-2023 09:00")]]))
+    o_tl = H.ticker_lock
+    def denied(*a, **k):
+        raise PermissionError(13, "read-only _state")
+    H.ticker_lock = denied
+    calls = []
+    try:
+        rc, out = main_run(["--tickers", "POUL", "--out", d, "--pause", "0"], fake([[item(1, "01-Mar-2023 09:00")]], calls=calls))
+    finally:
+        H.ticker_lock = o_tl
+    check("981l F10: a stored ticker is skipped (exit 0, no request) when the exclusive lock is not available",
+          rc == 0 and calls == [] and "skipped" in out, str((rc, calls, out[-200:])))
 
 
 def main():
@@ -1406,6 +1576,7 @@ def main():
     test_981i_fixes()
     test_981j_fixes()
     test_981k_fixes()
+    test_981l_fixes()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

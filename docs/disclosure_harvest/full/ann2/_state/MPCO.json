@@ -1,12 +1,14 @@
 {
  "symbol": "MPCO",
  "cid": 788,
- "pages_read": 2,
+ "pages_read": 10,
  "total_elements": 956,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 187,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:41.771909+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:15:51.229645+00:00"
 }

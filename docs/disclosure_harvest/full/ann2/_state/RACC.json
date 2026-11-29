@@ -1,12 +1,14 @@
 {
  "symbol": "RACC",
  "cid": 35509,
- "pages_read": 3,
+ "pages_read": 5,
  "total_elements": 471,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 215,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:06:03.009548+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:16:39.315185+00:00"
 }

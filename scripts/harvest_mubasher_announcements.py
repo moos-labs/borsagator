@@ -27,8 +27,9 @@ run never leaves a partial JSONL under the final name. A re-run merges by id
 with an existing file.
 
 History bound: items older than --since (default 2022-01-01) are not
-stored; paging stops after the first page that contains one (the list is
-newest first; this assumption is checked and reported, see order_ok).
+stored. The date cutoff does not stop paging (981k): a run pages to isLast or
+an empty page, subject to max_pages=400 (reaching it is INCOMPLETE and nothing
+is stored). The newest-first order is checked and reported, see order_ok.
 
 Session-date rule: NOT applied here. The store keeps the raw Mubasher
 stamp; scripts/disclosure_counts.py owns the session rule (Mubasher time
@@ -207,7 +208,8 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep, pause=0):
         except (urllib.error.URLError, OSError, ValueError,
                 http.client.IncompleteRead) as e:
             last = e
-        sleep(max(2 ** a * 2, pause or 0))
+        if a < retries - 1:   # 981l F5: no sleep after the final failed attempt
+            sleep(max(2 ** a * 2, pause or 0))
     raise OSError("giving up on %s: %s" % (url, last))
 
 
@@ -239,7 +241,8 @@ def lookup_cid(sym, base, get):
     # wrong-typed one is a malformed payload (failed ticker), not a KeyError.
     cid = hits[0].get("id")
     if isinstance(cid, bool) or not (isinstance(cid, int)
-                                     or (isinstance(cid, str) and cid.strip())):
+                                     or (isinstance(cid, str) and cid.strip()
+                                         and _text_ok(cid))):
         raise Malformed("search match for %s has no valid id" % want)
     return cid
 
@@ -261,8 +264,10 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         return {}, meta
     rows, prev_min = {}, None
     for p in range(max_pages):
+        # 981l F6: the id is one path segment: quote() it with no safe characters,
+        # so "/", "?" or "#" in an id cannot change the route or start a query.
         resp = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
-                   % (base, cid, size, p))
+                   % (base, urllib.parse.quote(str(cid), safe=""), size, p))
         # 981f G2: the page counts as retrieved only with the expected
         # envelope: a data object holding a content list. An explicit
         # content: [] is a valid empty page.
@@ -276,6 +281,12 @@ def harvest_ticker(sym, base, since, get, sleep=None, pause=0.5,
         if "isLast" in d and not isinstance(d["isLast"], bool):
             raise Malformed("announcements page %d: isLast is %s, not a boolean"
                             % (p, type(d["isLast"]).__name__))
+        # 981l F7: totalElements, when present, must be a JSON integer (it is
+        # stored in the state and printed after the marker is published).
+        if "totalElements" in d and (isinstance(d["totalElements"], bool)
+                                     or not isinstance(d["totalElements"], int)):
+            raise Malformed("announcements page %d: totalElements is %s, not an integer"
+                            % (p, type(d["totalElements"]).__name__))
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:
@@ -406,10 +417,13 @@ def ticker_lock(out_dir, sym):
 
 @contextlib.contextmanager
 def read_lock(out_dir, sym):
-    """981j I5: shared lock for the count path. It never creates a directory
-    or a lock file and tolerates any failure to open or lock (a read-only
-    _state, a missing lock file): the read then goes ahead unlocked, as no
-    writer can have created a lock that does not exist."""
+    """981j I5: shared lock for the read paths. It never creates a directory or
+    a lock file and tolerates any failure to open or lock (a read-only _state,
+    a missing lock file): the read then goes ahead UNLOCKED. 981l F8: that is
+    not safe by itself, since a writer can create and take the lock after the
+    reader's failed open, so a reader must not assume the lock held. count_row
+    re-reads the state after the archive and reports a reason-only row when
+    the publication changed (see _count_row_read)."""
     fd = None
     if fcntl is not None:
         try:
@@ -453,18 +467,33 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
     # 981j I7: rows of another company id or source are never merged into this
     # archive. The old state names the source it was built from; a legacy
     # state without a base only has its cid compared.
-    try:
-        with open(os.path.join(out_dir, "_state", sym + ".json"), encoding="utf-8") as _f:
-            _old = json.load(_f)
-    except (OSError, ValueError):
-        _old = None
-    if isinstance(_old, dict):
+    # 981l F9: the provenance is not only the completion state (which 981b
+    # removes before the archive is replaced): _state/<sym>.source.json names
+    # the source of the archive and is never removed. With neither record
+    # readable and an archive present, the archive's source is unknown and it
+    # is not merged.
+    state_file = os.path.join(out_dir, "_state", sym + ".json")
+    source_file = os.path.join(out_dir, "_state", sym + ".source.json")
+    known = False
+    for _pf in (state_file, source_file):
+        try:
+            with open(_pf, encoding="utf-8") as _f:
+                _old = json.load(_f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(_old, dict):
+            continue
+        known = True
         if (_old.get("cid") is not None and str(_old.get("cid")) != str(meta.get("cid"))) \
                 or (base is not None and _old.get("base") is not None and _old.get("base") != base):
             raise SourceMismatch(
                 "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
                 "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),
                                        meta.get("cid"), base))
+    if not known and os.path.exists(path):
+        raise SourceMismatch(
+            "stored archive for %s has no readable state or source record, so its source "
+            "is unknown and it is not merged; use a fresh --out or remove the archive" % sym)
     rejected = []
     merged = load_existing(path, rejected)
     merged.update(new_rows)
@@ -490,6 +519,9 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
         pass
     _fsync_dir(os.path.dirname(state_path))
     write_atomic(path, body)
+    # 981l F9: record the source of the archive just written (kept for good).
+    write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
+                                          "symbol": sym}, indent=1))
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"), base=base,
               archive_rejected=len(rejected),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
@@ -530,9 +562,10 @@ def count_row(out_dir, sym, failed=None):
     if failed and sym in failed:
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "failed this run: %s" % failed[sym]}
-    # 981i H5: state and archive are read under the ticker lock _store_locked
-    # holds, so a report never mixes two publications. No directory, no lock
-    # (a read must not create one).
+    # 981i H5 / 981l F8: state and archive are read under the shared lock when
+    # one can be taken, and in every case the state is re-read after the
+    # archive: a changed state means two publications, so the row carries the
+    # reason only. No directory, no lock (a read must not create one).
     if not os.path.isdir(out_dir):
         # 981j I4: no directory, nothing stored: the absent result, no read.
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
@@ -549,8 +582,9 @@ def _count_row_read(out_dir, sym):
                 "stop_reason": "not stored (no CASE id or run failed)"}
     # 981f G3: an unreadable or non-object state gives a reason-only row.
     try:
-        with open(sp, encoding="utf-8") as f:
-            st = json.load(f)
+        with open(sp, "rb") as f:
+            raw_state = f.read()
+        st = json.loads(raw_state.decode("utf-8"))
     except (OSError, ValueError) as e:
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "state unreadable: %s" % e}
@@ -563,6 +597,15 @@ def _count_row_read(out_dir, sym):
         return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
                 "stop_reason": "archive missing (state present)"}
     rows = load_existing(ap_).values()
+    # 981l F8: the state must be byte-identical after the archive read.
+    try:
+        with open(sp, "rb") as f:
+            same = f.read() == raw_state
+    except OSError:
+        same = False
+    if not same:
+        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+                "stop_reason": "state changed during read (a run was publishing)"}
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
@@ -634,6 +677,15 @@ def _skip_decision(a, sym, sp):
     return False
 
 
+def _say(line):
+    """981l F7: a status line never raises after the marker is published; text
+    that cannot be encoded (an unpaired surrogate) is printed escaped."""
+    try:
+        print(line)
+    except UnicodeEncodeError:
+        print(line.encode("ascii", "backslashreplace").decode("ascii"))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.
@@ -694,11 +746,14 @@ def main(argv=None):
         sp = os.path.join(a.out, "_state", sym + ".json")
         if not a.force:
             # 981k K2 (I10): the state read and the archive check happen under
-            # the ticker lock, so the skip decision sees one consistent
-            # state/archive pair. The lock is released before harvest_ticker,
-            # so no network fetch holds it.
+            # a lock, so the skip decision sees one consistent state/archive
+            # pair. The lock is released before harvest_ticker, so no network
+            # fetch holds it.
             try:
-                with ticker_lock(a.out, sym):
+                # 981l F10: the shared read_lock, not the exclusive ticker_lock
+                # (which needs write access to _state): a read-only _state must
+                # not mark a completed ticker incomplete.
+                with read_lock(a.out, sym):
                     skip = _skip_decision(a, sym, sp)
             except OSError as e:
                 # 981e F1: an unreadable state file (or lock) marks this ticker
@@ -755,11 +810,11 @@ def main(argv=None):
             stale_hint(sym)
             continue
         yc = year_counts(ordered)
-        print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
-              "order_ok %s undated %d by-year %s"
-              % (sym, st["cid"], st["rows"], st["total_elements"],
-                 st["pages_read"], st["stopped"], st["order_ok"],
-                 st["undated"], yc))
+        _say("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
+             "order_ok %s undated %d by-year %s"
+             % (sym, st["cid"], st["rows"], st["total_elements"],
+                st["pages_read"], st["stopped"], st["order_ok"],
+                st["undated"], yc))
     print("  elapsed %.1f s" % (time.time() - t0))
     if a.table:
         write_table(a.out, syms, a.table, failed)

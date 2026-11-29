@@ -1,12 +1,14 @@
 {
  "symbol": "LCSW",
  "cid": 1335,
- "pages_read": 2,
+ "pages_read": 7,
  "total_elements": 633,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 122,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:06:09.510225+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:15:22.105236+00:00"
 }

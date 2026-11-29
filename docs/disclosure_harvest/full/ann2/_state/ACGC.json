@@ -1,12 +1,14 @@
 {
  "symbol": "ACGC",
  "cid": 1317,
- "pages_read": 3,
+ "pages_read": 11,
  "total_elements": 1008,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 213,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:33.350845+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:12:49.741586+00:00"
 }

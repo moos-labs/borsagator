@@ -1,12 +1,14 @@
 {
  "symbol": "ETEL",
  "cid": 15,
- "pages_read": 3,
+ "pages_read": 14,
  "total_elements": 1358,
  "order_ok": true,
- "stopped": "reached before --since",
+ "stopped": "isLast",
  "undated": 0,
  "rows": 278,
  "since": "2022-01-01",
- "finished_at": "2026-11-28T17:05:40.468655+00:00"
+ "base": "https://english.mubasher.info/api/v1/tadawuly",
+ "archive_rejected": 0,
+ "finished_at": "2026-11-29T04:14:07.812558+00:00"
 }
