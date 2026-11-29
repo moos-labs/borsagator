@@ -56,6 +56,8 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
 
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 HORIZON = "day"
 MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
@@ -173,15 +175,22 @@ def load_ledger_rows(ledger_path, archive, after=None):
             continue
         sweep = r.get("sweep") or ""
         sdir = os.path.join(archive, sweep)
-        if sweep not in cache:
+        # 994j j-1: ONE boundary per row, its as_of. The sigma history keeps only bars dated on or
+        # before the row's as_of[:10] (the date the scoring screen applies); the ensemble's base_date
+        # can be later than as_of, so it is not used as the cutoff. The cache is keyed by
+        # (sweep, cutoff) so a cached sigma never crosses boundaries.
+        cut = str(r.get("as_of") or "")[:10]
+        if not _DATE_RE.match(cut):
+            cut = ""
+        ckey = (sweep, cut)
+        if ckey not in cache:
             ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
                 if sweep else None
-            base = str((ens or {}).get("base_date")
-                       or (ens or {}).get("date") or r.get("as_of")
-                       or "")[:10]
-            cache[sweep] = (ens, R.sigmas(R.read_ohlc(sdir, base))
-                            if ens is not None else {})
-        ens, sig = cache[sweep]
+            base = cut or str((ens or {}).get("base_date")
+                              or (ens or {}).get("date") or "")[:10]
+            cache[ckey] = (ens, R.sigmas(R.read_ohlc(sdir, base))
+                           if ens is not None else {})
+        ens, sig = cache[ckey]
         if ens is None:
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))

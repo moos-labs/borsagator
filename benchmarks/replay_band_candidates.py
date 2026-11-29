@@ -295,6 +295,14 @@ def build_rows(capture_dirs, ref_dirs=None, excluded=None):
                                      "reason": "capture not scored: %s" % g_})
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
+            if excluded is not None:
+                # 994j j-2: a capture whose staging or scoring raised is an excluded capture, with
+                # its identity and the failure reason (one whole-capture entry, horizon "all").
+                excluded.append({"cell": A.cell_number(cap),
+                                 "ticker": os.path.basename(cap).upper(),
+                                 "as_of": os.path.basename(os.path.dirname(cap)),
+                                 "horizon": "all",
+                                 "reason": "capture not scored: scoring failed: %s" % e})
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

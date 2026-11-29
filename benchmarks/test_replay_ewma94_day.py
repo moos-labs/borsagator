@@ -504,12 +504,91 @@ def test_994f_ledger_cutoff_scope():
         E.load_ledger_rows = orig
     check("994f: run() passes the bound only for the non-descriptive run", seen == ["2023-12-28", None], str(seen))
 
+def test_994j_scoring_failure_recorded():
+    import unittest.mock as um
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "x-cell91", "2026-02-02", "T91")
+    os.makedirs(os.path.join(cap, "digest"))
+    def boom(staged):
+        raise ValueError("bad realised file")
+    def build(stage):
+        with um.patch.object(R, "price_reference", lambda refs: {}), \
+                um.patch.object(R.A, "_stage", stage), \
+                um.patch.object(R, "_extend_realised", lambda staged, p: False), \
+                um.patch.object(R.bs, "score_capture", boom):
+            ex = []
+            rows, g = R.build_rows([cap], [cap], ex)
+            rows2, g2 = R.build_rows([cap], [cap])
+            return rows, ex, g, rows2, g2
+    rows, ex, g, rows2, g2 = build(lambda c, n, t: c)
+    check("994j j-2: a scoring exception is an excluded capture with identity, cell and reason",
+          rows == [] and len(ex) == 1 and ex[0]["ticker"] == "T91" and ex[0]["as_of"] == "2026-02-02"
+          and ex[0]["cell"] == 91 and ex[0]["horizon"] == "all"
+          and ex[0]["reason"] == "capture not scored: scoring failed: bad realised file", str(ex))
+    check("994j j-2: the gap message is kept and, without the out-list, nothing else changes",
+          len(g) == 1 and "scoring failed" in g[0] and rows2 == [] and g2 == g, str((g, g2)))
+    def bad_stage(c, n, t):
+        raise OSError("cannot stage")
+    rows3, ex3, g3, _r, _g = build(bad_stage)
+    check("994j j-2: a staging exception is recorded the same way",
+          len(ex3) == 1 and ex3[0]["reason"] == "capture not scored: scoring failed: cannot stage", str(ex3))
+
+
+def test_994j_sigma_bound_at_row_as_of():
+    """_mk_archive: base_date 2026-11-10; bars 2026-10-01..2026-11-09 (40 bars). A row whose as_of is
+    2026-10-20 must see only bars dated <= 2026-10-20."""
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw")
+    seen = []
+    real = E.R.read_ohlc
+    def spy(sdir, base):
+        seen.append(base)
+        return real(sdir, base)
+    ledger = os.path.join(d, "led.json")
+    import json as _j
+    _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T2", "sw", as_of="2026-11-05"),
+                                  _lrow("T3", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
+    import unittest.mock as um
+    with um.patch.object(E.R, "read_ohlc", spy):
+        rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
+    check("994j j-1: the sigma history cutoff is the row's as_of, not the ensemble base_date",
+          sorted(set(seen)) == ["2026-10-20", "2026-11-05"], str(seen))
+    check("994j j-1: the cache is per (sweep, cutoff): one read per distinct as_of", len(seen) == 2, str(seen))
+    s1 = [r for r in rows if r["ticker"] == "T1"][0]["sig"]
+    s2 = [r for r in rows if r["ticker"] == "T2"][0]["sig"]
+    s3 = [r for r in rows if r["ticker"] == "T3"][0]["sig"]
+    check("994j j-1: sigmas computed from fewer bars differ, and equal as_of rows share one value",
+          s1 != s2 and s1 == s3, str((s1, s2)))
+    pre = real(os.path.join(d, "sw"), "2026-10-20")
+    post = real(os.path.join(d, "sw"), "2026-11-10")
+    check("994j j-1: fixture has bars after as_of that the old boundary would have used", len(post) > len(pre) > 0, str((len(pre), len(post))))
+    check("994j j-1: sigma equals sigmas() of the as_of-bounded history", s1 == E.R.sigmas(pre), "")
+    # an as_of that is not a date falls back to the ensemble base_date (here 2026-10-15), never the raw text
+    d2 = tempfile.mkdtemp()
+    _mk_archive(d2, "sw")
+    ej = os.path.join(d2, "sw", "ensemble.json")
+    ens_ = _j.load(open(ej))
+    ens_["base_date"] = "2026-10-15"
+    _j.dump(ens_, open(ej, "w"))
+    led2 = os.path.join(d2, "led.json")
+    _j.dump({"forecasts_detail": [_lrow("T9", "sw", as_of="zzz")]}, open(led2, "w"))
+    seen2 = []
+    def spy2(sdir, base):
+        seen2.append(base)
+        return real(sdir, base)
+    with um.patch.object(E.R, "read_ohlc", spy2):
+        E.load_ledger_rows(led2, d2)
+    check("994j j-1: a non-date as_of falls back to base_date for the history cutoff", seen2 == ["2026-10-15"], str(seen2))
+
+
 
 def main():
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
     test_994h_capture_gaps_recorded()
     test_994f_ledger_cutoff_scope()
+    test_994j_scoring_failure_recorded()
+    test_994j_sigma_bound_at_row_as_of()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
