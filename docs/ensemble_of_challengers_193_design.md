@@ -10,12 +10,19 @@ Design choices that are mine, not the dispatch's, are marked **(mine)**.
 Four month-positive challengers, each an edge pair (lo, hi) in pp per row, all with the frozen
 v2 k per horizon (day 1.15, week 1.28, month 1.20) and nothing refitted:
 
-| id | band | centre | width | source (branch, head) |
+| id | band | location anchor | width | source (branch, head) |
 |---|---|---|---|---|
 | P | symmetric Parkinson-60 | 0 | k x sigma_park60 x sqrt(sessions) x RISK_MULT | ins/improve-006-a-parkinson-width (11b06ad0); its month +0.114 is relayed, not read |
 | A | asymmetric Parkinson-60 (up and down day sigmas) | 0 | per-side, symmetric fallback under 10 days a side | ins/improve-184-asymmetric-band (d4b07814) |
 | H | hybrid QRF-Parkinson | stored QRF q50 (181 arm a) | symmetric Parkinson-60 | ins/improve-185-hybrid-qrf-parkinson (753f9168) |
 | S | shift + asymmetric | stored QRF q50 + range-location shift (lambda 0.25, cap 0.25, lookback 20, fixed a priori) | asymmetric Parkinson-60 | ins/improve-187-range-location-shift (81386174) and 188 (0ef9f29e); 187 variant A and 188 are the same band, 188 only reports more, so they are ONE component |
+
+The third column is a location anchor, not the interval centre. P and H have symmetric widths, so
+their edge midpoint equals the anchor. A and S have asymmetric widths (up and down sigmas differ), so
+their edge midpoint is the anchor plus (hi_width - lo_width) / 2 and need not equal it. The component
+centre used below is always the edge midpoint (lo + hi) / 2 of the scored edges. Example: if P and H are
+[-2, 2] and A and S are [-1, 3], all four anchors are 0, E1 is [-1.5, 2.5], and its centre is 0.5, the
+equal-weight mean of the four component centres (0, 0, 1, 1).
 
 Committed descriptive RangeSkill vs naive, cells 91-102, 10 rows and 2 cutoff clusters per
 horizon (read from docs/asymmetric_band_91plus/score_asym_91_102.txt,
@@ -78,8 +85,18 @@ Why this and not the alternatives:
    exist there as stored files, and this design does not regenerate them).
 3. Score: cells 91-102, once, 5000 reps, seed 20261125, cutoff-clustered bootstrap, one run, no
    refit, no second pass after seeing the output.
-4. Refuse reps other than 5000, a seed other than 20261125, any fit at all, any score outside
-   91-102, as 190 and 192 do.
+4. Refuse reps other than 5000, a seed other than 20261125, any fit at all, and (for this descriptive
+   run only) any score outside 91-102, as 190 and 192 do. This refusal scopes the single descriptive
+   run; it is not a standing rule and does not block the forward run below.
+
+Forward run (a separate protocol, the only evidence for KEEP, section 8): E1 exactly as defined in
+section 2 (equal-weight edge mean of P, A, H, S, frozen k per horizon, nothing refitted, no weight,
+component or threshold change after seeing 91-102) scored once on cells beyond 102 under the loop bar.
+It has its own refusal rules: refuse any cell at or below 102, any fit, any definition other than the
+frozen E1, reps other than 5000, a seed other than 20261125, and a second pass after seeing the
+output. It needs its own ticket or run identifier, which this document does not choose: the cycle
+assigns it when the run is dispatched. The H and S centres for those cells would have to exist as
+stored files first; that dependency is not settled here.
 
 Dependency: the QRF centres for H and S exist as stored files for 91-102 only (the q50 that 185 and
 188 used). E1 is scored on those stored centres and no centre is regenerated, so nothing here depends
@@ -125,7 +142,7 @@ ensemble stays day-negative:
   only by the convexity gap, and the gap is small when the components nearly coincide, as nested
   bands do.
 - Averaging the edges makes the ensemble centre the mean of the component centres, so the centre
-  does move, but only to a weighted mean of the component centres. My expectation (not verified
+  does move, but only to the equal-weight mean (1/4 each) of the component centres. My expectation (not verified
   here) rests on the shared-bias argument alone: it does not address the day under-coverage the
   components show (coverage 0.400 for each arm read), because weights cannot fix a bias every part
   shares. E1 coverage is read directly from the scored
