@@ -2060,6 +2060,86 @@
   2.0
  ],
  "holdout_start": "2026-01-01",
+ "load_counts": {
+  "AEDEGP_DERIVED": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "AUDUSD": {
+   "holdout_rows_dropped_at_load": 1,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "EUREGP": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "EURGBP": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "EURJPY": {
+   "holdout_rows_dropped_at_load": 1,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "EURUSD": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "GBPEGP": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "GBPUSD": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "SAREGP_DERIVED": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "USDCAD": {
+   "holdout_rows_dropped_at_load": 1,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "USDCHF": {
+   "holdout_rows_dropped_at_load": 1,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "USDEGP": {
+   "holdout_rows_dropped_at_load": 0,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  },
+  "USDJPY": {
+   "holdout_rows_dropped_at_load": 1,
+   "null_close_rows_dropped_in_window": 0,
+   "weekend_bars_dropped_no_monday": 0,
+   "weekend_bars_merged": 242
+  }
+ },
  "reps": 5000,
  "seed": 20261125,
  "triangles": {

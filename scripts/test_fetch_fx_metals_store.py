@@ -68,6 +68,17 @@ def run():
     r3, d = F.drop_final_partial(rows, "2023-06-13")
     check("score run keeps a final bar dated before today", d == 0 and len(r3) == 3)
     check("empty series safe", F.drop_final_partial([], "2023-06-13") == ([], 0))
+    # 990g g-1: a historical --today removes every bar on or after it, not only the last one
+    h = [("2025-01-02", 1, 1, 1.0, 0, 0), ("2025-01-03", 1, 1, 2.0, 0, 0), ("2025-01-06", 1, 1, 3.0, 0, 0)]
+    r4, d4 = F.drop_final_partial(h, "2025-01-03")
+    check("990g g-1: bars of Jan 2, 3 and 6 with --today 2025-01-03 keep only Jan 2, 2 removed and counted",
+          [r[0] for r in r4] == ["2025-01-02"] and d4 == 2, str((r4, d4)))
+    r5, d5 = F.drop_final_partial(h, "2025-01-07")
+    check("990g g-1: every bar before today is kept (none removed)", r5 == h and d5 == 0)
+    r6, d6 = F.drop_final_partial(h, "2025-01-02")
+    check("990g g-1: today before every bar removes them all", r6 == [] and d6 == 3)
+    r7, d7 = F.drop_final_partial(h, "2025-01-06")
+    check("990g g-1: the normal single partial final bar is still the one removed", [r[0] for r in r7] == ["2025-01-02", "2025-01-03"] and d7 == 1)
     gold = [("2024-03-04", "", "", 2000.0, "", ""), ("2024-03-05", "", "", 2100.0, "", "")]
     egp = [("2024-03-05", 1, 1, 50.0, "", ""), ("2024-03-06", 1, 1, 49.0, "", "")]
     check("gold in EGP = proxy close x USDEGP on common dates only",

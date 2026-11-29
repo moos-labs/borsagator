@@ -40,8 +40,13 @@ def boot_lower(vals, reps=D.REPS, seed=D.SEED):
     return means[int(0.025 * reps)]
 
 
-def load(data_dir, name, asof, egp):
+def load(data_dir, name, asof, egp, counts_out=None):
+    """Sessions before asof (EGP: the float regime only). 990g g-2: the loader's own drop counts
+    (hold-out rows, weekend bars, null closes in window) are handed back through the optional
+    `counts_out` dict (backward-compatible out-param, my design choice) and run() publishes them."""
     s, counts = D.load_sessions(os.path.join(data_dir, name + ".csv"), holdout=asof)
+    if counts_out is not None:
+        counts_out.update(counts)
     s = [x for x in s if x[0] < asof]
     if egp:
         s = [x for x in s if x[0] >= D.EGP_FLOAT_FIRST and x[0] not in D.EGP_EXCLUDED]
@@ -158,13 +163,16 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
-    series = {}
+    series, load_counts = {}, {}
     for n in MAJORS:
-        series[n] = load(data_dir, n, asof, False)
+        load_counts[n] = {}
+        series[n] = load(data_dir, n, asof, False, load_counts[n])
     for n in EGP:
-        series[n] = load(data_dir, n, asof, True)
+        load_counts[n] = {}
+        series[n] = load(data_dir, n, asof, True, load_counts[n])
     out = {"asof": asof, "holdout_start": HOLDOUT_START, "reps": reps, "seed": seed,
-           "cost_rt_pct": COST_RT, "grid_pct": GRID, "cells": {}, "triangles": {}}
+           "cost_rt_pct": COST_RT, "grid_pct": GRID, "cells": {}, "triangles": {},
+           "load_counts": load_counts}
     for n, s in series.items():
         cls = "egp" if n in EGP else "major"
         for slot in SLOTS:

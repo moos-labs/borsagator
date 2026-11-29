@@ -201,10 +201,19 @@ def test_990b():
     out = M.run_fx(dd, "2026-11-28", reps=100)
     flagged = {(c, hk) for c, cell in out["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
     sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_ch"}   # 990c: the cutoff is carried, not a scoring field
+    # 990g g-4: a row's summary key is the bare horizon for all_rows (or no variant) and "horizon/variant"
+    # otherwise, the key `flagged` uses; resolve it before BOTH membership checks
+    def skey(r):
+        v = r.get("variant")
+        return (r["cell"], r["horizon"] if v in (None, "all_rows") else "%s/%s" % (r["horizon"], v))
+    n_flagged_rows = [r for r in out["rows"] if skey(r) in flagged]
+    n_flagged_var = [r for r in n_flagged_rows if r.get("variant") not in (None, "all_rows")]
     check("fx run: counts-only groups have no scoring field and carry the cutoff; the fixture has both kinds",
           flagged and any(not i.get("counts_only") for cell in out["cells"].values() for i in cell["horizons"].values())
-          and all(not (sc & set(r)) and r["cutoff"] for r in out["rows"] if (r["cell"], r["horizon"]) in flagged)
-          and any("is_ch" in r for r in out["rows"] if (r["cell"], r["horizon"]) not in flagged))
+          and all(not (sc & set(r)) and r["cutoff"] for r in n_flagged_rows)
+          and any("is_ch" in r for r in out["rows"] if skey(r) not in flagged))
+    check("990g g-4: the check reaches counts-only VARIANT rows (jump_days_excluded), not only plain-horizon rows",
+          len(n_flagged_var) > 0 and any("/" in k for _, k in flagged), str((len(n_flagged_rows), len(n_flagged_var), sorted(flagged)[:4])))
     # 990f f-2: EGP cells carry both row variants; non-EGP cells only all_rows; rows are tagged
     egp_cells = [n for n, e in M.H.CELLS if e]
     oth_cells = [n for n, e in M.H.CELLS if not e]

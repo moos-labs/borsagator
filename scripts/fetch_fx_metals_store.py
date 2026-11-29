@@ -23,8 +23,8 @@ converted with America/New_York (zoneinfo), not meta.gmtoffset.
 Usage:
   python3 scripts/fetch_fx_metals_store.py --out DIR [--today YYYY-MM-DD]
       [--fx-years 10] [--metal-years 20] [--score-run]
---score-run drops each series' final bar when its date is >= --today (a
-live or partial day). Descriptive tool, no verdict.
+--score-run drops every bar of each series dated on or after --today (a
+live or partial day, and anything later when --today is historical). Descriptive tool, no verdict.
 """
 import argparse
 import csv
@@ -176,10 +176,12 @@ def parse_futures(payload):
 
 
 def drop_final_partial(rows, today):
-    """Score runs: drop the last bar when its date is >= today."""
-    if rows and rows[-1][0] >= today:
-        return rows[:-1], 1
-    return rows, 0
+    """Score runs: drop EVERY bar whose date is >= today and count them (990g g-1). With a
+    historical --today the fetch still runs to the wall clock, so several bars can sit on or after
+    the boundary (a partial --today bar and the later ones); only completed bars before today stay.
+    The normal case, one partial final bar, drops that one bar. Name kept for compatibility."""
+    kept = [r for r in rows if r[0] < today]
+    return kept, len(rows) - len(kept)
 
 
 # Roll-window exclusion (option a, accepted by Moos 2026-11-28).

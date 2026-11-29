@@ -112,6 +112,14 @@ def fill_challenger(rows, hname, idx, closes, flags, drop_flagged, pair):
     return short, crossed
 
 
+
+def select_scored(rows, mature):
+    """990g g-3: the scored rows are the usable rows of the mature clusters. An unusable row
+    (fewer than 125 usable moves, pre-registration section 13) is excluded as a ROW; the other rows
+    of its calendar month stay scored and count toward the zero-move gate and the statistics."""
+    return [r for r in rows if r["cluster"] in mature and r["usable"]]
+
+
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out = {"mode": "shrinkage_966_on_fx", "holdout_start": H.HOLDOUT_START, "asof_utc_date": asof, "reps": reps,
            "seed": seed, "grid": [GRID[0], GRID[-1], 0.05], "fit_cells": FIT_CELLS, "cells": {}, "rows": [],
@@ -148,14 +156,15 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
                 H.fill(rows, hname)
                 short, crossed = fill_challenger(rows, hname, idx, closes, flags, dj, pair)
                 usable = [r for r in rows if r["usable"]]
+                # 990g g-3: maturity comes from ALL rows (H.mature_clusters, with its pending-month
+                # exclusion). Pre-registration section 13 excludes the unusable ROW only, not the other
+                # rows of its calendar month, so unusable rows are filtered at the scored selection below
+                # (both loops) and never remove a whole cluster from `mature`.
                 mature = H.mature_clusters(rows)
-                # a cluster with an unusable (short history) intended row is not mature
-                bad = {r["cluster"] for r in rows if not r["usable"]}
-                mature = {c for c in mature if c not in bad}
                 prepared.append((name, hname, vname, rows, mature, dropped, short, crossed))
     failed = False
     for name, hname, vname, rows, mature, dropped, short, crossed in prepared:
-        scored = [r for r in rows if r["cluster"] in mature]
+        scored = select_scored(rows, mature)
         if not scored:
             continue
         z, fires = H.zero_move_check(S.tuples(scored, mature))
@@ -166,7 +175,7 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     if failed:
         return out
     for name, hname, vname, rows, mature, dropped, short, crossed in prepared:
-        scored = [r for r in rows if r["cluster"] in mature]
+        scored = select_scored(rows, mature)
         info = {"rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
                 "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
                 "rows_dropped_for_jump_days": dropped, "short_history_rows": short, "crossed_edge_rows": crossed,

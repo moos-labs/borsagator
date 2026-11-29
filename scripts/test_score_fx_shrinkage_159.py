@@ -275,7 +275,25 @@ def test_990b():
     check("Z main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
 
 
+def test_990g_g3_row_level_exclusion():
+    rows = [{"cluster": "2026-03", "usable": True, "id": 1}, {"cluster": "2026-03", "usable": False, "id": 2},
+            {"cluster": "2026-03", "usable": True, "id": 3}, {"cluster": "2026-04", "usable": True, "id": 4},
+            {"cluster": "2026-05", "usable": True, "id": 5}]
+    mature = {"2026-03", "2026-04"}
+    got = Z.select_scored(rows, mature)
+    check("990g g-3: the unusable row is excluded, the other usable rows of its month stay scored",
+          [r["id"] for r in got] == [1, 3, 4], str([r["id"] for r in got]))
+    check("990g g-3: rows of a non-mature cluster are still not scored", all(r["cluster"] in mature for r in got))
+    check("990g g-3: a mature cluster with only unusable rows contributes no scored rows, and does not remove others",
+          [r["id"] for r in Z.select_scored([{"cluster": "a", "usable": False, "id": 1}, {"cluster": "b", "usable": True, "id": 2}], {"a", "b"})] == [2])
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "score_fx_shrinkage_159.py")).read()
+    check("990g g-3: no cluster-level exclusion of mature clusters remains (maturity from all rows)",
+          "bad = {r[\"cluster\"]" not in src and src.count("scored = select_scored(rows, mature)") == 2
+          and "mature = H.mature_clusters(rows)\n                prepared.append(" in src)
+
+
 def main():
+    test_990g_g3_row_level_exclusion()
     test_990b()
     test_no_fit_gate_status()
     test_quantile_and_baseline()

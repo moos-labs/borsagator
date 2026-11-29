@@ -188,7 +188,36 @@ def test_990b():
     check("C main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
 
 
+def test_990g_load_counts():
+    import json
+    import tempfile
+    d = tempfile.mkdtemp()
+    hdr = "date,high,low,close,volume,adjclose\n"
+    def write(name, null_at=None):
+        with open(os.path.join(d, name + ".csv"), "w") as f:
+            f.write(hdr)
+            for i, day in enumerate(("2025-03-03", "2025-03-04", "2025-03-05", "2025-03-06", "2025-03-07")):
+                f.write("%s,,,%s,,\n" % (day, "" if day == null_at else 1.1 + 0.01 * i))
+    for n in list(C.MAJORS) + list(C.EGP):
+        write(n, "2025-03-05" if n in ("EURUSD", sorted(C.EGP)[0]) else None)
+    cnt = {}
+    sess = C.load(d, "EURUSD", "2026-04-01", False, cnt)
+    check("990g g-2: load hands back the loader counts (one null close in the window)",
+          cnt.get("null_close_rows_dropped_in_window") == 1 and len(sess) == 4, str((cnt, len(sess))))
+    check("990g g-2: load without the out-param is unchanged (sessions only)", C.load(d, "EURUSD", "2026-04-01", False) == sess)
+    res = C.run(d, "2026-04-01", reps=20)
+    lc = res["load_counts"]
+    check("990g g-2: the report publishes load counts for every series",
+          set(lc) == set(C.MAJORS) | set(C.EGP) and lc["EURUSD"]["null_close_rows_dropped_in_window"] == 1
+          and lc["AUDUSD"]["null_close_rows_dropped_in_window"] == 0, str(lc.get("EURUSD")))
+    e0 = sorted(C.EGP)[0]
+    check("990g g-2: an EGP series' counts are published too (its own null close counted)",
+          lc[e0]["null_close_rows_dropped_in_window"] == 1, str(lc.get(e0)))
+    json.dumps(res, allow_nan=False)
+
+
 def main():
+    test_990g_load_counts()
     test_990b()
     test_review_990a()
     test_slots()
