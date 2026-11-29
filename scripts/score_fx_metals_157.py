@@ -7,6 +7,7 @@ under 10 fully mature clusters. Reuses the 156 and 155 scorers; frozen v2 k and 
 are not edited."""
 import argparse
 import csv
+import datetime
 import json
 import math
 import os
@@ -233,6 +234,16 @@ def load_metal(path, asof):
                 # 990l l-4: only an empty (NULL) close may be dropped; a zero or negative close is a data
                 # error (as in score_fx_descriptive.load_sessions), never a silently skipped session
                 raise D.DataError("non-positive close %r in %s on %s" % (r["close"], path, r["date"]))
+            try:
+                wd = datetime.date.fromisoformat(r["date"]).weekday()
+            except ValueError:
+                raise D.DataError("unreadable date %r in %s" % (r["date"], path))
+            if wd >= 5:
+                # 990m m-2: the Mon-Fri contract is enforced here, not left to the producer. A weekend
+                # bar with a close is a data error (as a non-positive close is), never a session in
+                # the positional grid (design choice, mine: raise, not drop-and-count)
+                raise D.DataError("weekend-dated bar %s in %s (futures sessions are Mon-Fri)"
+                                  % (r["date"], path))
             out.append((r["date"], c, r["roll_window"] == "1"))
     out.sort()
     return out, {"null_close_dropped": null}

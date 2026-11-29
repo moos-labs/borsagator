@@ -298,6 +298,32 @@ def test_990b():
     lm, lc = M.load_metal(os.path.join(dm, "GC.csv"), "2026-12-31")
     check("990l l-4: an empty close is still dropped and counted, positive closes kept",
           [r[0] for r in lm] == ["2026-01-01", "2026-01-05"] and lc == {"null_close_dropped": 1}, str((lm, lc)))
+    # 990m m-2: a weekend-dated bar with a positive close is a data error with file and date; a
+    # weekend bar on or after asof is still dropped first, an empty-close weekend bar is still counted
+    hdr = "date,high,low,close,volume,adjclose,roll_window,proxy\n"
+    for wd_, name_ in (("2026-01-03", "Saturday"), ("2026-01-04", "Sunday")):
+        with open(os.path.join(dm, "GC.csv"), "w") as f:
+            f.write(hdr + "2026-01-02,,,2.0,,,0,x\n%s,,,2.5,,,0,x\n2026-01-05,,,3.0,,,0,x\n" % wd_)
+        try:
+            M.load_metal(os.path.join(dm, "GC.csv"), "2026-12-31")
+            msg = None
+        except D.DataError as e:
+            msg = str(e)
+        check("990m m-2: a %s bar raises DataError with file and date" % name_,
+              msg is not None and "GC.csv" in msg and wd_ in msg and "Mon-Fri" in msg, str(msg))
+    with open(os.path.join(dm, "GC.csv"), "w") as f:
+        f.write(hdr + "2026-01-02,,,2.0,,,0,x\n2026-01-03,,,,,,0,x\n2026-01-05,,,3.0,,,0,x\n2026-01-10,,,4.0,,,0,x\n")
+    lm, lc = M.load_metal(os.path.join(dm, "GC.csv"), "2026-01-06")
+    check("990m m-2: an empty-close weekend row is counted as null and a weekend row past asof is ignored",
+          [r[0] for r in lm] == ["2026-01-02", "2026-01-05"] and lc == {"null_close_dropped": 1}, str((lm, lc)))
+    with open(os.path.join(dm, "GC.csv"), "w") as f:
+        f.write(hdr + "2026-01-02,,,2.0,,,0,x\n2026-13-45,,,2.5,,,0,x\n")
+    try:
+        M.load_metal(os.path.join(dm, "GC.csv"), "2027-01-01")
+        msg = None
+    except D.DataError as e:
+        msg = str(e)
+    check("990m m-2: an unreadable date is a DataError with file", msg is not None and "GC.csv" in msg and "unreadable date" in msg, str(msg))
     import io
     import contextlib
     dd2 = tempfile.mkdtemp()

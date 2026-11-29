@@ -226,6 +226,19 @@ def run():
           and "exchange_holidays()" in sec5 and "FROZEN_DEFINITIONS" in sec5 and "CME holiday list unsourced" in sec5, sec5[:400])
     check("990k k-1: the rule as registered gives Nov 2025 last trade = 25 (Thanksgiving 27 excluded) and the implementation agrees",
           F.last_trade_date(2025, 11) == D(2025, 11, 25) and "Nov 25, not Nov 26" in sec5)
+    # 990m m-1: the frozen manifest text states the rule _bars_keep_close applies
+    txt = F.FROZEN_DEFINITIONS["metals_proxy_close"]
+    check("990m m-1: frozen text no longer says a null high/low is skipped",
+          "null high/low/close are skipped" not in txt and "Only bars with a null close are skipped" in txt
+          and "null high or low is kept with those fields left empty" in txt, txt)
+    payload = {"chart": {"result": [{"timestamp": [1700000000, 1700086400, 1700172800],
+                                     "indicators": {"quote": [{"close": [1.0, 2.0, None],
+                                                               "high": [None, 2.5, 3.0],
+                                                               "low": [0.5, None, 3.0],
+                                                               "volume": [0, 5, 5]}]}}]}}
+    rows, skipped = F._bars_keep_close(payload, lambda r, t: "d%d" % t)
+    check("990m m-1: the parser keeps a positive close with a null high or low and skips only the null close",
+          skipped == 1 and len(rows) == 2 and rows[0][1] == "" and rows[0][3] == 1.0 and rows[1][2] == "" and rows[1][3] == 2.0, str(rows))
     return 0 if FAIL == 0 else 1
 
 

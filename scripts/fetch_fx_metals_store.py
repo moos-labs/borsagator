@@ -73,8 +73,10 @@ FROZEN_DEFINITIONS = {
                           "future, raw daily close as served (adjclose "
                           "equals close; verified 0 differences). USD per "
                           "troy ounce. Session date = bar timestamp in "
-                          "America/New_York (NOT meta.gmtoffset). Bars with "
-                          "a null high/low/close are skipped; zero-volume "
+                          "America/New_York (NOT meta.gmtoffset). Only bars "
+                          "with a null close are skipped (and counted); a "
+                          "bar with a positive close but a null high or low "
+                          "is kept with those fields left empty; zero-volume "
                           "bars are kept.",
     "metals_proxy_roll": "NOT back-adjusted. Yahoo splices contracts at "
                          "roll with no adjustment and publishes no roll "
