@@ -177,8 +177,9 @@ def test_995e_finite_skill():
           M.finite_skill([], "ch") is None and M.finite_skill([pr(0.0, 1.0, 1.0)], "ch") is None)
     den = [pr(1e308, 1.0, 1.0), pr(1e308, 1.0, 1.0)]     # the naive sum overflows
     raw = M.A.range_skill(den, "ch")
-    check("995e e-1: an overflowed DENOMINATOR is None (the raw skill would be the finite, misleading %r)" % raw,
-          raw == 1.0 and M.finite_skill(den, "ch") is None)
+    # 995g g-1: A.range_skill now guards the sums itself (was the finite, misleading 1.0)
+    check("995e e-1: an overflowed DENOMINATOR is None (raw A.range_skill is now None too, 995g)",
+          raw is None and M.finite_skill(den, "ch") is None)
     num = [pr(1.0, 1e308, 1.0), pr(1.0, 1e308, 1.0)]     # the challenger sum overflows
     check("995e e-1: an overflowed NUMERATOR is None", M.finite_skill(num, "ch") is None and M.finite_skill(num, "v2") is not None)
     nan = [pr(1.0, float("nan"), 1.0)]

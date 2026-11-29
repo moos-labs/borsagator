@@ -287,9 +287,17 @@ def range_skill(pairs, name):
     if not pairs:
         return None
     n = sum(p["is_naive"] for p in pairs)
+    m = sum(p["is_" + name] for p in pairs)
+    # 995g g-1: every row can be finite and the TOTAL still overflow. A non-finite sum makes the
+    # skill undefined for that arm (None): inf/inf would be nan (into reports and bootstrap draws),
+    # and a finite naive sum over an overflowed candidate sum would be -inf. Checked before the
+    # division; finite results are exactly those of the previous code.
+    if not (math.isfinite(n) and math.isfinite(m)):
+        return None
     if n <= 0:
         return None
-    return 1.0 - sum(p["is_" + name] for p in pairs) / n
+    skill = 1.0 - m / n
+    return skill if math.isfinite(skill) else None
 
 
 def block_bootstrap(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED,

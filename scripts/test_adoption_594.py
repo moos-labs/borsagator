@@ -78,6 +78,29 @@ def test_winkler_and_skill():
           A.range_skill([{"is_v2": 1.0, "is_naive": 0.0}], "v2") is None)
 
 
+def test_995g_nonfinite_sums():
+    big = 1e308
+    both = [{"is_naive": big, "is_v1": big, "is_v2": big}] * 2          # each row finite, both totals inf
+    cand = [{"is_naive": 1.0, "is_v1": big, "is_v2": big}] * 2          # naive finite, candidate total inf
+    nav = [{"is_naive": big, "is_v1": 1.0, "is_v2": 1.0}] * 2           # naive total inf, candidate finite
+    tiny = [{"is_naive": 1e-320, "is_v1": 1e300, "is_v2": 1e300}]       # finite sums, ratio overflows
+    check("995g g-1: both totals overflow gives None, not nan", A.range_skill(both, "v2") is None)
+    check("995g g-1: finite naive over an overflowed candidate total gives None, not -inf", A.range_skill(cand, "v2") is None)
+    check("995g g-1: an overflowed naive total gives None, not a misleading 1.0", A.range_skill(nav, "v2") is None)
+    check("995g g-1: finite sums whose ratio overflows give None", A.range_skill(tiny, "v2") is None)
+    ok = [{"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0}] * 2
+    check("995g g-1: finite results are unchanged", abs(A.range_skill(ok, "v2") - 0.5) < 1e-12)
+    # bootstrap: a draw with an undefined skill is dropped, never nan
+    mix = [dict(p, ticker="T%d" % i, as_of="2026-01-0%d" % (i + 1)) for i, p in enumerate(both)]
+    bd = A.block_bootstrap(mix, reps=20, seed=1)
+    check("995g g-1: overflowed draws are dropped from the bootstrap (no nan, no inf)",
+          bd["v2"] == [] and bd["diff"] == [], str(bd))
+    mixed = [{"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0, "ticker": "A", "as_of": "2026-01-01"},
+             {"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0, "ticker": "B", "as_of": "2026-01-02"}]
+    bd2 = A.block_bootstrap(mixed, reps=20, seed=1)
+    check("995g g-1: all draws finite for finite rows", len(bd2["v2"]) == 20 and all(math.isfinite(x) for x in bd2["v2"]))
+
+
 def test_frozen_v2_band():
     ens = {"sigma60_daily": 0.02, "risk": {"level": "none"}}
     hz = A.v2_horizons(ens)
@@ -285,6 +308,7 @@ def test_no_pycache_written():
 
 if __name__ == "__main__":
     test_winkler_and_skill()
+    test_995g_nonfinite_sums()
     test_frozen_v2_band()
     test_v1_formula()
     test_block_bootstrap_by_ticker()

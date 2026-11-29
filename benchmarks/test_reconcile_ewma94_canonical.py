@@ -94,11 +94,23 @@ def test_995a_sampling_preconditions():
 def test_995c_non_finite_refused():
     import json
     import tempfile
-    # an overflowed IS (inf) in the candidate column gives RS_ch = -inf: refused, not written
+    # 995g g-1: an overflowed IS (inf) in the candidate column is now an UNDEFINED skill inside
+    # A.range_skill (n/a, exit 0, strict JSON null). The refusal guard still covers any other
+    # non-finite statistic, so it is exercised by a stand-in raw skill that returns -inf (what
+    # the pre-995g range_skill returned for that input)
     pairs = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
     pairs[0]["is_ch"] = float("inf")
+    undef_path = os.path.join(tempfile.mkdtemp(), "u.json")
+    rc_u, out_u = _run_main(pairs, ["--draws", "20", "--json", undef_path])
+    check("995g g-1: an overflowed candidate row gives an undefined RS_ch (n/a), exit 0, strict JSON null",
+          rc_u == 0 and "RS_ch n/a" in out_u and json.loads(open(undef_path).read())["rs_ch"] is None, out_u)
     out_path = os.path.join(tempfile.mkdtemp(), "o.json")
-    rc, out = _run_main(pairs, ["--draws", "20", "--json", out_path])
+    real_rs = M.A.range_skill
+    M.A.range_skill = lambda ps, name: float("-inf") if name == "ch" else real_rs(ps, name)
+    try:
+        rc, out = _run_main(pairs, ["--draws", "20", "--json", out_path])
+    finally:
+        M.A.range_skill = real_rs
     check("non-finite RS_ch: refused rc 4 naming the field", rc == 4 and "refusing: non-finite statistic" in out and "rs_ch" in out, out)
     check("no report file written", not os.path.exists(out_path))
     check("the refused value is not printed as measured", "RS_ch -inf" not in out and "RS_ch nan" not in out, out)
@@ -115,7 +127,9 @@ def test_995c_allow_nan_second_guard():
     pairs = [pr2("d%d" % i, "A", 10.0, 5.0) for i in range(8)]
     pairs[0]["is_ch"] = float("inf")
     out_path = os.path.join(tempfile.mkdtemp(), "o.json")
-    saved = (M.non_finite_fields, M.non_finite_draws)
+    saved = (M.non_finite_fields, M.non_finite_draws, M.A.range_skill)
+    real_rs = M.A.range_skill
+    M.A.range_skill = lambda ps, name: float("-inf") if name == "ch" else real_rs(ps, name)   # 995g: stand-in for the pre-995g overflow value
     M.non_finite_fields = lambda res, prefix="": []      # first guards removed
     M.non_finite_draws = lambda ds: False
     raised = None
@@ -124,7 +138,7 @@ def test_995c_allow_nan_second_guard():
     except ValueError as e:
         raised = e
     finally:
-        M.non_finite_fields, M.non_finite_draws = saved
+        M.non_finite_fields, M.non_finite_draws, M.A.range_skill = saved
     text = open(out_path).read() if os.path.exists(out_path) else ""
     check("first guard removed: allow_nan=False still refuses the dump", raised is not None, repr(raised))
     check("no -Infinity/NaN token in the file", "Infinity" not in text and "NaN" not in text, text[:80])
