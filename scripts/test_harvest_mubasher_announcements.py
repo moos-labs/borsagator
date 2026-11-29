@@ -363,7 +363,7 @@ def test_981d_store_failure_continues():
         old_state = os.path.join(d, "_state", "AAA.json")
         old_arch = os.path.join(d, "AAA.jsonl")
         with open(old_state, "w") as f:
-            json.dump({"since": "2020-01-01", "stopped": "reached before --since"}, f)
+            json.dump({"since": "2020-01-01", "stopped": "reached before --since", "base": H.BASE}, f)   # 981m: carries its source
         with open(old_arch, "w") as f:
             f.write('{"id": "7", "date": "05-Mar-2023 09:00"}\n')
         fs_state = {"n": 0}
@@ -884,7 +884,11 @@ def test_981h_fixes():
 
     def fsd(path):
         calls.append(path)
-        if len(calls) == 3:         # remove-old-state, archive, then the state write
+        # four directory syncs, in order: old-state removal, source record
+        # (981m 981-2 writes it before the archive), archive, completion state
+        if len(calls) == 4:
+            # the completion-state rename has happened: the state is visible here
+            assert os.path.exists(os.path.join(d, "_state", "AAA.json"))
             raise OSError("fsync failed")
         return o_fs(path)
     H._fsync_dir = fsd
@@ -899,7 +903,7 @@ def test_981h_fixes():
     finally:
         H._fsync_dir = o_fs
     check("981h H8: store raises, archive written, no skippable state left",
-          raised and len(calls) == 3 and os.path.exists(os.path.join(d, "AAA.jsonl"))
+          raised and len(calls) == 4 and os.path.exists(os.path.join(d, "AAA.jsonl"))
           and not os.path.exists(os.path.join(d, "_state", "AAA.json")), str(calls))
     # H9: separators / NUL / empty in a ticker are a parser error, nothing created
     base = tempfile.mkdtemp()
@@ -1559,6 +1563,88 @@ def test_981l_fixes():
           rc == 0 and calls == [] and "skipped" in out, str((rc, calls, out[-200:])))
 
 
+def test_981m_findings():
+    since = dt.datetime(2022, 1, 1)
+    meta = {"symbol": "AAA", "cid": 1, "pages_read": 1, "total_elements": 1,
+            "order_ok": True, "stopped": "isLast", "undated": 0}
+    row = lambda i: {str(i): H.to_row(item(i, "01-Mar-2023 09:00"))}
+    ids = lambda dd: sorted(json.loads(l)["id"] for l in open(os.path.join(dd, "AAA.jsonl"), encoding="utf-8"))
+    # 981-1: a legacy archive (no record names a base) is unproven and refused
+    d = tempfile.mkdtemp()
+    H.store(d, "AAA", row(1), meta, since, H.BASE)
+    for n in ("AAA.json", "AAA.source.json"):
+        pth = os.path.join(d, "_state", n)
+        rec = json.load(open(pth)); rec.pop("base"); json.dump(rec, open(pth, "w"))
+    before = open(os.path.join(d, "AAA.jsonl"), "rb").read()
+    try:
+        H.store(d, "AAA", row(2), meta, since, "https://other.example/api")
+        refused = False
+    except H.SourceMismatch:
+        refused = True
+    check("981m 981-1: a legacy state and source record with no base are refused, archive unchanged",
+          refused and open(os.path.join(d, "AAA.jsonl"), "rb").read() == before)
+    try:
+        H.store(d, "AAA", row(2), meta, since, H.BASE)
+        refused2 = False
+    except H.SourceMismatch:
+        refused2 = True
+    check("981m 981-1: even the default source cannot be shown to match a legacy archive", refused2)
+    d2 = tempfile.mkdtemp()
+    H.store(d2, "AAA", row(1), meta, since, H.BASE)
+    pth = os.path.join(d2, "_state", "AAA.json")
+    rec = json.load(open(pth)); rec.pop("base"); json.dump(rec, open(pth, "w"))
+    H.store(d2, "AAA", row(2), meta, since, H.BASE)
+    check("981m 981-1: a source record that carries the base proves a base-less state (same source merges)", ids(d2) == ["1", "2"])
+    try:
+        H.store(d2, "AAA", row(3), meta, since, "https://other.example/api")
+        other = False
+    except H.SourceMismatch:
+        other = True
+    check("981m 981-1: records that carry a base still refuse another base", other)
+    # 981-2: the source record is written before the archive; a failed archive write keeps it
+    d3 = tempfile.mkdtemp()
+    H.store(d3, "AAA", row(1), meta, since, H.BASE)
+    order, o_wa = [], H.write_atomic
+    def wa(path, text, *a, **k):
+        order.append(os.path.basename(str(path)))
+        if str(path).endswith("AAA.jsonl"):
+            raise OSError("disk full")
+        return o_wa(path, text, *a, **k)
+    H.write_atomic = wa
+    try:
+        try:
+            H.store(d3, "AAA", row(2), meta, since, H.BASE)
+            failed = False
+        except OSError:
+            failed = True
+    finally:
+        H.write_atomic = o_wa
+    check("981m 981-2: the source record is written before the archive", order[:2] == ["AAA.source.json", "AAA.jsonl"], str(order))
+    check("981m 981-2: after a failed archive write the source record remains", failed and json.load(
+        open(os.path.join(d3, "_state", "AAA.source.json"))).get("base") == H.BASE)
+    H.store(d3, "AAA", row(2), meta, since, H.BASE)
+    check("981m 981-2: a same-source retry proceeds", ids(d3) == ["1", "2"])
+    # 981-3: the skip is rechecked after the archive check
+    d4 = tempfile.mkdtemp()
+    H.store(d4, "AAA", row(1), meta, since, H.BASE)
+    sp = os.path.join(d4, "_state", "AAA.json")
+    ns = type("A", (), {})(); ns.since, ns.base, ns.out = "2022-01-01", H.BASE, d4
+    check("981m 981-3: control, a stable matching state is skipped", H._skip_decision(ns, "AAA", sp) is True)
+    o_ex, flipped = os.path.exists, []
+    def ex(pth):
+        r = o_ex(pth)
+        if str(pth).endswith("AAA.jsonl") and not flipped:
+            flipped.append(1)   # a run publishes a different cutoff between the two reads
+            rec = json.load(open(sp)); rec["since"] = "2019-01-01"; json.dump(rec, open(sp, "w"))
+        return r
+    os.path.exists = ex
+    try:
+        res = H._skip_decision(ns, "AAA", sp)
+    finally:
+        os.path.exists = o_ex
+    check("981m 981-3: a state that changes after the archive check is not skipped", res is False and flipped, str(res))
+
+
 def main():
     test_parse_and_text()
     test_harvest()
@@ -1577,6 +1663,7 @@ def main():
     test_981j_fixes()
     test_981k_fixes()
     test_981l_fixes()
+    test_981m_findings()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

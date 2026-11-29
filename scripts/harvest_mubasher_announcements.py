@@ -475,6 +475,7 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
     state_file = os.path.join(out_dir, "_state", sym + ".json")
     source_file = os.path.join(out_dir, "_state", sym + ".source.json")
     known = False
+    proven = False   # 981m 981-1: some readable record names the source (carries `base`)
     for _pf in (state_file, source_file):
         try:
             with open(_pf, encoding="utf-8") as _f:
@@ -490,6 +491,19 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
                 "stored archive for %s is from cid %s / source %s, not cid %s / %s; "
                 "use a fresh --out" % (sym, _old.get("cid"), _old.get("base"),
                                        meta.get("cid"), base))
+        if "base" in _old:   # store() always writes the key (null = the default source)
+            proven = True
+    if known and not proven:
+        # 981m 981-1: only legacy records (none carries a `base` key) were
+        # found. They can prove the cid at most, and a run for another --base
+        # can resolve to the same cid, so the source is unproven and the
+        # archive is not merged. Records that carry a base keep the comparison
+        # above unchanged. Recovery from an earlier accidental merge needs a
+        # fresh --out.
+        raise SourceMismatch(
+            "stored archive for %s has only legacy records with no source (base), so it "
+            "cannot be shown to match source %s and is not merged; use a fresh --out"
+            % (sym, base))
     if not known and os.path.exists(path):
         raise SourceMismatch(
             "stored archive for %s has no readable state or source record, so its source "
@@ -518,10 +532,13 @@ def _store_locked(out_dir, sym, new_rows, meta, since, base=None):
     except FileNotFoundError:
         pass
     _fsync_dir(os.path.dirname(state_path))
-    write_atomic(path, body)
-    # 981l F9: record the source of the archive just written (kept for good).
+    # 981m 981-2: the source record is persisted BEFORE the archive is replaced
+    # (kept for good, 981l F9). If the archive write then fails, the recorded
+    # source stays, so a same-source retry proceeds instead of raising
+    # SourceMismatch on an archive with no provenance.
     write_atomic(source_file, json.dumps({"cid": meta.get("cid"), "base": base,
                                           "symbol": sym}, indent=1))
+    write_atomic(path, body)
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"), base=base,
               archive_rejected=len(rejected),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
@@ -662,6 +679,11 @@ def _skip_decision(a, sym, sp):
             _st = json.load(_f)
     except ValueError:
         return False
+
+    def _matches(st):
+        return (isinstance(st, dict) and st.get("since") == a.since
+                and st.get("base") == a.base
+                and st.get("stopped") != "max_pages")
     # 981 F2: a state that stopped at max_pages is incomplete history and
     # never counts as done. 981f G4: a non-object state is corrupt and is
     # re-harvested. 981j I7: the state must name the same source.
@@ -671,6 +693,18 @@ def _skip_decision(a, sym, sp):
         # 981h H10: skip only with the archive present; a state whose archive
         # is gone is stale and re-harvested.
         if os.path.exists(os.path.join(a.out, sym + ".jsonl")):
+            # 981m 981-3: recheck. The state is read again AFTER the archive
+            # check, and the skip stands only if it still matches the
+            # requested cutoff and source (a run may have published between
+            # the two reads when the lock is absent). No lock is required.
+            try:
+                with open(sp, encoding="utf-8") as _f2:
+                    _st2 = json.load(_f2)
+            except (OSError, ValueError):
+                _st2 = None
+            if not _matches(_st2):
+                print("  %s: state changed during the skip check; re-harvesting" % sym)
+                return False
             print("  %s: skipped (state exists for this --since)" % sym)
             return True
         print("  %s: state exists but archive is missing; re-harvesting" % sym)
