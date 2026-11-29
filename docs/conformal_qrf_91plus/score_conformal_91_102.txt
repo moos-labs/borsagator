@@ -90,35 +90,35 @@ excluded row NVDA 2026-09-30 day: no disclosure file
 excluded row NVDA 2026-09-30 month: no disclosure file
 excluded row NVDA 2026-09-30 week: no disclosure file
 ACI q and alpha per scored cutoff and horizon (a = on QRF residuals, r = on v2 scores)
-  2025-08-15 day: q_a 1.051 alpha_a 0.200 | q_r 1.014 alpha_r 0.203
-  2025-08-15 month: q_a 0.992 alpha_a 0.210 | q_r 0.833 alpha_r 0.220
-  2025-08-15 week: q_a 0.949 alpha_a 0.200 | q_r 1.092 alpha_r 0.187
-  2025-11-14 day: q_a 1.018 alpha_a 0.210 | q_r 0.900 alpha_r 0.213
-  2025-11-14 month: q_a 0.876 alpha_a 0.220 | q_r 0.833 alpha_r 0.222
-  2025-11-14 week: q_a 0.949 alpha_a 0.200 | q_r 1.028 alpha_r 0.197
+  2025-08-15 day: q_a 1.036 alpha_a 0.200 | q_r 0.900 alpha_r 0.210
+  2025-08-15 month: q_a 0.929 alpha_a 0.210 | q_r 0.833 alpha_r 0.210
+  2025-08-15 week: q_a 1.092 alpha_a 0.200 | q_r 1.257 alpha_r 0.190
+  2025-11-14 day: q_a 1.034 alpha_a 0.210 | q_r 0.824 alpha_r 0.220
+  2025-11-14 month: q_a 0.816 alpha_a 0.220 | q_r 0.769 alpha_r 0.220
+  2025-11-14 week: q_a 0.990 alpha_a 0.210 | q_r 1.092 alpha_r 0.200
 ARM (a) QRF centre + ACI (conformal-QRF), 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
 day: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.016 CI cutoff [-0.029, 0.059]
+  arm: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.008 CI cutoff [-0.022, 0.072]
   frozen v2: coverage 0.700 RangeSkill -0.008
-  arm minus v2 RangeSkill: -0.008 CI cutoff [-0.045, -0.002]
+  arm minus v2 RangeSkill: -0.000 CI cutoff [-0.033, 0.005]
 week: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill 0.006 CI cutoff [-0.020, 0.062]
+  arm: coverage 0.800 CI cutoff [0.600, 1.000] RangeSkill 0.027 CI cutoff [-0.054, 0.064]
   frozen v2: coverage 0.600 RangeSkill -0.001
-  arm minus v2 RangeSkill: 0.007 CI cutoff [-0.019, 0.062]
+  arm minus v2 RangeSkill: 0.028 CI cutoff [-0.053, 0.065]
 month: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill -0.047 CI cutoff [-0.097, 0.020]
+  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill -0.109 CI cutoff [-0.204, 0.021]
   frozen v2: coverage 0.800 RangeSkill 0.013
-  arm minus v2 RangeSkill: -0.060 CI cutoff [-0.089, -0.020]
+  arm minus v2 RangeSkill: -0.122 CI cutoff [-0.196, -0.019]
 ARM (r) reference: frozen v2 centre + ACI, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
 day: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.600 CI cutoff [0.200, 1.000] RangeSkill -0.035 CI cutoff [-0.057, 0.091]
+  arm: coverage 0.500 CI cutoff [0.200, 0.800] RangeSkill -0.050 CI cutoff [-0.081, 0.133]
   frozen v2: coverage 0.700 RangeSkill -0.008
-  arm minus v2 RangeSkill: -0.027 CI cutoff [-0.030, -0.013]
+  arm minus v2 RangeSkill: -0.042 CI cutoff [-0.055, 0.029]
 week: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.700 CI cutoff [0.400, 1.000] RangeSkill -0.004 CI cutoff [-0.054, 0.019]
+  arm: coverage 0.700 CI cutoff [0.400, 1.000] RangeSkill -0.024 CI cutoff [-0.213, 0.062]
   frozen v2: coverage 0.600 RangeSkill -0.001
-  arm minus v2 RangeSkill: -0.003 CI cutoff [-0.053, 0.019]
+  arm minus v2 RangeSkill: -0.024 CI cutoff [-0.212, 0.063]
 month: n=10, 2 cutoffs, 5 tickers
-  arm: coverage 0.700 CI cutoff [0.600, 0.800] RangeSkill -0.019 CI cutoff [-0.097, 0.088]
+  arm: coverage 0.600 CI cutoff [0.400, 0.800] RangeSkill -0.043 CI cutoff [-0.139, 0.088]
   frozen v2: coverage 0.800 RangeSkill 0.013
-  arm minus v2 RangeSkill: -0.031 CI cutoff [-0.089, 0.048]
+  arm minus v2 RangeSkill: -0.055 CI cutoff [-0.131, 0.048]
