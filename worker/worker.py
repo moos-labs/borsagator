@@ -4662,6 +4662,16 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
                 if not isinstance(co, str) or not co or \
                         os.path.realpath(co) != os.path.realpath(str(out_dir)):
                     return False
+                # 959ab H: mirror the filter's _rebind_out rule: a non-canonical
+                # saved out (through a symlink) with completed files listed is
+                # refused by the filter, so it is incompatible here too.
+                if os.path.realpath(co) != os.path.normpath(co):
+                    marks = Path(state_dir) / ("macro_done.txt" if name == "macro_config.json" else "done.txt")
+                    try:
+                        if marks.read_text(encoding="utf-8").split():
+                            return False
+                    except FileNotFoundError:
+                        pass
         except (OSError, ValueError):
             return False
     return found

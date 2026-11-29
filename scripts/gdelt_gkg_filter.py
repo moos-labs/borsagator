@@ -364,7 +364,7 @@ def list_files(master_specs, start, end, skipped=None):
                     # lines stay ignored.
                     if skipped is not None:
                         for tok in parts:
-                            b = tok.rsplit("/", 1)[-1]
+                            b = url_name(tok)   # 959ab A: a query suffix is not part of the name
                             t = b.split(".")[0]
                             if (b.endswith(".gkg.csv.zip") and t.isdigit()
                                     and len(t) == 14 and start <= t <= end):
@@ -378,7 +378,7 @@ def list_files(master_specs, start, end, skipped=None):
                 # [archiveURL, size, unrelatedPath] is caught as well.
                 misplaced = None
                 for tok in parts[:2]:
-                    b2 = tok.rsplit("/", 1)[-1]
+                    b2 = url_name(tok)   # 959ab A
                     t2 = b2.split(".")[0]
                     if (b2.endswith(".gkg.csv.zip") and t2.isdigit()
                             and len(t2) == 14 and start <= t2 <= end):
@@ -662,8 +662,8 @@ def _has_marks(path):
     try:
         with open(path, encoding="utf-8") as f:
             return bool(f.read().split())
-    except OSError:
-        return False
+    except FileNotFoundError:
+        return False   # 959ab B: ONLY a missing file means "no marks"; any other OSError propagates
 
 
 def _rebind_out(old, marks_path=None, label="state config"):
@@ -719,7 +719,9 @@ def run_fetch(a):
             sys.exit(f"state config unreadable ({e}); rebind with a fresh --out "
                      f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, absent_urls.txt, transient.txt and matches.jsonl")
-        if _rebind_out(old, os.path.join(a.state, "done.txt"), "state config") != config:
+        with ck_setup():   # 959ab B: a transient done.txt read failure is retryable (exit 75), not "no marks"
+            rebound = _rebind_out(old, os.path.join(a.state, "done.txt"), "state config")
+        if rebound != config:
             sys.exit(f"state config mismatch: {old} vs {config}; rebind with a "
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                      f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt, absent_urls.txt and transient.txt, "
@@ -802,7 +804,9 @@ def run_fetch(a):
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt, transient.txt and macro_matches.jsonl")
-            if _rebind_out(oldm, md_path, "macro state config") != mcfg:
+            with ck_setup():   # 959ab B
+                rebound_m = _rebind_out(oldm, md_path, "macro state config")
+            if rebound_m != mcfg:
                 sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
                          f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt and transient.txt, "

@@ -198,7 +198,7 @@ def test_959i_restore_tail_and_records():
     res, seen = _run_capture({"id": "i-tail", "job": FIXJOB}, wd, lambda c: _Res())
     check("an interrupted JSONL tail no longer rejects the snapshot", seen["state_text"] == "PUB\n")
     check("the partial record is cut, complete rows kept", (wd / "gdelt-out" / "matches.jsonl").read_text() == '{"ok": 1}\n')
-    f = Path(tempfile.mkdtemp()) / "m.jsonl"
+    f = Path(_test_tmp.mkdtemp()) / "m.jsonl"
     f.write_bytes(b'{"a": 1}\n{"a": "\xd8')
     cut = worker._truncate_tail_bytes(f)
     check("a tail cut inside a UTF-8 character is removed byte-safely", f.read_bytes() == b'{"a": 1}\n' and cut == 8)
@@ -271,7 +271,7 @@ def test_959i_swap_order_and_rollback():
 def test_959i_dirs_lookup_predecessor():
     _fixtures_env()
     # 5
-    base = Path(tempfile.mkdtemp()); synced = []
+    base = Path(_test_tmp.mkdtemp()); synced = []
     o = worker._fsync_dir; worker._fsync_dir = lambda p: synced.append(str(p))
     try:
         worker._makedirs_durable(base / "a" / "b" / "state")
@@ -416,15 +416,25 @@ def test_parse_rejects():
 
 import contextlib as _ctx
 
+def _make_no_clone_spy(o_sh, cmds):
+    """959ab C: a clone command is recorded and answered with a failed result
+    WITHOUT running the real shell (a clone must never really clone); every
+    other command passes through. The context manager's final assertion still
+    fails the test when any clone was attempted."""
+    def spy(cmd, *a, **k):
+        cmds.append(cmd)
+        if "git clone" in cmd:
+            return _Res(128, "", "git clone blocked by the test spy")
+        return o_sh(cmd, *a, **k)
+    return spy
+
 @_ctx.contextmanager
 def _no_bus_url_no_clone():
     """959o F2: run_gdelt_fetch clones ROOT/archive-push from GATOR_BUS_URL when
     that checkout is absent. Clear the URL for the run and fail the test if any
     `git clone` is attempted, so it can never clone a developer's real archive."""
     prev, o_sh, cmds = os.environ.pop("GATOR_BUS_URL", None), worker.sh, []
-    def spy(cmd, *a, **k):
-        cmds.append(cmd)
-        return o_sh(cmd, *a, **k)
+    spy = _make_no_clone_spy(o_sh, cmds)
     worker.sh = spy
     try:
         yield cmds
@@ -438,7 +448,7 @@ def test_fixtures_run():
     # build fixture master lists — real 3-field format '<size> <md5> <url>'
     # with a timestamp OUTSIDE the job's start/end range, so list_files
     # legitimately selects 0 files with NO network fetch (plumbing-only check).
-    fx = Path(tempfile.mkdtemp())
+    fx = Path(_test_tmp.mkdtemp())
     (fx / "masterfilelist.txt").write_text(
         "12345 d41d8cd98f00b204e9800998ecf8427e "
         "https://data.gdeltproject.org/gdeltv2/20240601000000.gkg.csv.zip\n")
@@ -532,7 +542,7 @@ def _ensure_remote():
     """ROOT/archive-push is a clone of a bare remote whose branch is 'archive'."""
     if _REMOTE:
         return
-    base = Path(tempfile.mkdtemp(prefix="gdelt-remote-"))
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-remote-"))
     bare, seed = base / "bare.git", base / "seed"
     _git("init", "--bare", "-b", "archive", str(bare))
     _git("init", "-b", "archive", str(seed))
@@ -645,7 +655,7 @@ def _run_capture(job, wd, runner, archive="local"):
 
 FX = None
 def _fixtures_env():
-    fx = Path(tempfile.mkdtemp())
+    fx = Path(_test_tmp.mkdtemp())
     (fx / "masterfilelist.txt").write_text("")
     (fx / "masterfilelist-translation.txt").write_text("")
     os.environ["GDELT_FIXTURE_MASTER_DIR"] = str(fx)
@@ -755,12 +765,23 @@ def test_master_lists_excluded_from_publish_copy():
         worker.urlopen = boom
         wd2 = worker.OUT / "t959-master-fail"
         wd2.mkdir(parents=True, exist_ok=True)
-        before = set(Path(tempfile.gettempdir()).glob("gdelt-master-*"))
-        res = worker.run_gdelt_fetch({"id": "master-2", "job": job["job"]}, wd2)
+        # 959ab E: capture the master dir THIS call allocates (no global tempdir snapshot)
+        allocated, o_mk = [], tempfile.mkdtemp
+        def rec_mk(*a, **k):
+            d = o_mk(*a, **k)
+            if k.get("prefix") == "gdelt-master-":
+                allocated.append(Path(d))
+            return d
+        tempfile.mkdtemp = rec_mk
+        try:
+            res = worker.run_gdelt_fetch({"id": "master-2", "job": job["job"]}, wd2)
+        finally:
+            tempfile.mkdtemp = o_mk
         check("download failure status", res == {"gdelt-fetch": "master-download-failed"})
         check("no master list under workdir on the failure path", not any("masterfilelist" in str(p) for p in wd2.rglob("*")))
-        check("no leaked master temp dir on the failure path",
-              set(Path(tempfile.gettempdir()).glob("gdelt-master-*")) <= before)
+        check("959ab E: this call allocated exactly one master dir", len(allocated) == 1, str(allocated))
+        check("no leaked master temp dir on the failure path (the dir this call allocated is gone)",
+              len(allocated) == 1 and not allocated[0].exists(), str(allocated))
     finally:
         worker.urlopen = o_url
 
@@ -941,7 +962,7 @@ def test_unfinished_status_from_filter_output():
 def test_execute_releases_bus_claim_for_incomplete_run():
     """execute() level: an incomplete run stops the refresh thread and the
     bus claim is gone from origin/queue; a finished run keeps its claim."""
-    base = Path(tempfile.mkdtemp(prefix="gdelt-bus-"))
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus-"))
     bare, seed = base / "bare.git", base / "seed"
     _git("init", "--bare", "-b", "queue", str(bare))
     _git("init", "-b", "queue", str(seed))
@@ -1291,7 +1312,7 @@ def test_959j_durability_and_failures():
     after = {e[1] for e in events[last_ren + 1:] if e[0] == "dir"}
     check("the parent directories of both swapped directories are fsynced after the renames", str(wd) in after)
     # the helper really syncs every file and directory
-    d = Path(tempfile.mkdtemp()); (d / "a").mkdir(); (d / "a" / "f").write_text("x"); (d / "g").write_text("y")
+    d = Path(_test_tmp.mkdtemp()); (d / "a").mkdir(); (d / "a" / "f").write_text("x"); (d / "g").write_text("y")
     n = []
     os.fsync = lambda fd: (n.append(fd), o_fs(fd))[1]
     try:
@@ -1319,14 +1340,14 @@ def test_959j_durability_and_failures():
     check("a failing predecessor lookup is an unknown resume state: nothing runs", res == {"gdelt-fetch": "archive-check-failed"} and "cmd" not in seen)
     # 3: empty or invalid live master lists
     for body, label in ((b"", "empty"), (b"\n  \n", "blank"), (b"<html>oops</html>", "html"), (b"\xff\xfe", "undecodable")):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_bytes(body)
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_bytes(body)
         try:
             worker._validate_master_file(tf); ok = False
         except Exception:
             ok = True
         check("master listing %s is rejected" % label, ok)
     good = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
-    tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_bytes(good)
+    tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_bytes(good)
     check("a valid listing passes", worker._validate_master_file(tf) == 1)
     livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
     o_open = worker.urlopen
@@ -1454,6 +1475,9 @@ def test_959k():
     # F5: rollback itself fails -> local reuse invalidated (no binding, no done markers)
     _mk("k-sw2", matches='{"ok": 1}\n')
     wd = worker.OUT / "t959k-sw2"; _local_state(wd, "LOCAL\n", binding="worker-runs/older/run")
+    # 959ab F: old output too, so the swap makes 4 renames, the fdir hook fires and the rollback runs
+    (wd / "gdelt-out").mkdir(parents=True, exist_ok=True)
+    (wd / "gdelt-out" / "matches.jsonl").write_text('{"local": 1}\n')
     box = {"n": 0, "raised": False}
     def ren2(a, b, *x, **k):
         box["n"] += 1
@@ -1467,7 +1491,7 @@ def test_959k():
         os.rename, worker._fsync_dir = o_ren, o_dir
     st = wd / "gdelt-state"
     check("an unconfirmed rollback reports restore-rollback-failed and invalidates local reuse",
-          res == {"gdelt-fetch": "restore-rollback-failed"} and "cmd" not in seen
+          box["raised"] and res == {"gdelt-fetch": "restore-rollback-failed"} and "cmd" not in seen
           and not (st / worker.GDELT_BINDING).exists() and not (st / "done.txt").exists())
     # F6: an unreadable intent identity is a mismatch: marker and intent kept (959q F4)
     jid = "k-unread"; ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True)
@@ -1556,7 +1580,7 @@ def test_959l():
     # M2: a body that only resembles a listing is rejected; a valid master whose
     # entries are all outside any window still passes
     def vf(body):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_bytes(body)
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_bytes(body)
         try:
             return worker._validate_master_file(tf)
         except ValueError:
@@ -1778,7 +1802,7 @@ def test_959m_f7_f8_f5():
     OUT parent is synced and a failing sync is the retryable setup outcome;
     F5 the publish strip removes only restore stages."""
     def vf(body):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_bytes(body)
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_bytes(body)
         try:
             return worker._validate_master_file(tf)
         except ValueError:
@@ -1809,7 +1833,7 @@ def test_959m_f7_f8_f5():
         worker._fsync_dir = o
     check("959m F8: a failing sync of OUT is the retryable no-publish setup outcome and OUT was synced",
           res == {"gdelt-fetch": "setup-io-failed"} and str(wd.parent) in seen, str((res, seen[-3:])))
-    d = Path(tempfile.mkdtemp())
+    d = Path(_test_tmp.mkdtemp())
     (d / ".gdelt-restore-abc" / "prev-out").mkdir(parents=True)
     (d / ".gdelt-restore-abc" / "prev-out" / "m.jsonl").write_text("x")
     (d / "gdelt").mkdir(); (d / "gdelt" / "keep.txt").write_text("k")
@@ -2169,7 +2193,7 @@ def test_959o_worker_findings():
 
 def test_959p_f2_split_matches():
     """959p F2: oversize matches files are committed as line-aligned parts and rebuilt on restore."""
-    d = Path(tempfile.mkdtemp())
+    d = Path(_test_tmp.mkdtemp())
     src, dst = d / "src" / "matches.jsonl", d / "run" / "matches.jsonl"
     src.parent.mkdir(); dst.parent.mkdir()
     lines = ['{"file": "f%d", "pad": "%s"}\n' % (i, "x" * (i % 7)) for i in range(40)]
@@ -2215,7 +2239,7 @@ def test_959p_f2_split_matches():
 def test_959p_worker_findings():
     import subprocess as sp
     # F10: no failure path of publish() leaves residue in the archive checkout
-    root = Path(tempfile.mkdtemp())
+    root = Path(_test_tmp.mkdtemp())
     arch = root / "archive-push"
     arch.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
@@ -2249,7 +2273,7 @@ def test_959p_worker_findings():
     finally:
         worker.ROOT, worker._publish_run = o_root, o_run
     # F10: the run is staged outside the checkout; a failing move leaves nothing in it
-    root2 = Path(tempfile.mkdtemp())
+    root2 = Path(_test_tmp.mkdtemp())
     arch2 = root2 / "archive-push"; arch2.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch2)] + c, check=True)
@@ -2288,7 +2312,7 @@ def test_959p_worker_findings():
     en = b"1 a http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
     tr = b"1 a http://data.gdeltproject.org/gdeltv2/20240501000000.translation.gkg.csv.zip\n"
     def vf(b, st):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_bytes(b)
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_bytes(b)
         try:
             return worker._validate_master_file(tf, "x", st)
         except ValueError:
@@ -2362,7 +2386,7 @@ def test_959q_findings():
     # F1: --resume-from with no archive configured is no fresh start
     _fixtures_env()
     o_root, o_url = worker.ROOT, os.environ.pop("GATOR_BUS_URL", None)
-    worker.ROOT = Path(tempfile.mkdtemp())
+    worker.ROOT = Path(_test_tmp.mkdtemp())
     root_f1 = worker.ROOT
     try:
         res, seen = _run_capture({"id": "q-f1", "job": fixjob + " --resume-from q-pred"},
@@ -2382,7 +2406,7 @@ def test_959q_findings():
     # F2: bare-path / foreign-host entries refuse the listing
     for line in (b"1 a /x/20240501000000.gkg.csv.zip\n",
                  b"1 a https://evil.example/x/20240501000000.gkg.csv.zip\n"):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"
         tf.write_bytes(line + b"1 a https://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n")
         try:
             worker._validate_master_file(tf, "m", "english"); ok = False
@@ -2559,7 +2583,7 @@ def test_959q_findings():
         worker.urlopen = o_open
     check("959q F10: live mode keeps downloading (no --offline)", "--offline" not in shlex.split(seen["cmd"]))
     # F10 filter side + M1
-    fx = Path(tempfile.mkdtemp())
+    fx = Path(_test_tmp.mkdtemp())
     (fx / "m.txt").write_text("1 a https://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n")
     al = worker.CODE / "evaluation" / "gdelt_alias_table.csv"
     r = _sp.run([sys.executable, str(worker.CODE / "scripts" / "gdelt_gkg_filter.py"), "--offline",
@@ -2571,7 +2595,7 @@ def test_959q_findings():
     sys.path.insert(0, str(worker.CODE / "scripts"))
     import gdelt_gkg_filter as gf
     o_fs = gf.fsync_dir
-    base_d = Path(tempfile.mkdtemp()); target = base_d / "a" / "b"
+    base_d = Path(_test_tmp.mkdtemp()); target = base_d / "a" / "b"
     def fs(path):
         if str(path) == str(base_d.parent):   # an ancestor above the new directories
             raise PermissionError("search-only")
@@ -2603,7 +2627,7 @@ def test_959s_worker_findings():
     import subprocess as sp
     _fixtures_env()
     # F4: a same-second republication must not publish over an existing dest
-    root = Path(tempfile.mkdtemp()); arch = root / "archive-push"; arch.mkdir()
+    root = Path(_test_tmp.mkdtemp()); arch = root / "archive-push"; arch.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch)] + c, check=True)
     (arch / "keep.txt").write_text("k")
@@ -2664,7 +2688,7 @@ def test_959s_worker_findings():
     check("959s F5: the deadline stopped the read loop early (not all 60 reads)", _Slow.reads < 60, str(_Slow.reads))
     check("959s F5: no partial master listing left behind", not any("masterfilelist" in str(q) for q in wd.rglob("*")))
     # F7: the marker replacement is atomic; a failure mid-write keeps the old marker
-    mk = Path(tempfile.mkdtemp()) / "marker.json"
+    mk = Path(_test_tmp.mkdtemp()) / "marker.json"
     worker._write_synced(mk, '{"claim_pending": true, "claim_attempt": "a1"}')
     real_fs = os.fsync
     def bad_fsync(fd):
@@ -2733,7 +2757,7 @@ def test_959s_worker_findings():
 def test_959t_worker_f5_f6():
     import subprocess as sp
     # F5: a failed update-ref (unconfirmed commit not preserved) fails cleanup
-    arch = Path(tempfile.mkdtemp())
+    arch = Path(_test_tmp.mkdtemp())
     real_sh = worker.sh
     seen = []
     def fake_sh(cmd, *a, **k):
@@ -2759,7 +2783,7 @@ def test_959t_worker_f5_f6():
           not any("reset -q --hard refs/remotes/origin/archive" in c for c in seen)
           and any("reset -q --hard HEAD" in c for c in seen), str(seen))
     # F5b: HEAD must equal the refreshed archive tip, not merely descend from it
-    root5 = Path(tempfile.mkdtemp())
+    root5 = Path(_test_tmp.mkdtemp())
     arch5 = root5 / "archive-push"; arch5.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch5)] + c, check=True)
@@ -2992,7 +3016,7 @@ def test_959v_archive_rebase_recovery():
     def g(cwd, *a):
         return sp.run(["git", "-C", str(cwd)] + list(a), capture_output=True, text=True, check=True).stdout.strip()
     def setup():
-        base = Path(tempfile.mkdtemp())
+        base = Path(_test_tmp.mkdtemp())
         bare, arch, other = base / "bare.git", base / "archive-push", base / "other"
         sp.run(["git", "init", "-q", "--bare", "-b", "archive", str(bare)], check=True)
         sp.run(["git", "clone", "-q", str(bare), str(other)], check=True)
@@ -3233,7 +3257,7 @@ def test_959w_f4_to_f8():
             if "merge-base --is-ancestor" in cmd:
                 return real_sh("false", timeout=10)
             return real_sh("true", timeout=10)
-        arch = Path(tempfile.mkdtemp())
+        arch = Path(_test_tmp.mkdtemp())
         o = worker.sh
         worker.sh = fsh
         try:
@@ -3259,7 +3283,7 @@ def test_959w_f4_to_f8():
           any("checkout -q -f archive" in c for c in seen), str(seen))
 
     # F5: a failed copy of one entry stops the publish before anything is moved or committed
-    root5 = Path(tempfile.mkdtemp())
+    root5 = Path(_test_tmp.mkdtemp())
     arch5 = root5 / "archive-push"; arch5.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         sp.run(["git", "-C", str(arch5)] + c, check=True)
@@ -3682,7 +3706,7 @@ def test_959y_worker():
           len([p for p in q.iterdir() if p.is_dir()]) == worker.GDELT_QUARANTINE_KEEP_MAX)
     _sh.rmtree(q)
     # F13: digest mismatch is not window-bound
-    sd = Path(tempfile.mkdtemp())
+    sd = Path(_test_tmp.mkdtemp())
     dg = worker._gdelt_input_digests()
     good = {"start": "20240501000000", "end": "20240501000000", dg["config.json"][0]: dg["config.json"][1]}
     (sd / "config.json").write_text(json.dumps(good))
@@ -3728,9 +3752,9 @@ def test_959y_worker():
         worker.git_bus = lambda cmd, timeout=120: _Res(1, "", "")
         u2 = worker._archive_url()
         o_r = worker.ROOT
-        worker.ROOT = Path(tempfile.mkdtemp())
+        worker.ROOT = Path(_test_tmp.mkdtemp())
         try:
-            r11 = worker._publish_run({"id": "y11", "job": "x"}, Path(tempfile.mkdtemp()), {})
+            r11 = worker._publish_run({"id": "y11", "job": "x"}, Path(_test_tmp.mkdtemp()), {})
         except KeyError:
             r11 = "KeyError"
         finally:
@@ -3743,13 +3767,13 @@ def test_959y_worker():
     check("959y F11: no URL anywhere gives '' and publish returns False, no KeyError", u2 == "" and r11 is False, str((u2, r11)))
     _fixtures_env()
     o_root11 = worker.ROOT
-    worker.ROOT = Path(tempfile.mkdtemp())
+    worker.ROOT = Path(_test_tmp.mkdtemp())
     o_env = os.environ.pop("GATOR_BUS_URL", None)
     worker.git_bus = lambda cmd, timeout=120: _Res(1, "", "")
     try:
         res11, seen11 = _run_capture({"id": "y-f11", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"},
                                      worker.OUT / "ty-f11", lambda c: _Res(), archive=None)
-        pub = worker.publish({"id": "y-f11b", "job": "x"}, Path(tempfile.mkdtemp()), {})
+        pub = worker.publish({"id": "y-f11b", "job": "x"}, Path(_test_tmp.mkdtemp()), {})
     except KeyError as e:
         pub = "KeyError"
     finally:
@@ -3801,6 +3825,51 @@ def test_959y_worker():
     check("959y F10: a macro_config with no bounds is refused though config.json has them",
           res10 == {"gdelt-fetch": "resume-mode-mismatch"} and "cmd" not in seen10, str(res10))
 
+
+def test_959ab_worker_findings():
+    # H: a symlink out with completed files is refused by the filter, so it is incompatible here too
+    dg = worker._gdelt_input_digests()
+    win = ("20240501000000", "20240501235959")
+    cfg = {"aliases_sha256": dg["config.json"][1], "start": win[0], "end": win[1]}
+    sd = _test_tmp.mkdtemp(); od = Path(os.path.realpath(_test_tmp.mkdtemp()))
+    link = Path(os.path.realpath(_test_tmp.mkdtemp())) / "lnk"; os.symlink(od, link)
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(link))))
+    check("959ab H: a symlink out with no completed files stays compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").write_text("20240501000000.gkg.csv.zip\n")
+    check("959ab H: a symlink out with completed files in done.txt is incompatible",
+          not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od))))
+    check("959ab H: an unchanged canonical checkpoint with completed files is still accepted",
+          worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").write_text("")
+    (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(link))))
+    check("959ab H: an empty done.txt does not block a symlink out", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").unlink()
+    (sd / "done.txt").mkdir()
+    check("959ab H: an unreadable done.txt (not merely absent) leaves a symlink out incompatible",
+          not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").rmdir()
+    check("959ab H: an absent done.txt leaves a symlink out compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").write_text("")
+    if "macro_config.json" in dg:
+        (sd / "macro_config.json").write_text(json.dumps({dg["macro_config.json"][0]: dg["macro_config.json"][1], "start": win[0], "end": win[1], "out": str(link)}))
+        (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od))))
+        (sd / "macro_done.txt").write_text("20240501000000.gkg.csv.zip\n")
+        check("959ab H: the macro channel is judged against macro_done.txt",
+              not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    # C: the clone spy never runs the real shell for a clone
+    ran, cmds = [], []
+    spy = _make_no_clone_spy(lambda c, *a, **k: ran.append(c) or _Res(0, "ok"), cmds)
+    r = spy("git clone x y")
+    check("959ab C: a clone command gets a failed result and the real shell is not called",
+          r.returncode != 0 and ran == [] and cmds == ["git clone x y"], str((r.returncode, ran, cmds)))
+    r2 = spy("echo hi")
+    check("959ab C: any other command passes through", r2.returncode == 0 and ran == ["echo hi"], str(ran))
+    # D: no raw call of the stdlib mkdtemp is left in this file (they bypass atexit cleanup)
+    import re as _re
+    src = Path(__file__).read_text()
+    raw = [m.start() for m in _re.finditer(r"(?<![\w.])tempfile\.mkdtemp\(", src)]
+    check("959ab D: every scratch dir goes through _test_tmp.mkdtemp", not raw, str(len(raw)))
 
 def main():
     test_parse_ok()
@@ -3864,6 +3933,7 @@ def main():
     test_959x_worker_findings()
     test_959z_worker_findings()
     test_959aa_worker_findings()
+    test_959ab_worker_findings()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -3873,7 +3943,7 @@ def test_959r_worker_findings():
     line = "1 d41d8cd98f00b204e9800998ecf8427e %s\n"
     base = "20240501000000.gkg.csv.zip"
     def mf(*urls):
-        f = Path(tempfile.mkdtemp()) / "m.txt"
+        f = Path(_test_tmp.mkdtemp()) / "m.txt"
         f.write_text("".join(line % u for u in urls)); return f
     H = "https://data.gdeltproject.org/gdeltv2/"
     win = ("20240501000000", "20240501235959")
@@ -3970,7 +4040,7 @@ def test_959r_worker_findings():
     check("959r F8: a pre-spawn OSError is setup-io-failed, not an escape",
           res == {"gdelt-fetch": "setup-io-failed"}, str(res))
     # F9
-    arch = Path(tempfile.mkdtemp()) / "a"; arch.mkdir()
+    arch = Path(_test_tmp.mkdtemp()) / "a"; arch.mkdir()
     for c in (["init", "-q", "-b", "archive"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
         _subp.run(["git", "-C", str(arch)] + c, check=True)
     (arch / "k").write_text("k"); _subp.run(["git", "-C", str(arch), "add", "-A"], check=True)
@@ -3992,15 +4062,15 @@ def test_959r_worker_findings():
         worker.sh = o_sh
     check("959r F9: a fetch timeout is caught and reports failure", ok2 is False)
     o_root = worker.ROOT
-    root3 = Path(tempfile.mkdtemp()); (root3 / "archive-push").symlink_to(arch)
+    root3 = Path(_test_tmp.mkdtemp()); (root3 / "archive-push").symlink_to(arch)
     worker.ROOT = root3
     try:
-        res3 = worker._publish_run({"id": "r-f9", "job": "x"}, Path(tempfile.mkdtemp()), {})
+        res3 = worker._publish_run({"id": "r-f9", "job": "x"}, Path(_test_tmp.mkdtemp()), {})
     finally:
         worker.ROOT = o_root
     check("959r F9: publication is blocked while cleanup or the pull is unconfirmed", res3 is False)
     # F1
-    blocker = Path(tempfile.mkdtemp()) / "afile"; blocker.write_text("x")
+    blocker = Path(_test_tmp.mkdtemp()) / "afile"; blocker.write_text("x")
     o_out = worker.OUT; worker.OUT = blocker
     jf1 = {"id": "r-f1", "job": live}
     try:
@@ -4027,7 +4097,7 @@ def test_959r_worker_findings():
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            res4 = worker._publish_run({"id": "r-f9b", "job": "x"}, Path(tempfile.mkdtemp()), {})
+            res4 = worker._publish_run({"id": "r-f9b", "job": "x"}, Path(_test_tmp.mkdtemp()), {})
     finally:
         worker.sh, worker.ROOT = o_sh2, o_root
     check("959r F9: a failed pull --ff-only blocks publication at the pull step",
@@ -4053,7 +4123,7 @@ def test_959r_worker_findings():
     os.fsync = lambda fd: ev.append("file") or real_fs(fd)
     worker._fsync_dir = lambda d: ev.append("dir")
     try:
-        mp = Path(tempfile.mkdtemp()) / "m.json"
+        mp = Path(_test_tmp.mkdtemp()) / "m.json"
         worker._write_synced(mp, "{}")
     finally:
         os.fsync, worker._fsync_dir = real_fs, real_fd
@@ -4124,7 +4194,7 @@ def test_959aa_worker_findings():
           and (wdr / "gdelt-out" / "macro_matches.jsonl").exists()
           and (wdr / "gdelt-state" / "done.txt").read_text() == "f1\n", str((res, sha, got)))
     # the bound check itself (publish and restore agree), without the harness
-    sd, od = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    sd, od = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
     (od / "matches.jsonl").write_text("{}\n")
     (sd / "macro_config.json").write_text(json.dumps(cfgs(od, ("macro",))["macro_config.json"]))
     check("959aa N4: _gdelt_state_window_bound is False for rows without their own config",
@@ -4133,7 +4203,7 @@ def test_959aa_worker_findings():
     check("959aa N4: and True once the channel's config exists",
           worker._gdelt_state_window_bound(sd, *win, digests=dg, out_dir=od) is True)
     # boundary: an EMPTY (zero-byte) matches.jsonl has no rows, so it does not need config.json
-    sd2, od2 = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    sd2, od2 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
     (od2 / "matches.jsonl").write_text("")
     (sd2 / "macro_config.json").write_text(json.dumps(cfgs(od2, ("macro",))["macro_config.json"]))
     check("959aa N4: an empty matches.jsonl does not require the main config (boundary)",
@@ -4141,7 +4211,7 @@ def test_959aa_worker_findings():
 
     # N2 (validator): identity comes from the parsed URL path; a fragment that changes it is refused
     def val(lines):
-        tf = Path(tempfile.mkdtemp()) / "m.txt"; tf.write_text(lines)
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_text(lines)
         try:
             return worker._validate_master_file(tf, "m", None, (win[0], win[1]))
         except ValueError as e:
@@ -4167,13 +4237,20 @@ def test_959aa_worker_findings():
     wdn.mkdir(parents=True); os.utime(wdn, (1, 1))
     (qroot / "aa-n10.pending.json").write_text(json.dumps({"workdir": str(wdn)}))
     check("959aa N10: a readable record protects its workdir", worker._gdelt_pending_source_workdirs() == {str(wdn)})
-    os.chmod(qroot, 0)
+    # 959ab G: inject the PermissionError at the directory enumeration (chmod 0 does not
+    # make the dir unreadable for a root / CAP_DAC_OVERRIDE test process)
+    o_iter = Path.iterdir
+    def bad_iter(self):
+        if self == qroot:
+            raise PermissionError(13, "injected: record directory unreadable")
+        return o_iter(self)
+    Path.iterdir = bad_iter
     try:
         unreadable = worker._gdelt_pending_source_workdirs()
         worker.prune_out()
         kept = wdn.exists()
     finally:
-        os.chmod(qroot, 0o700)
+        Path.iterdir = o_iter
     check("959aa N10: an unreadable record directory reports None and prune_out keeps the protected workdir",
           unreadable is None and kept, str((unreadable, kept)))
     _sh.rmtree(qroot, ignore_errors=True); _sh.rmtree(wdn, ignore_errors=True)
@@ -4186,7 +4263,7 @@ def test_959aa_worker_findings():
         o_run, o_q, o_rel, o_ws = worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint, worker._release_claim, worker._write_synced
         o_bus, o_sec, o_push = worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
         o_note = worker._gdelt_note_incomplete
-        bus = Path(tempfile.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+        bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
         during = []
         worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 3600, lambda m: None
         worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "checkpoint-io-failed"}
@@ -4252,11 +4329,11 @@ def test_959z_worker_findings():
     check("959z N5: a published timeout checkpoint restores into a fresh workdir with out re-pointed",
           got is not None and c.get("out") == str(wd / "gdelt-out") and (wd / "gdelt-state" / "done.txt").read_text() == "f1\n", str((got, c)))
     # N6: out comparison
-    sd = Path(tempfile.mkdtemp()); od = Path(tempfile.mkdtemp())
+    sd = Path(_test_tmp.mkdtemp()); od = Path(_test_tmp.mkdtemp())
     check("959z N6: no config at all is compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
     (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od))))
     check("959z N6: matching out is compatible", worker._gdelt_local_state_compatible(sd, win, dg, od))
-    link = Path(tempfile.mkdtemp()) / "lnk"; os.symlink(od, link)
+    link = Path(_test_tmp.mkdtemp()) / "lnk"; os.symlink(od, link)
     (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(link))))
     check("959z N6: out compared by realpath (symlink to the same dir)", worker._gdelt_local_state_compatible(sd, win, dg, od))
     (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(od) + "-other")))
@@ -4284,7 +4361,7 @@ def test_959z_worker_findings():
             worker.urlopen = o_open
         check("959z N7: master download HTTP %d (matching Content-Length) -> %s" % (status, want), res == {"gdelt-fetch": want}, str(res))
     # N8: claim refresh never rewrites an unreadable claim without its attempt ID
-    bus = Path(tempfile.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
+    bus = Path(_test_tmp.mkdtemp()); (bus / "queue" / "claims").mkdir(parents=True)
     o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
     pushes = []
     worker.BUS, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = bus, 0.05, lambda m: pushes.append(m)
@@ -4353,7 +4430,7 @@ def test_959z_worker_findings():
     lg = json.loads((bus / "queue" / "claims" / "z-n8-legacy.json").read_text()) if (bus / "queue" / "claims" / "z-n8-legacy.json").exists() else {}
     check("959z N8: a legacy identity-less claim is still refreshed, without inventing an attempt", "attempt" not in lg and lg.get("at") != "x", str(lg))
     # N9: a re-404 at a new URL is progress; an identical pair is not
-    sd = Path(tempfile.mkdtemp())
+    sd = Path(_test_tmp.mkdtemp())
     (sd / "absent.txt").write_text("a.gkg.csv.zip\n")
     (sd / "absent_urls.txt").write_text("a.gkg.csv.zip https://x/a.gkg.csv.zip\n")
     n1 = worker._gdelt_absent_count(sd)

@@ -442,7 +442,7 @@ def test_config_atomic_and_restart():
         cfg = json.load(open(os.path.join(st, "config.json")))
         check("config content", cfg["start"] == "20240501000000"
               and cfg["end"] == "20240531235959"
-              and cfg["out"] == os.path.abspath(out), str(cfg))
+              and cfg["out"] == os.path.realpath(out), str(cfg))   # 959ab I: the filter canonicalises --out with realpath
         # normal restart: unchanged config + existing matches must proceed
         with open(os.path.join(out, "matches.jsonl"), "a") as f:
             f.write('{"gkg_record_id": "KEPT"}\n')
@@ -1830,6 +1830,104 @@ def test_959aa_filter_n1_n2_n3():
         check("959aa N3: with no done files the same legacy binding resumes", code is None, str(code))
 
 
+def test_959ab_filter_a_b():
+    H = "http://data.gdeltproject.org/gdeltv2/"
+    W0, W1 = "20240515000000", "20240515235959"
+    A_, B_ = "20240515091500.gkg.csv.zip", "20240515091600.gkg.csv.zip"
+    # A: a query-suffixed in-window archive URL is unfinished work in BOTH malformed-record scans
+    with tempfile.TemporaryDirectory() as d:
+        m = os.path.join(d, "master.txt")
+        with open(m, "w") as f:
+            f.write(H + A_ + "?download=1 123\n")                            # 2 fields: URL with a query, size only
+            f.write(H + B_ + "?download=1 124 /unrelated/path.txt\n")        # 3 fields: the URL is misplaced in field 1
+        sk = []
+        G.list_files([(m, "english")], W0, W1, sk)
+        check("959ab A: the 2-field scan counts a query-suffixed URL as unfinished", A_ in sk, str(sk))
+        check("959ab A: the misplaced-field scan counts a query-suffixed URL as unfinished", B_ in sk and len(sk) == 2, str(sk))
+        a = type("R", (), {})()
+        a.master, a.master_translation, a.start, a.end, a.offline = m, None, W0, W1, True
+        a.state, a.out = os.path.join(d, "st"), os.path.join(d, "out")
+        a.aliases, a.workers, a.budget_seconds = ALIASES_CSV, 1, 0
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_fetch(a)
+            code = None
+        except SystemExit as e:
+            code = str(e.code)
+        check("959ab A: the offline gate refuses instead of exiting with unfinished=0",
+              code is not None and "could not be resolved" in code, str(code))
+    # B: only FileNotFoundError reads as "no marks"; any other OSError propagates under ck_setup (exit 75)
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+        check("959ab B: a missing marks file reads as no marks", G._has_marks(os.path.join(d, "nope.txt")) is False)
+        real_open = open
+        def flaky(failing):
+            seen = set()
+            def fake(p, *a, **k):
+                b = os.path.basename(str(p))
+                if b in failing and b not in seen:
+                    seen.add(b)
+                    raise PermissionError(13, "transient")
+                return real_open(p, *a, **k)
+            return fake
+        marks = os.path.join(d, "m.txt")
+        real_open(marks, "w").write("x.gkg.csv.zip\n")
+        G.open = flaky({"m.txt"})
+        try:
+            G._has_marks(marks)
+            err = None
+        except PermissionError as e:
+            err = e
+        finally:
+            del G.open
+        check("959ab B: a transient read failure propagates from _has_marks", err is not None)
+        real_out = os.path.join(d, "outB")
+        os.makedirs(real_out)
+        link = os.path.join(d, "link")
+        os.symlink(real_out, link)
+        sha = __import__("hashlib").sha256(real_open(ALIASES_CSV, "rb").read()).hexdigest()
+        t_sha = G.load_themes(THEMES_CSV)[4]
+        def run(st, themes, failing):
+            G.open = flaky(failing)
+            orig = (G.list_files, G.fetch)
+            G.list_files = lambda specs, s0, e0, skipped=None: []
+            r = type("R", (), {})()
+            r.state, r.out, r.start, r.end = st, real_out, "20240515", "20240515"
+            r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
+            r.workers, r.budget_seconds = 1, 0
+            if themes:
+                r.themes = THEMES_CSV
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    G.run_fetch(r)
+                return None
+            except SystemExit as e:
+                return e.code
+            finally:
+                del G.open
+                G.list_files, G.fetch = orig
+        st = os.path.join(d, "st1")
+        os.makedirs(st)
+        json.dump({"aliases_sha256": sha, "start": "20240515000000", "end": "20240515999999", "out": link},
+                  real_open(os.path.join(st, "config.json"), "w"))
+        real_open(os.path.join(st, "done.txt"), "w").write("20240515090000.gkg.csv.zip\n")
+        code = run(st, False, {"done.txt"})
+        check("959ab B: a transient done.txt failure on the state channel exits 75 (retryable), not a silent rebind", code == 75, str(code))
+        code = run(st, False, set())
+        check("959ab B: the same state with a readable done.txt still requires explicit migration",
+              isinstance(code, str) and "explicit migration required" in code, str(code))
+        st2 = os.path.join(d, "st2")
+        os.makedirs(st2)
+        json.dump({"themes_sha256": t_sha, "start": "20240515000000", "end": "20240515999999", "out": link},
+                  real_open(os.path.join(st2, "macro_config.json"), "w"))
+        real_open(os.path.join(st2, "macro_done.txt"), "w").write("20240515090000.gkg.csv.zip\n")
+        code = run(st2, True, {"macro_done.txt"})
+        check("959ab B: a transient macro_done.txt failure on the macro channel exits 75", code == 75, str(code))
+        code = run(st2, True, set())
+        check("959ab B: the macro channel with a readable macro_done.txt still requires explicit migration",
+              isinstance(code, str) and "explicit migration required" in code, str(code))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1838,7 +1936,7 @@ def main():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
