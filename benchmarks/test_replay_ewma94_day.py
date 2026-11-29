@@ -276,13 +276,17 @@ def test_out_of_range_cells_not_read():
         check("a cell above max-cell is never passed to the row builder", seen == [[]], str(seen))
 
 
-def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40, base_date="2026-11-10"):
+NOHIST_994P = "default (no history found)"   # fixture: the sigma history source is not under test
+SRC_994P = "pandas-ta/indicators.csv (\u03c360=0.0200, \u03c310=0.0200)"
+
+
+def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40, base_date="2026-11-10", sigma_source=SRC_994P):
     import csv
     import json
     sd = os.path.join(d, sweep)
     os.makedirs(os.path.join(sd, "collected", "pandas-ta"))
-    json.dump({"base_date": base_date, "sigma60_daily": sigma60,
-               "risk": {"level": level}}, open(os.path.join(sd, "ensemble.json"), "w"))
+    json.dump({"base_date": base_date, "sigma60_daily": sigma60, "sigma_source": sigma_source,
+               "risk": {"level": level}}, open(os.path.join(sd, "ensemble.json"), "w"), ensure_ascii=False)
     with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Date", "Open", "High", "Low", "Close", "Volume"])
@@ -475,7 +479,7 @@ def test_994h_capture_gaps_recorded():
 def test_994f_ledger_cutoff_scope():
     import json
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw1", base_date="2023-12-20")   # 994o o-1: base_date not later than any row as_of
+        _mk_archive(d, "sw1", base_date="2023-12-20", sigma_source=NOHIST_994P)   # 994o o-1: base_date not later than any row as_of
         det = [_lrow("OLD", "sw1", as_of="2023-12-27"), _lrow("EDGE", "sw1", as_of="2023-12-28"),
                _lrow("NEXT", "sw1", as_of="2023-12-29"), _lrow("NEW", "sw1"),
                _lrow("NODATE", "sw1", as_of=None), _lrow("BAD", "sw1", as_of="garbage"),
@@ -538,7 +542,7 @@ def test_994j_sigma_bound_at_row_as_of():
     """_mk_archive: base_date 2026-11-10; bars 2026-10-01..2026-11-09 (40 bars). A row whose as_of is
     2026-10-20 must see only bars dated <= 2026-10-20."""
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", base_date="2026-10-20")   # 994o o-1: no row is earlier than the base_date
+        _mk_archive(d, "sw", base_date="2026-10-20", sigma_source=NOHIST_994P)   # 994o o-1: no row is earlier than the base_date
         seen = []
         real = E.R.read_ohlc
         def spy(sdir, base):
@@ -809,6 +813,72 @@ def test_994o_helper_directories_removed(run_tests):
     check("994o o-2: no bare mkdtemp is used", bare == [], str(len(bare)))
 
 
+def test_994p_findings():
+    """994p p-1: a null base_date is excluded even when the ensemble `date` equals as_of. p-2: the stored sigma
+    is admitted only when its source CSV's last positive close is dated on or before as_of."""
+    import json as _j
+    import csv as _c
+    with tempfile.TemporaryDirectory() as d:
+        def put(name, **ens_kw):
+            sd = _mk_archive(d, name, nbars=36, base_date="2026-11-05")   # sigma CSV ends 2026-11-05
+            ep = os.path.join(sd, "ensemble.json")
+            e = _j.load(open(ep, encoding="utf-8"))
+            for k, v in ens_kw.items():
+                if v is None:
+                    e.pop(k, None)
+                else:
+                    e[k] = v
+            _j.dump(e, open(ep, "w", encoding="utf-8"), ensure_ascii=False)
+            return sd
+        put("ok")
+        put("nulbd", base_date=None, date="2026-11-05")
+        put("nobd_date_only", base_date="", date="2026-11-05")
+        sd = _mk_archive(d, "reset", nbars=40, base_date="2026-11-05")   # base_date reset, CSV runs to 2026-11-09
+        put("nosrc", sigma_source=None)
+        put("badsrc", sigma_source="garbage")
+        put("missingfile", sigma_source="pandas-ta/nothere.csv (x)")
+        put("default", sigma_source="default (no history found)")
+        sd = put("case", sigma_source="INDICATORS.CSV".join(["pandas-ta/", " (x)"]))
+        sd = put("zero")
+        with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
+            _c.writer(f).writerow(["2026-11-09", 0, 0, 0, 0.0, 1])      # non-positive close: not an input
+            _c.writer(f).writerow(["not-a-date", 1, 1, 1, 9.0, 1])      # undated: not an input
+        sd = put("plusone")
+        with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "a", newline="") as f:
+            _c.writer(f).writerow(["2026-11-06", 10, 10, 10, 10.0, 1])  # a valid close one day after as_of
+        names = ["ok", "nulbd", "nobd_date_only", "reset", "nosrc", "badsrc", "missingfile", "default", "case", "zero", "plusone"]
+        lp = os.path.join(d, "led.json")
+        _j.dump({"forecasts_detail": [_lrow(n.upper(), n, as_of="2026-11-05") for n in names]}, open(lp, "w"))
+        rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+        kept = sorted(r["ticker"] for r in rows)
+        why = {e["ticker"]: e["reason"] for e in ex}
+        check("994p: kept rows are exactly those with a verified sigma history ending on or before as_of",
+              kept == ["CASE", "DEFAULT", "OK", "ZERO"], str((kept, why)))
+        check("994p p-1: a null base_date with date == as_of is excluded as unreadable, same for an empty one",
+              all("base_date missing is unreadable against as_of 2026-11-05" in why.get(t, "") for t in ("NULBD", "NOBD_DATE_ONLY")), str(why))
+        check("994p p-2: a reset base_date with a longer sigma series is excluded, naming the source end date",
+              "its source ends 2026-11-09, later than as_of 2026-11-05" in why.get("RESET", ""), str(why.get("RESET")))
+        check("994p p-2: a valid close one day after as_of is excluded (boundary)",
+              "its source ends 2026-11-06, later than as_of 2026-11-05" in why.get("PLUSONE", ""), str(why.get("PLUSONE")))
+        check("994p p-2: a missing, garbled or unreadable sigma_source is excluded as unverified, with identity",
+              all("unverified" in why.get(t, "") for t in ("NOSRC", "BADSRC", "MISSINGFILE"))
+              and "no readable sigma_source" in why["NOSRC"] and "not readable" in why["MISSINGFILE"], str(why))
+        by = {r["ticker"]: r for r in rows}
+        calls = []
+        real_fn = E.sigma_last_input_date
+        E.sigma_last_input_date = lambda sdir_, ens_: (calls.append(sdir_), real_fn(sdir_, ens_))[1]
+        try:
+            lp2 = os.path.join(d, "led2.json")
+            _j.dump({"forecasts_detail": [_lrow("X1", "ok", as_of="2026-11-05"), _lrow("X2", "ok", as_of="2026-11-05")]}, open(lp2, "w"))
+            rows2, ex2, _g2, _o2 = E.load_ledger_rows(lp2, d)
+        finally:
+            E.sigma_last_input_date = real_fn
+        check("994p p-2: the sigma source file is read once per (sweep, cutoff), both rows are kept",
+              len(calls) == 1 and len(rows2) == 2 and not ex2, str((calls, ex2)))
+        check("994p p-2: eligible rows keep the stored sigma and the naive half",
+              by["OK"]["v2_sigma"] == 0.02 and abs(by["OK"]["naive_half"] - cap_half(0.02)) < 1e-12, str(by["OK"]))
+
+
 def test_994o_o1_v2_sigma_not_after_as_of():
     """994o o-1: a ledger row whose as_of is earlier than the ensemble base_date (the v2 / naive sigma60 would
     include closes after as_of) is excluded with its identity and reason; base_date equal to or before as_of
@@ -816,7 +886,7 @@ def test_994o_o1_v2_sigma_not_after_as_of():
     import json as _j
     with tempfile.TemporaryDirectory() as d:
         _mk_archive(d, "late", base_date="2026-11-10")
-        _mk_archive(d, "same", base_date="2026-11-05")
+        _mk_archive(d, "same", base_date="2026-11-05", nbars=36)   # 994p p-2: its sigma CSV ends 2026-11-05
         _mk_archive(d, "nobd", base_date="")
         ledger = os.path.join(d, "led.json")
         _j.dump({"forecasts_detail": [_lrow("LATE", "late", as_of="2026-11-05"), _lrow("SAME", "same", as_of="2026-11-05"),
@@ -856,6 +926,7 @@ def _run_all():
     test_994k_missing_history_recorded()
     test_994k_cutoff_fallback_chain()
     test_994j_sigma_bound_at_row_as_of()
+    test_994p_findings()
     test_994o_o1_v2_sigma_not_after_as_of()
     test_994n_invalid_error_rows_in_exclusion_report()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
@@ -872,9 +943,9 @@ def test_994b_findings():
         _mk_archive(d, "sw1")
         _mk_archive(d, "sw2", sigma60=None)
         ej = os.path.join(d, "sw2", "ensemble.json")
-        json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "risk": {"level": "shock"}}, open(ej, "w"))
+        json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(ej, "w"))
         _mk_archive(d, "sw3")
-        json.dump({"base_date": "2026-11-10", "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
+        json.dump({"base_date": "2026-11-10", "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
         det = [_lrow("A", "sw1"), _lrow("B", "sw1", range_low_pct=-30.0, range_high_pct=50.0),
                _lrow("C", "sw2"), _lrow("D", "sw3")]
         lp = os.path.join(d, "ledger.json")

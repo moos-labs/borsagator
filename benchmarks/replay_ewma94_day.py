@@ -41,6 +41,7 @@ Usage:
       --captures DIR ... --min-cell 48 --max-cell 90
 """
 import argparse
+import csv
 import json
 import math
 import os
@@ -122,6 +123,50 @@ def cov_overlaps(ci, band=COV_BAND):
     return ci[0] <= band[1] and ci[1] >= band[0]
 
 
+_SIGMA_SRC_RE = re.compile(r"^([^/\\]+)/(.+?) \(")
+
+
+def sigma_last_input_date(sdir, ens):
+    """994p p-2: (last_date, reason). The date of the last positive close in the price CSV that the
+    stored sigma60_daily was computed from. ensemble.json records no such date, only
+    `sigma_source` ("<tool>/<file>.csv (sigma60=..., sigma10=...)", scripts/ensemble.py
+    realized_sigma), and realized_sigma uses the trailing 60 closes of that whole file with no cut at
+    base_date. The file is read from the sweep's own collected/<tool>/ directory (file name matched
+    case-insensitively, as realized_sigma lower-cases it) with the same close and date column rules.
+    A default sigma ("default (...)") used no history, so it carries no date: ("", None).
+    Returns (None, why) when the source cannot be verified."""
+    src = str((ens or {}).get("sigma_source") or "")
+    if src.startswith("default"):
+        return "", None
+    m = _SIGMA_SRC_RE.match(src)
+    if not m:
+        return None, "ensemble records no readable sigma_source"
+    tool, name = m.group(1), m.group(2)
+    tdir = os.path.join(sdir, "collected", tool)
+    try:
+        fn = next(f for f in sorted(os.listdir(tdir)) if f.lower() == name.lower())
+        with open(os.path.join(tdir, fn), newline="", encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+    except (OSError, StopIteration, UnicodeDecodeError, csv.Error):
+        return None, "sigma_source file %s/%s is not readable in the sweep" % (tool, name)
+    if not rows:
+        return None, "sigma_source file %s/%s is empty" % (tool, name)
+    col = next((c for c in rows[0] if c and c.strip().lower() in ("close", "adj close", "adjclose")), None)
+    dcol = next((c for c in rows[0] if c and ("date" in c.strip().lower()
+                 or c.strip().lower() in ("datetime", "index"))), None)
+    if not col or not dcol:
+        return None, "sigma_source file %s/%s has no close or date column" % (tool, name)
+    last = ""
+    for r in rows:
+        c = R.bs.fnum(r.get(col))
+        d = str(r.get(dcol) or "")[:10]
+        if c and c > 0 and _DATE_RE.match(d) and d > last:
+            last = d
+    if not last:
+        return None, "sigma_source file %s/%s has no dated positive close" % (tool, name)
+    return last, None
+
+
 def load_ledger_rows(ledger_path, archive, after=None):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
@@ -141,6 +186,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
         det = json.load(fh).get("forecasts_detail") or []
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
     cache = {}
+    sig_dates = {}
     for r in det:
         if r.get("horizon") != HORIZON:
             other += 1
@@ -215,12 +261,32 @@ def load_ledger_rows(ledger_path, archive, after=None):
         # its identity and reason, for the challenger and both baselines together, so all three use only
         # information known at as_of and the registered v2 sigma source is unchanged. A row whose
         # base_date cannot be read is excluded the same way (the cutoff cannot be verified).
-        _bd = str((ens or {}).get("base_date") or (ens or {}).get("date") or "")[:10]
+        # 994p p-1: base_date ONLY. The ensemble's `date` (the run day) is not a base date and must
+        # not stand in for an unreadable one (with base_date null and date == as_of it would pass).
+        _bd = str((ens or {}).get("base_date") or "")[:10]
         if cut and (not _DATE_RE.match(_bd) or _bd > cut):
             excluded.append(dict(who, reason=(
                 "v2/naive sigma not known at as_of: ensemble base_date %s is %s as_of %s" % (
                     _bd or "missing", "unreadable against" if not _DATE_RE.match(_bd) else "later than", cut))))
             continue
+        # 994p p-2: base_date is not the sigma history boundary (ensemble.main can reset base_date to
+        # the common price date after a price-source disagreement while realized_sigma still uses the
+        # longer, anchored series to its end). The stored sigma60_daily is admitted only when the last
+        # input date of its own source CSV is verified and is not after as_of; unverifiable or later
+        # sources are excluded with identity and reason, for all three arms together. Eligible rows
+        # keep their stored sigma. Design choice, mine (the review leaves the exact rule open).
+        if cut:
+            if ckey not in sig_dates:
+                sig_dates[ckey] = sigma_last_input_date(sdir, ens)
+            _ld, _why = sig_dates[ckey]
+            if _ld is None:
+                excluded.append(dict(who, reason="v2/naive sigma history unverified: %s" % _why))
+                continue
+            if _ld > cut:
+                excluded.append(dict(who, reason=(
+                    "v2/naive sigma history not known at as_of: its source ends %s, later than as_of %s"
+                    % (_ld, cut))))
+                continue
         # 994b item 2: the registered naive baseline of the existing scorers (backtest_score
         # naive-range): centre 0, half = V2_NAIVE_K x sigma60 x sqrt(V2_SESSIONS[day]) x 100,
         # no risk multiplier, sigma60 = sigma60_daily else sigma_daily (A._sigma60). It is the
