@@ -209,6 +209,37 @@ def test_944_f2_describe_skips_unfitted_control_horizon():
     check("944 F2: day and week control lines are printed", "day plain log-HAR control" in out and "week plain log-HAR control" in out)
 
 
+def test_944f_empty_fitted_keys_refuse():
+    import tempfile, json as _json
+    fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
+                     "plain_k_control": {"day": 1.2, "week": 1.4, "month": 1.6}, "fit_cells": [1, 47]}}
+    saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures)
+    Q.A.find_captures = lambda roots, x: ["c91", "c92"]
+    Q.A.cell_number = lambda c: int(c[1:])
+    # captures roots with cells >= 91 only: nothing in cells 1-47
+    Q.windowed_captures = lambda roots, lo, hi=None: [c for c in ["c91", "c92"] if lo <= int(c[1:]) and (hi is None or int(c[1:]) <= hi)]
+    built = []
+    Q.H.build_rows = lambda caps, allc: built.append(1) or ([], None)
+    def run(frozen):
+        with tempfile.TemporaryDirectory() as d:
+            fp = os.path.join(d, "f.json"); _json.dump(frozen, open(fp, "w"))
+            jp = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = Q.main(["score", "--frozen", fp, "--captures", "x", "--reps", "50", "--json", jp])
+            return rc, buf.getvalue(), os.path.exists(jp)
+    try:
+        rc, out, wrote = run(fz)
+        fz2 = {"frozen": dict(fz["frozen"], fit_keys=[])}
+        rc2, out2, wrote2 = run(fz2)
+    finally:
+        Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures = saved
+    check("944f: score with no fit-window captures (rebuilt set empty) refuses, exit 2, named, nothing scored or written",
+          rc == 2 and "refusing: no fitted keys" in out and not built and not wrote, out[-300:])
+    check("944f: a present-but-empty frozen fit_keys refuses the same way",
+          rc2 == 2 and "refusing: no fitted keys (frozen fit_keys)" in out2 and not built and not wrote2, out2[-300:])
+
+
 def test_944c_counts_only_output():
     import tempfile, json as _json
     k = {"day": 1.2, "week": 1.4, "month": 1.6}
@@ -217,7 +248,8 @@ def test_944c_counts_only_output():
     for i, r in enumerate(many):
         r["as_of"] = "d%d" % (i % 12)                     # 12 clusters on every horizon
     fz = {"frozen": {"spec": {}, "quantile": {h: {"a": 0.0, "b": 1.0, "n": 12} for h in Q.HORIZONS},
-                     "plain_k_control": k, "fit_cells": [1, 47]}}
+                     "plain_k_control": k, "fit_cells": [1, 47],
+                     "fit_keys": [["2024-01-01", "ZZZ"]]}}   # 944f: a score run needs a non-empty fitted-key set
     saved = (Q.A.find_captures, Q.H.build_rows, Q.A.cell_number, Q.windowed_captures)
     Q.A.find_captures = lambda roots, x: ["c91", "c92"]
     Q.A.cell_number = lambda c: int(c[1:])
@@ -429,7 +461,7 @@ def run_all():
                test_usage_shows_frozen_for_describe, test_points_and_half, test_score_skips_unfit_horizon,
                test_score_refuses_training_cells, test_944_f1_fit_scores_control_and_prints_tie_loss,
                test_944_f2_describe_skips_unfitted_control_horizon,
-               test_944b_fit_excludes_cell0, test_944c_counts_only_output,
+               test_944b_fit_excludes_cell0, test_944c_counts_only_output, test_944f_empty_fitted_keys_refuse,
                test_944d_window_before_dedup_real_order, test_944e_fitted_keys_excluded_from_clean_scoring):
         fn()
 

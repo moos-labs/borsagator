@@ -278,6 +278,15 @@ def main(argv=None):
         else:
             fitted = [cap_key(c) for c in windowed_captures(a.captures, 1, TRAIN_MAX_CELL)]
             src = "rebuilt from cells 1-%d" % TRAIN_MAX_CELL
+        if not fitted:
+            # 944f: an empty fitted-key set would drop nothing, so a rerun of a
+            # fitted (cutoff, ticker) in cells >= 91 could enter the clean score.
+            # Same refusal path as the minimum-cell check: named, nothing scored,
+            # nothing written. Applies to a rebuild and to a present-but-empty
+            # frozen fit_keys alike.
+            print("refusing: no fitted keys (%s); a clean score needs the fit window to exclude "
+                  "fitted (cutoff, ticker) reruns" % src)
+            return 2
         caps, fitted_dropped = exclude_fitted(caps, fitted)
         print("FITTED-KEY EXCLUSION (%s): %d fitted keys, %d scored capture(s) dropped as not clean"
               % (src, len(fitted), len(fitted_dropped)))
