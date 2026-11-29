@@ -61,6 +61,7 @@ MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
 CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
+SCREEN_END = "2023-12-28"   # 994d: screening windows end here; scoring uses cutoffs AFTER it (prereg)
 
 
 def _is_capture(dp, fn):
@@ -74,14 +75,16 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
-def select_captures(roots, min_cell, max_cell=None):
+def select_captures(roots, min_cell, max_cell=None, after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
     995a: BOTH cell bounds are applied BEFORE the one-observation-per-(cutoff, ticker) dedup
     (lexically latest path wins), so an out-of-range rerun can never displace an in-range
     capture of the same cutoff and ticker. Every out-of-range or unnumbered capture is listed
     with its reason, and an in-range capture that loses the dedup to a later in-range rerun is
-    listed as superseded. (Design choice, mine: kept local rather than editing the shared
+    listed as superseded.
+    994d: with after="YYYY-MM-DD" (scoring runs pass SCREEN_END) a capture whose cutoff is on or
+    before it is excluded before the dedup, with its reason; descriptive runs pass None. (Design choice, mine: kept local rather than editing the shared
     A.find_captures, whose main version already takes min_cell and max_cell.)"""
     kept, excl, found = {}, [], []
     for root in roots:
@@ -96,6 +99,9 @@ def select_captures(roots, min_cell, max_cell=None):
             excl.append((dp, "cell %d below min-cell %d" % (n, min_cell)))
         elif max_cell is not None and n > max_cell:
             excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
+        elif after is not None and os.path.basename(os.path.dirname(dp)) <= after:
+            excl.append((dp, "cutoff %s on or before %s (screening window, outside the "
+                         "registered scope)" % (os.path.basename(os.path.dirname(dp)), after)))
         else:
             key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
             if key in kept:      # sorted ascending: the later path wins
@@ -133,8 +139,13 @@ def load_ledger_rows(ledger_path, archive):
         if r.get("horizon") != HORIZON:
             other += 1
             continue
-        if r.get("status") != "matured" or r.get("dividend_gap"):
+        if r.get("status") != "matured":
             skipped += 1
+            continue
+        if r.get("dividend_gap"):
+            # 994d d-2: a matured dividend-gap row is a registered exclusion; keep its identity
+            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                             "reason": "dividend_gap"})
             continue
         lo, hi = r.get("range_low_pct"), r.get("range_high_pct")
         real = r.get("realized_move_pct")
@@ -181,8 +192,7 @@ def load_ledger_rows(ledger_path, archive):
             "v2_sigma": A._sigma60(ens), "sig": sig,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
     if skipped:
-        gaps.append("ledger: %d day rows skipped (not matured, or "
-                    "dividend_gap)" % skipped)
+        gaps.append("ledger: %d day rows skipped (not matured)" % skipped)
     return rows, excluded, gaps, other
 
 
@@ -317,7 +327,8 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         kept, excl = [], []
         allc = 0
     else:
-        kept, excl = select_captures(captures, min_cell, max_cell)
+        kept, excl = select_captures(captures, min_cell, max_cell,
+                                       None if descriptive else SCREEN_END)
         allc = len(kept) + len(excl)
         rows, gaps = R.build_rows(kept, kept)
         other0 = 0

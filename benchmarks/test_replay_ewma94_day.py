@@ -215,6 +215,41 @@ def test_995a_bounds_before_dedup():
     check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
 
 
+def test_994d_scoring_cutoff_scope():
+    d = tempfile.mkdtemp()
+    ks = {c: _mk_capture(d, "a", 91, c, "NVDA") for c in ("2023-12-27", "2023-12-28", "2023-12-29", "2024-01-05")}
+    kept, excl = E.select_captures([d], 91, None, E.SCREEN_END)
+    check("994d d-1: cutoffs on or before 2023-12-28 are excluded, after it kept",
+          kept == [ks["2023-12-29"], ks["2024-01-05"]], str(kept))
+    check("994d d-1: each excluded capture is listed with the cutoff reason",
+          sorted(p for p, _ in excl) == sorted([ks["2023-12-27"], ks["2023-12-28"]])
+          and all("on or before 2023-12-28" in w for _, w in excl), str(excl))
+    kd, ed = E.select_captures([d], 91)
+    check("994d d-1: without the restriction (descriptive) all four are kept", len(kd) == 4 and ed == [], str((kd, ed)))
+    # the cutoff filter runs before the dedup: an excluded old-cutoff capture never supersedes
+    d2 = tempfile.mkdtemp()
+    a = _mk_capture(d2, "a", 91, "2023-12-28", "ZZZ")
+    b = _mk_capture(d2, "b", 92, "2023-12-28", "ZZZ")
+    k2, e2 = E.select_captures([d2], 91, None, E.SCREEN_END)
+    check("994d d-1: boundary day excluded for both reruns, no 'superseded' entry",
+          k2 == [] and len(e2) == 2 and all("superseded" not in w for _, w in e2), str(e2))
+    # run(): scoring passes SCREEN_END, descriptive passes None
+    seen = []
+    orig = E.select_captures
+    E.select_captures = lambda roots, mn, mx, after=None: (seen.append(after), ([], []))[1]
+    try:
+        E.run([d], "cells", 91, None, False, 10, 1)
+        E.run([d], "cells", 48, 90, True, 10, 1)
+    finally:
+        E.select_captures = orig
+    check("994d d-1: run() passes the cutoff only for non-descriptive runs", seen == ["2023-12-28", None], str(seen))
+    # d-2: the text report names ticker and date of a dividend-gap row
+    ex = [{"ticker": "C", "as_of": "2026-11-10", "cell": None, "reason": "dividend_gap"}]
+    txt = E.render("ledger", False, {"found": 0, "kept": 0, "excluded": [], "gaps": []},
+                   {"rows": 0, "clusters": 0, "tickers": 0}, ex, 0, None, None, True)
+    check("994d d-2: report names the dividend-gap row", "excluded row: C 2026-11-10 (cell None): dividend_gap" in txt, txt[-300:])
+
+
 def test_995a_overlap_only_coverage():
     check("wide overlapping CI [0.60, 0.90] overlaps", E.cov_overlaps([0.60, 0.90]) is True)
     base = {"ch_ci_cutoff": [0.01, 0.05], "ch_cov_ci_cutoff": [0.60, 0.90], "cutoffs": 10}
@@ -286,9 +321,10 @@ def test_ledger_loader():
     check("v2 sigma from sigma60_daily", r["v2_sigma"] == 0.02)
     check("ewma94 sigma computed from the sweep OHLC", r["sig"]["ewma94"] and r["sig"]["ewma94"] > 0)
     check("other-horizon rows counted", other == 1, str(other))
-    check("excluded rows listed with reasons", sorted(e["ticker"] for e in ex) == ["E", "F", "G"]
-          and all(e["reason"] for e in ex), str(ex))
-    check("skipped pending and dividend_gap counted in gaps", any("2 day rows skipped" in g for g in gaps), str(gaps))
+    check("excluded rows listed with reasons", sorted(e["ticker"] for e in ex) == ["C", "E", "F", "G"]
+          and all(e["reason"] for e in ex)
+          and [(e["ticker"], e["as_of"]) for e in ex if e["reason"] == "dividend_gap"] == [("C", "2026-11-10")], str(ex))
+    check("994d d-2: only the pending row is a skipped count; the dividend_gap row is an identified exclusion", gaps == ["ledger: 1 day rows skipped (not matured)"], str(gaps))
     pairs, ex2, _ = E.score_rows(rows)
     ch = K * r["sig"]["ewma94"] * r["mult"] * 100
     check("pair challenger coverage follows the loader row", pairs[0]["in_ch"] is (1.0 <= ch))
@@ -308,7 +344,7 @@ def test_ledger_loader():
     check("v2 column unchanged: half from the recomputed sigma", abs(pairs[0]["is_v2"] - E.R.row_is(r, E.R.half_pct(r["v2_sigma"], E.HORIZON, K, r["mult"]))) < 1e-12)
     # run() end to end, counts-only: no statistics, counts first
     c, excluded, oth, res, cond, info = E.run([], "ledger", 91, None, False, 10, 1, lp, d, True)
-    check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 3, str((c, res)))
+    check("run reads the ledger, counts-only gives no stats", c["rows"] == 1 and res is None and len(excluded) == 4, str((c, res)))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
@@ -345,7 +381,7 @@ def main():
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,
-              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage):
+              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_994d_scoring_cutoff_scope):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
