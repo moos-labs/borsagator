@@ -105,10 +105,13 @@ def read_history_csv(path, synth_open=False):
             rd = csv.DictReader(f)
             has_open = any(n.strip().lower() == "open"
                            for n in (rd.fieldnames or []))
+            # 1024b b-1: the Open column is detected case-insensitively above, so the
+            # four price columns are read case-insensitively too (open/high/low/close)
+            actual = {n.strip().lower(): n for n in (rd.fieldnames or [])}
             for r in rd:
                 d = str(r.get("Date") or r.get("date") or "")[:10]
                 if has_open:
-                    v = [A.fnum(r.get(k)) for k in
+                    v = [A.fnum(r.get(actual.get(k.lower(), k))) for k in
                          ("Open", "High", "Low", "Close")]
                 elif synth_open:
                     h = A.fnum(r.get("High") if r.get("High") is not None
@@ -128,6 +131,11 @@ def read_history_csv(path, synth_open=False):
 
 
 def read_capture_history(cap):
+    return capture_history_source(cap)[0]
+
+
+def capture_history_source(cap):
+    """(bars, path) of the capture history file the bars came from; ([], None) when none."""
     for rel in ("collected/pandas-ta/indicators.csv",
                 "collected/talib/indicators.csv"):
         p = os.path.join(cap, rel)
@@ -145,8 +153,8 @@ def read_capture_history(cap):
             except OSError:
                 continue
             if tmp:
-                return sorted(tmp)
-    return []
+                return sorted(tmp), p
+    return [], None
 
 
 def history_files(history_dir):
@@ -243,23 +251,30 @@ def dropout_reason(n_bars, counts, scored=None):
     return "; ".join(why) or None
 
 
-def dropout_table(history_dir, by_t):
+def dropout_table(history_dir, by_t, sources=None):
     """One row per history CSV: raw data rows, bars used (<= SCREEN_END,
     valid), first and last bar date used, day pairs per regime, and the
-    reason a regime is empty."""
+    reason a regime is empty. sources (from load) names where each ticker's
+    bars came from: when a capture replaced the CSV bars, raw_rows is counted
+    in that capture's history file, so raw_rows, bars, first, last, pairs and
+    reason all describe the same source (1024b b-2)."""
     rows = []
     for fn in history_files(history_dir):
         t = os.path.splitext(fn)[0].upper()
+        src = (sources or {}).get(t)
+        if src and src["kind"] == "capture":
+            src_path, src_label = src["path"], "capture " + src["path"]
+        else:
+            src_path, src_label = os.path.join(history_dir, fn), "csv"
         try:
-            with open(os.path.join(history_dir, fn), newline="",
-                      encoding="utf-8") as f:
+            with open(src_path, newline="", encoding="utf-8") as f:
                 raw = sum(1 for _ in csv.DictReader(f))
         except OSError:
             raw = None      # unreadable: reported on its own row, others go on
         bars = by_t.get(t, [])
         wc = window_counts(bars)
         sc = scored_day_counts(bars)
-        rows.append({"file": fn, "ticker": t, "raw_rows": raw,
+        rows.append({"file": fn, "ticker": t, "source": src_label, "raw_rows": raw,
                      "bars_used": len(bars),
                      "first": bars[0][0] if bars else None,
                      "last": bars[-1][0] if bars else None,
@@ -274,31 +289,39 @@ def render_dropout(rows):
     L = ["", "HISTORY FILES: %d read; bars used = valid bars dated <= %s"
          % (len(rows), SCREEN_END),
          "file | raw rows | bars used | first | last | day windows "
-         "pre/post | scored day windows pre/post | reason"]
+         "pre/post | scored day windows pre/post | reason | source"]
     for r in rows:
-        L.append("%s | %s | %d | %s | %s | %d/%d | %d/%d | %s" % (
+        L.append("%s | %s | %d | %s | %s | %d/%d | %d/%d | %s | %s" % (
             r["file"], "unreadable" if r["raw_rows"] is None
             else r["raw_rows"], r["bars_used"], r["first"],
             r["last"], r["pairs"]["day"]["pre"], r["pairs"]["day"]["post"],
             r["scored_day_pairs"]["pre"], r["scored_day_pairs"]["post"],
-            r["reason"] or "-"))
+            r["reason"] or "-", r.get("source", "csv")))
     return "\n".join(L)
 
 
-def load(history_dir, capture_dirs, synth_open=False):
+def load(history_dir, capture_dirs, synth_open=False, sources=None):
+    """by_t {TICKER: bars}. sources, when a dict, is filled with
+    {TICKER: {"kind": "csv"|"capture", "path": ...}} for the source of each
+    ticker's bars (read by dropout_table)."""
     by_t = {}
     if history_dir:
         for fn in history_files(history_dir):
             t = os.path.splitext(fn)[0].upper()
             by_t[t] = read_history_csv(os.path.join(history_dir, fn),
                                        synth_open=synth_open)
+            if sources is not None:
+                sources[t] = {"kind": "csv",
+                              "path": os.path.join(history_dir, fn)}
     for cap in capture_dirs:
         if A.cell_number(cap) is None:
             continue  # unnumbered export copies are never captures
         t = os.path.basename(cap).upper()
-        bars = read_capture_history(cap)
+        bars, bpath = capture_history_source(cap)
         if len(bars) > len(by_t.get(t, [])):
             by_t[t] = bars
+            if sources is not None:
+                sources[t] = {"kind": "capture", "path": bpath}
     return by_t
 
 
@@ -466,8 +489,9 @@ def main(argv=None):
         print("gk60 dropped: it reads the open and at least one history "
               "file has no Open column; models %s, family size %d"
               % (",".join(models), fam))
-    by_t = load(a.history, caps, synth_open=missing_open)
-    drop = dropout_table(a.history, by_t) if a.history else []
+    sources = {}
+    by_t = load(a.history, caps, synth_open=missing_open, sources=sources)
+    drop = dropout_table(a.history, by_t, sources) if a.history else []
     if drop:
         print(render_dropout(drop))
         print()

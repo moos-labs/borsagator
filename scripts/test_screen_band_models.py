@@ -330,11 +330,79 @@ def test_unreadable_history_file():
         check("1024a: render lists the unreadable file", "BAD.csv | unreadable |" in txt, txt)
 
 
+def test_1024b():
+    import datetime as dt
+    # b-1: a lowercase header WITH an open column yields its bars (detection and read agree)
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "AAA.csv")
+        write_csv(p, dt.date(2019, 1, 1).toordinal(), 30)
+        upper = S.read_history_csv(p)
+        low = os.path.join(d, "LOW.csv")
+        txt = open(p).read().split("\n")
+        txt[0] = "date,open,high,low,close"
+        open(low, "w").write("\n".join(txt))
+        check("lowercase header with open: same bars as the capitalised file, not empty",
+              len(upper) == 30 and S.read_history_csv(low) == upper, str(len(S.read_history_csv(low))))
+        mixed = os.path.join(d, "MIX.csv")
+        txt[0] = "Date, OPEN ,High,low,CLOSE"
+        open(mixed, "w").write("\n".join(txt))
+        check("mixed-case and padded header names also read", S.read_history_csv(mixed) == upper)
+        check("a lowercase file is not reported as missing Open", S.csv_has_open(low))
+        nop = os.path.join(d, "NOP.csv")
+        txt[0] = "date,high,low,close,volume"
+        open(nop, "w").write("\n".join(txt))
+        check("a file with no open column still gives no bars (synth_open False)", S.read_history_csv(nop) == [])
+    # b-2: when a capture replaces the CSV bars, the dropout row describes the capture
+    with tempfile.TemporaryDirectory() as d:
+        hist = os.path.join(d, "hist")
+        os.mkdir(hist)
+        write_csv(os.path.join(hist, "AAA.csv"), dt.date(2019, 1, 1).toordinal(), 150)
+        write_csv(os.path.join(hist, "BBB.csv"), dt.date(2019, 1, 1).toordinal(), 150)
+        cap = os.path.join(d, "worker", "cell5", "AAA")
+        os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+        write_csv(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), dt.date(2019, 1, 1).toordinal(), 300)
+        sources = {}
+        by_t = S.load(hist, [cap], sources=sources)
+        check("capture bars (300) replace the CSV bars (150) for AAA only", len(by_t["AAA"]) == 300 and len(by_t["BBB"]) == 150
+              and sources["AAA"]["kind"] == "capture" and sources["BBB"]["kind"] == "csv", str(sources))
+        rows = {r["ticker"]: r for r in S.dropout_table(hist, by_t, sources)}
+        a, b = rows["AAA"], rows["BBB"]
+        check("AAA row: raw rows, bars, first, last come from the capture (300), not the CSV (150)",
+              a["raw_rows"] == 300 and a["bars_used"] == 300 and a["last"] == by_t["AAA"][-1][0]
+              and a["source"].startswith("capture ") and a["pairs"] == S.window_counts(by_t["AAA"]), str(a))
+        check("BBB row keeps its CSV source and counts", b["raw_rows"] == 150 and b["bars_used"] == 150 and b["source"] == "csv")
+        old = {r["ticker"]: r for r in S.dropout_table(hist, by_t)}
+        check("without sources the old behaviour stays (raw from the CSV): the capture case is the observable difference",
+              old["AAA"]["raw_rows"] == 150 and old["AAA"]["bars_used"] == 300)
+        import contextlib
+        import io
+        saved_fc = S.A.find_captures
+        S.A.find_captures = lambda roots, cell: [cap]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                S.main(["--history", hist, "--captures", d, "--reps", "30"])
+        finally:
+            S.A.find_captures = saved_fc
+        line = [x for x in out.getvalue().splitlines() if x.startswith("AAA.csv |")]
+        check("main's printed dropout table gives the capture as AAA's source with 300 raw rows",
+              line and "| 300 | 300 |" in line[0] and "capture " in line[0], str(line))
+        check("render names the source", "capture " in S.render_dropout(list(rows.values())) and "| csv" in S.render_dropout(list(rows.values())))
+        # a shorter capture does not replace the CSV: the row stays on the CSV
+        cap2 = os.path.join(d, "worker2", "cell6", "BBB")
+        os.makedirs(os.path.join(cap2, "collected", "pandas-ta"))
+        write_csv(os.path.join(cap2, "collected", "pandas-ta", "indicators.csv"), dt.date(2019, 1, 1).toordinal(), 50)
+        s2 = {}
+        by2 = S.load(hist, [cap2], sources=s2)
+        r2 = {r["ticker"]: r for r in S.dropout_table(hist, by2, s2)}
+        check("a capture with fewer bars leaves the CSV as the source", r2["BBB"]["source"] == "csv" and r2["BBB"]["raw_rows"] == 150 and r2["BBB"]["bars_used"] == 150)
+
+
 def main():
     for fn in (test_constants, test_exclusion_rule, test_regime_split,
                test_models_differ_and_v2_column, test_refusal_and_json,
                test_holm_family_and_adjust, test_reading_p,
-               test_holm_in_output, test_missing_open_manifest_dropout,
+               test_holm_in_output, test_missing_open_manifest_dropout, test_1024b,
                test_unreadable_history_file):
         fn()
     print("test_screen_band_models: %d passed, %d failed"
