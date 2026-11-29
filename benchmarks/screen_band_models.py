@@ -250,9 +250,12 @@ def dropout_table(history_dir, by_t):
     rows = []
     for fn in history_files(history_dir):
         t = os.path.splitext(fn)[0].upper()
-        with open(os.path.join(history_dir, fn), newline="",
-                  encoding="utf-8") as f:
-            raw = sum(1 for _ in csv.DictReader(f))
+        try:
+            with open(os.path.join(history_dir, fn), newline="",
+                      encoding="utf-8") as f:
+                raw = sum(1 for _ in csv.DictReader(f))
+        except OSError:
+            raw = None      # unreadable: reported on its own row, others go on
         bars = by_t.get(t, [])
         wc = window_counts(bars)
         sc = scored_day_counts(bars)
@@ -261,7 +264,9 @@ def dropout_table(history_dir, by_t):
                      "first": bars[0][0] if bars else None,
                      "last": bars[-1][0] if bars else None,
                      "pairs": wc, "scored_day_pairs": sc,
-                     "reason": dropout_reason(len(bars), wc, sc)})
+                     "reason": ("history file unreadable (OSError)"
+                                if raw is None else
+                                dropout_reason(len(bars), wc, sc))})
     return rows
 
 
@@ -271,8 +276,9 @@ def render_dropout(rows):
          "file | raw rows | bars used | first | last | day windows "
          "pre/post | scored day windows pre/post | reason"]
     for r in rows:
-        L.append("%s | %d | %d | %s | %s | %d/%d | %d/%d | %s" % (
-            r["file"], r["raw_rows"], r["bars_used"], r["first"],
+        L.append("%s | %s | %d | %s | %s | %d/%d | %d/%d | %s" % (
+            r["file"], "unreadable" if r["raw_rows"] is None
+            else r["raw_rows"], r["bars_used"], r["first"],
             r["last"], r["pairs"]["day"]["pre"], r["pairs"]["day"]["post"],
             r["scored_day_pairs"]["pre"], r["scored_day_pairs"]["post"],
             r["reason"] or "-"))

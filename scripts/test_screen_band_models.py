@@ -312,11 +312,30 @@ def test_missing_open_manifest_dropout():
               and not any(r["model"] == "gk60" for r in data["holm"]["readings"]), txt[:300])
 
 
+def test_unreadable_history_file():
+    """1024a: one unreadable CSV is reported on its own row, the rest still screen."""
+    import datetime as dt
+    with tempfile.TemporaryDirectory() as d:
+        write_csv(os.path.join(d, "AAA.csv"), dt.date(2019, 1, 1).toordinal(), 400)
+        bad = os.path.join(d, "BAD.csv")
+        os.mkdir(bad)       # open() raises IsADirectoryError, an OSError
+        by = {"AAA": S.read_history_csv(os.path.join(d, "AAA.csv"))}
+        rows = {r["ticker"]: r for r in S.dropout_table(d, by)}
+        check("1024a: unreadable file gets its own row with a reason",
+              rows.get("BAD", {}).get("raw_rows") is None
+              and "unreadable" in (rows["BAD"]["reason"] or ""), str(rows.get("BAD")))
+        check("1024a: the readable file keeps its report",
+              rows["AAA"]["raw_rows"] == 400 and rows["AAA"]["bars_used"] > 0, str(rows["AAA"]))
+        txt = S.render_dropout(list(rows.values()))
+        check("1024a: render lists the unreadable file", "BAD.csv | unreadable |" in txt, txt)
+
+
 def main():
     for fn in (test_constants, test_exclusion_rule, test_regime_split,
                test_models_differ_and_v2_column, test_refusal_and_json,
                test_holm_family_and_adjust, test_reading_p,
-               test_holm_in_output, test_missing_open_manifest_dropout):
+               test_holm_in_output, test_missing_open_manifest_dropout,
+               test_unreadable_history_file):
         fn()
     print("test_screen_band_models: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
