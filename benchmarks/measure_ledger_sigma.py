@@ -81,8 +81,11 @@ def main(argv=None):
     ap.add_argument("--archive", required=True)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
-    rows, _ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
-    exc = []
+    rows, loader_ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
+    # 991c c-3 (port of 994c item 1): keep the loader's own exclusions (for example a sweep without a
+    # positive finite sigma) in this report, in the report's (ticker, as_of, reason) format, ahead of the
+    # measurement-stage exclusions, so "excluded" never reads 0 while ledger rows were rejected.
+    exc = [(e.get("ticker"), e.get("as_of"), "loader: %s" % e.get("reason")) for e in loader_ex]
     ms = measure(rows, exc)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]

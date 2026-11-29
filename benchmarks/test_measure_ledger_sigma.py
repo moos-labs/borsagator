@@ -83,8 +83,31 @@ def test_991b():
           "no calibration layer" not in M.__doc__ and "band_calibration.applied" in M.__doc__)
 
 
+def test_991c_loader_exclusions():
+    """991c c-3: the loader's own exclusions appear in the report and the JSON, with the measurement-stage ones."""
+    import contextlib, io, json, tempfile
+    saved = M.E.load_ledger_rows
+    M.E.load_ledger_rows = lambda lp, ar: ([row("OK", -1.15, 1.15, 0.01), row("TINY", -1.15, 1.15, 1e-320)],
+                                            [{"ticker": "POUL.CA", "as_of": "2026-11-12", "cell": None,
+                                              "reason": "sweep has no positive finite sigma"}], [], 0)
+    try:
+        out = os.path.join(tempfile.mkdtemp(), "o.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+    finally:
+        M.E.load_ledger_rows = saved
+    text = buf.getvalue()
+    ex = json.load(open(out))["excluded"]
+    check("991c c-3: report counts the loader exclusion plus the measurement one (excluded 2) and lists both",
+          rc == 0 and "excluded 2" in text and "excluded row: POUL.CA 2026-11-12: loader: sweep has no positive finite sigma" in text
+          and "excluded row: TINY d: non-finite derived" in text, text)
+    check("991c c-3: the JSON excluded list carries the loader row first, in (ticker, as_of, reason) form",
+          ex[0] == ["POUL.CA", "2026-11-12", "loader: sweep has no positive finite sigma"] and len(ex) == 2 and ex[1][0] == "TINY", str(ex))
+
+
 def main():
-    for t in (test_measure, test_stats, test_991a, test_991b):
+    for t in (test_measure, test_stats, test_991a, test_991b, test_991c_loader_exclusions):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

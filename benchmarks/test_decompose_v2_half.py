@@ -58,5 +58,16 @@ def main():
         _j.dumps(c, allow_nan=False)
     e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = 1.0
     check("991b: a finite expected move is preserved", D.classify(row(-1.0, 3.0), e)[0]["expected_move_pct"] == 1.0)
+    # 991c c-4: a derived ratio that overflows excludes the row with a reason; ordinary rows are unchanged
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=1e-320))
+    check("991c c-4: sigma 1e-320 (finite, passes the sigma guard) with bounds [-1, 1] and level none is excluded", c is None and "non-finite derived" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1e308, 1e308), ens(sigma_daily=0.02))
+    check("991c c-4: a band whose width overflows is excluded too", c is None and "non-finite derived" in (why or ""), str((c, why)))
+    c, why = D.classify(row(1e308, 1.5e308), ens(sigma_daily=0.02))
+    check("991c c-4: a centre whose sum overflows is excluded (width stays finite)", c is None and "non-finite derived" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=1e307))
+    check("991c c-4: an overflowing recomputed half (ratio 0 would look finite) is excluded", c is None and "non-finite derived" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02))
+    check("991c c-4: an ordinary row keeps its finite ratio", c is not None and abs(c["ratio"] - 1.0 / (D.K * 0.02 * 100.0)) < 1e-12 and _j.dumps(c, allow_nan=False))
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())

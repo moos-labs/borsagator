@@ -66,6 +66,15 @@ def test_exclusions():
           [(e["ticker"], e["reason"].split(" (")[0]) for e in ex] ==
           [("B", "no usable ewma94 sigma"), ("C", "no usable v2 sigma"), ("E", "no usable ewma94 sigma")], str(ex))
     check("other-horizon rows are counted, not listed", other == 1)
+    # 991c c-2: a non-finite or missing realised move is excluded with a reason, valid rows are kept
+    rr = [row("OK", "d1", 1.0, 0.01, 0.02), row("NAN", "d1", float("nan"), 0.01, 0.02), row("INF", "d2", float("inf"), 0.01, 0.02),
+          row("NONE", "d3", None, 0.01, 0.02), row("OK2", "d4", -0.5, 0.01, 0.02)]
+    p3, e3, _ = E.score_rows(rr)
+    check("991c c-2: non-finite and missing realised moves are excluded with the reason; finite rows are kept",
+          [p["ticker"] for p in p3] == ["OK", "OK2"] and [(e["ticker"], e["reason"]) for e in e3] ==
+          [("NAN", "missing or non-finite realised move"), ("INF", "missing or non-finite realised move"), ("NONE", "missing or non-finite realised move")], str((p3, e3)))
+    import json as _j
+    check("991c c-2: the remaining pairs give finite scores that serialise as standard JSON", _j.dumps(p3, allow_nan=False) is not None)
     pairs2, ex2, _ = E.score_rows([row("X", "d", 1.0, 0.01, 0.02, h="month")])
     check("a month row never reaches the pairs", pairs2 == [] and ex2 == [])
 
@@ -79,6 +88,8 @@ def test_conditions():
     check("coverage CI entirely below 0.75 does not overlap", E.conditions(dict(base, ch_cov_ci_cutoff=[0.60, 0.74]))["coverage_ci_overlaps_0.75_0.85"] is False)
     check("coverage CI entirely above 0.85 does not overlap", E.conditions(dict(base, ch_cov_ci_cutoff=[0.86, 0.95]))["coverage_ci_overlaps_0.75_0.85"] is False)
     check("coverage CI touching 0.85 overlaps", E.conditions(dict(base, ch_cov_ci_cutoff=[0.85, 0.95]))["coverage_ci_overlaps_0.75_0.85"] is True)
+    check("991c c-1: a wide coverage CI that overlaps the band still passes (no width cap)", E.conditions(dict(base, ch_cov_ci_cutoff=[0.65, 0.90]))["coverage_ci_overlaps_0.75_0.85"] is True)
+    check("991c c-1: undefined coverage CI is not an overlap", E.conditions(dict(base, ch_cov_ci_cutoff=[None, None]))["coverage_ci_overlaps_0.75_0.85"] is False)
     check("9 clusters is below the minimum", E.conditions(dict(base, cutoffs=9))["clusters_ge_10"] is False)
 
 

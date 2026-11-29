@@ -7,8 +7,8 @@ checkout, by `benchmarks/decompose_v2_half.py`
 (output: `decompose.txt`, `decompose.json`). Moos's and AlphaCode's figures
 in the dispatch (57 rows, 49 of 57, median 0.796, POUL 2026-11-16 36.635
 vs 30.446) are relayed, not reproduced by me: my row set is 53 usable day
-rows (52 scored by the 168 loader; GOUR 2026-11-25 has no usable ewma94
-sigma, POUL and NVDA 2026-11-12 have no sigma in their sweep).
+rows (52 scored by `score_rows`; GOUR 2026-11-25 has no usable ewma94
+sigma, POUL and NVDA 2026-11-12 have no sigma in their sweep and are loader exclusions).
 
 ## 1. Decomposition, per row
 
@@ -64,23 +64,25 @@ The decision is Moos's; this is the evidence and my lean.
   actually shown for those rows; on 49 of 53 it comes from an earlier
   formula, so it is a mix of formulas by sweep date, and equals the frozen
   v2 only on the 4 v2-594 rows.
-- Effect on the ewma94 read. In the ledger arm the scorer's RangeSkill is
-  measured against a naive band that is already the published lo/hi
-  half-width (`naive_half`). The challenger and the recomputed v2 are
-  both scored against that same published band, on the same rows. Making
-  the v2 column the published half would make that column equal the naive
-  band (RangeSkill 0 apart from the centre offset, by construction) and
-  would drop the frozen-v2 comparator the keep rule is written against. The
-  challenger's read against the published band is already what its
-  RangeSkill is. The +0.0341 figure is Moos's (relayed, not run by me; the
-  ledger arm prints no statistics at 6 clusters), so I state no new
-  effect size.
-- My lean (a design choice, mine): keep the 168d design. Recomputed v2
-  stays the comparator column; the published lo/hi stays as the reference
-  line. No new implementation is needed, so none is on this branch. If
-  Moos picks "published half" anyway, the change is small (swap which half
-  feeds `is_v2` / `in_v2` in `score_rows`) but it changes the meaning of
-  the keep rule and needs a fresh pre-registration note.
+- Effect on the ewma94 read (991c c-5, updated for the registered naive baseline of 991b). In the
+  ledger arm `load_ledger_rows` builds `naive_half` from the registered baseline: V2_NAIVE_K x the
+  sweep's sigma (sigma60_daily, else sigma_daily) x the session count x 100, centred at zero. It does
+  NOT derive the baseline from the published endpoints. The challenger, the recomputed v2 and the
+  naive baseline are all scored on the same rows, and the published lo/hi is carried only as a
+  reference column (`is_pub` / `in_pub`). So making the v2 column the published half would NOT make
+  it equal the naive band, and its RangeSkill against that baseline would not be zero by
+  construction (the earlier version of this note said so under the old, published-derived baseline;
+  that claim is withdrawn). The challenger's RangeSkill is measured against the registered naive
+  baseline, not against the published band, so it does not directly measure skill against what was
+  shown. Using the published half as the v2 column would still drop the frozen-v2 comparator the keep
+  rule is written against. The +0.0341 figure is Moos's (relayed, not run by me; the ledger arm
+  prints no statistics at 6 clusters), so I state no new effect size.
+- My lean (a design choice, mine, unchanged in direction, reasons updated to the current baseline
+  contract): keep the 168d design. Recomputed v2 stays the comparator column; the published lo/hi
+  stays as the reference column. The reason is the keep rule's comparator, not a zero-by-construction
+  result. No new implementation is needed, so none is on this branch. If Moos picks "published half"
+  anyway, the change is small (swap which half feeds `is_v2` / `in_v2` in `score_rows`), it changes the
+  meaning of the keep rule, and it needs a fresh pre-registration note.
 
 ## 3. Open items
 
@@ -90,20 +92,21 @@ The decision is Moos's; this is the evidence and my lean.
 - Era split going forward: new rows come from v2-594 sweeps, where the
   gap is 0 so far on 4 rows; the gap will shrink as those accumulate.
 
-## Row count reconciliation: 53 vs 52 (measured, per Moos's request)
+## Row count reconciliation: 53 vs 52 (measured, per Moos's request; restated for the current loader, 991c c-6)
 
-Measured by running `load_ledger_rows('ledger/ledger.json', archive)` then
-`score_rows` from `benchmarks/replay_ewma94_day.py` on the same ledger and
-archive checkout the decomposition used:
+Measured on this branch by running `load_ledger_rows('ledger/ledger.json', archive)` and then
+`score_rows` from `benchmarks/replay_ewma94_day.py` on the ledger file of this checkout and the archive
+checkout the decomposition used:
 
-- The 168 loader returns 55 matured, non-dividend-gap day rows, 0 excluded
-  at load.
-- `score_rows` then drops 3 and scores **52 pairs**: POUL.CA 2026-11-12 and
-  NVDA 2026-11-12 ("no usable v2 sigma"), GOUR.CA 2026-11-25 ("no usable
-  ewma94 sigma (fewer than 25 returns)").
-- The decomposition (`decompose_v2_half.py`) needs only a v2 sigma, never
-  the ewma94 sigma, so it drops only POUL and NVDA: **53 usable day rows**
-  (the 55 minus 2, matching `decompose.txt` "usable 53, excluded 2").
-- Difference of one row = GOUR.CA 2026-11-25, present in the 53 (it is in
-  `decompose.json` rows) and absent from the 52 (no ewma94 sigma). No other
-  row differs: both sets are subsets of the same 55.
+- The loader rejects a sweep without a positive finite sigma before it returns rows (the registered
+  naive baseline cannot be built without one). It returns **53** matured, non-dividend-gap day rows and
+  excludes **2** at load: POUL.CA 2026-11-12 and NVDA 2026-11-12 ("no positive finite sigma60 in the
+  sweep ensemble: naive baseline cannot be built"). 53 + 2 = 55 matured day rows in all.
+- `score_rows` then drops **1** and scores **52 pairs**: GOUR.CA 2026-11-25 ("no usable ewma94 sigma
+  (fewer than 25 returns)"). POUL and NVDA never reach `score_rows`; they are loader exclusions.
+- The decomposition (`decompose_v2_half.py`) needs only a v2 sigma, never the ewma94 sigma, so it
+  excludes POUL and NVDA (as the loader does, from the same sweep sigma) and keeps GOUR: **53 usable day
+  rows** (`decompose.txt` "usable 53, excluded 2").
+- Difference of one row = GOUR.CA 2026-11-25, present in the 53 (it is in `decompose.json` rows) and
+  absent from the 52 (no ewma94 sigma). No other row differs. The earlier wording that `score_rows`
+  dropped POUL and NVDA as "no usable v2 sigma" described the loader before 991b and is withdrawn.

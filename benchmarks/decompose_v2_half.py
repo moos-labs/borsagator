@@ -47,6 +47,14 @@ def classify(row, ens):
         return None, "non-finite published band"
     pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
     rec = K * sig * mult * 100.0
+    # rec cannot be 0 here (sig is finite and non-zero, K and mult are positive, and the smallest product is
+    # about 5.7e-322), so no ZeroDivisionError path exists. A non-finite pub makes ratio non-finite as well
+    # (rec is finite or inf, never 0), so pub needs no separate term; centre and rec do.
+    ratio = pub / rec
+    if not all(math.isfinite(x) for x in (centre, rec, ratio)):
+        # 991c c-4: a finite-looking input can still give an infinite derived measurement (sigma_daily 1e-320
+        # makes pub / rec overflow); it would reach the JSON as Infinity. The row is excluded with a reason.
+        return None, "non-finite derived measurement (published half, centre, recomputed half or their ratio)"
     ex = hz.get("expected_move_pct")
     if not (isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex)):
         ex = None       # 991b: a non-finite or non-numeric expected move never reaches the JSON
@@ -56,7 +64,7 @@ def classify(row, ens):
             else "sigma_daily",
             "level": lvl, "mult": mult, "band_cal": bcs,
             "published_half": pub, "recomputed_half": rec,
-            "ratio": pub / rec, "centre": centre, "expected_move_pct": ex,
+            "ratio": ratio, "centre": centre, "expected_move_pct": ex,
             "centre_is_expected_move": ex is not None
             and abs(centre - ex) <= 0.011}, None
 

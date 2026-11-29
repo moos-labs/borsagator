@@ -190,6 +190,16 @@ def load_ledger_rows(ledger_path, archive):
     return rows, excluded, gaps, other
 
 
+def cov_overlaps(ci, band=COV_BAND):
+    """991c c-1 (port of 995a): the registered rule for this challenger is overlap only: the
+    cutoff-clustered coverage CI overlaps [0.75, 0.85]. R.coverage_ci_ok also rejects a CI wider
+    than its MAX_CI_WIDTH, which this challenger's registration does not contain. An undefined CI
+    (None bound) is not an overlap."""
+    if not ci or ci[0] is None or ci[1] is None:
+        return False
+    return ci[0] <= band[1] and ci[1] >= band[0]
+
+
 def score_rows(rows):
     """(pairs, excluded[dict], out_of_scope_count). Day rows only. A row
     without a usable ewma94 sigma or v2 sigma is dropped for v2 and the
@@ -202,7 +212,11 @@ def score_rows(rows):
             continue
         se = (r.get("sig") or {}).get("ewma94")
         reason = None
-        if not r.get("v2_sigma"):
+        if R.bs.fnum(r.get("real")) is None:
+            # 991c c-2 (port of 995e e-2 / 994c item 3): a missing or non-finite realised move (close
+            # "NaN" gives a NaN move) would pair into NaN interval scores and non-standard JSON
+            reason = "missing or non-finite realised move"
+        elif not r.get("v2_sigma"):
             reason = "no usable v2 sigma"
         elif not se:
             reason = "no usable ewma94 sigma (fewer than 25 returns)"
@@ -251,8 +265,7 @@ def conditions(res):
     lo = res["ch_ci_cutoff"][0]
     ci = res["ch_cov_ci_cutoff"]
     return {"skill_ci_lower_gt_0": None if lo is None else lo > 0,
-            "coverage_ci_overlaps_0.75_0.85": bool(
-                R.coverage_ci_ok(ci, COV_BAND)),
+            "coverage_ci_overlaps_0.75_0.85": cov_overlaps(ci, COV_BAND),
             "clusters_ge_10": res["cutoffs"] >= MIN_CLUSTERS}
 
 
