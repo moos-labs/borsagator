@@ -484,6 +484,25 @@ def test_restart_and_finalize():
               or os.path.exists(os.path.join(out, "matches.csv")))
 
 
+def test_959ao_1_ledger_has_marks_terminated_only():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "done.txt")
+        check("959ao-1: a missing ledger has no marks", G._ledger_has_marks(p) is False)
+        open(p, "wb").write(b"20240514000000.gkg.cs")
+        check("959ao-1: an unterminated fragment is not a mark", G._ledger_has_marks(p) is False)
+        open(p, "wb").write(b"20240514000000.gkg.csv.zip\n20240515000000.gkg.cs")
+        check("959ao-1: a complete record before a fragment still refuses (True)", G._ledger_has_marks(p) is True)
+        open(p, "wb").write(b"20240514000000.gkg.csv.zip\n")
+        check("959ao-1: a complete record is a mark", G._ledger_has_marks(p) is True)
+        open(p, "wb").write(b"\n  \n")
+        check("959ao-1: blank terminated lines are not marks", G._ledger_has_marks(p) is False)
+        try:
+            G._ledger_has_marks(d); err = False
+        except OSError:
+            err = True
+        check("959ao-1: a non-missing read error (a directory) still propagates", err)
+
+
 def test_crash_recovery_tail():
     items, blocks, reqs, pre = loaded()
     blob = gkg_line(rec="R1", orgs="Telecom Egypt,10")
@@ -1058,6 +1077,47 @@ def test_state_dir_fsynced_after_checkpoint_files_open():
     check("per-record fsyncs are kept (one absent record, one transient record)",
           sum(1 for e in events if e[0] == "file" and e[1] == "absent.txt") == 1
           and sum(1 for e in events if e[0] == "file" and e[1] == "transient.txt") == 1, str(events))
+    # 959ao-3: a SUCCESSFUL archive with a matching row. The first scenario fails every
+    # fixture, so an output-dir sync made only on the 404 path (just before the absent
+    # record) would still pass it. Here the output dir must be synced before the
+    # matches.jsonl record fsync of a written row, and the absent and transient
+    # record syncs are still observed.
+    names2 = ["20240515000000", "20240515010000", "20240515020000"]
+    buf2 = io.BytesIO()
+    with zipfile.ZipFile(buf2, "w") as z:
+        z.writestr(names2[0] + ".gkg.csv", gkg_line(rec="R1", orgs="Telecom Egypt,10"))
+    raw_ok = buf2.getvalue()
+    events = []
+    box = {}
+
+    def fake2(url):
+        if names2[0] in url:
+            return raw_ok
+        if names2[1] in url:
+            raise ValueError("transient")
+        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+    with tempfile.TemporaryDirectory() as d2:
+        st2, out2 = os.path.join(d2, "st"), os.path.join(d2, "out")
+        os.makedirs(out2)
+        os.makedirs(st2)
+        box["dirs"] = [st2, out2]
+        box["files"] = [os.path.join(st2, n) for n in ("absent.txt", "absent_urls.txt", "done.txt", "transient.txt")] + [os.path.join(out2, "matches.jsonl")]
+        os.fsync = spy
+        try:
+            _run_fetch_with(st2, out2, names2, fake2)
+        finally:
+            os.fsync = real
+        out_real2 = os.path.realpath(out2)
+        out_ev2 = [i for i, e in enumerate(events) if e[0] == "dir" and os.path.realpath(e[1]) == out_real2]
+        m_ev = [i for i, e in enumerate(events) if e == ("file", "matches.jsonl", None)]
+        a_ev = [i for i, e in enumerate(events) if e == ("file", "absent.txt", None)]
+        t_ev = [i for i, e in enumerate(events) if e == ("file", "transient.txt", None)]
+        rows2 = open(os.path.join(out2, "matches.jsonl"), "rb").read().count(b"R1")
+    check("959ao-3: a successful archive wrote a matching row", rows2 == 1, str(rows2))
+    check("959ao-3: the output dir is synced exactly once and BEFORE the matches.jsonl record sync",
+          len(out_ev2) == 1 and m_ev and out_ev2[0] < m_ev[0], str(events))
+    check("959ao-3: the absent and transient record syncs are still observed",
+          len(a_ev) == 1 and len(t_ev) == 1, str(events))
 
 
 def test_budget_marker_only_when_files_remain():
@@ -2575,7 +2635,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959am_finalize_rejoins_parts, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

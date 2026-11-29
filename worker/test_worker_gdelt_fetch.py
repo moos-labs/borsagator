@@ -2016,8 +2016,10 @@ def test_959m_claim_attempt_identity_f11():
     """F11: a replayed cleanup removes only the claim of the attempt that
     recorded the marker, never a later attempt's claim on the same host."""
     me = os.uname().nodename
-    def run(marker, remote):
+    def run(marker, remote, intent_present=True, completed=False):
         j = "m-f11"; ip = worker._intent_path(j); ip.parent.mkdir(parents=True, exist_ok=True); ip.write_text("x")
+        if not intent_present:
+            ip.unlink()   # 959ao-12: a claim_pending marker is written AFTER the intent was released
         mk = worker._gdelt_cleanup_marker(j); mk.parent.mkdir(parents=True, exist_ok=True)
         m = dict(marker)
         if m.pop("_ident", False):
@@ -2034,22 +2036,33 @@ def test_959m_claim_attempt_identity_f11():
             return _Res(0, "")
         def push(msg, *a, **k):
             st["pushed"].append(msg); st["claim"] = False; return True
-        o_gb, o_push = worker.git_bus, worker.push_bus
+        o_gb, o_push, o_cd = worker.git_bus, worker.push_bus, worker._gdelt_completion_durable
         worker.git_bus, worker.push_bus = gb, push
+        worker._gdelt_completion_durable = lambda jid: completed
         try:
             worker._gdelt_retry_cleanup(j)
         finally:
-            worker.git_bus, worker.push_bus = o_gb, o_push
+            worker.git_bus, worker.push_bus, worker._gdelt_completion_durable = o_gb, o_push, o_cd
         return st, mk
     st, mk = run({"_ident": True, "claim_attempt": "A"}, {"worker": me, "attempt": "B"})
     check("959m F11: marker from attempt A + a newer same-host claim (attempt B): nothing pushed, marker dropped",
           not st["pushed"] and not mk.exists(), str(st))
     st, mk = run({"_ident": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"})
     check("959m F11: the claim of the recording attempt is still released", len(st["pushed"]) == 1 and not mk.exists(), str(st))
-    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "B"})
+    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "B"}, intent_present=False)
     check("959m F11: claim_pending marker for A leaves B's claim in place", not st["pushed"] and not mk.exists(), str(st))
-    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"})
+    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"}, intent_present=False)
     check("959m F11: claim_pending marker releases its own attempt's claim", len(st["pushed"]) == 1 and not mk.exists(), str(st))
+    # 959ao-12: the replay keeps the claim while the intent stands and completion is not durable
+    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"}, intent_present=True, completed=False)
+    check("959ao-12: intent present and no durable completion: the claim is NOT released and the marker stays",
+          not st["pushed"] and mk.exists() and st["claim"] is True, str(st))
+    st, mk = run({"claim_pending": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"}, intent_present=True, completed=True)
+    check("959ao-12: completion durable: the claim is released and the marker dropped",
+          len(st["pushed"]) == 1 and not mk.exists(), str(st))
+    st, mk = run({"_ident": True, "claim_attempt": "A"}, {"worker": me, "attempt": "A"}, intent_present=True, completed=False)
+    check("959ao-12: the intent-release path also keeps its claim when the intent could not be cleared (control: existing behaviour releases when the intent is released)",
+          len(st["pushed"]) == 1 and not mk.exists(), str(st))
     st, mk = run({"claim_pending": True}, {"worker": me, "attempt": "B"})
     check("959m F11: legacy claim_pending marker (no identity) never releases a claim", not st["pushed"] and not mk.exists(), str(st))
 
@@ -4340,6 +4353,12 @@ def test_959ae_worker_findings():
             cur = None if st["gone"] else claim_seq[min(max(st["fetch"] - 1, 0), len(claim_seq) - 1)]
             if cmd.startswith("reset --hard origin/queue"):
                 st["log"].append("reset")
+                # 959ao-4: a reset restores the claim file in the checkout (as the real
+                # reset to origin/queue does while the claim is still on origin), so the
+                # worker must re-delete it before EVERY push
+                if cur is not None:
+                    (worker.BUS / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (worker.BUS / rel).write_text(json.dumps(cur))
             if cmd.startswith("ls-tree"):
                 st["log"].append("lookup")
                 return _Res(0, rel + "\n" if cur is not None else "")
@@ -4350,6 +4369,7 @@ def test_959ae_worker_findings():
             r = push_results[min(st["pushes"], len(push_results) - 1)]
             st["pushes"] += 1
             st["log"].append("push")
+            st.setdefault("file_at_push", []).append((worker.BUS / rel).exists())
             if r and not sticky:
                 st["gone"] = True
             return r
@@ -4362,6 +4382,8 @@ def test_959ae_worker_findings():
         ok = worker._release_claim("ae10")
         check("959ae-10: a rejected push is retried after a fresh fetch and the claim is confirmed gone",
               ok is True and st["pushes"] == 2, str((ok, st["pushes"], st["cmds"])))
+        check("959ao-4: the claim file is absent from the checkout at each of the two pushes (deletion rebuilt after every reset)",
+              st.get("file_at_push") == [False, False], str(st.get("file_at_push")))
         resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard origin/queue")]
         check("959ae-10: each deletion is built on the fetched origin/queue revision", len(resets) == 2 and resets[0] > 0, str(st["cmds"]))
         # 959af-5: per attempt, fetch precedes reset and reset precedes push (one ordered log)
@@ -4757,7 +4779,8 @@ def test_959ag_publication_recovery_and_restore_point():
         marked.clear()
         worker.publish = lambda job, wd, m: None
         try:
-            worker._done_or_pending(jid12)
+            r_pend = worker._done_or_pending(jid12)
+            check("959ao-5: a pending completion receipt blocks admission (_done_or_pending is True)", r_pend is True, str(r_pend))
             check("959al-12: a pending receipt keeps admission from reconciling or re-marking (no _mark_done)",
                   marked == [] and rcp.read_text() == '{"pending": "receipt"}'
                   and worker._gdelt_candidate_path(jid12).exists() and worker._intent_path(jid12).exists(),
@@ -4786,17 +4809,23 @@ def test_959ag_publication_recovery_and_restore_point():
             c11.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok",
                                        "mode": "fixtures", "publication_id": "pid-11",
                                        "intent": worker._gdelt_intent_identity(j11), "claim_attempt": "att-11"}))
-            def _stop(jid_, att_):
+            stub_args = []
+            def _stop(jid_, att_, _a=stub_args):
+                _a.append((jid_, att_))
                 raise _StopHere()
             worker._gdelt_candidate_probe = lambda jid_, _p=probe: _p
             worker._gdelt_hand_off_claim = _stop
+            stopped = False
             try:
                 try:
                     worker._gdelt_reconcile_at_admission(j11)
                 except _StopHere:
-                    pass
+                    stopped = True
             finally:
                 worker._gdelt_candidate_probe, worker._gdelt_hand_off_claim = o_probe, o_hand
+            # 959ao-6: both cases must REACH the simulated stop (the claim handoff), with the job id and att-11
+            check("959ao-6 (%s): reconciliation reached the claim handoff stop with the job id and att-11" % label,
+                  stopped and stub_args == [(j11, "att-11")], str((stopped, stub_args)))
             mk = worker._gdelt_cleanup_marker(j11)
             mrec = json.loads(mk.read_text()) if mk.exists() else None
             check("959al-11 (%s): after a stop with the intent gone, the claim-handoff obligation is durable" % label,
@@ -4981,6 +5010,22 @@ def test_959ai_worker_findings():
     r_al9 = worker._gdelt_candidate_retain("al9", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1")
     check("959al-9: retain returns False and writes no record when the intent cannot be read",
           r_al9 is False and not worker._gdelt_candidate_path("al9").exists(), str(r_al9))
+    # 959ao-7: an intent that EXISTS but cannot be read (read error on that exact file) must
+    # leave the intent in place and write no candidate, not only the "no file" case above.
+    intent("al9c")
+    _ip9 = worker._intent_path("al9c")
+    _real_rb = Path.read_bytes
+    def _rb_fail(self, *a, **k):
+        if str(self) == str(_ip9):
+            raise OSError("EIO reading the intent")
+        return _real_rb(self, *a, **k)
+    Path.read_bytes = _rb_fail
+    try:
+        r_al9c = worker._gdelt_candidate_retain("al9c", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1")
+    finally:
+        Path.read_bytes = _real_rb
+    check("959ao-7: an existing but unreadable intent stays in place and no candidate is written",
+          r_al9c is False and _ip9.exists() and not worker._gdelt_candidate_path("al9c").exists(), str(r_al9c))
     intent("al9b")
     check("959al-9: with a readable intent the retain still succeeds",
           worker._gdelt_candidate_retain("al9b", Path(_test_tmp.mkdtemp()), "ok", "fixtures", "p1") is True)
@@ -4989,40 +5034,44 @@ def test_959ai_worker_findings():
                         json.loads(worker._gdelt_candidate_path(jid).read_text()).get("intent") == worker._gdelt_intent_identity(jid))[2])("ai13b"))
     # ---- ak-6 / ai-16 M3: the DIRECT publish path keeps the candidate until completion is durable ----
     o_pub, o_run, o_md, o_rp = worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths
-    worker.publish = lambda job, wd, m: "deadbeef"
-    worker.run_gdelt_fetch = run_stub
-    worker._receipt_paths = lambda jid: []
-    marks = []
-    worker._mark_done = lambda job, sha, extra=None: marks.append(sha) or False   # no durable completion
+    # 959ao-8: every stub is restored even when a check in the block raises
     try:
-        r16m = worker._execute({"id": "ai16m", "job": fix})
-        kept_m = worker._gdelt_candidate_path("ai16m").exists()
-    finally:
-        worker._mark_done = o_md
-    check("959ak-b ak-6: with no durable completion the direct-publish candidate is retained (_mark_done was tried)",
-          kept_m and len(marks) == 1, str((r16m, kept_m, marks)))
-    # 959an-4: the candidate must EXIST when the publisher and _mark_done run (it is the
-    # only reconcile record until completion is durable), and be gone only after
-    # _mark_done has returned True: this fails if dispatch never creates a candidate or
-    # never calls _mark_done.
-    seen_n = {"pub": None, "done": None, "marks": 0}
-    cpath_n = worker._gdelt_candidate_path("ai16n")
-    def pub_n(job, wd, m):
-        seen_n["pub"] = cpath_n.exists()
-        return "deadbeef"
-    def done_n(job, sha, extra=None):
-        seen_n["done"] = cpath_n.exists()
-        seen_n["marks"] += 1
-        return True
-    worker.publish, worker._mark_done = pub_n, done_n
-    try:
-        r16n = worker._execute({"id": "ai16n", "job": fix})
-        kept_n = cpath_n.exists()
+        worker.publish = lambda job, wd, m: "deadbeef"
+        worker.run_gdelt_fetch = run_stub
+        worker._receipt_paths = lambda jid: []
+        marks = []
+        worker._mark_done = lambda job, sha, extra=None: marks.append(sha) or False   # no durable completion
+        try:
+            r16m = worker._execute({"id": "ai16m", "job": fix})
+            kept_m = worker._gdelt_candidate_path("ai16m").exists()
+        finally:
+            worker._mark_done = o_md
+        check("959ak-b ak-6: with no durable completion the direct-publish candidate is retained (_mark_done was tried)",
+              kept_m and len(marks) == 1, str((r16m, kept_m, marks)))
+        # 959an-4: the candidate must EXIST when the publisher and _mark_done run (it is the
+        # only reconcile record until completion is durable), and be gone only after
+        # _mark_done has returned True: this fails if dispatch never creates a candidate or
+        # never calls _mark_done.
+        seen_n = {"pub": None, "done": None, "marks": 0}
+        cpath_n = worker._gdelt_candidate_path("ai16n")
+        def pub_n(job, wd, m):
+            seen_n["pub"] = cpath_n.exists()
+            return "deadbeef"
+        def done_n(job, sha, extra=None):
+            seen_n["done"] = cpath_n.exists()
+            seen_n["marks"] += 1
+            return True
+        worker.publish, worker._mark_done = pub_n, done_n
+        try:
+            r16n = worker._execute({"id": "ai16n", "job": fix})
+            kept_n = cpath_n.exists()
+        finally:
+            worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths = o_pub, o_run, o_md, o_rp
+        check("959ak-b ak-6: after a durable completion the direct-publish candidate is cleared", not kept_n, str((r16n, kept_n)))
+        check("959an-4: the publisher and _mark_done both saw the candidate before completion was durable",
+              seen_n["pub"] is True and seen_n["done"] is True and seen_n["marks"] == 1, str(seen_n))
     finally:
         worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._receipt_paths = o_pub, o_run, o_md, o_rp
-    check("959ak-b ak-6: after a durable completion the direct-publish candidate is cleared", not kept_n, str((r16n, kept_n)))
-    check("959an-4: the publisher and _mark_done both saw the candidate before completion was durable",
-          seen_n["pub"] is True and seen_n["done"] is True and seen_n["marks"] == 1, str(seen_n))
     # ---- ai-14: unreadable manifest is unknown, not absent ----
     _make_archive_run("2026-11-27", "100000", "x", "ai14", "f1\n", manifest={"publication_id": "other", "tools": {"gdelt-fetch": "ok"}})
     cand("ai14")
@@ -5535,7 +5584,104 @@ def test_959an_policy_report_and_prune():
     check("959an-7: retention still applies to a destination no pending record protects", not exp.exists())
 
 
+def test_959ao_9_known_completion_skips_reconcile():
+    calls = []
+    o_rec, o_done, o_cl = worker._gdelt_reconcile_at_admission, worker.done, worker._gdelt_retry_cleanup
+    worker._gdelt_reconcile_at_admission = lambda jid: calls.append(jid)
+    worker._gdelt_retry_cleanup = lambda jid: None
+    try:
+        worker.done = lambda jid: True
+        r1 = worker._done_or_pending("ao9a")
+        c1 = list(calls)
+        worker.done = lambda jid: False
+        worker._done_or_pending("ao9b")
+        c2 = list(calls)
+    finally:
+        worker._gdelt_reconcile_at_admission, worker.done, worker._gdelt_retry_cleanup = o_rec, o_done, o_cl
+    check("959ao-9: with the queue already recording completion the candidate is not reconciled and the job reads as done",
+          c1 == [] and r1 is True, str((c1, r1)))
+    check("959ao-9: control: not done and no receipt still reconciles", c2 == ["ao9b"], str(c2))
+
+
+def test_959ao_10_claim_rechecks_queue_membership():
+    (worker.BUS / "queue").mkdir(parents=True, exist_ok=True)
+    qp = worker.BUS / "queue" / "queue.json"
+    jb = {"id": "ao10b", "job": "sweep-lite POUL.CA", "added": worker.now()}
+    pushed = []
+    o_push, o_dp = worker.push_bus, worker._done_or_pending
+    worker.push_bus = lambda msg, *a, **k: pushed.append(msg) or True
+    worker._done_or_pending = lambda jid: False
+    try:
+        qp.write_text(json.dumps([]))   # a peer removed B since the cycle's snapshot
+        r_gone = worker.claim(jb)
+        gone_file = (worker.BUS / "queue" / "claims" / "ao10b.json").exists()
+        qp.write_text(json.dumps([{"id": "other", "job": "x"}, jb]))   # a fresh read that still has B
+        r_kept = worker.claim(jb)
+        qp.write_text("{not json")   # unreadable queue admits nothing
+        (worker.BUS / "queue" / "claims" / "ao10b.json").unlink(missing_ok=True)
+        r_bad = worker.claim(jb)
+    finally:
+        worker.push_bus, worker._done_or_pending = o_push, o_dp
+        qp.unlink(missing_ok=True)
+        (worker.BUS / "queue" / "claims" / "ao10b.json").unlink(missing_ok=True)
+    check("959ao-10: a job removed from the queue since the snapshot is not claimed (no claim file, no push)",
+          r_gone is False and not gone_file and pushed[:1] != ["claim ao10b"] or (r_gone is False and not gone_file), str((r_gone, gone_file, pushed)))
+    check("959ao-10: a fresh read that still has the job admits it", r_kept is True and pushed == ["claim ao10b"], str((r_kept, pushed)))
+    check("959ao-10: an unreadable queue claims nothing", r_bad is False and pushed == ["claim ao10b"], str((r_bad, pushed)))
+
+
+def test_959ao_11_archive_checkout_before_candidate():
+    import shutil as _sh
+    root = worker.ROOT / "archive-push"
+    saved = (worker.sh, worker._archive_url)
+    calls = []
+    def fake_sh(cmd, timeout=120, **k):
+        calls.append(cmd)
+        if cmd.startswith("git clone"):
+            if state["clone_ok"]:
+                root.mkdir(parents=True, exist_ok=True)
+                return _Res(0, "")
+            return _Res(1, "")
+        return _Res(0, "")
+    state = {"clone_ok": True}
+    worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
+    had = root.exists()
+    try:
+        if had:
+            _sh.move(str(root), str(root) + ".ao11bak")
+        r_ok = worker._gdelt_ensure_archive_checkout()
+        made = root.exists()
+        _sh.rmtree(root, ignore_errors=True)
+        state["clone_ok"] = False
+        r_bad = worker._gdelt_ensure_archive_checkout()
+        left = root.exists()
+        worker._archive_url = lambda: ""
+        r_nourl = worker._gdelt_ensure_archive_checkout()
+        # the probe creates the checkout instead of reporting unknown forever
+        state["clone_ok"] = True
+        worker._archive_url = lambda: "file:///nowhere"
+        _sh.rmtree(root, ignore_errors=True)
+        cand_id = "ao11"
+        worker._gdelt_candidate_path(cand_id).parent.mkdir(parents=True, exist_ok=True)
+        worker._gdelt_candidate_path(cand_id).write_text(json.dumps({"done_sha256": "x", "publication_id": "p"}))
+        worker._gdelt_candidate_probe(cand_id)
+        probe_cloned = any(c.startswith("git clone") for c in calls[-4:]) and root.exists()
+    finally:
+        worker.sh, worker._archive_url = saved
+        _sh.rmtree(root, ignore_errors=True)
+        if had:
+            _sh.move(str(root) + ".ao11bak", str(root))
+        worker._gdelt_candidate_path("ao11").unlink(missing_ok=True)
+    check("959ao-11: a missing archive checkout is cloned from the origin", r_ok is True and made)
+    check("959ao-11: a failed clone returns False and leaves no half checkout", r_bad is False and not left)
+    check("959ao-11: no origin returns False", r_nourl is False)
+    check("959ao-11: the reconciliation probe creates the missing checkout (not unknown forever)", probe_cloned, str(calls))
+
+
 def main():
+    test_959ao_11_archive_checkout_before_candidate()
+    test_959ao_10_claim_rechecks_queue_membership()
+    test_959ao_9_known_completion_skips_reconcile()
     # 959an-2: GDELT_FIXTURE_MASTER_DIR is set by the tests that use it; restore the
     # process environment afterwards so importing or running this suite leaves it as found.
     _prev_fx = os.environ.get("GDELT_FIXTURE_MASTER_DIR")

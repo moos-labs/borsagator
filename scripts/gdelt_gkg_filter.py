@@ -543,9 +543,12 @@ def _ledger_has_marks(path):
     """959al-1: True when the done ledger exists and lists at least one file.
     A missing ledger is no marks; any other read error propagates (the caller's
     ck_setup makes it a retryable exit 75)."""
+    # 959ao-1: only newline-terminated records count (the rule _has_marks() uses), so an
+    # unterminated fragment, which tail repair removes, never blocks a fresh bind.
     try:
         with open(path, "rb") as f:
-            return bool(f.read().split())
+            data = f.read()
+        return bool(data[:data.rfind(b"\n") + 1].split())
     except FileNotFoundError:
         return False
 

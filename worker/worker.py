@@ -761,7 +761,10 @@ def _done_or_pending(job_id):
     # 959al-12: a completion receipt already pending for this job belongs to the
     # drain, whose verdict decides. Reconciling here could call _mark_done and
     # overwrite a receipt the drain has not confirmed.
-    if not _receipt_paths(job_id):
+    # 959ao-9: when the queue already records completion (a peer finished the job after
+    # this worker's claim expired), do not reconcile this worker's stale candidate: its
+    # _mark_done would write a different receipt that the drain keeps as a conflict.
+    if not _receipt_paths(job_id) and not done(job_id):
         _gdelt_reconcile_at_admission(job_id)   # 959ag-8
     return (done(job_id) or job_id in _UNDELIVERED
             or job_id in _VERIFIED_DONE
@@ -914,6 +917,14 @@ def claim(job):
         return _quarantine_malformed_job(job, "missing-job")
     if _done_or_pending(job_id):
         # Issue #149: a completed job is never claimed again.
+        return False
+    # 959ao-10: the cycle iterates a queue snapshot read before _done_or_pending, whose
+    # cleanup can reset the shared BUS checkout to a newer origin/queue. A job a peer
+    # removed since the snapshot must not be claimed or run: re-read the queue NOW, from
+    # the current checkout, and claim only a job that is still queued (a fresh read
+    # still admits a job the peer's change did not remove; an unreadable queue admits
+    # nothing).
+    if not any(isinstance(_q, dict) and _q.get("id") == job_id for _q in read_queue()):
         return False
     c = BUS / "queue" / "claims"
     c.mkdir(parents=True, exist_ok=True)
@@ -3215,6 +3226,28 @@ def _archive_url():
         return r.stdout.strip() if r.returncode == 0 else ""
     except Exception:
         return ""
+
+
+def _gdelt_ensure_archive_checkout():
+    """959ao-11: True when the persistent archive-push checkout exists, cloning it from
+    the configured archive origin when it is missing (the same command _publish_run
+    uses). False when there is no origin or the clone fails; nothing is left half
+    cloned for a later probe to trust."""
+    arch = ROOT / "archive-push"
+    if arch.exists():
+        return True
+    url = _archive_url()
+    if not url:
+        return False
+    try:
+        if sh(f"git clone --branch archive --single-branch {url} {arch}",
+              timeout=900).returncode != 0:
+            shutil.rmtree(arch, ignore_errors=True)
+            return False
+    except (subprocess.TimeoutExpired, OSError):
+        shutil.rmtree(arch, ignore_errors=True)
+        return False
+    return arch.exists()
 
 
 def publish(job, results_dir, manifest):
@@ -8263,7 +8296,10 @@ def _gdelt_candidate_probe(job_id):
         return ("none",)
     arch = ROOT / "archive-push"
     try:
-        if not arch.exists():
+        # 959ao-11: a missing checkout is created from the archive origin here too
+        # (a stop between retention and the push leaves none); only a failed clone
+        # or a missing origin leaves the candidate "unknown" and retained.
+        if not _gdelt_ensure_archive_checkout():
             return ("unknown",)
         fr = sh(f"git -C {shlex.quote(str(arch))} fetch origin "
                 "+refs/heads/archive:refs/remotes/origin/archive", timeout=180)
@@ -8546,6 +8582,15 @@ def _gdelt_total_done(gf):
         return 0
 
 
+def _gdelt_completion_durable(job_id):
+    """959ao-12: completion evidence that survives a restart: a bus done record, a
+    verified-done mark, or a local completion receipt awaiting the drain."""
+    try:
+        return bool(done(job_id) or job_id in _VERIFIED_DONE or _receipt_paths(job_id))
+    except OSError:
+        return False
+
+
 def _gdelt_retry_cleanup(job_id):
     """Retry a recorded intent cleanup (see _gdelt_release_intent). Once the
     replayed intent is gone, release the bus claim THIS host placed; the
@@ -8566,6 +8611,13 @@ def _gdelt_retry_cleanup(job_id):
                     # identity: it cannot be bound to a claim, so never
                     # release one. Drop the marker.
                     mp.unlink(missing_ok=True)
+                    return
+                # 959ao-12: the replay must not release the producing claim while the
+                # attempt's intent still stands and completion is not durable (no done
+                # record, no completion receipt): that would let a peer claim and re-run
+                # a job whose completion step never ran. Keep the claim and the marker;
+                # the next admission re-checks.
+                if _intent_path(job_id).exists() and not _gdelt_completion_durable(job_id):
                     return
                 if _release_claim(job_id, only_own=True,
                                   expect_attempt=data.get("claim_attempt")):
@@ -8589,6 +8641,8 @@ def _gdelt_retry_cleanup(job_id):
                     # never release a claim. Drop the marker.
                     mp.unlink(missing_ok=True)
                     return
+                if not _gdelt_completion_durable(job_id) and _intent_path(job_id).exists():
+                    return   # 959ao-12: same guard as the claim_pending branch
                 if _release_claim(job_id, only_own=True, expect_attempt=att):
                     mp.unlink(missing_ok=True)   # 959r F10: confirmed release
                 else:
@@ -8845,7 +8899,17 @@ def _execute_body(job):
                 # the push, so a stop after the archive accepted it (before
                 # publish() returned, or before the intent release) leaves a
                 # candidate that admission reconciles against the remote.
-                if not _gdelt_candidate_retain(
+                # 959ao-11: the archive checkout must exist BEFORE a candidate is
+                # retained: reconciliation probes the remote through it and reports
+                # "unknown" (retained forever) when it is missing, never cloning. A
+                # failed clone keeps the intent and retains no candidate for a push
+                # that never ran; the unconfirmed-publication recovery below handles it.
+                if not _gdelt_ensure_archive_checkout():
+                    manifest["tools"]["gdelt-publish"] = "archive-clone-failed"
+                    print("publish: archive clone failed before candidate retention; "
+                          "nothing pushed", flush=True)
+                    archive_sha = None
+                elif not _gdelt_candidate_retain(
                         job["id"], workdir, manifest["tools"].get("gdelt-fetch"),
                         plan_mode_of(job), manifest.get("publication_id")):
                     # 959ai-13: without the recovery record a push that lands
@@ -8860,7 +8924,8 @@ def _execute_body(job):
                         _GDELT_DROP_AFTER_HANDOFF.add(job["id"])
                         return "incomplete"
                     return None
-                archive_sha = publish(job, workdir, manifest)
+                else:
+                    archive_sha = publish(job, workdir, manifest)
         except (subprocess.TimeoutExpired, OSError):
             # 959q F3: an OSError is NOT proof the push did not land; same
             # unconfirmed-publication recovery as a timeout.
