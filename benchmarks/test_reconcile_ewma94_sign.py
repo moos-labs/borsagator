@@ -258,7 +258,31 @@ def test_995h_builder_gaps_reported():
 
 
 
+def test_995n_part_b_uses_scored_tickers():
+    import contextlib, io
+    rows = [row("A", "d1", 1.0), row("B", "d1", 1.0, se=None),          # B: no usable ewma94 sigma, dropped
+            row("C", "d1", 1.0, v2=None),                                # C: no usable v2 sigma, dropped
+            row("D", "d1", 1.0, s60=None),                               # D: scored by the row-naive population
+            row("E", "d1", 1.0, h="week"),
+            row("F", "d1", 1.0, mult=1e308)]                              # F: scored only with multiplier 1.0 (the multiplied score overflows)                               # E: not a day row (filtered before)
+    got = []
+    saved = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: ([], [])
+    M.R.build_rows = lambda k, r: (list(rows), [])
+    def fake_b(h, t):
+        got.append(list(t))
+        return {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None}
+    M.part_b = fake_b
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            M.main(["--captures", "x", "--history", "y"])
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = saved
+    check("995n n-1: Part B receives exactly the scored Part A tickers (sorted)", got == [["A", "D"]] and not M.variant_pairs([rows[-1]], "row", True) and len(M.variant_pairs([rows[-1]], "row", False)) == 1, str(got))
+
+
 def main():
+    test_995n_part_b_uses_scored_tickers()
     test_995g_dropped_rows_listed()
     test_995h_builder_gaps_reported()
     test_995d_d1_d2()

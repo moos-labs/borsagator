@@ -187,7 +187,10 @@ def main(argv=None):
     rows, gaps = R.build_rows(kept, kept)
     rows = [r for r in rows if r["horizon"] == "day"]
     pa = part_a(rows)
-    pb = part_b(a.history, sorted({r["ticker"] for r in rows}))
+    # 995n n-1: Part B's ticker set is the tickers of the SCORED Part A pairs (the row-naive, multiplier-on
+    # population that per_ticker and the COUNTS line use), not every day row: a ticker whose rows variant_pairs
+    # drops (e.g. an ewma94 sigma with fewer than 25 returns) has no Part A result.
+    pb = part_b(a.history, sorted({p["ticker"] for p in variant_pairs(rows, "row", True)}))
     L = ["COUNTS", "  cells %d-%d: %s" % (a.min_cell, a.max_cell, fmt(summary(variant_pairs(rows, "row", True)))),
          "  screen post day: %s (as_of %s)" % (fmt(pb["all"]), "none: no post-regime pairs" if pb["as_of_range"] is None
                                               else "%s to %s" % tuple(pb["as_of_range"])),
