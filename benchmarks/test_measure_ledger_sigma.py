@@ -51,8 +51,56 @@ def test_stats():
     check("empty stats", M.stats([]) == {"rows": 0})
 
 
+def test_994a_excluded_before_stats():
+    ex = []
+    good = row("G", -1.15, 1.15, 0.01)
+    zero = row("Z", 1.0, 1.0, 0.01)
+    inv = row("I", 1.15, -1.15, 0.01)
+    inf_ = row("F", -1.0, float("inf"), 0.01)
+    nan_rec = row("N", -1.15, 1.15, float("nan"))
+    ms = M.measure([good, zero, inv, inf_, nan_rec], ex)
+    check("only the valid row is kept", [m["ticker"] for m in ms] == ["G"], str(ms))
+    check("every excluded row listed with its reason",
+          sorted(e[0] for e in ex) == ["F", "I", "N", "Z"]
+          and dict((e[0], e[2]) for e in ex)["Z"].startswith("implied sigma not positive")
+          and dict((e[0], e[2]) for e in ex)["I"].startswith("implied sigma not positive")
+          and dict((e[0], e[2]) for e in ex)["F"] == "implied sigma not finite"
+          and dict((e[0], e[2]) for e in ex)["N"] == "recomputed sigma not finite", str(ex))
+    s = M.stats(ms)      # used to raise TypeError on a None rel
+    check("stats completes with a zero-width row in the input", s["rows"] == 1 and s["rel_mean"] == s["rel_max"], str(s))
+    check("no exclusion list, same kept rows", [m["ticker"] for m in M.measure([good, zero])] == ["G"])
+    check("a width just above zero is kept", len(M.measure([row("T", -1e-9, 1e-9, 0.01)])) == 1)
+
+
+def test_994a_json_has_no_nan_tokens():
+    import json
+    import tempfile
+    big = row("B", -1e308, 1e308, 0.01)           # finite inputs, overflowing statistic
+    ms = M.measure([big, row("G", -1.15, 1.15, 0.01)])
+    res = {"all": M.stats(ms)}
+    clean = M.finite_or_none({"summary": res, "rows": ms, "x": float("nan"), "y": [float("inf"), 1.0]})
+    text = json.dumps(clean, allow_nan=False)
+    check("finite_or_none output is strict JSON", "NaN" not in text and "Infinity" not in text and json.loads(text)["x"] is None and json.loads(text)["y"] == [None, 1.0], text[:200])
+    # end to end through main(): a fake loader returns a zero-width row and a good row
+    saved = M.E.load_ledger_rows
+    M.E.load_ledger_rows = lambda l, a: ([row("G", -1.15, 1.15, 0.01), row("Z", 2.0, 2.0, 0.01)], [], [], [])
+    try:
+        out = os.path.join(tempfile.mkdtemp(), "o.json")
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+        d = json.loads(open(out).read(), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    finally:
+        M.E.load_ledger_rows = saved
+    check("main completes, writes strict JSON, lists the excluded row",
+          rc == 0 and d["excluded"] == [["Z", "d", "implied sigma not positive (zero-width or inverted published band)"]]
+          and d["summary"]["all"]["rows"] == 1 and "EXCLUDED rows (1)" in buf.getvalue() and "Z d:" in buf.getvalue())
+
+
 def main():
-    for t in (test_measure, test_stats):
+    for t in (test_measure, test_stats, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

@@ -15,6 +15,7 @@ Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -27,8 +28,12 @@ import replay_ewma94_day as E  # noqa: E402
 K = E.ens_mod.V2_BAND_K[E.HORIZON]
 
 
-def measure(rows):
-    """List of per-row dicts for rows with both sigmas usable."""
+def measure(rows, excluded=None):
+    """List of per-row dicts for rows with both sigmas usable.
+    994a: a row whose implied sigma (from the published band) is zero, negative or not finite
+    (zero-width or inverted band, non-finite input), or whose recomputed sigma is not finite, is
+    left out BEFORE any statistic, and appended to `excluded` as (ticker, as_of, reason) when a
+    list is given. Rule shared with the 991 branch of this file (same rows, same reason text)."""
     out = []
     for r in rows:
         rec = r.get("v2_sigma")
@@ -36,6 +41,17 @@ def measure(rows):
             continue
         half = (r["pub_hi"] - r["pub_lo"]) / 2.0
         imp = half / (K * r["mult"] * 100.0)
+        why = None
+        if not (isinstance(rec, (int, float)) and math.isfinite(rec)):
+            why = "recomputed sigma not finite"
+        elif not math.isfinite(imp):
+            why = "implied sigma not finite"
+        elif imp <= 0:
+            why = "implied sigma not positive (zero-width or inverted published band)"
+        if why:
+            if excluded is not None:
+                excluded.append((r["ticker"], r["as_of"], why))
+            continue
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
                     "sweep": r["sweep"], "mult": r["mult"],
                     "recomputed": rec, "implied": imp,
@@ -56,6 +72,17 @@ def stats(ms):
             "ratio_max": max(m["ratio"] for m in ms)}
 
 
+def finite_or_none(x):
+    """Copy of a JSON-able value with every non-finite float replaced by None."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: finite_or_none(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [finite_or_none(v) for v in x]
+    return x
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ledger", required=True)
@@ -63,7 +90,8 @@ def main(argv=None):
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     rows, _ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
-    ms = measure(rows)
+    excluded = []
+    ms = measure(rows, excluded)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]
     res = {"all": stats(ms), "centre_zero": stats(zero), "centre_nonzero": stats(nonzero),
@@ -80,9 +108,16 @@ def main(argv=None):
     print("CENTRE 0: " + f(res["centre_zero"]))
     print("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
     print("RISK_MULT counts: %s" % res["mult_counts"])
+    print("EXCLUDED rows (%d), left out before any statistic:" % len(excluded))
+    for t, d, why in excluded:
+        print("  %s %s: %s" % (t, d, why))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"summary": res, "rows": ms}, fh, indent=1)
+            # allow_nan=False: no NaN/Infinity token can reach the file; a non-finite statistic
+            # (e.g. an overflowing sum) is written as null.
+            json.dump(finite_or_none({"summary": res, "rows": ms,
+                                      "excluded": [list(e) for e in excluded]}),
+                      fh, indent=1, allow_nan=False)
     return 0
 
 
