@@ -2737,7 +2737,8 @@ def test_959aq_finalize_parts_and_records():
             code = e.code
         check("959aq-3: parts that do not start at 0000 are refused", isinstance(code, str) and "not contiguous" in code, str(code))
         ok = os.path.join(d, "ok"); os.makedirs(ok)
-        # same dedup key in two parts with different exported values: the earlier part supplies it
+        # same dedup key in two parts with different exported values: 959ar ar-1 makes the winner the
+        # smaller canonical JSON ("FIRST" < "SECOND"), not the earlier part; the order test is below
         pa_, pb_ = lines([rec(1, "FIRST"), rec(2, "2")]), lines([rec(1, "SECOND")])
         open(os.path.join(ok, "matches.jsonl.part0000"), "wb").write(pa_)
         open(os.path.join(ok, "matches.jsonl.part0001"), "wb").write(pb_)
@@ -2748,7 +2749,7 @@ def test_959aq_finalize_parts_and_records():
         else:
             import pyarrow.parquet as pq
             body = json.dumps(pq.read_table(os.path.join(ok, "matches.parquet")).to_pylist())
-        check("959aq-5: the earlier part supplies the duplicate-key record", "FIRST" in body and "SECOND" not in body, body[:200])
+        check("959aq-5 / 959ar ar-1: the duplicate-key winner here is FIRST (smaller canonical JSON; it was also the earlier part)", "FIRST" in body and "SECOND" not in body, body[:200])
         check("959aq-6: part bytes are identical after finalization, and the names are unchanged",
               open(os.path.join(ok, "matches.jsonl.part0000"), "rb").read() == pa_
               and open(os.path.join(ok, "matches.jsonl.part0001"), "rb").read() == pb_
@@ -2764,6 +2765,42 @@ def test_959aq_finalize_parts_and_records():
         out = finalize(bad)
         check("959aq-4: null / list / empty-object lines are counted corrupt (3 company, 1 macro) and the export continues",
               "rows=1 " in out and "corrupt_lines_skipped=3" in out and "macro" in out.lower(), out[:300])
+
+
+def test_959ar_1_duplicate_winner_is_order_independent():
+    def rec(tone):
+        return {"gkg_record_id": "R1", "url": "https://e.com/1", "date": "20240515000000", "stream": "english",
+                "source": "e.com", "tickers": ["T"], "matched_org_entries": ["x"], "reason": "alias",
+                "tone": tone, "positive": 1, "negative": 1, "word_count": 5, "themes": ""}
+    def mrec(tone):
+        return {"gkg_record_id": "M1", "url": "https://e.com/m", "date": "20240515000000", "stream": "english",
+                "source": "e.com", "themes": ["T"], "families": ["F"], "features": [], "geo": [],
+                "theme_families": {"T": "F"}, "tone": tone, "positive": 1, "negative": 1, "word_count": 5}
+    class A:
+        pass
+    def export(rows_in_order, macro_in_order):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "matches.jsonl"), "wb").write(b"".join((json.dumps(r) + "\n").encode() for r in rows_in_order))
+            open(os.path.join(d, "macro_matches.jsonl"), "wb").write(b"".join((json.dumps(r) + "\n").encode() for r in macro_in_order))
+            a = A(); a.out = d
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+            out = {}
+            for fn in ("matches.csv", "macro_matches.csv"):
+                pth = os.path.join(d, fn)
+                out[fn] = open(pth, encoding="utf-8").read() if os.path.exists(pth) else None
+            if out["matches.csv"] is None:
+                import pyarrow.parquet as pq
+                for fn in ("matches", "macro_matches"):
+                    out[fn + ".csv"] = json.dumps(pq.read_table(os.path.join(d, fn + ".parquet")).to_pylist(), sort_keys=True)
+            return out
+    a, b = rec("-1.5"), rec("2.5")
+    ma, mb = mrec("-1.5"), mrec("2.5")
+    e1 = export([a, b], [ma, mb])
+    e2 = export([b, a], [mb, ma])
+    check("959ar ar-1: two conflicting duplicates export the same company rows in both input orders", e1["matches.csv"] == e2["matches.csv"], str((e1["matches.csv"], e2["matches.csv"]))[:300])
+    check("959ar ar-1: and the same macro rows in both input orders", e1["macro_matches.csv"] == e2["macro_matches.csv"], str((e1["macro_matches.csv"], e2["macro_matches.csv"]))[:300])
+    check("959ar ar-1: the winner is the smaller canonical JSON (-1.5)", "-1.5" in e1["matches.csv"] and "2.5" not in e1["matches.csv"], e1["matches.csv"][:300])
 
 
 def test_959am_finalize_rejoins_parts():
@@ -2817,7 +2854,7 @@ def test_959am_finalize_rejoins_parts():
 
 
 def main():
-    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959ar_1_duplicate_winner_is_order_independent, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

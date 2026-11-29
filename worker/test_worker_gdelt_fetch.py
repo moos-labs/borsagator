@@ -597,6 +597,20 @@ _real_own_worktree = worker._archive_is_own_worktree
 worker._archive_is_own_worktree = lambda arch: True
 
 
+# 959ar ar-2: the bus checkouts are disposable repositories of their own. A test that reaches
+# push_bus (git add -A in BUS) can then never discover, stage or commit in an enclosing developer
+# checkout when the temp root happens to sit inside one.
+def _disposable_checkout(d):
+    d = Path(d)
+    d.mkdir(parents=True, exist_ok=True)
+    r = _sp.run(["git", "init", "-q", str(d)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+_disposable_checkout(worker.BUS)
+_disposable_checkout(worker.BUS_PUB)
+
+
 def _git(*a, cwd=None):
     r = _sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
                 cwd=cwd, capture_output=True, text=True)
@@ -1111,6 +1125,48 @@ def test_959af_9_release_uses_admitted_attempt():
     check("959af-9: the claim of the admitted attempt is released", "queue/claims/own-1.json" not in ls)
     check("959af-9: a replacement claim (another attempt) already on origin is not deleted", "queue/claims/repl-1.json" in ls)
     check("959af-9: an admitted claim with no attempt id is left to stale reclaim", "queue/claims/noatt-1.json" in ls)
+
+
+def test_959ar_ap13_replacement_injected_at_first_push_boundary():
+    """A replacement claim lands on origin exactly at the release's first push: it survives,
+    while the admitted claim of a job with no replacement is removed (control)."""
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus-ap13-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "queue", str(bare))
+    _git("init", "-b", "queue", str(seed))
+    (seed / "queue" / "claims").mkdir(parents=True)
+    me = os.uname().nodename
+    for jid in ("repl-1", "own-1"):
+        (seed / "queue" / "claims" / (jid + ".json")).write_text(json.dumps({"worker": me, "attempt": "A1"}))
+    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+    _git("push", str(bare), "queue:queue", cwd=seed)
+    bus = base / "bus"
+    _git("clone", "--branch", "queue", str(bare), str(bus))
+    _git("config", "user.name", "t", cwd=bus); _git("config", "user.email", "t@example.invalid", cwd=bus)
+    o_bus, o_exec, o_sec, o_push = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus
+    worker.BUS, worker.CLAIM_REFRESH_SECONDS = bus, 3600
+    worker._execute = lambda job: "incomplete"
+    state = {"inject": None, "done": False}
+    def boundary_push(msg):
+        if state["inject"] and not state["done"]:
+            state["done"] = True
+            _git("pull", "--no-rebase", "--no-edit", str(bare), "queue", cwd=seed)
+            (seed / "queue" / "claims" / (state["inject"] + ".json")).write_text(json.dumps({"worker": me, "attempt": "A2"}))
+            _git("add", "-A", cwd=seed); _git("commit", "-m", "replacement", cwd=seed)
+            _git("push", str(bare), "queue:queue", cwd=seed)
+        return o_push(msg)
+    worker.push_bus = boundary_push
+    try:
+        state["inject"] = "repl-1"
+        worker.execute({"id": "repl-1", "job": "gdelt-fetch"})
+        state["inject"] = None
+        worker.execute({"id": "own-1", "job": "gdelt-fetch"})
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS, worker.push_bus = o_bus, o_exec, o_sec, o_push
+    ls = _git("ls-tree", "-r", "--name-only", "queue", cwd=bare)
+    check("959ar ap-13: the injection fired at the first push boundary", state["done"])
+    check("959ar ap-13: queue/claims/repl-1.json (replacement) survives", "queue/claims/repl-1.json" in ls, ls)
+    check("959ar ap-13: the admitted claim without a replacement is removed", "queue/claims/own-1.json" not in ls, ls)
 
 
 def test_959af_6_7_8_10():
@@ -2143,6 +2199,70 @@ def test_959m_claim_attempt_identity_f11():
           len(st["pushed"]) == 1 and not mk.exists(), str(st))
     st, mk = run({"claim_pending": True}, {"worker": me, "attempt": "B"})
     check("959m F11: legacy claim_pending marker (no identity) never releases a claim", not st["pushed"] and not mk.exists(), str(st))
+
+
+def test_959ar_10_local_receipt_alone_is_not_durable_completion():
+    o_done, o_rp = worker.done, worker._receipt_paths
+    jid = "ar10-job"
+    out = {}
+    try:
+        worker._receipt_paths = lambda j: [Path("/nonexistent/receipt.json")]
+        worker.done = lambda j: False
+        worker._VERIFIED_DONE.discard(jid)
+        out["receipt_only"] = worker._gdelt_completion_durable(jid)
+        worker.done = lambda j: True
+        out["bus_done"] = worker._gdelt_completion_durable(jid)
+        worker.done = lambda j: False
+        worker._VERIFIED_DONE.add(jid)
+        out["verified"] = worker._gdelt_completion_durable(jid)
+    finally:
+        worker.done, worker._receipt_paths = o_done, o_rp
+        worker._VERIFIED_DONE.discard(jid)
+    check("959ar-10: a local receipt alone is not durable completion (claim stays)", out["receipt_only"] is False, str(out))
+    check("959ar-10: a bus done record is durable completion", out["bus_done"] is True, str(out))
+    check("959ar-10: _VERIFIED_DONE is durable completion", out["verified"] is True, str(out))
+
+
+def test_959ar_8_setup_cleanup_marker_is_bound_to_the_admitted_intent():
+    jid = "ar8-job"
+    ip = worker._intent_path(jid)
+    mp = worker._gdelt_cleanup_marker(jid)
+    for q in (ip, mp):
+        q.unlink(missing_ok=True)
+    out = {}
+    o_dp = worker._done_or_pending
+    worker._done_or_pending = lambda j: False
+    try:
+        assert worker._begin_execution({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501000000"})
+        admitted = worker._gdelt_intent_identity(jid)
+        saved = ip.read_bytes()
+        # storage trouble: the intent can be neither read nor unlinked (a directory stands in)
+        ip.unlink(); ip.mkdir()
+        out["released"] = worker._gdelt_release_intent(jid, drop_marker=False)
+        marker = json.loads(mp.read_text()) if mp.exists() else None
+        out["marker_intent"] = marker.get("intent") if marker else None
+        # storage recovers: the same intent is back, the replay removes exactly it
+        ip.rmdir(); ip.write_bytes(saved)
+        worker._gdelt_retry_cleanup(jid)
+        out["intent_after_replay"] = ip.exists()
+        # replacement variant: storage recovers with a DIFFERENT intent in place
+        ip.unlink(missing_ok=True)
+        assert worker._begin_execution({"id": jid, "job": "gdelt-fetch --start 20240501000000 --end 20240501000000"})
+        ip.unlink(); ip.mkdir()
+        worker._gdelt_release_intent(jid, drop_marker=False)
+        ip.rmdir(); ip.write_text(json.dumps({"job": "gdelt-fetch other", "started": "later"}))
+        worker._gdelt_retry_cleanup(jid)
+        out["replacement_kept"] = ip.exists()
+    finally:
+        worker._done_or_pending = o_dp
+        for q in (ip, mp):
+            if q.is_dir(): q.rmdir()
+            else: q.unlink(missing_ok=True)
+        worker._ADMITTED_INTENT.pop(jid, None)
+    check("959ar-8: the failed release reports False and the marker carries the admitted intent identity",
+          out["released"] is False and out["marker_intent"] == admitted and isinstance(admitted, str), str((out, admitted)))
+    check("959ar-8: replay after recovery removes exactly that intent", out["intent_after_replay"] is False, str(out))
+    check("959ar-8: a replacement intent is left untouched by the replay", out["replacement_kept"] is True, str(out))
 
 
 def test_959m_f7_f8_f5():
@@ -3336,6 +3456,20 @@ def test_959aq_16_cross_device_quarantine():
         os.rename = o_ren
     check("959aq-16: a complete destination is kept and the leftover source removed",
           (base / "dst" / "f").read_text() == "complete" and not (base / "src").exists())
+
+
+def test_959ar_2_bus_checkouts_are_disposable():
+    for nm, d in (("BUS", worker.BUS), ("BUS_PUB", worker.BUS_PUB)):
+        top = _sp.run(["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        check("959ar ar-2: %s is its own repository, not an enclosing checkout" % nm,
+              os.path.realpath(top) == os.path.realpath(str(d)), top)
+    # a publish failure that reaches push_bus stages nothing outside BUS
+    outside = Path(_test_tmp.mkdtemp()); (outside / "f.txt").write_text("x")
+    _git("init", "-q", str(outside))
+    before = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+    worker.push_bus("ar-2 probe")
+    after = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+    check("959ar ar-2: push_bus leaves an unrelated checkout untouched", before == after, "%r %r" % (before, after))
 
 
 def test_959aq_17_claim_obligation_before_the_intent_goes():
@@ -5690,6 +5824,12 @@ def test_959akb_worker_findings():
     check("959ak-b ak-5: an unterminated name and binding do not count (1), a terminated name with an unterminated binding counts once as a legacy name (2), all terminated counts 2",
           (c1, c2, c3) == (1, 2, 2), str((c1, c2, c3)))
     (sd / "absent.txt").write_bytes(b"a\n")
+    # 959ar ar-8: a record with more than two fields is not a binding (the filter ignores it)
+    (sd / "absent.txt").write_bytes(b"a\n")
+    (sd / "absent_urls.txt").write_bytes(b"a https://x/a\na https://x/other extra\n")
+    check("959ar ar-8: a three-field record does not raise the absent count (still 1)", worker._gdelt_absent_count(sd) == 1, str(worker._gdelt_absent_count(sd)))
+    (sd / "absent_urls.txt").write_bytes(b"a https://x/a\na https://x/other\n")
+    check("959ar ar-8: a valid two-field second binding still counts (2)", worker._gdelt_absent_count(sd) == 2, str(worker._gdelt_absent_count(sd)))
     (sd / "absent_urls.txt").write_bytes(b"a https://x/a\na https://x/a2")   # a re-404 binding cut mid-append
     check("959ak-b ak-5: an unterminated extra binding is not progress", worker._gdelt_absent_count(sd) == 1, str(worker._gdelt_absent_count(sd)))
     # ---- ak-4: a timeout with a complete safe=0 record is not archived as a plain timeout ----
@@ -6046,6 +6186,118 @@ def test_959ao_10_claim_rechecks_queue_membership():
           r_gone is False and not gone_file and pushed[:1] != ["claim ao10b"] or (r_gone is False and not gone_file), str((r_gone, gone_file, pushed)))
     check("959ao-10: a fresh read that still has the job admits it", r_kept is True and pushed == ["claim ao10b"], str((r_kept, pushed)))
     check("959ao-10: an unreadable queue claims nothing", r_bad is False and pushed == ["claim ao10b"], str((r_bad, pushed)))
+
+
+def test_959ar_3_queue_change_inside_the_cleanup_gate():
+    (worker.BUS / "queue").mkdir(parents=True, exist_ok=True)
+    qp = worker.BUS / "queue" / "queue.json"
+    cf = worker.BUS / "queue" / "claims" / "ao10b.json"
+    jb = {"id": "ao10b", "job": "sweep-lite POUL.CA", "added": worker.now()}
+    pushed = []
+    o_push, o_dp = worker.push_bus, worker._done_or_pending
+    worker.push_bus = lambda msg, *a, **k: pushed.append(msg) or True
+    res = {}
+    try:
+        for name, remove in (("removed", True), ("kept", False)):
+            pushed.clear(); cf.unlink(missing_ok=True)
+            qp.write_text(json.dumps([jb]))
+            def gate(jid, _rm=remove):
+                if _rm:
+                    qp.write_text(json.dumps([]))   # a peer removes the job while cleanup runs
+                return False
+            worker._done_or_pending = gate
+            res[name] = (worker.claim(jb), cf.exists(), list(pushed))
+    finally:
+        worker.push_bus, worker._done_or_pending = o_push, o_dp
+        qp.unlink(missing_ok=True); cf.unlink(missing_ok=True)
+    check("959ar-3: a job removed from the queue inside the cleanup gate is not claimed (no claim file, no push)",
+          res["removed"] == (False, False, []), str(res["removed"]))
+    check("959ar-3: control, cleanup that leaves the job queued claims it", res["kept"][0] is True and res["kept"][2] == ["claim ao10b"], str(res["kept"]))
+
+
+def test_959ar_4_failed_clone_removes_partial_checkout():
+    import shutil as _sh
+    root = worker.ROOT / "archive-push"
+    saved = (worker.sh, worker._archive_url)
+    def fake_sh(cmd, timeout=120, **k):
+        if cmd.startswith("git clone"):
+            root.mkdir(parents=True, exist_ok=True)
+            (root / "partial-sentinel").write_text("x")
+            return _Res(128, "")
+        return _Res(0, "")
+    had = root.exists()
+    try:
+        if had:
+            _sh.move(str(root), str(root) + ".ar4bak")
+        worker.sh, worker._archive_url = fake_sh, lambda: "file:///nowhere"
+        r = worker._gdelt_ensure_archive_checkout()
+        left = root.exists()
+    finally:
+        worker.sh, worker._archive_url = saved
+        _sh.rmtree(root, ignore_errors=True)
+        if had:
+            _sh.move(str(root) + ".ar4bak", str(root))
+    check("959ar-4: a failed clone returns False", r is False)
+    check("959ar-4: the partial archive-push directory and its sentinel are removed", not left)
+
+
+def test_959ar_5_probe_after_clone_reports_absent():
+    import shutil as _sh
+    root = worker.ROOT / "archive-push"
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-ar5-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "archive", str(bare))
+    _git("init", "-b", "archive", str(seed))
+    (seed / "README").write_text("archive\n")
+    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+    _git("push", str(bare), "archive:archive", cwd=seed)
+    saved_url = worker._archive_url
+    had = root.exists()
+    cpath = worker._gdelt_candidate_path("ar5")
+    out = {}
+    try:
+        if had:
+            _sh.move(str(root), str(root) + ".ar5bak")
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        cpath.write_text(json.dumps({"done_sha256": "x", "publication_id": "pub-none", "status": "ok"}))
+        worker._archive_url = lambda: str(bare)
+        out["cloned_absent"] = worker._gdelt_candidate_probe("ar5")
+        out["checkout"] = root.exists()
+        # control: an unreadable archive stays unknown
+        _sh.rmtree(root, ignore_errors=True)
+        worker._archive_url = lambda: str(base / "does-not-exist.git")
+        out["unreadable"] = worker._gdelt_candidate_probe("ar5")
+    finally:
+        worker._archive_url = saved_url
+        cpath.unlink(missing_ok=True)
+        _sh.rmtree(root, ignore_errors=True)
+        if had:
+            _sh.move(str(root) + ".ar5bak", str(root))
+    check("959ar-5: after cloning a local archive with no matching publication the probe says absent", out["cloned_absent"] == ("absent",) and out["checkout"], str(out))
+    check("959ar-5: control, an unreadable archive stays unknown", out["unreadable"] == ("unknown",), str(out))
+
+
+def test_959ar_6_unbound_local_rows_are_refused_before_launch():
+    _fixtures_env()
+    job = {"id": "ar6-%d", "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"}
+    res_all = {}
+    for name, files in (("company", {"matches.jsonl": '{"file": "f1", "company": "X"}\n'}),
+                        ("macro", {"macro_matches.jsonl": '{"file": "f1", "theme": "T"}\n'}),
+                        ("empty", {"matches.jsonl": ""})):
+        wd = worker.OUT / ("t959ar6-" + name)
+        (wd / "gdelt-out").mkdir(parents=True, exist_ok=True)
+        (wd / "gdelt-state").mkdir(parents=True, exist_ok=True)
+        for fn, txt in files.items():
+            (wd / "gdelt-out" / fn).write_text(txt)
+        launched = []
+        res, seen = _run_capture(dict(job, id="ar6-" + name), wd, lambda c: launched.append(c) or _Res(0, ""))
+        res_all[name] = (res, bool(launched))
+    check("959ar-6: unbound company rows are refused before the filter launches (no publish status)",
+          res_all["company"] == ({"gdelt-fetch": "local-state-mismatch"}, False), str(res_all["company"]))
+    check("959ar-6: unbound macro rows are refused before the filter launches",
+          res_all["macro"] == ({"gdelt-fetch": "local-state-mismatch"}, False), str(res_all["macro"]))
+    check("959ar-6: control, an empty unbound channel stays eligible and launches",
+          res_all["empty"][1] is True, str(res_all["empty"]))
 
 
 def test_959ao_11_archive_checkout_before_candidate():
@@ -6411,6 +6663,15 @@ def _main_tests():
     test_959aq_14_a_tag_cannot_shadow_the_restore_ref()
     test_959aq_16_cross_device_quarantine()
     test_959aq_17_claim_obligation_before_the_intent_goes()
+    test_959ar_2_bus_checkouts_are_disposable()
+    test_959ar_3_queue_change_inside_the_cleanup_gate()
+    test_959ar_4_failed_clone_removes_partial_checkout()
+    test_959ar_5_probe_after_clone_reports_absent()
+    test_959ar_6_unbound_local_rows_are_refused_before_launch()
+    test_959ar_7_master_listing_byte_bound()
+    test_959ar_8_setup_cleanup_marker_is_bound_to_the_admitted_intent()
+    test_959ar_10_local_receipt_alone_is_not_durable_completion()
+    test_959ar_ap13_replacement_injected_at_first_push_boundary()
     test_959p_worker_findings()
     test_959p_f2_split_matches()
     test_959q_findings()
@@ -6679,6 +6940,43 @@ class _RespStatus(_RespCL):
     def __init__(self, b, cl, status):
         _RespCL.__init__(self, b, cl)
         self.status = status
+
+
+def test_959ar_7_master_listing_byte_bound():
+    _fixtures_env()
+    body = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
+    livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
+    class _Counting(_RespStatus):
+        reads = 0
+        def read(self, *a, **k):
+            _Counting.reads += 1
+            return _RespStatus.read(self, *a, **k)
+    o_open, o_max = worker.urlopen, worker.GDELT_MASTER_MAX_BYTES
+    out = {}
+    try:
+        worker.GDELT_MASTER_MAX_BYTES = len(body) * 2 + 40
+        # declared length over the limit: refused before any body read
+        _Counting.reads = 0
+        def big_decl(req, timeout=0):
+            r = _Counting(_stream_body(req, body), 0, 200)
+            r.headers = {"Content-Length": str(worker.GDELT_MASTER_MAX_BYTES + 1)}
+            return r
+        worker.urlopen = big_decl
+        out["declared"] = _run_capture({"id": "ar7-d", "job": livejob}, worker.OUT / "t959ar7-d", lambda c: _Res())[0]
+        out["declared_reads"] = _Counting.reads
+        # no Content-Length header and a body past the limit: stops while streaming
+        worker.urlopen = lambda req, timeout=0: _Counting(_stream_body(req, body) * 5, None, 200)
+        out["streamed"] = _run_capture({"id": "ar7-s", "job": livejob}, worker.OUT / "t959ar7-s", lambda c: _Res())[0]
+        # control: ordinary size still passes
+        worker.urlopen = lambda req, timeout=0: _RespStatus(_stream_body(req, body), 0, 200)
+        out["ok"] = _run_capture({"id": "ar7-ok", "job": livejob}, worker.OUT / "t959ar7-ok", lambda c: _Res())[0]
+    finally:
+        worker.urlopen, worker.GDELT_MASTER_MAX_BYTES = o_open, o_max
+    check("959ar-7: a declared length over the limit fails with master-download-failed before any body read",
+          out["declared"] == {"gdelt-fetch": "master-download-failed"} and out["declared_reads"] == 0, str(out))
+    check("959ar-7: a streamed body past the limit (no header) fails with master-download-failed",
+          out["streamed"] == {"gdelt-fetch": "master-download-failed"}, str(out))
+    check("959ar-7: control, a listing under the limit passes", out["ok"] == {"gdelt-fetch": "ok"}, str(out))
 
 
 def test_959aa_worker_findings():

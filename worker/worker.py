@@ -63,6 +63,9 @@ from zoneinfo import ZoneInfo
 # 959s F5: overall wall deadline (seconds, monotonic) for the whole GDELT
 # master-listing download phase; my choice, 30 minutes for two listings.
 GDELT_MASTER_DOWNLOAD_DEADLINE_S = 1800
+# 959ar-7: ceiling on the bytes written for ONE master listing. This value is a design
+# choice, not a measurement: it is not derived from observed listing sizes.
+GDELT_MASTER_MAX_BYTES = 2 << 30
 ROOT = Path(os.environ.get("GATOR_ROOT", "/opt/gator"))
 BUS = ROOT / "bus"            # borsagator clone (token remote), queue branch
 # Issue #216: the done-receipt outbox lives OUTSIDE the resettable bus
@@ -441,6 +444,9 @@ def _ensure_durable_dir(path):
     _fsync_dir(path.parent)
 
 
+_ADMITTED_INTENT = {}   # 959ar-8: job id -> identity of the intent this process admitted
+
+
 def _begin_execution(job):
     """Write-ahead uncertainty gate, NEVER a done record. Failure to
     establish durability refuses execution. Existing evidence refuses
@@ -468,6 +474,10 @@ def _begin_execution(job):
         _ensure_durable_dir(JOB_STATE)
         _write_receipt(_intent_path(job_id), json.dumps(
             {"job": job["job"], "started": now()}))
+        # 959ar-8: remember the identity of the intent THIS admission wrote, so a setup
+        # cleanup that cannot read the file later still binds its marker to that exact
+        # intent (and never to a replacement).
+        _ADMITTED_INTENT[job_id] = _gdelt_intent_identity(job_id)
         return True
     except Exception as e:  # noqa: BLE001 - fail closed before effects
         print(f"_begin_execution {job_id}: intent not durable; "
@@ -4940,6 +4950,23 @@ def _gdelt_local_pair_incomplete(state_dir, out_dir):
     return False
 
 
+def _gdelt_unbound_rows(state_dir, out_dir):
+    """959ar-6: True when a channel's local match file holds rows but its own config is
+    missing. The filter refuses to bind such rows, and that refusal would be published and
+    the unfinished job marked done. An empty (or absent) unbound channel stays eligible
+    to initialise. An unreadable file counts as unbound (refuse, publish nothing)."""
+    for fn, cfg in (("matches.jsonl", "config.json"),
+                    ("macro_matches.jsonl", "macro_config.json")):
+        try:
+            mp = Path(out_dir) / fn
+            populated = mp.exists() and mp.stat().st_size > 0
+        except OSError:
+            return True
+        if populated and not (Path(state_dir) / cfg).exists():
+            return True
+    return False
+
+
 def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                           strict=False, picked=None, window=None,
                           digests=None):
@@ -5673,6 +5700,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         _local_err = None
     except OSError as e:
         _local_ok, _local_err = False, e
+    if _local_ok and _gdelt_unbound_rows(state_dir, out_dir):
+        _local_ok = False   # 959ar-6: no published pair was restored over the unbound rows
     if not _local_ok:
         status = "setup-io-failed" if _local_err else "local-state-mismatch"
         try:
@@ -5725,6 +5754,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         # 959q F6: count the bytes written and compare with
                         # the declared Content-Length when present.
                         got = 0
+                        # 959ar-7: an oversized DECLARED length is refused before any
+                        # body read or write.
+                        try:
+                            _decl0 = r.headers.get("Content-Length")
+                        except Exception:
+                            _decl0 = None
+                        if _decl0 is not None and str(_decl0).strip().isdigit() \
+                                and int(str(_decl0).strip()) > GDELT_MASTER_MAX_BYTES:
+                            raise ValueError(
+                                "master download declares %s bytes, over the %d limit"
+                                % (_decl0, GDELT_MASTER_MAX_BYTES))
                         while True:
                             if time.monotonic() > master_deadline:
                                 raise TimeoutError(
@@ -5739,8 +5779,12 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                                     "%ds deadline" % GDELT_MASTER_DOWNLOAD_DEADLINE_S)
                             if not chunk:
                                 break
-                            out.write(chunk)
                             got += len(chunk)
+                            if got > GDELT_MASTER_MAX_BYTES:
+                                raise ValueError(
+                                    "master download passed the %d byte limit"
+                                    % GDELT_MASTER_MAX_BYTES)
+                            out.write(chunk)
                         declared = None
                         try:
                             declared = r.headers.get("Content-Length")
@@ -8767,7 +8811,8 @@ def _gdelt_release_intent(job_id, archive_sha=None, expect=None,
         # 959s F6: durable parent directory + crash-durable atomic write.
         _ensure_durable_dir(mp.parent)
         _write_receipt(mp, json.dumps({"archive_sha": archive_sha,
-                                       "intent": ident,
+                                       "intent": (ident if ident is not None
+                                                  else _ADMITTED_INTENT.get(job_id)),
                                        "claim_attempt": (
                                            _local_claim_attempt(job_id)
                                            if claim_attempt is _UNSET
@@ -8805,7 +8850,9 @@ def _gdelt_absent_count(state_dir):
         # 959ad-10: a binding counts only when its basename is a recorded
         # absent name; a binding for a name absent.txt does not list is not
         # an absent file.
-        if len(parts) >= 2 and parts[0] in names:
+        # 959ar ar-8: exactly two fields, as the filter's own reader requires (a record with
+        # more fields is ignored by the filter and its URL is retried, so it is not a binding).
+        if len(parts) == 2 and parts[0] in names:
             pairs.add((parts[0], parts[1]))
             bound.add(parts[0])
     return len(pairs) + len(names - bound)
@@ -8825,10 +8872,11 @@ def _gdelt_total_done(gf):
 
 
 def _gdelt_completion_durable(job_id):
-    """959ao-12: completion evidence that survives a restart: a bus done record, a
-    verified-done mark, or a local completion receipt awaiting the drain."""
+    """959ao-12: completion evidence other workers can rely on: a bus done record or a
+    verified-done mark. 959ar-10: a local completion receipt alone is NOT enough, since
+    peers cannot read this host's receipt store."""
     try:
-        return bool(done(job_id) or job_id in _VERIFIED_DONE or _receipt_paths(job_id))
+        return bool(done(job_id) or job_id in _VERIFIED_DONE)
     except OSError:
         return False
 

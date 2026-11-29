@@ -1284,6 +1284,11 @@ class _JoinedJsonl:
                 yield from f
 
 
+def _dup_rank(r):
+    """959ar ar-1: stable ordering of duplicate rows (canonical JSON text)."""
+    return json.dumps(r, sort_keys=True, ensure_ascii=True)
+
+
 _COMPANY_KEYS = ("gkg_record_id", "url", "date", "stream", "source", "tickers",
                  "matched_org_entries", "reason", "tone", "positive", "negative",
                  "word_count", "themes")
@@ -1298,7 +1303,7 @@ def _record_ok(r, keys):
 
 
 def run_finalize(a):
-    rows, seen, n_corrupt = [], set(), 0
+    rows, seen, n_corrupt = [], {}, 0
     with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
         for raw_line in f:
             try:
@@ -1312,9 +1317,14 @@ def run_finalize(a):
                 n_corrupt += 1
                 continue
             k = (r["gkg_record_id"], r["url"])
+            # 959ar ar-1: the duplicate winner is a function of the row content alone (the
+            # smallest canonical JSON), never of the order the archives were checkpointed in.
             if k in seen:
+                _i = seen[k]
+                if _dup_rank(r) < _dup_rank(rows[_i]):
+                    rows[_i] = r
                 continue
-            seen.add(k)
+            seen[k] = len(rows)
             rows.append(r)
     rows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
     flat = [{
@@ -1358,7 +1368,7 @@ def run_finalize(a):
           f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
     mpath = os.path.join(a.out, "macro_matches.jsonl")
     if _JoinedJsonl(mpath).exists():
-        mrows, mseen, m_corrupt = [], set(), 0
+        mrows, mseen, m_corrupt = [], {}, 0
         with _JoinedJsonl(mpath) as f:
             for raw_line in f:
                 try:
@@ -1370,9 +1380,12 @@ def run_finalize(a):
                     m_corrupt += 1
                     continue
                 k = (r["gkg_record_id"], r["url"])
-                if k in mseen:
+                if k in mseen:   # 959ar ar-1: order-independent duplicate winner
+                    _i = mseen[k]
+                    if _dup_rank(r) < _dup_rank(mrows[_i]):
+                        mrows[_i] = r
                     continue
-                mseen.add(k)
+                mseen[k] = len(mrows)
                 mrows.append(r)
         mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
         mflat = [{
