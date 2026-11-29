@@ -84,13 +84,23 @@ _f = lambda v: "n/a" if v is None else "%.3f" % v  # noqa: E731
 
 
 def csv_has_open(path):
-    """True when the CSV header has an Open column."""
+    """True when the CSV header has an Open column, False when it has none, None when the file
+    cannot be read (1024c: an unreadable file says nothing about Open data, it is not "no Open")."""
     try:
         with open(path, newline="", encoding="utf-8") as f:
             names = csv.DictReader(f).fieldnames or []
     except OSError:
-        return False
+        return None
     return any(n.strip().lower() == "open" for n in names)
+
+
+def family_open_state(history_dir):
+    """1024c: (missing_open, unreadable files). The family's Open determination rests on the
+    READABLE histories only: missing_open is True when a readable file has no Open column. An
+    unreadable file (OSError) contributes no bars and is reported on its own row (1024a); it must not
+    remove gk60 and shrink the family when every readable file has Open data."""
+    states = [(fn, csv_has_open(os.path.join(history_dir, fn))) for fn in history_files(history_dir)]
+    return (any(s is False for _, s in states), [fn for fn, s in states if s is None])
 
 
 def read_history_csv(path, synth_open=False):
@@ -480,9 +490,10 @@ def main(argv=None):
                   "manifest_sha256": sha256_file(a.manifest)}
         print("history verified against %s (%d files)" % (
             os.path.basename(a.manifest), len(history_files(a.history))))
-    missing_open = bool(a.history) and any(
-        not csv_has_open(os.path.join(a.history, fn))
-        for fn in history_files(a.history))
+    missing_open, unreadable = (family_open_state(a.history) if a.history else (False, []))
+    if unreadable:
+        print("Open determination uses readable histories only; unreadable, excluded from it: %s"
+              % ", ".join(unreadable))
     models = models_for(missing_open)
     fam = family_size(models)
     if len(models) != len(MODELS):

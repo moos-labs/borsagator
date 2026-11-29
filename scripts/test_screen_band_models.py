@@ -330,6 +330,32 @@ def test_unreadable_history_file():
         check("1024a: render lists the unreadable file", "BAD.csv | unreadable |" in txt, txt)
 
 
+def test_1024c():
+    import contextlib, datetime as dt, io, json
+    with tempfile.TemporaryDirectory() as d:
+        write_csv(os.path.join(d, "AAA.csv"), dt.date(2019, 1, 1).toordinal(), 1800)
+        os.mkdir(os.path.join(d, "BAD.csv"))        # unreadable: OSError on open
+        check("1024c: csv_has_open gives None for an unreadable file, True/False otherwise",
+              S.csv_has_open(os.path.join(d, "BAD.csv")) is None and S.csv_has_open(os.path.join(d, "AAA.csv")) is True)
+        check("1024c: AAA has Open and BAD is unreadable: not missing Open, BAD listed as unreadable",
+              S.family_open_state(d) == (False, ["BAD.csv"]), str(S.family_open_state(d)))
+        out, js = io.StringIO(), os.path.join(d, "o.json")
+        with contextlib.redirect_stdout(out):
+            rc = S.main(["--history", d, "--reps", "30", "--json", js])
+        data = json.load(open(js))
+        txt = out.getvalue()
+        check("1024c: main keeps gk60 and the full family when only an unreadable file lacks a readable Open",
+              rc == 0 and "gk60" in data["models"] and "gk60 dropped" not in txt
+              and data["holm"]["family_size"] == S.family_size(S.MODELS), txt[:400])
+        check("1024c: the unreadable file is named, excluded from the determination, and has its own dropout row",
+              "readable histories only; unreadable, excluded from it: BAD.csv" in txt and "BAD.csv | unreadable |" in txt, txt[:600])
+        write_noopen_csv(os.path.join(d, "CCC.csv"), dt.date(2019, 1, 1).toordinal(), 1800)
+        check("1024c: a readable file without Open still drops gk60",
+              S.family_open_state(d) == (True, ["BAD.csv"]))
+    with tempfile.TemporaryDirectory() as d:
+        check("1024c: an empty directory is not missing Open", S.family_open_state(d) == (False, []))
+
+
 def test_1024b():
     import datetime as dt
     # b-1: a lowercase header WITH an open column yields its bars (detection and read agree)
@@ -403,7 +429,7 @@ def main():
                test_models_differ_and_v2_column, test_refusal_and_json,
                test_holm_family_and_adjust, test_reading_p,
                test_holm_in_output, test_missing_open_manifest_dropout, test_1024b,
-               test_unreadable_history_file):
+               test_unreadable_history_file, test_1024c):
         fn()
     print("test_screen_band_models: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
