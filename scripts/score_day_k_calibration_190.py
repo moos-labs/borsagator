@@ -156,7 +156,8 @@ def main(argv=None):
         if m is None:
             print("refusing: the fit produced no m_day (counts only)")
             return 2
-    caps = caps_in(o.captures, lo, hi)
+    rejects = []     # 1006p B16: an in-range capture missing a scoring input is listed with its reason
+    caps = caps_in(o.captures, lo, hi, rejects)
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
     for cap in caps:
@@ -169,7 +170,7 @@ def main(argv=None):
         fr, ex = fit_rows(rows, sig)
         m, table = fit_m(fr)
         rebuilt = [g for g in gaps if "realised window rebuilt" in g]
-        ex = ["excluded: %s" % g for g in gaps if g not in rebuilt] + ex
+        ex = ["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in gaps if g not in rebuilt] + ex
         print("COUNTS cells %d-%d: captures=%d day rows fit=%d, cutoffs=%d, tickers=%d; exclusions=%d"
               % (lo, hi, len(caps), len(fr), len({t["tag"].split()[1] for t in fr}),
                  len({t["tag"].split()[0] for t in fr}), len(ex)))
@@ -190,7 +191,8 @@ def main(argv=None):
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     pairs, dropped = score_pairs(rows, want, sig, m)
     rebuilt = [g for g in gaps if "realised window rebuilt" in g]
-    ex = ["excluded: %s" % g for g in gaps if g not in rebuilt] + [d for d in dropped if not d.startswith(OUTSIDE)]
+    ex = (["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in gaps if g not in rebuilt]
+          + [d for d in dropped if not d.startswith(OUTSIDE)])
     outside = [d for d in dropped if d.startswith(OUTSIDE)]   # 1006f f-6: listed, not counted as exclusions (design choice, mine)
     day_want = sorted(w for w in want if w[2] == DAY)
     unscored = sorted(set(day_want) - {(p["ticker"], p["as_of"], DAY) for p in pairs})

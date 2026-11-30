@@ -158,7 +158,8 @@ def main(argv=None):
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
     caps = S.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006o caps_in: the 05:11 decision
-    rows, gaps = R.build_rows(caps, caps)
+    repairs = []     # 1006p B12: a rebuilt-window notice is a repair (its row still enters the statistics), not an exclusion
+    rows, gaps = R.build_rows(caps, caps, repairs)
     pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)
     cache = {}
     if a.cache and os.path.exists(a.cache):
@@ -188,7 +189,9 @@ def main(argv=None):
         print("  %s: %d" % (k, fit_info[k]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex,
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
+    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": [str(g) for g in repairs],
            "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):

@@ -147,7 +147,7 @@ def test_1006g_g2_width_upper_bound_before_dedup():
         seen = []
         class Stop(Exception):
             pass
-        def stop(a, b):
+        def stop(a, b, *rest):
             seen.append(list(a))
             raise Stop()
         saved = (W.S.RM.load_decisions, W.Q.load_cpi, W.S.DC.load_counts, W.R.build_rows)
@@ -182,7 +182,37 @@ def test_1006p_caps_in_recursive():
         got = W.S.caps_in([root], 91, 102)
         check("1006p #6: the width scorer's caps_in finds a nested worker-runs capture", got == [cap], str(got))
 
+def test_1006p_b12_repairs_apart():
+    seen = {}
+    def build_rows(caps, refs, repairs=None, **kw):
+        seen["repairs"] = repairs
+        if repairs is not None:
+            repairs.append("/x/c: realised window rebuilt from price.csv")
+            return [], ["/x/d: no price file"]
+        return [], ["/x/c: realised window rebuilt from price.csv", "/x/d: no price file"]
+    patches = [(W.S.RM, "load_decisions", lambda p: ([], 0)), (W.Q, "load_cpi", lambda p: []),
+               (W.S.DC, "load_counts", lambda p: {}), (W.S, "caps_in", lambda *a, **k: ["/x/c"]),
+               (W.R, "build_rows", build_rows), (W.S, "training_pool", lambda *a, **k: ({}, {})),
+               (W, "band_pairs", lambda *a, **k: ([], [], [], {}))]
+    saved = [(o, k, getattr(o, k)) for o, k, _ in patches]
+    for o, k, v in patches:
+        setattr(o, k, v)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            W.main(["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+    finally:
+        for o, k, v in saved:
+            setattr(o, k, v)
+    out = buf.getvalue()
+    check("1006p B12: main passes a repairs list to build_rows", isinstance(seen.get("repairs"), list), str(seen))
+    check("1006p B12: a rebuilt-window notice is a repair, not an exclusion (its row still enters the statistics)",
+          "excluded: /x/c: realised window rebuilt" not in out and "exclusions=1" in out and "REPAIRS" in out, out[:600])
+
+
 if __name__ == "__main__":
+    test_1006p_b12_repairs_apart()
+
     test_1006p_caps_in_recursive()
     test_1006g_g2_width_upper_bound_before_dedup()
     test_quantiles()

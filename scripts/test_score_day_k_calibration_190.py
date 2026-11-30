@@ -103,7 +103,7 @@ def test_1006m_m4_nonfinite_real():
           str((pairs, dropped)))
     # the artifact: a non-finite value fails loudly and leaves no file with an Infinity token
     o_caps, o_build, o_fm = M.caps_in, M.R.build_rows, M.fit_m
-    M.caps_in = lambda roots, lo, hi: []
+    M.caps_in = lambda roots, lo, hi, rejects=None: []
     M.R.build_rows = lambda c, c2: ([], [])
     M.fit_m = lambda fr: (1.0, {0.85: float("inf")})
     try:
@@ -311,7 +311,31 @@ def test_1006p_caps_in_recursive_and_rejects():
         check("1006p B16: caps_in takes a rejects list and names the incomplete capture and its reason",
               got == [] and len(rej) == 1 and "digest/ensemble.json" in rej[0], str(rej))
 
+def test_1006p_b16_main_lists_rejects():
+    with tempfile.TemporaryDirectory() as root:
+        cap = os.path.join(root, "run-cell91", "2025-08-15", "AAA")
+        os.makedirs(cap)
+        open(os.path.join(cap, "realised.json"), "w").write("{}")     # no manifest, no digest/ensemble.json
+        mf = os.path.join(root, "m.json")
+        open(mf, "w").write(json.dumps({"m_day": 1.0}))
+        o_build = M.R.build_rows
+        M.R.build_rows = lambda c, c2: ([], [])
+        try:
+            for mode in ("fit", "score"):
+                open(mf, "w").write(json.dumps({"m_day": 1.0}))
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    M.main([mode, "--captures", root, "--m-file", mf])
+                check("1006p B16: %s EXCLUSIONS lists the capture with no digest/manifest and the reason" % mode,
+                      "excluded: incomplete capture" in buf.getvalue() and "AAA" in buf.getvalue()
+                      and "digest/ensemble.json" in buf.getvalue(), buf.getvalue()[:500])
+        finally:
+            M.R.build_rows = o_build
+
+
 def main():
+    test_1006p_b16_main_lists_rejects()
+
     test_1006p_caps_in_recursive_and_rejects()
     test_1006f_f6_outside_rows_listed()
     test_1006a_f8_empty_fit_writes_artifact()
