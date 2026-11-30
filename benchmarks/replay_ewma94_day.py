@@ -176,7 +176,8 @@ def load_ledger_rows(ledger_path, archive):
     # is not a list, is refused with a clear error, and an entry that is not an object is excluded by index.
     if not isinstance(doc, dict):
         raise LedgerRefusal("ledger document is not a JSON object: %s" % ledger_path)
-    det = doc.get("forecasts_detail") or []
+    # INS-FIX-991r F3: a missing key is an empty ledger; any present non-list value ({}, false, null, 0, "") is refused
+    det = doc.get("forecasts_detail", [])
     if not isinstance(det, list):
         raise LedgerRefusal("ledger forecasts_detail is not a list: %s" % ledger_path)
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
@@ -221,6 +222,13 @@ def load_ledger_rows(ledger_path, archive):
             # statistics; ordered asymmetric and zero-width bands are unchanged
             excluded.append(dict(who, reason="published band inverted (range_low_pct above range_high_pct)"))
             continue
+        # INS-FIX-991r F2/F9: the cutoff must parse as an ISO date BEFORE any OHLC is read. The parsed date (not the raw
+        # text) is what the cap, the (ticker, as_of) dedup and the cutoff clustering use, so garbage text cannot
+        # form its own cluster and "2026-11-10T09:00" and "2026-11-10" are one cutoff.
+        _asof = R.bs.ensemble_base_date({"base_date": r.get("as_of")})
+        if _asof is None:
+            excluded.append(dict(who, reason="ledger as_of is not a parseable ISO date"))
+            continue
         sweep = r.get("sweep") or ""
         # 991k F5 (same rule and reason as 994r F4): the row's sweep must be a text path that stays strictly
         # inside the resolved archive root (an absolute path, "..", "." or a symlink out is excluded)
@@ -260,8 +268,7 @@ def load_ledger_rows(ledger_path, archive):
         base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
         # 991p Major: the row clusters under as_of, so no bar after as_of may feed its EWMA94 sigma; a sweep
         # whose base_date is later than the row's as_of is read only up to as_of (min(base_date, as_of)).
-        _asof = R.bs.ensemble_base_date({"base_date": r.get("as_of")})
-        if base and _asof and _asof < base:
+        if base and _asof < base:
             base = _asof
         if isinstance(ens, dict) and base:
             if (sweep, base) not in cache:
@@ -280,6 +287,15 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))
             continue
+        # INS-FIX-991r F1: the ensemble's declared ticker must be the row's ticker (the capture path checks this too),
+        # or a sweep of one ticker would be scored under another. A declared ticker that differs, or is not text,
+        # excludes the row; an ensemble that declares none is not a mismatch.
+        if "ticker" in ens:
+            _et = ens.get("ticker")
+            if not isinstance(_et, str) or _et.strip().upper() != r["ticker"].strip().upper():
+                excluded.append(dict(who, reason="sweep ensemble ticker %r != ledger row ticker %r: %s"
+                                     % (_et, r["ticker"], sweep)))
+                continue
         sig60 = A._sigma60(ens)
         if not (_finite(sig60) and sig60 > 0):
             excluded.append(dict(who, reason="no positive finite sigma60 in "
@@ -296,7 +312,7 @@ def load_ledger_rows(ledger_path, archive):
         naive_half = round(ens_mod.V2_NAIVE_K * sig60
                            * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0, 2)
         _new = {
-            "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
+            "cell": None, "ticker": r["ticker"], "as_of": _asof,
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
             # 991n F3: the level is read only from an object risk; any other shape gives the default 1.0
@@ -309,11 +325,7 @@ def load_ledger_rows(ledger_path, archive):
         if not _scores_finite(_new, sig["ewma94"]):
             excluded.append(dict(who, reason="non-finite interval score"))
             continue
-        _key = (r["ticker"], r["as_of"])
-        try:
-            hash(_key)
-        except TypeError:
-            _key = (repr(r["ticker"]), repr(r["as_of"]))
+        _key = (r["ticker"], _asof)
         if _key in seen:
             _i = seen[_key]
             _old = rows[_i]
@@ -333,10 +345,19 @@ def load_ledger_rows(ledger_path, archive):
 
 def _scores_finite(r, se):
     """991p Minor 3: the three interval scores score_rows computes (naive, v2, challenger) are all finite."""
+    sc = _interval_scores(r, se)
+    return all(math.isfinite(sc[x]) for x in ("is_naive", "is_v2", "is_ch"))
+
+
+def _interval_scores(r, se):
+    """INS-FIX-991r F8: the one place the naive, frozen v2 and challenger half-widths and their interval scores are
+    computed (shared by _scores_finite and score_rows)."""
     k = ens_mod.V2_BAND_K[HORIZON]
     ch = R.half_pct(se, HORIZON, k, r["mult"])
     v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
-    return all(math.isfinite(R.row_is(r, h)) for h in (r["naive_half"], v2, ch))
+    return {"ch": ch, "v2": v2,
+            "is_naive": R.row_is(r, r["naive_half"]),
+            "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch)}
 
 
 def _unsafe_ticker(tk):
@@ -485,12 +506,12 @@ def score_rows(rows):
             excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
                              "cell": r.get("cell"), "reason": reason})
             continue
-        ch = R.half_pct(se, HORIZON, k, r["mult"])
-        v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
+        sc = _interval_scores(r, se)
+        ch, v2 = sc["ch"], sc["v2"]
         pair = {"ticker": r["ticker"], "as_of": r["as_of"],
                 "horizon": HORIZON,
-                "is_naive": R.row_is(r, r["naive_half"]),
-                "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
+                "is_naive": sc["is_naive"],
+                "is_v2": sc["is_v2"], "is_ch": sc["is_ch"],
                 "in_naive": abs(r["real"]) <= r["naive_half"],
                 "in_v2": abs(r["real"]) <= v2,
                 "in_ch": abs(r["real"]) <= ch}
@@ -579,7 +600,7 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond,
     if res is None:
         if counts_only:   # 991a: suppression is reported apart from the threshold
             L.append("STATISTICS: not printed, --counts-only")
-            if c["clusters"] < MIN_CLUSTERS:
+            if c["clusters"] < MIN_CLUSTERS and not descriptive:   # INS-FIX-991r F6
                 L.append("  (also %d cutoff clusters < %d)"
                          % (c["clusters"], MIN_CLUSTERS))
         elif descriptive:   # 991p Minor 4: the cluster threshold does not apply to --descriptive

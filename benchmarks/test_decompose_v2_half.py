@@ -98,7 +98,25 @@ def test_991p_formula_tag_validated():
     check("991p Minor 1: non-text formula gives era none and summarises", True)
 
 
+def test_991r_null_entry_and_container():
+    import json, tempfile
+    d = tempfile.mkdtemp()
+    lp = os.path.join(d, "l.json")
+    json.dump({"forecasts_detail": [None, 5, ["x"]]}, open(lp, "w"))
+    try:
+        rc = D.main(["--ledger", lp, "--archive", d])
+    except Exception as exc:
+        rc = "RAISED " + repr(exc)
+    check("991r F4: non-object ledger entries are skipped, no crash", rc == 0, str(rc))
+    for bad in ({}, False):
+        json.dump({"forecasts_detail": bad}, open(lp, "w"))
+        try:
+            D.main(["--ledger", lp, "--archive", d])
+            check("991r F3: malformed forecasts_detail refused", False)
+        except SystemExit as e:
+            check("991r F3: malformed forecasts_detail refused", e.code not in (0, None), str(e.code))
 def main():
+    test_991r_null_entry_and_container()
     test_991p_formula_tag_validated()
     test_991o_non_object_sweep_metadata()
     test_991l_overflowing_json_integers()

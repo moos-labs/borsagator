@@ -93,7 +93,7 @@ The decision is Moos's; this is the evidence and my lean.
 - Era split going forward: new rows come from v2-594 sweeps, where the
   gap is 0 so far on 4 rows; the gap will shrink as those accumulate.
 
-## Row count reconciliation: 53, 52 and 38 (restated for the one-row-per-(ticker, as_of) loader, 991o F6)
+## Row count reconciliation: 53, 52, 38 and 39 (restated for the one-row-per-(ticker, as_of) loader, 991o F6)
 
 Two different row sets are in this directory and they must not be mixed:
 
@@ -117,21 +117,20 @@ Two different row sets are in this directory and they must not be mixed:
   `measure.json`, with the loader's own duplicate rule (greatest sweep path, in ledger order) and
   `measure_ledger_sigma.stats`; no sweep was re-read. Re-running `measure_ledger_sigma.py` against the
   archive should give the same 38 rows and 16 exclusions.
-- **`measure.json` is stale and the re-run is still owed (991p).** The committed `measure.json` lists 16
-  exclusions (2 missing-sigma and 14 duplicates) and no GOUR.CA 2026-11-25 entry. `load_ledger_rows` records
-  GOUR.CA 2026-11-25 as an exclusion (no usable ewma94 sigma, fewer than 25 returns) and
-  `measure_ledger_sigma.py` keeps loader exclusions, so a fresh run against the archive should list at least
-  17. The 38 rows and 16 exclusions are therefore not confirmed. The archive checkout was not available when
-  this was revised, so the re-run was not done and `measure.json` and `measure.txt` were not changed; no
-  figure here was re-derived. Until the re-run is committed, treat the exclusion count as stale.
+- **The re-run was done (991q, recorded in `docs/ledger_sigma_measure/PROVENANCE.txt`).** `measure.json` and
+  `measure.txt` were regenerated with `measure_ledger_sigma.py` against `origin/archive` (git HEAD
+  549a31b1fb9f6813f1336bba0b7191c3224de729) and now hold **39 measurements and 18 exclusions** (previous
+  snapshot: 38 and 16, from an older archive). The 18 include GOUR.CA 2026-11-25 (no usable ewma94 sigma,
+  fewer than 25 returns). The 38 rows and 16 exclusions stated above are the earlier, superseded figures; the
+  measure files were changed by the re-run, and the rerun counts are the current ones.
 
 How the counts fit together (all from files in this checkout):
 
 - `ledger/ledger.json` at this commit has 57 matured, non-dividend-gap day rows over 42 unique
   (ticker, as_of) pairs.
-- 38 pairs are measured (`measure.json`). 39 pairs are decomposed: the same 38 plus GOUR.CA 2026-11-25, which has
+- 39 measurements are in the regenerated `measure.json` (991q re-run; earlier snapshot 38). 39 pairs are decomposed. GOUR.CA 2026-11-25 has
   a v2 sigma but no usable ewma94 sigma (fewer than 25 returns), so `score_rows` drops it and the ledger
-  arm scores **38 pairs**, not 52. The earlier "52 scored pairs" counted reruns of the same pair separately.
+  arm scored **38 pairs** on the earlier archive, not 52 (re-check against the 39 measurements before quoting). The earlier "52 scored pairs" counted reruns of the same pair separately.
 - POUL.CA and NVDA 2026-11-12 are the 2 loader exclusions (no positive finite sigma60 in the sweep ensemble).
 - The 4 pairs that are not measured are those two, GOUR.CA 2026-11-25 and POUL.CA 2026-11-25. POUL.CA
   2026-11-25 has 2 ledger rows (sweeps 063413 and 214314 of 2026-11-25) that are in neither `decompose.json` nor

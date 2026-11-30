@@ -176,6 +176,15 @@ def sigmas(ohlc):
     """{candidate: daily sigma or None} from [(o, h, l, c)] bars
     (oldest first, nothing after the cutoff)."""
     closes = [c for _, _, _, c in ohlc if c > 0]
+    try:
+        return _sigmas_from(ohlc, closes)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        # INS-FIX-991r F5: one bar pair whose ratio underflows/overflows (1e200 -> 1e-200) makes math.log raise;
+        # that gives no usable sigma, so the row is excluded by its callers instead of the replay stopping.
+        return {"s60": None, "s20": None, "ewma94": None, "blend2060": None, "park60": None, "gk60": None}
+
+
+def _sigmas_from(ohlc, closes):
     rets = _logrets(closes)
     s60, s20 = _sd(rets[-60:]), _sd(rets[-20:])
     out = {"s60": s60, "s20": s20, "ewma94": _ewma(rets)}

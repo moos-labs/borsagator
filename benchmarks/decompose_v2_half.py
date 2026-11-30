@@ -138,9 +138,16 @@ def main(argv=None):
     ap.add_argument("--archive", required=True)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
-    det = json.load(open(a.ledger, encoding="utf-8")).get("forecasts_detail") or []
+    _doc = json.load(open(a.ledger, encoding="utf-8"))
+    if not isinstance(_doc, dict):
+        raise SystemExit("ledger document is not a JSON object: %s" % a.ledger)
+    det = _doc.get("forecasts_detail", [])
+    if not isinstance(det, list):
+        raise SystemExit("ledger forecasts_detail is not a list: %s" % a.ledger)
     rs, excl = [], []
     for r in det:
+        if not isinstance(r, dict):   # INS-FIX-991r F4: a null or other non-object entry is skipped, as the replay loader does
+            continue
         if r.get("horizon") != "day" or r.get("status") != "matured" \
                 or r.get("dividend_gap"):
             continue

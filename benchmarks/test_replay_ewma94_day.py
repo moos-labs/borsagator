@@ -1409,6 +1409,58 @@ def test_991q_refusal_only_for_ledger_validation():
         shutil.rmtree(td, ignore_errors=True)
 
 
+def test_991r_findings():
+    import json
+    d = _tmp()
+    lp = os.path.join(d, "ledger.json")
+    sd = _mk_archive(d, "sw1")
+    ej = os.path.join(sd, "ensemble.json")
+    ens = json.load(open(ej))
+    ens["ticker"] = "AAA"
+    json.dump(ens, open(ej, "w"))
+    # F1: ensemble declared ticker != row ticker -> excluded; same ticker (any case) scored
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("BBB", "sw1"), _lrow("aaa", "sw1")]), d)
+    check("991r F1: ticker mismatch excluded, match kept",
+          [r["ticker"] for r in rows] == ["aaa"] and any("ticker" in e["reason"] and e["ticker"] == "BBB" for e in ex), str((rows, ex)))
+    # F2/F9: garbage as_of excluded before OHLC read, never clusters; ISO-with-time normalised and deduped
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw1", as_of="garbage-%d" % i) for i in range(12)]), d)
+    check("991r F2: unparseable as_of rows excluded", rows == [] and len(ex) == 12 and "as_of" in ex[0]["reason"], str((rows, ex)))
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw1", as_of="2026-11-10T09:00:00"), _lrow("AAA", "sw1", as_of="2026-11-10")]), d)
+    check("991r F9: as_of normalised to parsed date, one cluster, duplicate caught",
+          len(rows) == 1 and rows[0]["as_of"] == "2026-11-10" and any("duplicate" in e["reason"] for e in ex), str((rows, ex)))
+    # F3: malformed forecasts_detail refused ({} and false), missing key is empty
+    for bad in ({}, False, None, 0, ""):
+        json.dump({"forecasts_detail": bad}, open(lp, "w"))
+        try:
+            E.load_ledger_rows(lp, d)
+            check("991r F3: %r refused" % (bad,), False)
+        except ValueError:
+            check("991r F3: %r refused" % (bad,), True)
+    json.dump({}, open(lp, "w"))
+    check("991r F3: missing key is an empty ledger", E.load_ledger_rows(lp, d)[0] == [])
+    # F5: an underflowing close pair gives no sigma instead of raising
+    bars = [(1.0, 1.0, 1.0, 1.0 + 0.01 * (i % 3)) for i in range(40)]
+    bars[10] = (1.0, 1.0, 1.0, 1e200)
+    bars[11] = (1.0, 1.0, 1.0, 1e-200)
+    try:
+        out = R.sigmas(bars)
+        check("991r F5: bad pair gives no ewma94 sigma", out["ewma94"] is None, str(out))
+    except Exception as exc:
+        check("991r F5: sigmas raised", False, repr(exc))
+    # F6: counts-only + descriptive does not append the cluster-minimum reason
+    info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
+    c = {"rows": 0, "clusters": 1, "tickers": 1}
+    desc = E.render("cells", True, info, c, [], 0, None, None, counts_only=True)
+    scor = E.render("cells", False, info, c, [], 0, None, None, counts_only=True)
+    check("991r F6: descriptive counts-only has no cluster-minimum reason", "cutoff clusters <" not in desc, desc)
+    check("991r F6: scoring counts-only keeps it", "cutoff clusters <" in scor, scor)
+    # F8: the shared score helper agrees with score_rows
+    r0 = row("A", "2026-11-10", 1.0, 0.02, 0.02)
+    pairs, _x, _o = E.score_rows([r0])
+    sc = E._interval_scores(r0, 0.02)
+    check("991r F8: shared interval scores", pairs[0]["is_ch"] == sc["is_ch"] and pairs[0]["is_v2"] == sc["is_v2"] and pairs[0]["is_naive"] == sc["is_naive"])
+
+
 def _wl(path, det):
     import json
     json.dump({"forecasts_detail": det}, open(path, "w"))
@@ -1422,7 +1474,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
