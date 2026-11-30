@@ -52,7 +52,7 @@ def test_1004a_bounds_and_repairs():
         seen["caps"] = list(cs)
         return [], [note, removed], {}
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
-    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None: {})
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {})
     try:
         M.S.evaluate = fake_eval
         try:
@@ -116,7 +116,7 @@ def test_1004e_incomplete_captures_listed():
         seen["caps"] = list(cs)
         return [], [], {}
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
-    M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = fake_build, (lambda: {}), (lambda cs, nb=None: {}), fake_eval
+    M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {}), fake_eval
     buf = io.StringIO()
     try:
         try:
@@ -164,7 +164,29 @@ def test_1004f_build_mom_unusable_cutoff():
           mom == {M.AS.cap_key(caps["CCC"]): -1.0}, str(mom))
 
 
+def test_1004l_build_mom_rejected_capture_not_read():
+    """R244-1: with the build_rows rows given, a capture that produced no row is not read (usable cutoff or not);
+    without rows the old behaviour holds."""
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    reads = []
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: (reads.append(os.path.basename(cap)), bars(20, c=8.0))[1]
+    try:
+        mom = M.build_mom(caps, rows=[{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB"}])
+        reads_rows = list(reads)
+        del reads[:]
+        mom_all = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    check("1004l R244-1: only the capture with a row is read", reads_rows == ["BBB"], str(reads_rows))
+    check("1004l R244-1: only that capture gets a location mean", mom == {M.AS.cap_key(caps[1]): -1.0}, str(mom))
+    check("1004l R244-1: without rows every dated capture is read (interface unchanged)",
+          reads == ["AAA", "BBB"] and len(mom_all) == 2, str((reads, mom_all)))
+
+
 def main():
+    test_1004l_build_mom_rejected_capture_not_read()
     test_1004f_build_mom_unusable_cutoff()
     test_1004b_build_mom_non_object_and_identity()
     test_1004e_incomplete_captures_listed()
@@ -239,7 +261,7 @@ def main():
         M.HA.load_centres = lambda: {}
         M.A.find_captures = lambda *a, **k: []
         M.AS.build = lambda caps: ([], [], {})
-        M.build_mom = lambda caps, no_base=None: {}
+        M.build_mom = lambda caps, no_base=None, rows=None: {}
         M.shifted_centres = lambda *a, **k: ({}, {})
         M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
         try:
@@ -309,7 +331,7 @@ def test_1005b_10_none_rangeskill_difference():
     M.A.find_captures = lambda *a, **k: []   # merged main() passes `rejects` (1004e); stub accepts it
 
     M.AS.build = lambda caps: ([], [], {})
-    M.build_mom = lambda caps, no_base=None: {}
+    M.build_mom = lambda caps, no_base=None, rows=None: {}
     M.shifted_centres = lambda *a, **k: ({}, {})
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
     err, rc, buf = None, None, io.StringIO()

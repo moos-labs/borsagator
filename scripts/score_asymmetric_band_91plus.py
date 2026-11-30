@@ -87,6 +87,7 @@ def build(caps):
     """Rows from R.build_rows plus the side sigmas of each capture (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
+    produced = {row_key(r) for r in rows}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         if not isinstance(ens, dict):
@@ -101,6 +102,11 @@ def build(caps):
             if not any(str(g).startswith(cap + ":") for g in gaps):
                 gaps.append("%s: ensemble.json has no usable base_date (%r), side sigma unavailable"
                             % (cap, ens.get("base_date")))
+            continue
+        if cap_key(cap) not in produced:
+            # 1004l R244-1: R.build_rows rejected this capture (no manifest / no realised / identity mismatch /
+            # no usable pre-cutoff OHLC / no matured horizon) and kept the reason in gaps; no row looks up its
+            # side sigma, so indicators.csv is not parsed for it.
             continue
         sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, cut))
     return rows, gaps, sig

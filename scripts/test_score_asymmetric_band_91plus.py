@@ -86,7 +86,8 @@ def test_1003a_non_object_ensemble_isolated():
     saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
     caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
     reason = "/r/a-cell91/2025-08-15/AAA: scoring failed: ensemble.json is not an object"
-    M.R.build_rows = lambda cs, refs: ([], [reason])
+    # 1004l: the valid capture (BBB) produced a row; only a capture with a row has its sigma read
+    M.R.build_rows = lambda cs, refs: ([{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB"}], [reason])
     M.bs.load_json = lambda path: ["bad"] if "AAA" in path else {"base_date": "2025-08-15"}
     M.R.read_ohlc = lambda cap, base: bars("ud" * 40)
     try:
@@ -136,7 +137,8 @@ def test_1004f_unusable_base_date_no_side_sigma():
     ens = {"AAA": {"date": "2025-08-15"}, "BBB": {"base_date": "not-a-date"}, "CCC": {"base_date": "2025-08-15"}}
     reads = []
     listed = "/r/c-cell93/2025-08-15/CCC: ensemble.json has no usable base_date (None), no pre-cutoff OHLC history"
-    M.R.build_rows = lambda cs, refs: ([], [])
+    crow = {"cell": 93, "as_of": "2025-08-15", "ticker": "CCC"}   # 1004l: CCC produced a row
+    M.R.build_rows = lambda cs, refs: ([crow], [])
     M.bs.load_json = lambda path: ens[os.path.basename(path.split("/digest")[0])]
     M.R.read_ohlc = lambda cap, base: (reads.append((os.path.basename(cap), base)), bars("ud" * 40))[1]
     try:
@@ -152,6 +154,27 @@ def test_1004f_unusable_base_date_no_side_sigma():
           len(gaps) == 2 and "AAA: ensemble.json has no usable base_date (None), side sigma unavailable" in gaps[0]
           and "BBB: ensemble.json has no usable base_date ('not-a-date'), side sigma unavailable" in gaps[1], str(gaps))
     check("1004f f-1: a capture already listed by build_rows is not listed twice", gaps2 == [caps[0] + ": already listed upstream"] and sg2 == {}, str((gaps2, sg2)))
+
+
+def test_1004l_rejected_capture_not_read():
+    """R244-1: a capture R.build_rows rejected (no row) never reaches read_ohlc, even with a usable cutoff;
+    a capture with a row is read and keeps its sigma."""
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    reads = []
+    M.R.build_rows = lambda cs, refs: ([{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB"}],
+                                       [caps[0] + ": no realised"])
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: (reads.append(os.path.basename(cap)), bars("ud" * 40))[1]
+    try:
+        rows, gaps, sg = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    check("1004l R244-1: only the capture with a row is read", reads == ["BBB"], str(reads))
+    check("1004l R244-1: the rejected capture has no sigma entry, the other keeps its own",
+          list(sg) == [M.cap_key(caps[1])], str(list(sg)))
+    check("1004l R244-1: build adds no gap line for the rejected capture (reason stays upstream)",
+          gaps == [caps[0] + ": no realised"], str(gaps))
 
 
 def test_1004e_incomplete_captures_listed():
@@ -201,6 +224,7 @@ def test_1004e_incomplete_captures_listed():
 def main():
     test_1004b_sigmas_keyed_by_capture_identity()
     test_1004f_unusable_base_date_no_side_sigma()
+    test_1004l_rejected_capture_not_read()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))
