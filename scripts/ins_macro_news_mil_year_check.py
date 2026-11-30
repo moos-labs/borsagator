@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""INS-MIL-BUILD-001 year check: run the frozen pipeline over a completed year
+of the HF archive and report the bag shapes it produces.
+
+This is a SHAPE CHECK, not a tuning run and not a scoring run. It reports the
+per-day instance counts against the pre-registration's descriptive ~120 and
+asserts the frozen shapes (424-dim instances, unit centroids, 38 alias bits,
+singleton preservation). Nothing here reads prices or outcomes.
+
+Status: the embedding text field is an open point of the pre-registration
+(scripts/ins_macro_news_mil.py, SPEC-OPEN 1). GKG rows carry URL and metadata
+only, never article text. The --text presets below are provisional stand-ins
+so the harness can be exercised; a run with one of them is NOT a
+spec-conformant run and must be labelled as such in whatever it reports.
+
+Usage (needs pandas/pyarrow and, for real vectors, fastembed):
+
+  python3 scripts/ins_macro_news_mil_year_check.py \
+      --macro 2021/macro_matches.parquet \
+      --company 2021/company_matches.parquet \
+      --tickers evaluation/gdelt_alias_table.csv \
+      --text themes+geo+source --embedder fastembed \
+      --days 30 --out /tmp/year-check.json
+
+  python3 scripts/ins_macro_news_mil_year_check.py --self-test
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ins_macro_news_mil as mil  # noqa: E402
+
+PROVISIONAL_TEXT_PRESETS = ("themes+geo+source", "url")
+
+
+def text_for_row(preset):
+    """Provisional embedding text. Not ruled by the pre-registration."""
+    if preset == "themes+geo+source":
+        def fn(row):
+            parts = [" ".join(mil._as_list(row.get("themes"))),
+                     " ".join(mil._as_list(row.get("geo"))),
+                     str(row.get("source") or "")]
+            return " ".join(p for p in parts if p).strip() or "empty"
+        return fn
+    if preset == "url":
+        def fn(row):
+            return mil.canonical_url(row.get("url") or "") or "empty"
+        return fn
+    raise SystemExit("unknown --text preset %r; provisional presets are %s"
+                     % (preset, ", ".join(PROVISIONAL_TEXT_PRESETS)))
+
+
+def fastembed_embedder(model_name="BAAI/bge-small-en-v1.5", batch=64):
+    """bge-small-en-v1.5 through fastembed/onnx on CPU (frozen model)."""
+    from fastembed import TextEmbedding
+    model = TextEmbedding(model_name=model_name)
+
+    def embed(texts):
+        out = []
+        for i in range(0, len(texts), batch):
+            out.extend(list(model.embed(texts[i:i + batch])))
+        return [list(map(float, v)) for v in out]
+    return embed
+
+
+def stub_embedder(dim=mil.EMBED_DIM):
+    """Deterministic stand-in so the harness runs without the model."""
+    def embed(texts):
+        vecs = []
+        for t in texts:
+            seed = 0
+            for ch in t.encode("utf-8"):
+                seed = (seed * 131 + ch) % 1000003
+            vec = [((seed * (i + 7)) % 1000) / 1000.0 - 0.5 for i in range(dim)]
+            vecs.append(vec)
+        return vecs
+    return embed
+
+
+def load_rows(macro_path, company_path=None, date_prefix=None):
+    """Read macro rows (and, when given, the company channel's alias hits).
+
+    SPEC-OPEN 2: the alias bits come from the company channel; this joins on
+    (gkg_record_id, url), which the pre-registration does not fix.
+    """
+    import pandas as pd
+    macro = pd.read_parquet(macro_path)
+    if date_prefix:
+        macro = macro[macro["date"].astype(str).str.startswith(str(date_prefix))]
+    rows = macro.to_dict("records")
+    if company_path:
+        company = pd.read_parquet(company_path)
+        if date_prefix:
+            company = company[company["date"].astype(str).str.startswith(
+                str(date_prefix))]
+        alias_by_key = {}
+        for r in company.to_dict("records"):
+            key = (str(r.get("gkg_record_id")), str(r.get("url")))
+            tickers = mil._as_list(r.get("tickers"))
+            if tickers:
+                alias_by_key.setdefault(key, set()).update(tickers)
+        for r in rows:
+            key = (str(r.get("gkg_record_id")), str(r.get("url")))
+            if key in alias_by_key:
+                r["tickers"] = sorted(alias_by_key[key])
+    return rows
+
+
+def day_windows(rows, day_fn=mil.day_key):
+    """Rows grouped by day, each day carrying the previous day as the 24h
+    dedup tail so a duplicate that straddles midnight is still caught."""
+    by_day = {}
+    for r in rows:
+        by_day.setdefault(day_fn(r), []).append(r)
+    return by_day
+
+
+def check_shapes(instances):
+    """The frozen shapes, checked on real output."""
+    problems = []
+    for inst in instances:
+        if len(inst["centroid"]) != mil.EMBED_DIM:
+            problems.append("centroid dims %d" % len(inst["centroid"]))
+        if abs(mil._l2(inst["centroid"]) - 1.0) > 1e-6:
+            problems.append("centroid not unit: %.6f" % mil._l2(inst["centroid"]))
+        if len(inst["alias_onehot"]) != mil.ALIAS_DIM:
+            problems.append("alias bits %d" % len(inst["alias_onehot"]))
+        try:
+            if len(mil.instance_vector(inst)) != mil.BAG_INSTANCE_DIM:
+                problems.append("instance vector dims")
+        except ValueError as exc:
+            problems.append(str(exc))
+        if inst["cluster"] == -1 and not inst["singleton"]:
+            problems.append("noise point not preserved as a singleton")
+    return problems
+
+
+def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key):
+    by_day = day_windows(rows, day_fn)
+    keys = sorted(by_day)
+    if days:
+        # evenly spread days across the year, so the sample is not one season
+        if len(keys) > days:
+            step = len(keys) / float(days)
+            keys = [keys[int(i * step)] for i in range(days)]
+    report = []
+    for d in keys:
+        window = list(by_day.get(d - 1, [])) + list(by_day.get(d, []))
+        if not window:
+            continue
+        try:
+            instances, stats = mil.build_daily_instances(
+                window, tickers, embedder=embedder, text_fn=text_fn)
+        except mil.SpecOpen as exc:
+            return {"blocked": str(exc), "days_run": len(report),
+                    "per_day": report}
+        problems = check_shapes(instances)
+        report.append({
+            "day": d,
+            "instances": len(instances),
+            "clusters": stats["clusters"],
+            "singletons": stats["singletons"],
+            "groups": stats["grouping"]["groups"],
+            "rows_kept": stats["url_dedup"]["kept"],
+            "problems": problems[:5],
+        })
+    counts = [r["instances"] for r in report]
+    summary = {
+        "days_run": len(report),
+        "instances_total": sum(counts),
+        "instances_per_day_min": min(counts) if counts else 0,
+        "instances_per_day_max": max(counts) if counts else 0,
+        "instances_per_day_mean": (sum(counts) / float(len(counts))) if counts else 0,
+        "expected_per_day": 120,
+        "singletons_total": sum(r["singletons"] for r in report),
+        "shape_problems": sum(len(r["problems"]) for r in report),
+        "per_day": report,
+    }
+    return summary
+
+
+def self_test():
+    """Exercise the harness without data, a model or the network."""
+    rows = []
+    for day in range(20000, 20003):
+        for i in range(60):
+            rows.append({
+                "gkg_record_id": "r%d_%d" % (day, i),
+                "date": "2024%02d%02d%02d%02d%02d" % (5, 1 + (day % 3), 10,
+                                                      i % 60, 0),
+                "stream": "en", "source": "ex.com",
+                "url": "https://ex.com/%d/%d" % (day, i),
+                "themes": ["ENV_OIL"] if i % 2 else ["TOURISM"],
+                "families": ["energy"] if i % 2 else ["tourism"],
+                "geo": ["Egypt"], "tone": -2.0 if i % 2 else 0.5,
+                "word_count": 100,
+            })
+    tickers = mil.alias_tickers(os.path.join(os.path.dirname(HERE),
+                                             "evaluation",
+                                             "gdelt_alias_table.csv"))
+    out = run(rows, tickers, stub_embedder(), text_for_row("themes+geo+source"))
+    assert out["days_run"] > 0, out
+    assert out["shape_problems"] == 0, out
+    print(json.dumps({k: v for k, v in out.items() if k != "per_day"},
+                     indent=2))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--macro")
+    ap.add_argument("--company")
+    ap.add_argument("--tickers", default=os.path.join(
+        os.path.dirname(HERE), "evaluation", "gdelt_alias_table.csv"))
+    ap.add_argument("--text", default="themes+geo+source",
+                    choices=PROVISIONAL_TEXT_PRESETS)
+    ap.add_argument("--embedder", default="stub", choices=("stub", "fastembed"))
+    ap.add_argument("--days", type=int, default=30)
+    ap.add_argument("--date-prefix")
+    ap.add_argument("--out")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    if not args.macro:
+        ap.error("--macro is required unless --self-test")
+    tickers = mil.alias_tickers(args.tickers)
+    rows = load_rows(args.macro, args.company, args.date_prefix)
+    embedder = stub_embedder() if args.embedder == "stub" else fastembed_embedder()
+    out = run(rows, tickers, embedder, text_for_row(args.text), days=args.days)
+    out["provisional_text_preset"] = args.text
+    out["note"] = ("provisional: the embedding text field is an open point of "
+                   "the pre-registration; this run is a shape check, not a "
+                   "spec-conformant run")
+    text = json.dumps(out, indent=2)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text)
+    print(text)
+    return 0 if out.get("shape_problems", 1) == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -406,6 +406,57 @@ check("walk-forward folds carry 424-dim instance vectors",
 check("walk-forward folds carry the 12 signals",
       all(len(f["instances"][0]["signals"]) == 12 for f in folds))
 
+# several noise groups are several singletons, never one pooled instance
+noise_groups = {("energy", "T2"): [dict(row("20240501000000", tone=-2.0,
+                                            families=["energy"]), vector=vec(1))],
+                ("tourism", "T3"): [dict(row("20240501000100", tone=0.5,
+                                             families=["tourism"]), vector=vec(2))]}
+noise_vecs = {("energy", "T2"): vec(1), ("tourism", "T3"): vec(2)}
+noise_inst = mil.build_instances(noise_groups, noise_vecs, [-1, -1], tickers)
+check("each noise group is its own singleton instance", len(noise_inst) == 2,
+      len(noise_inst))
+check("noise instances carry one group each",
+      all(len(i["groups"]) == 1 for i in noise_inst),
+      [i["groups"] for i in noise_inst])
+
+# --------------------------------------------------------------------------
+# year-check harness (plumbing only; no data, no model, no network)
+# --------------------------------------------------------------------------
+yc = load("ins_macro_news_mil_year_check", "ins_macro_news_mil_year_check.py")
+synthetic = []
+for day in range(20000, 20004):
+    for i in range(60):
+        synthetic.append({
+            "gkg_record_id": "r%d_%d" % (day, i),
+            "date": "2024%02d%02d%02d%02d%02d" % (5, 1 + (day % 3), 10, i % 60, 0),
+            "stream": "en", "source": "ex.com",
+            "url": "https://ex.com/%d/%d" % (day, i),
+            "themes": ["ENV_OIL"] if i % 2 else ["TOURISM"],
+            "families": ["energy"] if i % 2 else ["tourism"],
+            "geo": ["Egypt"], "tone": -2.0 if i % 2 else 0.5,
+            "word_count": 100,
+        })
+out = yc.run(synthetic, tickers, yc.stub_embedder(),
+             yc.text_for_row("themes+geo+source"))
+check("year-check harness runs on synthetic rows", out["days_run"] == 3, out["days_run"])
+check("year-check reports no shape problems", out["shape_problems"] == 0, out)
+check("year-check reports the descriptive expectation",
+      out["expected_per_day"] == 120, out["expected_per_day"])
+bad = [{"centroid": [0.0] * 10, "alias_onehot": [0] * 38, "cluster": -1,
+        "singleton": False, "count": 1, "mean_tone": 0.0, "groups": [],
+        "rows": []}]
+check("year-check shape checker catches a bad instance",
+      len(yc.check_shapes(bad)) >= 3, yc.check_shapes(bad))
+for preset in yc.PROVISIONAL_TEXT_PRESETS:
+    fn = yc.text_for_row(preset)
+    check("text preset %s produces text" % preset,
+          bool(fn(row("20240501000000", url="https://ex.com/x"))))
+try:
+    yc.text_for_row("nope")
+    check("unknown text preset is refused", False)
+except SystemExit:
+    check("unknown text preset is refused", True)
+
 # --------------------------------------------------------------------------
 # hard limit: no outcome fitting
 # --------------------------------------------------------------------------

@@ -738,11 +738,18 @@ def build_instances(groups, group_vecs, labels, tickers, day=None):
     for key, lab in zip(keys, labels):
         clusters.setdefault(lab, []).append(key)
 
+    # A noise label is not one cluster: every noise group is its own
+    # singleton instance (Amendment-2 Ruling 2, singleton preservation).
+    units = []
+    for lab, member_keys in clusters.items():
+        if lab == -1:
+            units.extend((lab, [k]) for k in member_keys)
+        else:
+            units.append((lab, member_keys))
     instances = []
     # real clusters first, noise singletons last: the daily bag reads in that
     # order and a caller never has to special-case -1
-    for lab, member_keys in sorted(clusters.items(),
-                                   key=lambda kv: (kv[0] == -1, kv[0])):
+    for lab, member_keys in sorted(units, key=lambda u: (u[0] == -1, u[0])):
         inst_rows = []
         for key in member_keys:
             inst_rows.extend(groups[key])
