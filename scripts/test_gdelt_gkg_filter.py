@@ -251,6 +251,19 @@ def test_macro_filter():
     check("macro captured rows keep company channel independent",
           all(r["gkg_record_id"] not in {x["gkg_record_id"] for x in rows}
               for r in mrows))
+    # F3: Egypt listed after five non-core locations still sets geo_core
+    five = ";".join("2#Place%d#MU#MU#1.0#1.0#MU" % i for i in range(5))
+    rows_f3, mrows_f3, _ = G.process_blob(
+        "f", "english", gkg_line(rec="F3A", orgs="Nope,1", source="example.com",
+                                 url="https://example.com/f3a",
+                                 themes="ECON_INFLATION",
+                                 locs=five + ";" + loc_eg).encode(),
+        items, blocks, reqs, pre, macro=macro, do_company=True, do_macro=True)
+    check("F3 core location after five non-core still flags geo_core",
+          len(mrows_f3) == 1 and len(mrows_f3[0]["geo"]) == 5
+          and mrows_f3[0]["geo_core"] == 1, str(mrows_f3))
+    check("F3 non-core record has geo_core 0",
+          by_id["M6"]["geo_core"] == 0, str(by_id.get("M6")))
     rows_off, mrows_off, _ = G.process_blob(
         "f", "english", gkg_line(rec="M8", orgs="Nope,1", source="example.com",
                                  url="https://example.com/8",

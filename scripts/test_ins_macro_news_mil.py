@@ -622,8 +622,11 @@ check("lag sensitivity with no instances is not ok",
 # every lag must actually build instances, not pass vacuously (F-1045-3)
 sens = yc.lag_sensitivity(synthetic, tickers, yc.stub_embedder(),
                           yc.text_for_row("themes+geo+source"), lags=(0, 1, 2))
+check("every requested lag key is present",
+      set(sens.keys()) == {"0", "1", "2"}, sorted(sens))
 check("every lag builds and scores instances",
-      all(v["instances_scored"] >= 1 and v["ok"] for v in sens.values()),
+      all(sens[k]["instances_scored"] >= 1 and sens[k]["ok"]
+          for k in ("0", "1", "2")),
       sens)
 check("a lagged run keeps the per-day counts non-empty",
       all(v["instances_per_day_mean"] > 0 for v in sens.values()), sens)
@@ -844,8 +847,24 @@ check("the year check builds the day a late row is assigned to",
       cov["days_built"] == 2 and cov["days_missing"] == 0
       and any(d["day"] == late_day and d["instances"] >= 1
               for d in cov["per_day"]), cov["per_day"])
-check("a full run with a missing assigned day is not ok",
+check("a full run with no missing assigned day is ok",
       cov["days_missing"] == 0 and cov["ok"] is True, cov)
+gap_rows = [row("20240501100000", url="https://ex.com/a"),
+            row("20240510100000", url="https://ex.com/gap")]
+gap_day = mil.availability_day(gap_rows[1])
+
+
+def _gap_day_fn(r):
+    # the second row's window bucket is shifted away, so its assigned day
+    # has no rows to build and must be reported as missing
+    d = mil.day_key(r)
+    return d + 20 if r["url"].endswith("/gap") else d
+
+
+missed = yc.run(gap_rows, tickers, yc.stub_embedder(),
+                yc.text_for_row("themes+geo+source"), day_fn=_gap_day_fn)
+check("a full run that misses an assigned day is not ok",
+      missed["days_missing"] == 1 and missed["ok"] is False, missed)
 sampled = yc.run(synthetic, tickers, yc.stub_embedder(),
                  yc.text_for_row("themes+geo+source"), days=1)
 check("a sampled run reports the days it did not build",
@@ -874,6 +893,58 @@ src = open(os.path.join(ROOT, "scripts", "ins_macro_news_mil.py")).read().lower(
 for banned in ("import sklearn", "import numpy", "import hdbscan",
                "import pandas", "from sklearn", "import pyarrow"):
     check("module stays stdlib-only (%s)" % banned, banned not in src)
+
+# F1 (1045g): large finite components normalise instead of collapsing to zero
+big = mil.unit([1e200, 1e200, 0.0])
+check("unit() normalises 1e200 components",
+      all(math.isfinite(x) for x in big)
+      and abs(math.sqrt(sum(x * x for x in big)) - 1.0) < 1e-9, big)
+big_rows = mil.embed_rows([row("20240501000000")], lambda r: "t",
+                          lambda t: [[1e200] + [0.0] * 383 for _ in t])
+check("embed_rows keeps a finite 1e200 embedding unit-norm",
+      abs(mil._l2(big_rows[0]["vector"]) - 1.0) < 1e-9)
+
+# F2 (1045g): 'reference' is not the tracking key 'ref'
+check("reference= params canonicalize differently",
+      mil.canonical_url("https://ex.com/a?reference=alpha")
+      != mil.canonical_url("https://ex.com/a?reference=beta"))
+check("ref= and utm_* tracking keys are still stripped",
+      mil.canonical_url("https://ex.com/a?ref=x&utm_source=y")
+      == mil.canonical_url("https://ex.com/a"))
+
+# F6 (1045g): exactly opposite vectors give a zero centroid; fail loudly
+_a = vec(7)
+_opp = [-x for x in _a]
+_hist_u, _hist_e = {}, []
+try:
+    mil.build_daily_instances(
+        [row("20240501000000", url="https://ex.com/o1"),
+         row("20240501000100", url="https://ex.com/o2")], tickers,
+        embedder=lambda texts: [_a, _opp][:len(texts)],
+        text_fn=lambda r: "t", url_seen=_hist_u, emb_seen=_hist_e)
+    check("zero centroid aborts build", False)
+except ValueError:
+    check("zero centroid aborts build and commits no history",
+          not _hist_u and not _hist_e, (_hist_u, _hist_e))
+
+# F7 (1045g): history keeps its own copy of each vector
+_rows7 = [dict(row("20240501000000", url="https://ex.com/c1"), vector=vec(3))]
+_h7 = []
+_kept7, _ = mil.dedup_by_embedding(_rows7, history=_h7)
+_n0 = _h7[0][2]
+_kept7[0]["vector"][0] += 5.0
+check("mutating a returned row vector does not touch history",
+      abs(mil._l2(_h7[0][1]) - _n0) < 1e-12, (mil._l2(_h7[0][1]), _n0))
+
+# F3 (1045g): geo_core comes from the carried full-field flag, not the capped list
+_f3 = dict(inst, rows=[dict(row("20240501000000", geo=["P%d" % i for i in range(5)]),
+                            geo_core=1)])
+_f3n = dict(inst, rows=[dict(row("20240501000000", geo=["P%d" % i for i in range(5)]),
+                             geo_core=0)])
+check("instance_signals geo_core=1 from carried flag with non-core geo list",
+      dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(_f3, {})))["geo_core"] == 1)
+check("instance_signals geo_core=0 without flag or core name",
+      dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(_f3n, {})))["geo_core"] == 0)
 
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)

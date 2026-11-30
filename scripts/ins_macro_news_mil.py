@@ -131,10 +131,14 @@ def _l2(vec):
 
 def unit(vec):
     """L2-normalize. Zero vectors stay zero (no division by zero)."""
-    n = _l2(vec)
-    if n == 0.0:
+    # scale by max-abs first so a finite 1e200 component cannot overflow
+    # in the squared sum (F1)
+    m = max((abs(v) for v in vec), default=0.0)
+    if m == 0.0:
         return [0.0 for _ in vec]
-    return [v / n for v in vec]
+    scaled = [v / m for v in vec]
+    n = _l2(scaled)
+    return [v / n for v in scaled]
 
 
 def dot(a, b):
@@ -269,7 +273,8 @@ def canonical_url(url):
         if not part:
             continue
         key = part.split("=", 1)[0].lower()
-        if any(key == p or key.startswith(p) for p in _TRACKING_PREFIXES):
+        if any(key == p or key.startswith(p if p.endswith("_") else p + "_")
+               or key.startswith(p + "-") for p in _TRACKING_PREFIXES):
             continue
         params.append(part)
     params.sort()
@@ -389,7 +394,7 @@ def dedup_by_embedding(rows, cosine_threshold=EMBED_DEDUP_COSINE,
             continue
         kept.append(row)
         kept_ts.append(ts)
-        kept_vecs.append(vec)
+        kept_vecs.append(list(vec))  # defensive copy (F7)
         kept_norms.append(norm)
     stats = {"input": len(rows), "kept": len(kept),
              "dropped_embedding_duplicate": len(rows) - len(kept)}
@@ -522,6 +527,20 @@ def group_rows(rows, family_fn=row_family):
     return groups, {"rows_grouped": len(rows) - no_family,
                     "rows_without_family": no_family,
                     "groups": len(groups)}
+
+
+class ZeroCentroid(ValueError):
+    """A group or instance centroid is not unit norm (e.g. exactly opposite
+    vectors average to zero). Raised before any history is committed."""
+
+
+def check_unit_norm(vectors, what, tol=1e-6):
+    for k, v in (vectors.items() if isinstance(vectors, dict)
+                 else enumerate(vectors)):
+        n = _l2(v)
+        if not (abs(n - 1.0) <= tol):
+            raise ZeroCentroid("%s %r has norm %r, expected unit norm"
+                               % (what, k, n))
 
 
 def group_vectors(groups):
@@ -997,6 +1016,11 @@ def instance_signals(inst, ctx):
 
     geo_hit = False
     for r in rows:
+        # core flag carried from the full location field (F3); the capped
+        # geo list alone can miss a core location listed after five others
+        if str(r.get("geo_core") or "0").strip() in ("1", "True", "true"):
+            geo_hit = True
+            break
         for g in _as_list(r.get("geo")):
             gl = str(g).lower()
             if any(name in gl for name in CORE_GEO_NAMES):
@@ -1052,12 +1076,14 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
     kept2, stats_emb = dedup_by_embedding(embedded, history=staged_emb)
     groups, stats_group = group_rows(kept2)
     gvecs = group_vectors(groups)
+    check_unit_norm(gvecs, "group centroid")  # before any history commit (F6)
     keys = list(gvecs.keys())
     labels = hdbscan_labels([gvecs[k] for k in keys])
     instances = build_instances(
         groups, gvecs, labels, tickers,
         day=instance_day if instance_day is not None
         else (day_key(kept2[0]) if kept2 else None))
+    check_unit_norm([i["centroid"] for i in instances], "instance centroid")
     stats = {"url_dedup": stats_url, "embedding_dedup": stats_emb,
              "grouping": stats_group,
              "clusters": len({l for l in labels if l != -1}),

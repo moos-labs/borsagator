@@ -208,6 +208,9 @@ def load_themes(path):
             geo_names.add(val.split(":", 1)[1].strip().lower())
     return theme2family, geo_countries, geo_names, features, sha
 
+CORE_GEO_NAMES = ("egypt", "suez", "red sea")  # mirrors ins_macro_news_mil
+
+
 def match_macro(themes_field, locs_field, theme2family, geo_countries,
                 geo_names, feature_tokens=frozenset()):
     """Capture a row for the macro channel: at least one exact V1Themes token
@@ -229,18 +232,22 @@ def match_macro(themes_field, locs_field, theme2family, geo_countries,
     if not matched:
         return None
     geo_hits = []
+    geo_core = 0  # from the FULL location field, not the capped geo list
     for ent in locs_field.split(";"):
         parts = ent.split("#")
         if len(parts) < 3:
             continue
         fullname, cc = parts[1], parts[2]
+        if cc == "EG" or any(n in fullname.lower() for n in CORE_GEO_NAMES):
+            geo_core = 1
         if cc in geo_countries:
             geo_hits.append(fullname or cc)
         elif any(n in fullname.lower() for n in geo_names):
             geo_hits.append(fullname)
     if not geo_hits:
         return None
-    return matched, sorted(set(matched.values())), geo_hits[:5], feats
+    return (matched, sorted(set(matched.values())), geo_hits[:5], feats,
+            geo_core)
 
 def match_orgs(org_field, alias_items, block_map, require_map):
     """Match V2Organizations entries ('Name,charoffset';'-separated) against
@@ -316,14 +323,14 @@ def process_blob(name, stream, blob, alias_items, block_map, require_map, prefil
                              theme2family, geo_countries, geo_names,
                              feature_tokens)
             if mm is not None:
-                matched, families, geo_hits, feats = mm
+                matched, families, geo_hits, feats, geo_core = mm
                 tone = parse_tone(cols[C_TONE])
                 macro_out.append({
                     "file": name, "stream": stream, "gkg_record_id": cols[C_ID],
                     "date": cols[C_DATE], "source": src, "url": cols[C_URL],
                     "themes": sorted(matched), "families": families,
                     "theme_families": matched, "features": feats,
-                    "geo": geo_hits,
+                    "geo": geo_hits, "geo_core": geo_core,
                     "tone": tone[0], "positive": tone[1],
                     "negative": tone[2], "word_count": tone[6],
                 })
@@ -630,12 +637,12 @@ def run_finalize(a):
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
             "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
             "families": ";".join(r["families"]), "features": ";".join(r["features"]),
-            "geo": ";".join(r["geo"]),
+            "geo": ";".join(r["geo"]), "geo_core": str(int(r.get("geo_core", 0))),
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
             "word_count": r["word_count"],
         } for r in mrows]
         mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
-                 "families", "features", "geo", "tone", "positive", "negative", "word_count"]
+                 "families", "features", "geo", "geo_core", "tone", "positive", "negative", "word_count"]
         try:
             import pyarrow as pa
             import pyarrow.parquet as pq
