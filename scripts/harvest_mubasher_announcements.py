@@ -546,6 +546,10 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     if stale_run and old_acquired:
         # 1006s F3: a stale run keeps the stored (newer) acquisition timestamp, not its own.
         pending["acquired_from"] = old_acquired
+    # 1006w A1: do NOT reorder this after the archive replace. A crash between the two would leave the new
+    # archive beside the OLD completed state (a range the state no longer describes), and a reader that
+    # predates the .inprogress marker cannot see the marker to tell. Written first, the worst case is a
+    # store-pending state (unfinished for base and newer readers) beside the intact old archive.
     write_atomic(state_path, json.dumps(pending, indent=1))
     if stale_run and isinstance(old_state, dict):
         st = dict(old_state)

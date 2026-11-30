@@ -837,6 +837,41 @@ def test_1006q_findings():
               seen.index("POUL.inprogress") < seen.index("POUL.json") < seen.index("POUL.jsonl"), str(seen))
 
 
+def test_1006w_a1_publication_order():
+    """1006w A1: the pending state stays BEFORE the archive replace. Reordering would let a crash between
+    the two leave a new archive beside the OLD completed state (a narrowed or widened range the state no
+    longer describes), which a pre-marker reader or a resume skip would trust. So at the instant the
+    archive is replaced, the state on disk must already be non-completion, and a crash there must leave
+    no completion state, for both the widened and the plain branch."""
+    for prior_since, new_since in (("2023-01-01", dt.datetime(2022, 1, 1)), ("2022-01-01", dt.datetime(2022, 1, 1))):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_state"))
+            sp = os.path.join(d, "_state", "POUL.json")
+            open(os.path.join(d, "POUL.jsonl"), "w").write("")
+            json.dump({"symbol": "POUL", "since": prior_since, "stopped": "isLast", "acquired_from": "2026-11-01T00:00:00+00:00"}, open(sp, "w"))
+            at_archive = []
+            orig = H.write_atomic
+            def crash(path, text):
+                if path.endswith("POUL.jsonl"):
+                    at_archive.append(json.load(open(sp)).get("stopped"))
+                    raise OSError("crash at archive replace")
+                return orig(path, text)
+            H.write_atomic = crash
+            try:
+                try:
+                    H.store(d, "POUL", {}, {"symbol": "POUL", "cid": 1, "pages_read": 1, "total_elements": 0, "order_ok": True,
+                                            "stopped": "isLast", "undated": 0, "acquired_from": "2026-11-02T00:00:00+00:00"}, new_since)
+                except OSError:
+                    pass
+            finally:
+                H.write_atomic = orig
+            check("1006w A1: state is store-pending when the archive is replaced (%s)" % prior_since,
+                  at_archive == ["store-pending"], str(at_archive))
+            check("1006w A1: a crash at the archive step leaves no completion state (%s)" % prior_since,
+                  json.load(open(sp)).get("stopped") == "store-pending"
+                  and os.path.exists(os.path.join(d, "_state", "POUL.inprogress")))
+
+
 def test_1006r_findings():
     # 4735943520: numeric headline never raises
     r = H.to_row({"id": 5, "headline": 12345, "description": 7, "date": "01-Jan-2023 09:00"})
@@ -1251,6 +1286,7 @@ def main():
     test_1006u_findings()
     test_1006t_findings()
     test_1006s_findings()
+    test_1006w_a1_publication_order()
     test_1006r_findings()
     test_1006q_findings()
     test_1006p_harvest()
