@@ -542,7 +542,7 @@ def test_legacy_geo_core_replay():
           len(rows) == 1 and rows[0]["geo_core"] != "0", str(rows))
     rows = export([fixed, legacy])
     check("corrected first copy kept over later stale copy",
-          rows[0]["geo_core"] == "1", str(rows))
+          len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
 
 
 def main():
