@@ -594,6 +594,29 @@ def test_1009e_json_guard():
             rc, out = run_main(["describe", "--captures", "/x", "--json", reg])
             check("1009e: describe --json = registry is refused", rc == 2 and "refusing" in out, out[:80])
             check("1009e: describe refusal leaves registry intact", open(reg, "rb").read() == before["reg"])
+            # 1053 F1: --json beneath a capture root (and the root itself) is refused in describe mode
+            croot = os.path.join(d, "caps")
+            os.makedirs(os.path.join(croot, "2024-01-02", "AAA", "digest"))
+            for label, target in (("capture ensemble.json", os.path.join(croot, "2024-01-02", "AAA", "digest", "ensemble.json")),
+                                  ("capture root", croot), ("new file under capture root", os.path.join(croot, "out.json"))):
+                rc, out = run_main(["describe", "--captures", croot, "--json", target])
+                check("1053 F1: describe --json = %s is refused" % label, rc == 2 and "refusing" in out, out[:80])
+            check("1053 F1: refusal wrote nothing under the capture root", not os.path.exists(os.path.join(croot, "out.json")))
+            # 1053 F2: the destination is resolved once, before refusal, and the same path is written
+            rp = []
+            real_rp = os.path.realpath
+            def counting_rp(x, *a_, **k_):
+                if x == jf_probe:
+                    rp.append(x)
+                return real_rp(x, *a_, **k_)
+            jf_probe = os.path.join(d, "probe.json")
+            os.path.realpath = counting_rp
+            try:
+                rc, out = run_main(base + ["--json", jf_probe])
+            finally:
+                os.path.realpath = real_rp
+            check("1053 F2: --json resolved once in main (refusal and write reuse it)", rc == 0 and len(rp) == 1, str(len(rp)))
+            os.unlink(jf_probe)
             # a normal report still writes, and leaves no temp file behind
             jf = os.path.join(d, "report.json")
             rc, out = run_main(base + ["--json", jf])

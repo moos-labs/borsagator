@@ -282,10 +282,16 @@ def json_target_refusal(a):
     if not a.json:
         return None
     protected = [REGISTRY_JSON, ASYM_JSON, HYBRID_JSON, SHIFT_JSON, a.asym_json, a.hybrid_json, a.shift_json]
-    protected += list(a.captures or [])
-    target = os.path.realpath(a.json)
+    # 1053 F2: main resolves a.json once, before this check, and write_json_atomic writes that same path.
+    target = a.json   # already the resolved path (main); not resolved again
     if any(os.path.realpath(p) == target for p in protected):
         return "refusing: --json would overwrite an input or the registry (%s)" % a.json
+    # 1053 F1: describe reads capture contents, so a target equal to or beneath any capture root is refused too
+    # (covers the root, digest/ensemble.json, manifest.json and realised.json under it).
+    for c in (a.captures or []):
+        root = os.path.realpath(c)
+        if target == root or target.startswith(root.rstrip(os.sep) + os.sep):
+            return "refusing: --json would land inside a capture root (%s)" % a.json
     return None
 
 
@@ -293,7 +299,6 @@ def write_json_atomic(path, obj):
     """1009e: serialise to a temp file in the target directory, then os.replace, so a failed or
     interrupted write keeps the previous report and leaves no partial file."""
     import tempfile
-    path = os.path.realpath(path)
     fd, tmp = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -342,6 +347,8 @@ def main(argv=None):
     default = {"score": SCORE_CELLS, "describe": DESCRIBE_CELLS, "fit": FIT_CELLS}[a.mode]
     a.min_cell = default[0] if a.min_cell is None else a.min_cell
     a.max_cell = default[1] if a.max_cell is None else a.max_cell
+    if a.json:
+        a.json = os.path.realpath(a.json)   # 1053 F2: resolved once; refusal and write share this path
     msg = refuse_args(a)
     if msg:
         print(msg)
