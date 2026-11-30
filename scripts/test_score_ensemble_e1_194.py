@@ -416,7 +416,64 @@ def test_1009a_rest():
     check("1009a 5b: the post-filter still drops a capture outside the cell range", got == [["/x/2025-08-15/T1-cell60"]], str(got))
 
 
+def test_1009b():
+    import hashlib
+    # F1: a missing, null or non-finite edge field is listed and not scored, never a crash
+    for fld, tgt, bad in (("half_down", "a", None), ("half_up", "a", float("nan")), ("half_park", "h", None),
+                          ("half_down", "s", None), ("half_up", "s", float("inf"))):
+        a, h, s_, _ = make_files(7)
+        ra, rh, rs = rows_by_key(a), rows_by_key(h), rows_by_key(s_)
+        k = sorted(ra)[3]
+        tbl = {"a": ra, "h": rh, "s": rs}[tgt]
+        if bad is None:
+            tbl[k] = {kk: vv for kk, vv in tbl[k].items() if kk != fld}
+        else:
+            tbl[k] = dict(tbl[k], **{fld: bad})
+        rows, notes = E.build_score_rows(ra, rh, rs)
+        tag_ = "%s.%s" % ({"a": "A", "h": "H", "s": "S"}[tgt], fld)
+        check("1009b F1: %s %s is listed with its field, 17 rows still scored" % (tgt, fld),
+              len(rows) == 17 and len(notes) == 1 and tag_ in notes[0] and "%s %s %s" % k in notes[0], str(notes))
+    a, h, s_, _ = make_files(7)
+    ra, rh, rs = rows_by_key(a), rows_by_key(h), rows_by_key(s_)
+    k = sorted(ra)[3]
+    rh[k] = dict(rh[k], half_park=None)
+    ra[k] = {kk: vv for kk, vv in ra[k].items() if kk != "half_down"}
+    rows, notes = E.build_score_rows(ra, rh, rs)
+    check("1009b F1: several bad fields on one row are all named in one note",
+          len(notes) == 1 and "A.half_down" in notes[0] and "H.half_park" in notes[0], str(notes))
+    # F2: a row dated before the freeze or without a valid date is not scored; input identities are reported
+    a, h, s_, _ = make_files(7)
+    ra, rh, rs = rows_by_key(a), rows_by_key(h), rows_by_key(s_)
+    k = sorted(ra)[0]
+    for tbl in (ra, rh, rs):
+        r_ = tbl.pop(k)
+        tbl[(k[0], "2025-08-14", k[2])] = dict(r_, as_of="2025-08-14")
+    rows, notes = E.build_score_rows(ra, rh, rs)
+    check("1009b F2: a row dated 2025-08-14 (before 2025-08-15) is listed and not scored; the boundary day is kept",
+          len(rows) == 17 and len(notes) == 1 and "2025-08-14" in notes[0] and "outside the 91-102" in notes[0], str(notes))
+    a, h, s_, _ = make_files(7)
+    ra, rh, rs = rows_by_key(a), rows_by_key(h), rows_by_key(s_)
+    k = sorted(ra)[0]
+    for tbl in (ra, rh, rs):
+        r_ = tbl.pop(k)
+        tbl[(k[0], "garbage", k[2])] = dict(r_, as_of="garbage")
+    rows, notes = E.build_score_rows(ra, rh, rs)
+    check("1009b F2: a row without a valid as_of date is listed and not scored", len(rows) == 17 and len(notes) == 1, str(notes))
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        jf = os.path.join(d, "o.json")
+        rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf])
+        js = json.load(open(jf))
+        want = [hashlib.sha256(open(p[x], "rb").read()).hexdigest() for x in ("a", "h", "s")]
+        check("1009b F2: the text report prints each input file's size and sha256",
+              rc == 0 and all(w in out for w in want) and "INPUT FILES" in out, out[:600])
+        check("1009b F2: the JSON records the same identities, in order",
+              [i["sha256"] for i in js["inputs"]] == want and [i["path"] for i in js["inputs"]] == [p["a"], p["h"], p["s"]]
+              and all(i["bytes"] == os.path.getsize(i["path"]) for i in js["inputs"]), str(js["inputs"]))
+
+
 def main():
+    test_1009b()
     test_edges_and_arms()
     test_convexity()
     test_keep_rule()

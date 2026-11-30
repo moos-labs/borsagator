@@ -26,6 +26,7 @@ horizon gives COUNTS ONLY.
 import argparse
 import json
 import math
+import re
 import os
 import sys
 
@@ -48,6 +49,10 @@ ASYM_JSON = os.path.join(DOCS, "asymmetric_band_91plus", "score_asym_91_102.json
 HYBRID_JSON = os.path.join(DOCS, "hybrid_qrf_parkinson_91plus", "score_hybrid_qrf_park_91_102.json")
 SHIFT_JSON = os.path.join(DOCS, "shift_plus_asymmetric_91plus", "score_shift_asym_91_102.json")
 TOL = 1e-9
+# 1009b F2: the committed rows carry no cell number, so the cell range cannot be read off a row. The check that
+# can be made is on the date: the 91-102 rows are post-freeze, so a row whose as_of is not a valid date on or
+# after the freeze day (benchmarks/score_shrinkage_challenger.py FREEZE) is not scored. Design choice, mine.
+FIRST_SCORE_AS_OF = "2025-08-15"
 
 
 def key(r):
@@ -61,6 +66,14 @@ def load_rows(path):
         d = json.load(f)
     ex = d.get("excluded") if isinstance(d, dict) else None
     return {key(r): r for r in d["rows"]}, [str(x) for x in (ex if isinstance(ex, list) else [])]
+
+
+def file_identity(path):
+    """1009b F2: identity of an input file for the report: path as given, byte size, sha256."""
+    import hashlib
+    with open(path, "rb") as f:
+        b = f.read()
+    return {"path": path, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
 
 
 def merge_excluded(*lists):
@@ -119,6 +132,17 @@ def build_score_rows(a_rows, h_rows, s_rows):
             notes.append("not scored, missing from a component file (present in %s): %s" % (",".join(have), tag))
             continue
         ar, hr, sr = a_rows[k], h_rows[k], s_rows[k]
+        if not (re.match(r"^\d{4}-\d{2}-\d{2}$", k[1]) and k[1] >= FIRST_SCORE_AS_OF):
+            notes.append("not scored, as_of %s is not a valid date on or after %s (outside the 91-102 scoring rows): %s" % (
+                k[1], FIRST_SCORE_AS_OF, tag))
+            continue
+        # 1009b F1: every edge field must be present and finite before component_edges reads it
+        badf = [("%s.%s" % (n, f)) for n, r_, fs in (("A", ar, ("half_down", "half_up")), ("H", hr, ("half_park",)),
+                                                      ("S", sr, ("half_down", "half_up")))
+                for f in fs if not _num(r_.get(f))]
+        if badf:
+            notes.append("not scored, edge field missing, null or non-finite (%s): %s" % (", ".join(badf), tag))
+            continue
         bad = [f for f in ("real", "is_naive", "is_v2")
                if not (abs(ar[f] - hr[f]) <= TOL and abs(ar[f] - sr[f]) <= TOL)]
         if bad:
@@ -247,6 +271,7 @@ def main(argv=None):
         return 2
     if a.mode == "score":
         (ra_, ea_), (rh_, eh_), (rs_, es_) = load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json)
+        inputs = [file_identity(x) for x in (a.asym_json, a.hybrid_json, a.shift_json)]
         rows, notes = build_score_rows(ra_, rh_, rs_)
         upstream = merge_excluded(ea_, eh_, es_)
         repairs = []
@@ -261,6 +286,7 @@ def main(argv=None):
         rows, notes, repairs = build_partial_rows(caps)
         notes = notes + ["excluded: %s" % x for x in rejects]   # 1009a 4a, separate from the cell filter
         upstream = []
+        inputs = []
         comps, partial = ("P", "A"), True
     arms = arms_from_rows(rows, comps)
     print("COUNTS (printed before any statistic), %s cells %d-%d%s" % (
@@ -272,6 +298,9 @@ def main(argv=None):
         hp = [r for r in arms["E1"] if r["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs %d clusters per horizon)" % (
             h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}), MIN_CLUSTERS))
+    print("INPUT FILES (score mode: the three committed component files)")
+    for i_ in inputs:
+        print("  %s bytes=%d sha256=%s" % (i_["path"], i_["bytes"], i_["sha256"]))
     print("NOT SCORED (every one listed, before any statistic)")
     print("\n".join(notes))
     print("EXCLUDED UPSTREAM (the component files' own records, every one listed)")
@@ -299,7 +328,7 @@ def main(argv=None):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
-                       "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
+                       "inputs": inputs, "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
                        "rows": {n: p for n, p in arms.items()}}, fh, indent=1, allow_nan=False)
     return 0
