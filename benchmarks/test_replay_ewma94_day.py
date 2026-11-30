@@ -281,13 +281,16 @@ NOHIST_994P = "default (no history found)"   # fixture: the sigma history source
 SRC_994P = "pandas-ta/indicators.csv (\u03c360=0.0200, \u03c310=0.0200)"
 
 
-def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40, base_date="2026-11-10", sigma_source=SRC_994P):
+def _mk_archive(d, sweep, level="shock", sigma60=0.02, nbars=40, base_date="2026-11-10", sigma_source=SRC_994P, ticker=None):
     import csv
     import json
     sd = os.path.join(d, sweep)
     os.makedirs(os.path.join(sd, "collected", "pandas-ta"))
-    json.dump({"base_date": base_date, "sigma60_daily": sigma60, "sigma_source": sigma_source,
-               "risk": {"level": level}}, open(os.path.join(sd, "ensemble.json"), "w"), ensure_ascii=False)
+    ens = {"base_date": base_date, "sigma60_daily": sigma60, "sigma_source": sigma_source,
+           "risk": {"level": level}}
+    if ticker is not None:
+        ens["ticker"] = ticker   # the loader requires a ticker in the sweep ensemble
+    json.dump(ens, open(os.path.join(sd, "ensemble.json"), "w"), ensure_ascii=False)
     with open(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Date", "Open", "High", "Low", "Close", "Volume"])
@@ -305,63 +308,6 @@ def _lrow(ticker, sweep, **kw):
     return r
 
 
-def _with_tickers(fn):
-    """994v F7: the loader requires a ticker in the sweep ensemble. Older fixtures write none (and some
-    share one sweep between tickers), so before loading, a sweep whose ensemble has no ticker is given the
-    ticker of its rows; a sweep shared by several tickers is copied once per ticker (<sweep>~<TICKER>) and
-    the rows are pointed at their copy. Fixtures that set a ticker themselves are left alone."""
-    import json
-
-    def wrapped(ledger_path, archive, *a, **k):
-        try:
-            doc = json.load(open(ledger_path, encoding="utf-8"))
-            det = doc.get("forecasts_detail") or []
-        except (OSError, ValueError, AttributeError):
-            return fn(ledger_path, archive, *a, **k)
-        changed = False
-        for r in det:
-            if not isinstance(r, dict) or not isinstance(r.get("sweep"), str) or not r["sweep"] \
-                    or not isinstance(r.get("ticker"), str):
-                continue
-            sd = os.path.join(archive, r["sweep"])
-            ep = os.path.join(sd, "ensemble.json")
-            # 995w R245-08: never write outside the archive (escaping, absolute or symlinked sweep paths are
-            # boundary fixtures for the loader; the wrapper leaves them untouched)
-            try:
-                _ab = os.path.realpath(archive)
-                _sd = os.path.realpath(sd)
-                if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab or "\x00" in r["sweep"]:
-                    continue
-            except (ValueError, OSError):
-                continue
-            try:
-                ens = json.load(open(ep, encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(ens, dict) or "ticker" in ens:
-                continue
-            tks = {x.get("ticker") for x in det if isinstance(x, dict) and x.get("sweep") == r["sweep"]}
-            if len(tks) == 1:
-                json.dump(dict(ens, ticker=r["ticker"]), open(ep, "w", encoding="utf-8"), ensure_ascii=False)
-                continue
-            new = r["sweep"] + "~" + r["ticker"]
-            nd = os.path.join(archive, new)
-            if not os.path.exists(nd):
-                shutil.copytree(sd, nd)
-                e2 = dict(ens, ticker=r["ticker"])
-                json.dump(e2, open(os.path.join(nd, "ensemble.json"), "w", encoding="utf-8"), ensure_ascii=False)
-            r["sweep"] = new
-            changed = True
-        if changed:
-            json.dump(doc, open(ledger_path, "w", encoding="utf-8"))
-        return fn(ledger_path, archive, *a, **k)
-    wrapped.__wrapped__ = fn
-    return wrapped
-
-
-E.load_ledger_rows = _with_tickers(E.load_ledger_rows)
-
-
 def cap_half(sigma60):
     """The capture arm's naive half: backtest_score builds the (rounded) naive-range band and
     benchmarks/replay_band_candidates takes half its width (994g: the ledger path must equal this)."""
@@ -373,11 +319,12 @@ def cap_half(sigma60):
 def test_ledger_loader():
     import json
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw1")
-        det = [_lrow("A", "sw1"), _lrow("B", "sw1", status="pending"),
-               _lrow("C", "sw1", dividend_gap=True), _lrow("D", "sw1", horizon="week"),
-               _lrow("E", "sw1", range_low_pct=None), _lrow("F", "missing-sweep"),
-               _lrow("G", "sw1", realized_move_pct=None)]
+        for _t in ('A', 'B', 'C', 'D', 'E', 'G'):   # one sweep per ticker (the loader needs the ensemble ticker)
+            _mk_archive(d, "sw1~" + _t, ticker=_t)
+        det = [_lrow("A", "sw1~A"), _lrow("B", "sw1~B", status="pending"),
+               _lrow("C", "sw1~C", dividend_gap=True), _lrow("D", "sw1~D", horizon="week"),
+               _lrow("E", "sw1~E", range_low_pct=None), _lrow("F", "missing-sweep"),
+               _lrow("G", "sw1~G", realized_move_pct=None)]
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": det}, open(lp, "w"))
         rows, ex, gaps, other = E.load_ledger_rows(lp, d)
@@ -488,7 +435,7 @@ def test_994e_capture_dividend_gap_records():
         check("994e: the text report names it and counts it in the excluded rows",
               "excluded row: DIV 2026-02-02 (cell 91): dividend_gap" in txt and ("day rows excluded %d" % len(excluded)) in txt and len(excluded) >= 1, txt[-400:])
         # same record shape as the ledger path
-        lp = [e for e in getattr(E.load_ledger_rows, "__wrapped__", E.load_ledger_rows).__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
+        lp = [e for e in E.load_ledger_rows.__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
         check("994e: the ledger path uses the same reason string", bool(lp))
 
 
@@ -537,12 +484,13 @@ def test_994h_capture_gaps_recorded():
 def test_994f_ledger_cutoff_scope():
     import json
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw1", base_date="2023-12-20", sigma_source=NOHIST_994P)   # 994o o-1: base_date not later than any row as_of
-        det = [_lrow("OLD", "sw1", as_of="2023-12-27"), _lrow("EDGE", "sw1", as_of="2023-12-28"),
-               _lrow("NEXT", "sw1", as_of="2023-12-29"), _lrow("NEW", "sw1"),
-               _lrow("NODATE", "sw1", as_of=None), _lrow("BAD", "sw1", as_of="garbage"),
-               _lrow("OLDDIV", "sw1", as_of="2023-12-20", dividend_gap=True),
-               _lrow("OLDWEEK", "sw1", as_of="2023-12-20", horizon="week")]
+        for _t in ("OLD", "EDGE", "NEXT", "NEW", "NODATE", "BAD", "OLDDIV", "OLDWEEK"):   # one sweep per ticker (the loader needs the ensemble ticker)
+            _mk_archive(d, "sw1~" + _t, base_date="2023-12-20", sigma_source=NOHIST_994P, ticker=_t)   # 994o o-1: base_date not later than any row as_of
+        det = [_lrow("OLD", "sw1~OLD", as_of="2023-12-27"), _lrow("EDGE", "sw1~EDGE", as_of="2023-12-28"),
+               _lrow("NEXT", "sw1~NEXT", as_of="2023-12-29"), _lrow("NEW", "sw1~NEW"),
+               _lrow("NODATE", "sw1~NODATE", as_of=None), _lrow("BAD", "sw1~BAD", as_of="garbage"),
+               _lrow("OLDDIV", "sw1~OLDDIV", as_of="2023-12-20", dividend_gap=True),
+               _lrow("OLDWEEK", "sw1~OLDWEEK", as_of="2023-12-20", horizon="week")]
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": det}, open(lp, "w"))
         rows, ex, gaps, other = E.load_ledger_rows(lp, d, E.SCREEN_END)
@@ -600,7 +548,7 @@ def test_994j_sigma_bound_at_row_as_of():
     """_mk_archive: base_date 2026-11-10; bars 2026-10-01..2026-11-09 (40 bars). A row whose as_of is
     2026-10-20 must see only bars dated <= 2026-10-20."""
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", base_date="2026-10-20", sigma_source=NOHIST_994P)   # 994o o-1: no row is earlier than the base_date
+        _mk_archive(d, "sw", base_date="2026-10-20", sigma_source=NOHIST_994P, ticker="T1")   # 994o o-1: no row is earlier than the base_date
         seen = []
         real = E._read_ohlc_resolved
         def spy(sdir, base, resolved):
@@ -625,7 +573,7 @@ def test_994j_sigma_bound_at_row_as_of():
         check("994j j-1: sigma equals sigmas() of the as_of-bounded history", s1 == E.R.sigmas(pre), "")
         # an as_of that is not a date falls back to the ensemble base_date (here 2026-10-15), never the raw text
         with tempfile.TemporaryDirectory() as d2:
-            _mk_archive(d2, "sw")
+            _mk_archive(d2, "sw", ticker="T9")
             ej = os.path.join(d2, "sw", "ensemble.json")
             ens_ = _j.load(open(ej))
             ens_["base_date"] = "2026-10-15"
@@ -645,10 +593,11 @@ def test_994i_findings():
     import json as _j
     # i-1: a numeric-string band is stored as floats and measure() does not raise
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw")
+        _mk_archive(d, "sw~T1", ticker="T1")
+        _mk_archive(d, "sw~T2", ticker="T2")
         led = os.path.join(d, "led.json")
-        _j.dump({"forecasts_detail": [_lrow("T1", "sw", range_low_pct="-1.15", range_high_pct="2.25", realized_move_pct="0.5"),
-                                      _lrow("T2", "sw", range_low_pct="abc")]}, open(led, "w"))
+        _j.dump({"forecasts_detail": [_lrow("T1", "sw~T1", range_low_pct="-1.15", range_high_pct="2.25", realized_move_pct="0.5"),
+                                      _lrow("T2", "sw~T2", range_low_pct="abc")]}, open(led, "w"))
         rows, excl, gaps, other = E.load_ledger_rows(led, d)
         check("994i i-1: a finite numeric string is stored as a float (band and realised move)",
               len(rows) == 1 and rows[0]["pub_lo"] == -1.15 and rows[0]["pub_hi"] == 2.25 and rows[0]["real"] == 0.5
@@ -765,7 +714,7 @@ def test_994k_cutoff_fallback_chain():
     import unittest.mock as um
     def seen_for(as_of, ens_extra):
         with tempfile.TemporaryDirectory() as d:
-            _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+            _mk_archive(d, "sw", sigma_source=NOHIST_994P, ticker="T")
             ej = os.path.join(d, "sw", "ensemble.json")
             e_ = _j.load(open(ej))
             e_.pop("base_date", None)
@@ -796,14 +745,15 @@ def test_994n_invalid_error_rows_in_exclusion_report():
     pending stays the only maturity skip; nothing invalid or errored is scored."""
     import json
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw1")
-        det = [_lrow("A", "sw1"),
-               _lrow("B", "sw1", status="invalid", invalid_reason="base_price 9 deviates 50.0% from close"),
-               _lrow("C", "sw1", status="error", error="boom in scorer", as_of="2026-11-11"),
-               _lrow("D", "sw1", status="invalid"),
-               _lrow("E", "sw1", status="pending"),
-               _lrow("F", "sw1", horizon="week", status="invalid", invalid_reason="other horizon"),
-               _lrow("G", "sw1", status="invalid", invalid_reason="old and invalid", as_of="2026-10-01")]
+        for _t in ('A', 'B', 'C', 'D', 'E', 'F', 'G'):   # one sweep per ticker (the loader needs the ensemble ticker)
+            _mk_archive(d, "sw1~" + _t, ticker=_t)
+        det = [_lrow("A", "sw1~A"),
+               _lrow("B", "sw1~B", status="invalid", invalid_reason="base_price 9 deviates 50.0% from close"),
+               _lrow("C", "sw1~C", status="error", error="boom in scorer", as_of="2026-11-11"),
+               _lrow("D", "sw1~D", status="invalid"),
+               _lrow("E", "sw1~E", status="pending"),
+               _lrow("F", "sw1~F", horizon="week", status="invalid", invalid_reason="other horizon"),
+               _lrow("G", "sw1~G", status="invalid", invalid_reason="old and invalid", as_of="2026-10-01")]
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": det}, open(lp, "w"))
         for after in (None, "2026-11-01"):
@@ -876,7 +826,7 @@ def test_994p_findings():
     import csv as _c
     with tempfile.TemporaryDirectory() as d:
         def put(name, **ens_kw):
-            sd = _mk_archive(d, name, nbars=36, base_date="2026-11-05")   # sigma CSV ends 2026-11-05
+            sd = _mk_archive(d, name, nbars=36, base_date="2026-11-05", ticker=name.upper())   # sigma CSV ends 2026-11-05
             ep = os.path.join(sd, "ensemble.json")
             e = _j.load(open(ep, encoding="utf-8"))
             for k, v in ens_kw.items():
@@ -889,7 +839,7 @@ def test_994p_findings():
         put("ok")
         put("nulbd", base_date=None, date="2026-11-05")
         put("nobd_date_only", base_date="", date="2026-11-05")
-        sd = _mk_archive(d, "reset", nbars=40, base_date="2026-11-05")   # base_date reset, CSV runs to 2026-11-09
+        sd = _mk_archive(d, "reset", nbars=40, base_date="2026-11-05", ticker="RESET")   # base_date reset, CSV runs to 2026-11-09
         put("nosrc", sigma_source=None)
         put("badsrc", sigma_source="garbage")
         put("missingfile", sigma_source="pandas-ta/nothere.csv (x)")
@@ -951,17 +901,17 @@ def test_994r_ledger_loader_guards():
         d = os.path.join(root, "arch")
         os.makedirs(d)
         # F1: two case-insensitive matches are ambiguous, never "the first sorted"
-        sd = _mk_archive(d, "amb", sigma_source=SRC_994P)
+        sd = _mk_archive(d, "amb", sigma_source=SRC_994P, ticker="AMB")
         shutil.copy(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), os.path.join(sd, "collected", "pandas-ta", "INDICATORS.CSV"))
-        _mk_archive(d, "one")
+        _mk_archive(d, "one", ticker="ONE")
         # F2: ensemble.json parses but is not an object
         sd2 = _mk_archive(d, "lst")
         json.dump([1, 2], open(os.path.join(sd2, "ensemble.json"), "w"))
         sd3 = _mk_archive(d, "num")
         json.dump(7, open(os.path.join(sd3, "ensemble.json"), "w"))
         # F4: unsafe sweep values and unsafe sigma_source names
-        _mk_archive(d, "dotdot", sigma_source="pandas-ta/../indicators.csv (\u03c360=0.02)")
-        _mk_archive(d, "badtool", sigma_source="../indicators.csv (\u03c360=0.02)")
+        _mk_archive(d, "dotdot", sigma_source="pandas-ta/../indicators.csv (\u03c360=0.02)", ticker="DOTS")
+        _mk_archive(d, "badtool", sigma_source="../indicators.csv (\u03c360=0.02)", ticker="BADT")
         outside = os.path.join(root, "outside")
         shutil.copytree(os.path.join(d, "one"), outside)
         os.symlink(outside, os.path.join(d, "link"))
@@ -1005,12 +955,13 @@ def test_994o_o1_v2_sigma_not_after_as_of():
     is kept; an unreadable base_date cannot be verified and is excluded."""
     import json as _j
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "late", base_date="2026-11-10")
-        _mk_archive(d, "same", base_date="2026-11-05", nbars=36)   # 994p p-2: its sigma CSV ends 2026-11-05
-        _mk_archive(d, "nobd", base_date="")
+        _mk_archive(d, "late", base_date="2026-11-10", ticker="LATE")
+        for _t in ("SAME", "AFTER"):
+            _mk_archive(d, "same~" + _t, base_date="2026-11-05", nbars=36, ticker=_t)   # 994p p-2: its sigma CSV ends 2026-11-05
+        _mk_archive(d, "nobd", base_date="", ticker="NOBD")
         ledger = os.path.join(d, "led.json")
-        _j.dump({"forecasts_detail": [_lrow("LATE", "late", as_of="2026-11-05"), _lrow("SAME", "same", as_of="2026-11-05"),
-                                      _lrow("AFTER", "same", as_of="2026-11-09"), _lrow("NOBD", "nobd", as_of="2026-11-05")]},
+        _j.dump({"forecasts_detail": [_lrow("LATE", "late", as_of="2026-11-05"), _lrow("SAME", "same~SAME", as_of="2026-11-05"),
+                                      _lrow("AFTER", "same~AFTER", as_of="2026-11-09"), _lrow("NOBD", "nobd", as_of="2026-11-05")]},
                 open(ledger, "w"))
         rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
         kept = sorted(r["ticker"] for r in rows)
@@ -1569,21 +1520,21 @@ def test_994t_review_findings():
           and not E._is_real_date("2026-11-31") and not E._is_real_date("2026-02-29"))
     # F3a: a non-string sweep is an identified row-level rejection, not a TypeError.
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P, ticker="A")
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": [dict(_lrow("A", "sw"), sweep=1)]}, open(lp, "w"))
         rows, ex, _g, _o = E.load_ledger_rows(lp, d)
         check("F3a: non-string sweep is safely excluded", not rows and len(ex) == 1 and "not a string" in ex[0]["reason"], str(ex))
     # F4: with no parsed as_of, the base date is still the effective source-history boundary.
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", base_date="2026-11-05", nbars=40, sigma_source=SRC_994P)
+        _mk_archive(d, "sw", base_date="2026-11-05", nbars=40, sigma_source=SRC_994P, ticker="A")
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": [_lrow("A", "sw", as_of="garbage")]}, open(lp, "w"))
         rows, ex, _g, _o = E.load_ledger_rows(lp, d)
         check("F4: invalid as_of fallback enforces base-date history boundary", not rows and any("later than boundary" in e["reason"] for e in ex), str(ex))
     # F5: an inverted published band is omitted from its reference column, primary rows survive.
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P, ticker="A")
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": [_lrow("A", "sw", range_low_pct=1.0, range_high_pct=-1.0)]}, open(lp, "w"))
         rows, ex, _g, _o = E.load_ledger_rows(lp, d)
@@ -1598,7 +1549,7 @@ def test_994t_review_findings():
           and len(_bc) == 20 and all(c == 0.5 for c in _bc), str(_bc))   # 994u F09: all 20 draws equal 0.5
     # A2: a known sweep ticker must match the ledger row's ticker.
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P, ticker="A")
         ep = os.path.join(d, "sw", "ensemble.json")
         ens = json.load(open(ep)); ens["ticker"] = "OTHER"; json.dump(ens, open(ep, "w"))
         lp = os.path.join(d, "ledger.json")
@@ -1660,7 +1611,7 @@ def test_994u_findings():
         check("994u F03: Date=0 and malformed dates are dropped", bars == [(1.0, 2.0, 0.5, 1.5)], str(bars))
     # F06: a null / non-object forecasts_detail entry is skipped, valid rows still read
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P, ticker="A")
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": [None, 5, "x", _lrow("A", "sw")]}, open(lp, "w"))
         rows, ex, gaps, _o = E.load_ledger_rows(lp, d)
@@ -1696,7 +1647,7 @@ def test_994v_findings():
     """994v F1-F7 regression tests."""
     import csv
     import json
-    raw_load = E.load_ledger_rows.__wrapped__
+    raw_load = E.load_ledger_rows
     # F1: Arabic-Indic digits are not a date; ASCII stays valid; calendar validation is kept
     check("994v F1: an Arabic-Indic date is not a real date", E._is_real_date("\u0662\u0660\u0662\u0663-12-28") is False)
     check("994v F1: an ASCII date is still real, an impossible one is not",
@@ -1842,7 +1793,7 @@ def test_995w_findings():
     # R245-03: a non-dict risk does not abort the load; multiplier 1.0
     for bad in ("shock", ["shock"], 5, True):
         dd = _td()
-        sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P)
+        sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P, ticker="T1")
         e_ = json.load(open(os.path.join(sd, "ensemble.json")))
         e_["ticker"] = "T1"
         e_["risk"] = bad
@@ -1875,7 +1826,7 @@ def test_995w_findings():
     check("995w R245-05: --archive without --ledger exits 2 naming --ledger", rc == 2 and "--ledger" in buf.getvalue(), buf.getvalue())
     # R245-07: staged and direct routes cut the sigma history at the row's as_of, not the base_date
     dd = _td()
-    sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P, base_date="2026-11-05")
+    sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P, base_date="2026-11-05", ticker="T1")
     e_ = json.load(open(os.path.join(sd, "ensemble.json")))
     e_["ticker"] = "T1"
     json.dump(e_, open(os.path.join(sd, "ensemble.json"), "w"))
@@ -1944,7 +1895,7 @@ def test_994z_findings():
 
     # F2: a non-finite as_of never reaches the JSON report as a NaN literal
     d = _td()
-    _mk_archive(d, "sw1", sigma_source=NOHIST_994P)
+    _mk_archive(d, "sw1", sigma_source=NOHIST_994P, ticker="A")
     ep = os.path.join(d, "sw1", "ensemble.json")
     e_ = json.load(open(ep)); e_["ticker"] = "A"; json.dump(e_, open(ep, "w"))
     lp = os.path.join(d, "led.json")
@@ -2079,13 +2030,14 @@ def test_994b_findings():
     import json
     # item 2: naive baseline independent of the published width; sigma60 fallback; no sigma excluded
     with tempfile.TemporaryDirectory() as d:
-        _mk_archive(d, "sw1")
-        _mk_archive(d, "sw2", sigma60=None)
+        _mk_archive(d, "sw1~A", ticker="A")
+        _mk_archive(d, "sw1~B", ticker="B")
+        _mk_archive(d, "sw2", sigma60=None, ticker="C")
         ej = os.path.join(d, "sw2", "ensemble.json")
-        json.dump({"base_date": "2026-11-10", "sigma_daily": 0.03, "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(ej, "w"))
-        _mk_archive(d, "sw3")
-        json.dump({"base_date": "2026-11-10", "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
-        det = [_lrow("A", "sw1"), _lrow("B", "sw1", range_low_pct=-30.0, range_high_pct=50.0),
+        json.dump({"ticker": "C", "base_date": "2026-11-10", "sigma_daily": 0.03, "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(ej, "w"))
+        _mk_archive(d, "sw3", ticker="D")
+        json.dump({"ticker": "D", "base_date": "2026-11-10", "sigma_source": SRC_994P, "risk": {"level": "shock"}}, open(os.path.join(d, "sw3", "ensemble.json"), "w"))
+        det = [_lrow("A", "sw1~A"), _lrow("B", "sw1~B", range_low_pct=-30.0, range_high_pct=50.0),
                _lrow("C", "sw2"), _lrow("D", "sw3")]
         lp = os.path.join(d, "ledger.json")
         json.dump({"forecasts_detail": det}, open(lp, "w"))
@@ -2101,7 +2053,7 @@ def test_994b_findings():
         check("994b/994g: equals the capture scorer's rounded naive-range half", abs(by["A"]["naive_half"] - cap_half(0.02)) < 1e-12)
         # 994g: the review's example, sigma60 = 0.02004: capture half 2.57, not the unrounded 2.5683264
         with tempfile.TemporaryDirectory() as d3:
-            _mk_archive(d3, "sw9", sigma60=0.02004)
+            _mk_archive(d3, "sw9", sigma60=0.02004, ticker="R")
             lp3 = os.path.join(d3, "ledger.json")
             json.dump({"forecasts_detail": [_lrow("R", "sw9", realized_move_pct=2.57)]}, open(lp3, "w"))
             r3 = E.load_ledger_rows(lp3, d3)[0][0]
@@ -2111,10 +2063,11 @@ def test_994b_findings():
                   p3["in_naive"] is True and p3["is_naive"] == E.R.row_is(r3, 2.57), str(p3))
             # item 4: non-finite band and realised move refused at load
             with tempfile.TemporaryDirectory() as d2:
-                _mk_archive(d2, "sw1")
-                det = [_lrow("OK", "sw1"), _lrow("N1", "sw1", range_low_pct=float("nan")),
-                       _lrow("N2", "sw1", range_high_pct=float("inf")), _lrow("N3", "sw1", realized_move_pct=float("-inf")),
-                       _lrow("N4", "sw1", realized_move_pct=float("nan"))]
+                for _t in ("OK", "N1", "N2", "N3", "N4"):
+                    _mk_archive(d2, "sw1~" + _t, ticker=_t)
+                det = [_lrow("OK", "sw1~OK"), _lrow("N1", "sw1~N1", range_low_pct=float("nan")),
+                       _lrow("N2", "sw1~N2", range_high_pct=float("inf")), _lrow("N3", "sw1~N3", realized_move_pct=float("-inf")),
+                       _lrow("N4", "sw1~N4", realized_move_pct=float("nan"))]
                 lp2 = os.path.join(d2, "ledger.json")
                 json.dump({"forecasts_detail": det}, open(lp2, "w"))
                 rows, ex, _g, _o = E.load_ledger_rows(lp2, d2)
