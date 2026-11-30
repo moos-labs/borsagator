@@ -1,7 +1,7 @@
 # PR-Agent - self-hosted AI PR reviewer (workforce survey 2026-11-18, #215).
-# Runs on our own NVIDIA NIM key (repo secret NVIDIA_API_KEY) against the
-# NVIDIA NIM OpenAI-compatible endpoint (integrate.api.nvidia.com); no code
-# goes to any new third party. Permissions are the workflow token's only:
+# Runs on our own NVIDIA NIM key (repo secret NVIDIA_API_KEY); PR content
+# is sent to the NVIDIA NIM endpoint (integrate.api.nvidia.com) for review.
+# Permissions are the workflow token's only:
 # contents: read, pull-requests: write, issues: write. It cannot merge -
 # merges stay gated on moos-sherbo's review, every time.
 name: PR Agent
@@ -40,6 +40,6 @@ jobs:
           github_action_config.handle_push_trigger: "true"
           github_action_config.push_commands: '["/review"]'
           github_action_config.push_trigger_ignore_merge_commits: "false"
-          config.model: "nvidia_nim/meta/llama-3.3-70b-instruct"
+          config.model: "nvidia_nim/qwen/qwen2.5-coder-32b-instruct"
           config.custom_model_max_tokens: "131072"
-          config.fallback_models: '["nvidia_nim/qwen/qwen2.5-coder-32b-instruct"]'
+          config.fallback_models: '["nvidia_nim/meta/llama-3.3-70b-instruct"]'
