@@ -64,7 +64,30 @@ def test_991m_huge_endpoint_pair_does_not_escape():
         check("991m F1: main() survives a ledger row with +/-2**1023 endpoints", not isinstance(rc, str), str(rc))
 
 
+def test_991o_non_object_sweep_metadata():
+    """991o F1: a risk, horizons, horizons.day or band_calibration that is not an object gives defaults, never AttributeError."""
+    for bad in ("unknown", ["x"], 3, True):
+        for nm, e in (("risk", ens(sigma_daily=0.02, risk=bad)),
+                      ("horizons", ens(sigma_daily=0.02, horizons=bad)),
+                      ("horizons.day", ens(sigma_daily=0.02, horizons={"day": bad})),
+                      ("band_calibration", ens(sigma_daily=0.02, horizons={"day": {"band_calibration": bad}})),
+                      ("risk.level", ens(sigma_daily=0.02, risk={"level": [bad]}))):
+            try:
+                c, why = D.classify(row(-1.0, 1.0), e)
+            except Exception as x:
+                check("991o F1: %s=%r classifies without raising" % (nm, bad), False, repr(x))
+                continue
+            check("991o F1: %s=%r keeps the row" % (nm, bad), c is not None, str(why))
+            if nm in ("risk", "risk.level"):
+                check("991o F1: %s=%r gives multiplier 1.0 and no level (as the replay loader)" % (nm, bad), c["mult"] == 1.0 and c["level"] is None, str(c))
+            if nm == "band_calibration":
+                check("991o F1: band_calibration=%r is absent" % (bad,), c["band_cal"] == "absent", str(c))
+    c, _ = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02, risk={"level": "shock"}, horizons={"day": {"band_calibration": {"applied": True}}}))
+    check("991o F1: well-formed metadata is unchanged", c["mult"] == D.ens_mod.RISK_MULT["shock"] and c["band_cal"] == "applied", str(c))
+
+
 def main():
+    test_991o_non_object_sweep_metadata()
     test_991l_overflowing_json_integers()
     test_991m_huge_endpoint_pair_does_not_escape()
     K = D.K

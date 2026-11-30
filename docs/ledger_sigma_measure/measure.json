@@ -1,13 +1,13 @@
 {
  "summary": {
   "all": {
-   "rows": 52,
-   "abs_mean": 0.010018894177171766,
-   "abs_max": 0.03587681159420289,
-   "rel_mean": 0.189936696757617,
-   "rel_median": 0.20636318572372767,
+   "rows": 38,
+   "abs_mean": 0.007450569148624071,
+   "abs_max": 0.02398115942028986,
+   "rel_mean": 0.17792927386622184,
+   "rel_median": 0.19302839358893636,
    "rel_max": 0.29344,
-   "rel_gt_10pct": 48,
+   "rel_gt_10pct": 34,
    "ratio_min": 0.9983151859582067,
    "ratio_max": 1.4153079710144927
   },
@@ -23,46 +23,24 @@
    "ratio_max": 1.0030511060259344
   },
   "centre_nonzero": {
-   "rows": 48,
-   "abs_mean": 0.010851070698625039,
-   "abs_max": 0.03587681159420289,
-   "rel_mean": 0.20564156392118663,
-   "rel_median": 0.21106667396496276,
+   "rows": 34,
+   "abs_mean": 0.008323250704964263,
+   "abs_max": 0.02398115942028986,
+   "rel_mean": 0.19868821305109718,
+   "rel_median": 0.20101392595724438,
    "rel_max": 0.29344,
-   "rel_gt_10pct": 48,
+   "rel_gt_10pct": 34,
    "ratio_min": 1.1209239130434783,
    "ratio_max": 1.4153079710144927
   },
   "mult_counts": {
-   "1.0": 6,
+   "1.0": 5,
    "1.2": 8,
    "1.3": 12,
-   "1.5": 26
+   "1.5": 13
   }
  },
  "rows": [
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-13",
-   "sweep": "sweeps/2026-11-13/060515__backfill-issue-17__sweep-lite-poul-ca-market-egx",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.027710144927536227,
-   "centre": -0.22999999999999998,
-   "ratio": 1.2315619967793878,
-   "rel": 0.18802301255230117
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-13",
-   "sweep": "sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186",
-   "mult": 1.0,
-   "recomputed": 0.0225,
-   "implied": 0.02882608695652174,
-   "centre": -0.375,
-   "ratio": 1.2811594202898553,
-   "rel": 0.21945701357466071
-  },
   {
    "ticker": "POUL.CA",
    "as_of": "2026-11-13",
@@ -73,94 +51,6 @@
    "centre": 1.1600000000000001,
    "ratio": 1.2341384863123994,
    "rel": 0.18971816283924847
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/050559__sweep-lite-poul-ca-market-egx__run43805931446",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.02707246376811594,
-   "centre": 0.18999999999999995,
-   "ratio": 1.203220611916264,
-   "rel": 0.1688972162740899
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/065405__sweep-lite-poul-ca__run43815097317",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.028811594202898555,
-   "centre": 2.2600000000000002,
-   "ratio": 1.2805152979066026,
-   "rel": 0.2190643863179076
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/085806__sweep-lite-poul-ca__run43829283730",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.028898550724637682,
-   "centre": 2.255,
-   "ratio": 1.2843800322061192,
-   "rel": 0.2214142427281846
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/141124__sweep-lite-poul-ca__run43875894633",
-   "mult": 1.5,
-   "recomputed": 0.0677,
-   "implied": 0.09214492753623188,
-   "centre": 18.715,
-   "ratio": 1.3610772161924947,
-   "rel": 0.26528782636049075
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/161116__sweep-lite-poul-ca-market-egx__run43900851478",
-   "mult": 1.5,
-   "recomputed": 0.0677,
-   "implied": 0.09182608695652174,
-   "centre": 18.62,
-   "ratio": 1.356367606447884,
-   "rel": 0.26273674242424244
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/172328__sweep-lite-poul-ca__run43889942381",
-   "mult": 1.5,
-   "recomputed": 0.0677,
-   "implied": 0.09194202898550724,
-   "centre": 18.61,
-   "ratio": 1.3580801918095604,
-   "rel": 0.26366645649432535
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446",
-   "mult": 1.5,
-   "recomputed": 0.1765,
-   "implied": 0.21237681159420288,
-   "centre": 1.9050000000000011,
-   "ratio": 1.20326805435809,
-   "rel": 0.16892998498703424
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/205314__sweep-lite-poul-ca__run43946976908",
-   "mult": 1.5,
-   "recomputed": 0.0677,
-   "implied": 0.0931014492753623,
-   "centre": 18.52,
-   "ratio": 1.3752060454263266,
-   "rel": 0.2728362391033623
   },
   {
    "ticker": "POUL.CA",
@@ -176,39 +66,6 @@
   {
    "ticker": "POUL.CA",
    "as_of": "2026-11-18",
-   "sweep": "sweeps/2026-11-18/123709__sweep-lite-poul-ca-market-egx__runsched-2026-11-18",
-   "mult": 1.5,
-   "recomputed": 0.0676,
-   "implied": 0.0868695652173913,
-   "centre": 7.675000000000001,
-   "ratio": 1.2850527399022382,
-   "rel": 0.2218218218218218
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-18",
-   "sweep": "sweeps/2026-11-18/140522__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-18-001",
-   "mult": 1.5,
-   "recomputed": 0.068,
-   "implied": 0.08649275362318841,
-   "centre": 7.08,
-   "ratio": 1.2719522591645354,
-   "rel": 0.21380697050938335
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-18",
-   "sweep": "sweeps/2026-11-18/202544__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-18-001",
-   "mult": 1.5,
-   "recomputed": 0.068,
-   "implied": 0.08669565217391303,
-   "centre": 6.784999999999999,
-   "ratio": 1.2749360613810738,
-   "rel": 0.21564694082246727
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-18",
    "sweep": "sweeps/2026-11-18/222037__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-001",
    "mult": 1.5,
    "recomputed": 0.068,
@@ -216,17 +73,6 @@
    "centre": 6.795,
    "ratio": 1.273231031543052,
    "rel": 0.21459658520254427
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-19",
-   "sweep": "sweeps/2026-11-19/062255__sweep-lite-poul-ca-market-egx__runsched-2026-11-19",
-   "mult": 1.5,
-   "recomputed": 0.068,
-   "implied": 0.0864927536231884,
-   "centre": 6.8,
-   "ratio": 1.2719522591645351,
-   "rel": 0.21380697050938322
   },
   {
    "ticker": "POUL.CA",
@@ -624,6 +470,76 @@
    "NVDA",
    "2026-11-12",
    "loader: no positive finite sigma60 in the sweep ensemble: naive baseline cannot be built"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-13",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186' kept over 'sweeps/2026-11-13/060515__backfill-issue-17__sweep-lite-poul-ca-market-egx'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-13",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-13/095050__sweep-lite-poul-ca-market-egx__run43402572619' kept over 'sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/065405__sweep-lite-poul-ca__run43815097317' kept over 'sweeps/2026-11-16/050559__sweep-lite-poul-ca-market-egx__run43805931446'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/085806__sweep-lite-poul-ca__run43829283730' kept over 'sweeps/2026-11-16/065405__sweep-lite-poul-ca__run43815097317'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/141124__sweep-lite-poul-ca__run43875894633' kept over 'sweeps/2026-11-16/085806__sweep-lite-poul-ca__run43829283730'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/161116__sweep-lite-poul-ca-market-egx__run43900851478' kept over 'sweeps/2026-11-16/141124__sweep-lite-poul-ca__run43875894633'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/172328__sweep-lite-poul-ca__run43889942381' kept over 'sweeps/2026-11-16/161116__sweep-lite-poul-ca-market-egx__run43900851478'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446' kept over 'sweeps/2026-11-16/172328__sweep-lite-poul-ca__run43889942381'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/205314__sweep-lite-poul-ca__run43946976908' kept over 'sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/214732__sweep-lite-poul-ca__run43957316426' kept over 'sweeps/2026-11-16/205314__sweep-lite-poul-ca__run43946976908'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-18",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/140522__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-18-001' kept over 'sweeps/2026-11-18/123709__sweep-lite-poul-ca-market-egx__runsched-2026-11-18'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-18",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/202544__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-18-001' kept over 'sweeps/2026-11-18/140522__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-18-001'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-18",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/222037__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-001' kept over 'sweeps/2026-11-18/202544__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-18-001'"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-19",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-19/075206__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-002' kept over 'sweeps/2026-11-19/062255__sweep-lite-poul-ca-market-egx__runsched-2026-11-19'"
   ]
  ]
 }

@@ -233,7 +233,9 @@ def test_991m_f2_pr_roots_are_cleaned():
     names = ("test_991d_sessions_not_one_excluded", "test_ledger_loader", "test_991a_bounds_before_dedup",
              "test_991a_render_counts_only", "test_991b_naive_and_finite", "test_991b_cutoff_after",
              "test_991h_gaps_and_nonfinite", "test_991k_ledger_loader_findings",
-             "test_out_of_range_cells_not_read", "test_991n_ledger_findings")
+             "test_out_of_range_cells_not_read", "test_991n_ledger_findings",
+             "test_995a_bounds_before_dedup", "test_995o_incomplete_captures_and_staging_failures",
+             "test_991o_ledger_identity_dedup_and_source_guard")
     old_tempdir = tempfile.tempdir
     try:
         for nm in names:
@@ -440,13 +442,26 @@ def test_991a_render_counts_only():
     check("991a: both reasons are shown when both apply", "--counts-only" in t9c and "9 cutoff clusters < 10" in t9c, t9c)
     import contextlib, io
     orig = E.run
-    E.run = lambda *a_, **k_: ({"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, info)
+    run_calls = []
+
+    def run_stub(*a_, **k_):
+        run_calls.append((a_, k_))
+        return ({"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, info)
+    E.run = run_stub
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
             E.main(["score", "--captures", _tmp(), "--counts-only"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            E.main(["score", "--captures", _tmp()])
     finally:
         E.run = orig
+    # 991o F5: the stub used to ignore every argument; the flag must reach run() itself, not only render()
+    def _flag(call):
+        a_, k_ = call
+        return a_[9] if len(a_) > 9 else k_.get("counts_only")
+    check("991o F5: main() forwards --counts-only to run() (True with the flag, False without)",
+          len(run_calls) == 2 and _flag(run_calls[0]) is True and _flag(run_calls[1]) is False, str(run_calls))
     check("991a: main() passes the flag: the printed report names --counts-only, not a threshold shortfall",
           "--counts-only" in buf.getvalue() and "10 cutoff clusters < 10" not in buf.getvalue(), buf.getvalue())
 
@@ -671,30 +686,31 @@ def test_991k_ledger_loader_findings():
           len(ex) == len(bads) and all("not inside the archive" in e["reason"] for e in ex), str(ex))
 
 
+@_cleans_roots
 def test_995a_bounds_before_dedup():
     """995a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
     capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
-    d = tempfile.mkdtemp()
+    d = _tmp()
     p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
     p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
     kept, excl = E.select_captures([d], 91)
     check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
     check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
-    d2 = tempfile.mkdtemp()
+    d2 = _tmp()
     p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
     p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
     kept2, excl2 = E.select_captures([d2], 48, 90)
     check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
     check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
     # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
-    d3 = tempfile.mkdtemp()
+    d3 = _tmp()
     q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
     q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
     kept3, excl3 = E.select_captures([d3], 48, 90)
     check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
     check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
     # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
-    d4 = tempfile.mkdtemp()
+    d4 = _tmp()
     k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
     k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
     _mk_capture(d4, "a", 62, "not-a-date", "DDD")
@@ -963,11 +979,12 @@ def test_995m_f1_inverted_bound_is_for_cell_scoring_only():
     check("995m F1: min-cell equal to max-cell is accepted for cell scoring", rc_eq == "reached" and calls == [("cells", 91, 91)], str((rc_eq, calls)))
     check("995m F1: the refusal text is kept", "above --max-cell" in buf.getvalue(), buf.getvalue())
 
+@_cleans_roots
 def test_995o_incomplete_captures_and_staging_failures():
     import json
     import stat
     # 1: manifest + digest/ensemble.json, no realised.json: listed with the reason, filters and dedup kept
-    d = tempfile.mkdtemp()
+    d = _tmp()
     def cap(name, cutoff, tk, files=("manifest.json", "realised.json")):
         p = os.path.join(d, name, cutoff, tk)
         os.makedirs(os.path.join(p, "digest"))
@@ -999,14 +1016,14 @@ def test_995o_incomplete_captures_and_staging_failures():
     check("995o 1: an incomplete later rerun does not displace the complete capture, and is listed",
           good in kept2 and dict(excl2).get(rr) == "missing realised.json" and not any("superseded" in w for _, w in excl2), str((kept2, excl2)))
     # 2: per-sweep staging failure
-    d2 = tempfile.mkdtemp()
+    d2 = _tmp()
     s1 = _mk_sweep(d2, "2026-11-21", "r1", "AAA.CA", cutoff="2026-11-21")
     s2 = _mk_sweep(d2, "2026-11-22", "r2", "BBB.CA", cutoff="2026-11-22")
     s3 = _mk_sweep(d2, "2026-11-23", "r3", "CCC.CA", cutoff="2026-11-23")
     os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))   # a directory where a file belongs
     sweeps, ex0 = E.select_ledger_sweeps([d2])
     check("995o 2: discovery still accepts the sweep whose realised.json is a directory", len(sweeps) == 3 and ex0 == [], str((sweeps, ex0)))
-    tmp = tempfile.mkdtemp()
+    tmp = _tmp()
     fails = []
     staged = E.stage_ledger(sweeps, tmp, fails)
     check("995o 2: the bad sweep is recorded with its path and a reason, the others are staged",
@@ -1014,7 +1031,7 @@ def test_995o_incomplete_captures_and_staging_failures():
     check("995o 2: the partial staged directory of the failed sweep is removed", not os.path.exists(os.path.join(tmp, "2026-11-22", "BBB.CA")), str(os.listdir(tmp)))
     raised = False
     try:
-        E.stage_ledger(sweeps, tempfile.mkdtemp())
+        E.stage_ledger(sweeps, _tmp())
     except OSError:
         raised = True
     check("995o 2: without a failures list the error still propagates (existing contract)", raised)
@@ -1028,7 +1045,7 @@ def test_995o_incomplete_captures_and_staging_failures():
     E.shutil.copy = flaky
     try:
         fails2 = []
-        staged2 = E.stage_ledger(sweeps, tempfile.mkdtemp(), fails2)
+        staged2 = E.stage_ledger(sweeps, _tmp(), fails2)
     finally:
         E.shutil.copy = real_copy
     check("995o 2: an unreadable realised.json (PermissionError) is recorded and the rest staged",
@@ -1039,7 +1056,7 @@ def test_995o_incomplete_captures_and_staging_failures():
     E.R.build_rows = lambda caps, caps2, dropped=None: ([], [])
     # 995p F3: run() stages into THIS test's own temp root (tempfile.tempdir is pointed at it for the call), and the
     # cleanup assertion below looks only there, never at other ledger-sweeps-* directories of the system tempdir
-    own_root = tempfile.mkdtemp()
+    own_root = _tmp()
     old_tempdir, staged_made = tempfile.tempdir, []
     real_mkdtemp = tempfile.mkdtemp
     def spy_mkdtemp(*a, **k):
@@ -1060,7 +1077,6 @@ def test_995o_incomplete_captures_and_staging_failures():
     check("995o 2 (995p F3): this run's staging directory was created under its own root and is gone after run",
           len(staged_made) == 1 and os.path.dirname(staged_made[0]) == own_root and not os.path.exists(staged_made[0])
           and not [n for n in os.listdir(own_root) if n.startswith("ledger-sweeps-")], str((staged_made, os.listdir(own_root))))
-    shutil.rmtree(own_root, ignore_errors=True)
     # 3: the corrected provenance wording is in the prereg
     pr = open(os.path.join(ROOT, "docs", "ewma94_day_challenger_prereg.md"), encoding="utf-8").read()
     check("995o 3: the prereg states both sigma sources and that the histories may differ",
@@ -1266,6 +1282,62 @@ def test_991n_ledger_findings():
           rc == 0 and rep_ and rep_["excluded_rows"][0]["as_of"] is None and rep_["excluded_rows"][0]["ticker"] == "X", str((rc, rep_)))
 
 
+@_cleans_roots
+def test_991o_ledger_identity_dedup_and_source_guard():
+    import json
+    d = _tmp()
+    _mk_archive(d, "sw1")
+    lp = os.path.join(d, "ledger.json")
+    # F2: a non-text ticker or as_of is excluded before any score row; counts() and --counts-only never see it
+    bad = [_lrow([], "sw1"), _lrow({"a": 1}, "sw1"), _lrow("", "sw1"), _lrow("N", "sw1", as_of=["2026-11-10"]),
+           _lrow("N2", "sw1", as_of=None), _lrow(5, "sw1")]
+    json.dump({"forecasts_detail": bad + [_lrow("A", "sw1")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991o F2: only the valid-identity row is kept; each bad identity is excluded with a reason",
+          [r["ticker"] for r in rows] == ["A"] and len(ex) == len(bad) and all("identity invalid" in e["reason"] for e in ex), str((rows, ex)))
+    try:
+        c = E.counts(E.score_rows(rows)[0])
+    except TypeError as x:
+        c = repr(x)
+    check("991o F2: counts() works on the loader output", c == {"rows": 1, "clusters": 1, "tickers": 1}, str(c))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
+    check("991o F2: main --counts-only exits 0 with a ticker=[] row in the ledger", rc == 0, buf.getvalue())
+    # F3: an unscorable (fewer than 25 returns) later sweep must not displace the scorable earlier one
+    _mk_archive(d, "sw_a_scorable")
+    _mk_archive(d, "sw_z_unscorable", nbars=10)
+    json.dump({"forecasts_detail": [_lrow("D", "sw_a_scorable"), _lrow("D", "sw_z_unscorable")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991o F3: the scorable sweep is kept though the unscorable rerun sorts later",
+          len(rows) == 1 and rows[0]["sweep"] == "sw_a_scorable", str((rows, ex)))
+    check("991o F3: the unscorable rerun is listed with the ewma94 reason, not as a dedup loser",
+          len(ex) == 1 and "ewma94" in ex[0]["reason"] and "duplicate" not in ex[0]["reason"], str(ex))
+    pairs, sx, _o2 = E.score_rows(rows)
+    check("991o F3: the pair is scored (score_rows drops nothing)", len(pairs) == 1 and sx == [], str((pairs, sx)))
+    _mk_archive(d, "sw_b_scorable")
+    json.dump({"forecasts_detail": [_lrow("D", "sw_a_scorable"), _lrow("D", "sw_b_scorable")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991o F3: two scorable sweeps still keep the greatest", len(rows) == 1 and rows[0]["sweep"] == "sw_b_scorable" and "duplicate" in ex[0]["reason"], str((rows, ex)))
+    # F4: --ledger/--archive without --source ledger is refused, not ignored
+    for argv in (["--ledger", lp, "--archive", d], ["--archive", d], ["--ledger", lp]):
+        buf = io.StringIO()
+        reached = []
+        orig = E.run
+        E.run = lambda *a_, **k_: reached.append(1)
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = E.main(["score", "--captures", d] + argv)
+        finally:
+            E.run = orig
+        check("991o F4: cell mode with %s is refused (exit 2, run() never reached)" % " ".join(argv[::2]),
+              rc == 2 and not reached and "--source ledger" in buf.getvalue(), str((rc, reached, buf.getvalue())))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
+    check("991o F4: the ledger source with --ledger and --archive still runs", rc == 0, buf.getvalue())
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -1273,7 +1345,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings):
+              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

@@ -48,10 +48,22 @@ def classify(row, ens):
     if sig <= 0:
         # 991d d-1: a negative sigma would give a negative recomputed half and ratio
         return None, "non-positive sigma in sweep ensemble.json"
-    lvl = (ens.get("risk") or {}).get("level")
+    # 991o F1: nested sweep metadata is validated before field access. A risk, horizons, horizons.day or
+    # band_calibration that is not an object (a string, list or number) has no fields: risk then gives no level
+    # (multiplier 1.0, as load_ledger_rows does), the others give an empty horizon and "absent" calibration. A
+    # level that is not text cannot index RISK_MULT (a list is unhashable) and counts as no level.
+    risk = ens.get("risk")
+    lvl = risk.get("level") if isinstance(risk, dict) else None
+    if not isinstance(lvl, str):
+        lvl = None
     mult = ens_mod.RISK_MULT.get(lvl, 1.0)
-    hz = (ens.get("horizons") or {}).get("day") or {}
+    hzs = ens.get("horizons")
+    hz = hzs.get("day") if isinstance(hzs, dict) else None
+    if not isinstance(hz, dict):
+        hz = {}
     bc = hz.get("band_calibration")
+    if not isinstance(bc, dict):
+        bc = None
     bcs = ("applied" if bc and bc.get("applied") else
            "unapplied" if bc else "absent")
     lo, hi = row.get("range_low_pct"), row.get("range_high_pct")

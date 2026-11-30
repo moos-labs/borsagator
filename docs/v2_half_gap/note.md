@@ -7,7 +7,8 @@ checkout, by `benchmarks/decompose_v2_half.py`
 (output: `decompose.txt`, `decompose.json`). Moos's and AlphaCode's figures
 in the dispatch (57 rows, 49 of 57, median 0.796, POUL 2026-11-16 36.635
 vs 30.446) are relayed, not reproduced by me: my row set is 53 usable day
-rows (52 scored by `score_rows`; GOUR 2026-11-25 has no usable ewma94
+rows over 39 unique (ticker, as_of) pairs (the loader now scores one row per pair; see the reconciliation
+at the end; GOUR 2026-11-25 has no usable ewma94
 sigma, POUL and NVDA 2026-11-12 have no sigma in their sweep and are loader exclusions).
 
 ## 1. Decomposition, per row
@@ -92,21 +93,43 @@ The decision is Moos's; this is the evidence and my lean.
 - Era split going forward: new rows come from v2-594 sweeps, where the
   gap is 0 so far on 4 rows; the gap will shrink as those accumulate.
 
-## Row count reconciliation: 53 vs 52 (measured, per Moos's request; restated for the current loader, 991c c-6)
+## Row count reconciliation: 53, 52 and 38 (restated for the one-row-per-(ticker, as_of) loader, 991o F6)
 
-Measured on this branch by running `load_ledger_rows('ledger/ledger.json', archive)` and then
-`score_rows` from `benchmarks/replay_ewma94_day.py` on the ledger file of this checkout and the archive
-checkout the decomposition used:
+Two different row sets are in this directory and they must not be mixed:
 
-- The loader rejects a sweep without a positive finite sigma before it returns rows (the registered
-  naive baseline cannot be built without one). It returns **53** matured, non-dividend-gap day rows and
-  excludes **2** at load: POUL.CA 2026-11-12 and NVDA 2026-11-12 ("no positive finite sigma60 in the
-  sweep ensemble: naive baseline cannot be built"). 53 + 2 = 55 matured day rows in all.
-- `score_rows` then drops **1** and scores **52 pairs**: GOUR.CA 2026-11-25 ("no usable ewma94 sigma
-  (fewer than 25 returns)"). POUL and NVDA never reach `score_rows`; they are loader exclusions.
-- The decomposition (`decompose_v2_half.py`) needs only a v2 sigma, never the ewma94 sigma, so it
-  excludes POUL and NVDA (as the loader does, from the same sweep sigma) and keeps GOUR: **53 usable day
-  rows** (`decompose.txt` "usable 53, excluded 2").
-- Difference of one row = GOUR.CA 2026-11-25, present in the 53 (it is in `decompose.json` rows) and
-  absent from the 52 (no ewma94 sigma). No other row differs. The earlier wording that `score_rows`
-  dropped POUL and NVDA as "no usable v2 sigma" described the loader before 991b and is withdrawn.
+- **`decompose.json` / `decompose.txt` are per ledger row, not deduplicated.** `decompose_v2_half.py`
+  keeps every matured day row with a usable sigma: **53 rows over 39 unique (ticker, as_of) pairs**
+  (14 repeated rows: POUL.CA 3x on 2026-11-13, 9x on 11-16, 4x on 11-18, 2x on 11-19; 14 = 53 - 39). Its 2
+  exclusions are POUL.CA and NVDA 2026-11-12 (no sigma in the sweep ensemble). The group counts in section 1
+  (49 and 4) are over these 53 rows, so they count reruns of the same pair more than once.
+- **`ledger_sigma_measure/measure.json` / `measure.txt` follow the loader, which now keeps one row per
+  (ticker, as_of)** (991n F5: the lexicographically greatest sweep path wins, each other row is excluded
+  with a "duplicate" reason). The file used to hold 52 rows over only 38 unique pairs, so it could not be
+  reproduced by the current loader, which removes those same 14 rows. It now holds **38 rows (38 unique
+  pairs)** and **16 exclusions**: 2 loader sigma exclusions (POUL.CA and NVDA 2026-11-12) and the 14
+  duplicates, each listed with the sweep kept. In every one of the 4 repeated pairs the kept row is the
+  greatest sweep path and all repeated rows were scorable, so the 38 rows are exactly the 52 minus the 14
+  lesser-sweep rows (the "scorable first" rule of 991o F3 changes none of them). Summary now: all rows
+  rel diff mean 0.1779, median 0.1930; centre 0: 4 rows; centre non-zero: 34 rows (was 48); RISK_MULT counts
+  {1.0: 5, 1.2: 8, 1.3: 12, 1.5: 13}.
+- **How these were produced.** The archive checkout is not part of this repository and was not available
+  when this was restated. The measure files were rebuilt from the rows already in the committed
+  `measure.json`, with the loader's own duplicate rule (greatest sweep path, in ledger order) and
+  `measure_ledger_sigma.stats`; no sweep was re-read. Re-running `measure_ledger_sigma.py` against the
+  archive should give the same 38 rows and 16 exclusions.
+
+How the counts fit together (all from files in this checkout):
+
+- `ledger/ledger.json` at this commit has 57 matured, non-dividend-gap day rows over 42 unique
+  (ticker, as_of) pairs.
+- 38 pairs are measured (`measure.json`). 39 pairs are decomposed: the same 38 plus GOUR.CA 2026-11-25, which has
+  a v2 sigma but no usable ewma94 sigma (fewer than 25 returns), so `score_rows` drops it and the ledger
+  arm scores **38 pairs**, not 52. The earlier "52 scored pairs" counted reruns of the same pair separately.
+- POUL.CA and NVDA 2026-11-12 are the 2 loader exclusions (no positive finite sigma60 in the sweep ensemble).
+- The 4 pairs that are not measured are those two, GOUR.CA 2026-11-25 and POUL.CA 2026-11-25. POUL.CA
+  2026-11-25 has 2 ledger rows (sweeps 063413 and 214314 of 2026-11-25) that are in neither `decompose.json` nor
+  `measure.json`. Why they are absent is not recorded here. I did not re-measure
+  them because the archive was not available, so their status (scored or excluded) is **not stated here**
+  and is the one open count.
+- The earlier wording that `score_rows` dropped POUL and NVDA as "no usable v2 sigma" described the loader
+  before 991b and stays withdrawn. The earlier line "No other row differs" is replaced by the list above.

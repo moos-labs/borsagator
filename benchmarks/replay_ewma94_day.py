@@ -177,6 +177,12 @@ def load_ledger_rows(ledger_path, archive):
         real = r.get("realized_move_pct")
         who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"),
                "cell": None}
+        # 991o F2: the row identity is validated before any score row is built. A ticker or as_of that is not a
+        # non-empty string (a list, a dict, a number, null) would reach counts() as an unhashable or mixed key
+        # (a TypeError even under --counts-only) and the dedup key fallback used to keep such a row.
+        if not all(isinstance(who[k], str) and who[k] for k in ("ticker", "as_of")):
+            excluded.append(dict(who, reason="ledger row identity invalid: ticker and as_of must be non-empty text"))
+            continue
         # 991d d-3: a day row is a one-session forecast; a ledger row whose `sessions` is not 1 is not
         # comparable and is excluded with a reason (missing counts as not 1)
         sess = r.get("sessions")
@@ -255,6 +261,11 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="no positive finite sigma60 in "
                                  "the sweep ensemble: naive baseline cannot "
                                  "be built"))
+            continue
+        # 991o F3: the EWMA94 sigma check score_rows applies later runs BEFORE the (ticker, as_of) dedup, so an
+        # unscorable rerun (fewer than 25 returns) is excluded here and cannot displace a scorable sweep.
+        if not sig.get("ewma94"):
+            excluded.append(dict(who, reason="no usable ewma94 sigma (fewer than 25 returns)"))
             continue
         # 991i i-2: the scorer's two-decimal endpoint rounding (backtest_score._horizon_block rounds the
         # naive range endpoints to 2 decimals), so this baseline is the one the scorer publishes.
@@ -649,6 +660,10 @@ def main(argv=None):
         # 995m F1 (ported): the ledger source ignores both cell bounds, so an inverted pair is refused for cells only
         print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
               % (a.min_cell, a.max_cell))
+        return 2
+    if a.source != "ledger" and (a.ledger or a.archive):
+        # 991o F4: --ledger and --archive are read only by the ledger source; in cell mode they used to be ignored silently
+        print("refusing: --ledger and --archive need --source ledger (cell mode ignores them)")
         return 2
     if a.source == "ledger" and a.ledger and not a.archive:
         print("refusing: --ledger needs --archive")
