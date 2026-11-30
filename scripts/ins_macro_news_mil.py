@@ -977,26 +977,26 @@ def row_geo_core(r):
     """1 confirmed core, 0 confirmed non-core, None unresolved.
 
     A carried flag (computed from the full location field) is authoritative
-    when it parses. Without one, a core name in the capped geo list still
-    proves a hit, but its absence proves nothing: the list is capped at 5."""
+    when it parses, in both directions: a recognized negative also returns
+    before the preview, because the capped geo list can still carry a
+    core-name namesake (a U.S. Suez) that the producer already ruled out
+    (F-1045f-1, ARCH-1045-1). Without a flag, a core name in the capped geo
+    list still proves a hit, but its absence proves nothing: the list is
+    capped at 5."""
     flag = r.get("geo_core")
     if flag is not None and not isinstance(flag, float):
         f = str(flag).strip().lower()
         if f in _GEO_POS:
             return 1
         if f in _GEO_NEG:
-            confirmed_neg = True
-        else:
-            confirmed_neg = False
+            return 0
     elif isinstance(flag, float) and flag in (0.0, 1.0):
         return int(flag)
-    else:
-        confirmed_neg = False
     for g in _as_list(r.get("geo")):
         gl = str(g).lower()
         if any(name in gl for name in CORE_GEO_NAMES):
             return 1
-    return 0 if confirmed_neg else None
+    return None
 
 
 def instance_signals(inst, ctx):
@@ -1119,6 +1119,20 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
                          % (ALIAS_DIM, ", ".join(str(t) for t in _dups)))
     if instance_day is not None:
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
+        build_day = instance_day
+    else:
+        # no explicit day means no availability filter, so each row's day
+        # must come from its own availability cutoff; rows that map to more
+        # than one day cannot share one instance, and stamping them all with
+        # the first row's day would file a row into a bag whose cutoff it
+        # missed (F-1045f-2)
+        days = sorted({availability_day(r, lag_days) for r in rows})
+        if len(days) > 1:
+            raise ValueError(
+                "build_daily_instances without instance_day: rows map to "
+                "availability days %s; pass instance_day so "
+                "rows_for_instance_day can filter them" % days)
+        build_day = days[0] if days else None
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
     staged_url = StagedSeen(url_seen) if url_seen is not None else {}
@@ -1132,9 +1146,7 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
     keys = list(gvecs.keys())
     labels = hdbscan_labels([gvecs[k] for k in keys])
     instances = build_instances(
-        groups, gvecs, labels, tickers,
-        day=instance_day if instance_day is not None
-        else (day_key(kept2[0]) if kept2 else None))
+        groups, gvecs, labels, tickers, day=build_day)
     check_unit_norm([i["centroid"] for i in instances], "instance centroid")
     stats = {"url_dedup": stats_url, "embedding_dedup": stats_emb,
              "grouping": stats_group,
@@ -1221,6 +1233,9 @@ def walk_forward(cutoffs, instances_by_day, signal_ctx_by_day=None,
                  window=EVENT_WINDOW):
     """Feature-side scaffolding only: one row per cutoff with its bag and the
     12-column signal matrix per instance. No label is computed here."""
+    # materialize once: the geo preflight and the fold loop both iterate the
+    # cutoffs, and a one-shot iterable must survive both passes (F-1045f-3)
+    cutoffs = list(cutoffs)
     folds = []
     # refuse unresolved geo evidence before any row of the matrix is built,
     # but only for instances that fall in a used bag and only when

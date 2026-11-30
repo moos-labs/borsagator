@@ -270,8 +270,32 @@ def test_macro_filter():
                                  locs="3#Egypt, Arkansas, United States#US#USAR#35.8#-91.3#0;"
                                       + loc_mu + ";" + loc_eg.replace("EG", "MU")).encode(),
         items, blocks, reqs, pre, macro=macro, do_company=True, do_macro=True)
+    # F-1045f-4: all() passes on an empty capture, so require the namesake
+    # record itself before reading its flag
+    ar1 = [r for r in mrows_ar if r["gkg_record_id"] == "AR1"]
+    check("Egypt, Arkansas (US) namesake record captured exactly once",
+          len(ar1) == 1, str(mrows_ar))
     check("Egypt, Arkansas (US) does not set geo_core",
-          all(r["geo_core"] == 0 for r in mrows_ar), str(mrows_ar))
+          len(ar1) == 1 and ar1[0]["geo_core"] == 0, str(ar1))
+    # ARCH-1045-1: a core-name namesake carrying a non-Egypt country code is
+    # not retained in the exported geo list, so the carried negative is the
+    # only geo signal the row exports
+    loc_suez_us = "3#Suez Township, Illinois, United States#US#USIL#38.6#-89.1#0"
+    _, mrows_us, _ = blob([
+        gkg_line(rec="US1", orgs="Nope,1", source="example.com",
+                 url="https://example.com/us1", themes="ECON_INFLATION",
+                 locs=loc_suez_us + ";" + loc_mu)])
+    check("Suez Township, Illinois (US) not retained in exported geo list",
+          len(mrows_us) == 1 and mrows_us[0]["geo_core"] == 0
+          and mrows_us[0]["geo"] == ["Muscat"], str(mrows_us))
+    # a core-name water body carries no country (GDELT writes XX) and stays
+    _, mrows_xx, _ = blob([
+        gkg_line(rec="XX1", orgs="Nope,1", source="example.com",
+                 url="https://example.com/xx1", themes="MARITIME",
+                 locs=loc_suez_nocc)])
+    check("Suez name-rule water body (XX) still captured",
+          len(mrows_xx) == 1 and mrows_xx[0]["geo"] == ["Suez Canal"],
+          str(mrows_xx))
     check("F3 non-core record has geo_core 0",
           by_id["M6"]["geo_core"] == 0, str(by_id.get("M6")))
     rows_off, mrows_off, _ = G.process_blob(
@@ -517,6 +541,80 @@ def test_crash_recovery_tail():
               and data.count(b"R1") >= 1)
 
 
+def test_geo_evidence_version_regenerates():
+    """A geo-evidence upgrade alone invalidates the macro checkpoint: the
+    resumed run reprocesses completed archives and the corrected replay
+    replaces the stale rows at finalize (ARCH-1045-2)."""
+    blob = gkg_line(rec="G9", orgs="Nope,1", source="example.com",
+                    url="https://example.com/g9", themes="ECON_INFLATION",
+                    locs="2#Cairo#EG#EG#31.25#30.05#EG")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("20240515000000.gkg.csv", blob)
+    payload = buf.getvalue()
+    name = "20240515000000.gkg.csv.zip"
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "state"), os.path.join(d, "out")
+        a = _args(st, out)
+        a.master = _empty_master(d)
+        a.themes = THEMES_CSV
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_fetch(a)  # fresh bind of both channels, nothing to fetch
+        mcfg_path = os.path.join(st, "macro_config.json")
+        mcfg = json.load(open(mcfg_path))
+        check("macro checkpoint carries a geo evidence version",
+              mcfg.get("geo_evidence_version") == G.GEO_EVIDENCE_VERSION,
+              str(mcfg))
+        # roll the checkpoint back to a pre-upgrade identity and pretend the
+        # archive completed before geo_core existed
+        del mcfg["geo_evidence_version"]
+        json.dump(mcfg, open(mcfg_path, "w"))
+        legacy = {"gkg_record_id": "G9", "url": "https://example.com/g9",
+                  "date": "20240515000000", "stream": "english",
+                  "source": "example.com", "themes": ["ECON_INFLATION"],
+                  "families": ["monetary_fx"], "features": [], "geo": [],
+                  "tone": "0", "positive": "0", "negative": "0",
+                  "word_count": "1", "theme_families": {}}
+        with open(os.path.join(out, "macro_matches.jsonl"), "w") as f:
+            f.write(json.dumps(legacy) + "\n")
+        open(os.path.join(st, "done.txt"), "w").write(name + "\n")
+        open(os.path.join(st, "macro_done.txt"), "w").write(name + "\n")
+        master = os.path.join(d, "master2.txt")
+        with open(master, "w") as f:
+            f.write("%d md5 https://data.gdeltproject.org/gdeltv2/%s\n"
+                    % (len(payload), name))
+        old_fetch = G.fetch
+        G.fetch = lambda url, timeout=90: payload
+        try:
+            a = _args(st, out)
+            a.master, a.themes = master, THEMES_CSV
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_fetch(a)
+        finally:
+            G.fetch = old_fetch
+        check("geo evidence upgrade resumes instead of refusing",
+              json.load(open(mcfg_path)).get("geo_evidence_version")
+              == G.GEO_EVIDENCE_VERSION)
+        mlines = open(os.path.join(out, "macro_matches.jsonl")).read().splitlines()
+        check("completed archive reprocessed after geo evidence upgrade",
+              len(mlines) == 2, str(len(mlines)))
+
+        class A:
+            pass
+        fa = A()
+        fa.out = out
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_finalize(fa)
+        p = os.path.join(out, "macro_matches.csv")
+        if os.path.exists(p):
+            rows = list(csv.DictReader(open(p)))
+        else:
+            import pyarrow.parquet as pq
+            rows = pq.read_table(os.path.join(out, "macro_matches.parquet")).to_pylist()
+        check("corrected replay replaces the stale copy on finalize",
+              len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
+
+
 def test_legacy_geo_core_replay():
     """Legacy macro row without geo_core + corrected replay of the same record."""
     base = {"gkg_record_id": "G1", "url": "u1", "date": "20240515000000",
@@ -548,8 +646,10 @@ def test_legacy_geo_core_replay():
     check("legacy+corrected replay exports corrected geo_core",
           len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
     rows = export([legacy])
-    check("legacy row alone never exports confirmed 0",
-          len(rows) == 1 and rows[0]["geo_core"] != "0", str(rows))
+    # F-1045f-5: != "0" would accept a fabricated "1"; the legacy-only row
+    # must export a blank flag (the replay cases below still require "1")
+    check("legacy row alone exports a blank geo_core flag",
+          len(rows) == 1 and rows[0]["geo_core"] == "", str(rows))
     rows = export([fixed, legacy])
     check("corrected first copy kept over later stale copy",
           len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
@@ -561,6 +661,7 @@ def main():
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
+               test_geo_evidence_version_regenerates,
                test_legacy_geo_core_replay):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"

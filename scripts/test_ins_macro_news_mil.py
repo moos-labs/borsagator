@@ -1001,6 +1001,23 @@ _insts, _ = mil.build_daily_instances(
     url_seen=_h_u, emb_seen=_h_e)
 check("38-ticker build still commits", len(tickers) == 38 and _h_u and _h_e, (_h_u, _h_e))
 
+# F-1045f-2: without instance_day each row's day comes from its own
+# availability cutoff; a call whose rows map to more than one day must fail
+# instead of stamping every row with the first row's day
+check("build without instance_day refuses rows from two availability days",
+      _raises(lambda: mil.build_daily_instances(
+          [row("20240501000000", url="https://ex.com/a"),
+           row("20240502000000", url="https://ex.com/b")], tickers,
+          embedder=lambda texts: [vec(1)] * len(texts),
+          text_fn=lambda r: "t")))
+_same, _ = mil.build_daily_instances(
+    [row("20240501000000", url="https://ex.com/c"),
+     row("20240501100000", url="https://ex.com/d")], tickers,
+    embedder=lambda texts: [vec(1)] * len(texts), text_fn=lambda r: "t")
+check("build without instance_day derives the shared availability day",
+      _same and all(i["day"] == mil.availability_day(row("20240501000000"))
+                    for i in _same), str([i["day"] for i in _same]))
+
 # F1 (1045 review): geo_core=0 needs a confirmed negative on every member row.
 # A legacy row carries only the geo list capped at 5, so a missing flag with a
 # non-core list is unresolved evidence, never a false 0.
@@ -1027,6 +1044,10 @@ check("geo_core one confirmed positive wins over an unresolved row",
       _geo_sig([_legacy, _pos]) == 1)
 check("geo_core core name in list is positive without a flag",
       _geo_sig([row("20240501000000", geo=["Suez Canal"])]) == 1)
+# F-1045f-1: the capped preview cannot override a carried negative
+check("geo_core confirmed negative is authoritative over a core-name preview",
+      _geo_sig([dict(row("20240501000000", geo=["Suez Township, Illinois"]),
+                     geo_core="0")]) == 0)
 _f1_ok = True
 try:
     mil.walk_forward([110], {109: [dict(inst, day=109, rows=[_legacy])]})
@@ -1071,6 +1092,9 @@ check("walk_forward ignores unresolved rows outside bags and beside a positive",
 check("walk_forward still refuses an unresolved instance inside a used bag",
       _raises(lambda: mil.walk_forward(
           [110], {109: [_wf_inst(109, [_legacy])]})))
+# F-1045f-3: a one-shot cutoffs iterable survives the preflight and the folds
+check("walk_forward consumes a one-shot cutoffs iterable in both passes",
+      len(mil.walk_forward(iter([110]), {109: [_wf_ok]})) == 1)
 
 # F-1045d-4: duplicate tickers are refused before any history is written
 _d_u, _d_e = {}, []
@@ -1082,13 +1106,22 @@ check("38 tickers with a duplicate refused before history written",
           url_seen=_d_u, emb_seen=_d_e)) and not _d_u and not _d_e,
       (_d_u, _d_e))
 
-# F-1045d-3: a sampled run is not ok when a selected day built nothing
-_s_rows = [row("2024050%d120000" % d, url="https://ex.com/s-%d" % d)
-           for d in range(1, 6)]
+# F-1045f-6 (was F-1045d-3): isolate the missing-selected-day guard. The
+# source days are spaced so their build windows never overlap, and only one
+# selected day's rows are shifted out of their window; the other selected
+# days still score, so ok=False can only come from the guard.
+_s_rows = [row("202405%02d120000" % d, url="https://ex.com/s-%d" % d)
+           for d in (1, 10, 15, 20, 25)]
+def _s_day_fn(r):
+    return 0 if str(r["date"]).startswith("20240501") else mil.day_key(r)
 _s_out = yc.run(_s_rows, tickers, lambda texts: [vec(7)] * len(texts),
-                lambda r: r.get("url", ""), days=3, day_fn=lambda r: 0)
+                lambda r: r.get("url", ""), days=3, day_fn=_s_day_fn)
+_s_shifted = mil.availability_day(_s_rows[0])
+_s_scored = [r for r in _s_out.get("per_day", []) if r["instances"] > 0]
 check("sampled run with a selected day that built nothing is not ok",
-      _s_out.get("sampled") is True and _s_out.get("selected_missing_days")
+      _s_out.get("sampled") is True
+      and _s_out.get("selected_missing_days") == [_s_shifted]
+      and _s_scored and all(r["day"] != _s_shifted for r in _s_scored)
       and _s_out.get("ok") is False, {k: _s_out.get(k) for k in
       ("sampled", "ok", "days_run", "selected_missing_days")})
 

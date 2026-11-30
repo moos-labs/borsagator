@@ -210,6 +210,13 @@ def load_themes(path):
 
 CORE_GEO_NAMES = ("egypt", "suez", "red sea")  # mirrors ins_macro_news_mil
 
+# Bump when the geo evidence a captured macro row carries changes (the
+# geo_core rules or the exported geo list). The macro checkpoint identity
+# (macro_config.json) carries it, so an upgrade regenerates completed macro
+# inputs on resume instead of finalizing stale or blank geo evidence
+# (ARCH-1045-2).
+GEO_EVIDENCE_VERSION = 1
+
 
 def match_macro(themes_field, locs_field, theme2family, geo_countries,
                 geo_names, feature_tokens=frozenset()):
@@ -246,7 +253,14 @@ def match_macro(themes_field, locs_field, theme2family, geo_countries,
         if cc in geo_countries:
             geo_hits.append(fullname or cc)
         elif any(n in fullname.lower() for n in geo_names):
-            geo_hits.append(fullname)
+            # a core name carrying a non-Egypt country code is a namesake the
+            # geo_core arm already rejected; exporting it would let a
+            # name-only consumer override the carried negative (ARCH-1045-1).
+            # Water bodies carry no country code (GDELT writes XX) and stay.
+            cc_s = cc.strip()
+            if cc_s in ("", "XX", "EG") or not any(
+                    n in fullname.lower() for n in CORE_GEO_NAMES):
+                geo_hits.append(fullname)
     if not geo_hits:
         return None
     return (matched, sorted(set(matched.values())), geo_hits[:5], feats,
@@ -452,7 +466,8 @@ def run_fetch(a):
         theme2family, geo_countries, geo_names, feature_tokens, tsha = load_themes(a.themes)
         macro = (theme2family, geo_countries, geo_names, feature_tokens)
         mcfg = {"themes_sha256": tsha, "start": a.start, "end": a.end,
-                "out": os.path.abspath(a.out)}
+                "out": os.path.abspath(a.out),
+                "geo_evidence_version": GEO_EVIDENCE_VERSION}
         mcfg_path = os.path.join(a.state, "macro_config.json")
         if os.path.exists(mcfg_path):
             try:
@@ -461,9 +476,33 @@ def run_fetch(a):
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory: delete {mcfg_path} and macro_done.txt")
             if oldm != mcfg:
-                sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
-                         f"fresh --out directory (delete {mcfg_path} and macro_done.txt), "
-                         f"or delete macro_matches.jsonl as well to reuse the out dir")
+                # a geo-evidence upgrade alone is not a rebind: it invalidates
+                # every completed archive, so the resumed run regenerates the
+                # completed macro inputs and the corrected replay replaces
+                # the stale rows at finalize time (ARCH-1045-2). Clear the
+                # done-list before republishing the config, so a crash
+                # between the two just replays the upgrade on the next run.
+                base_old = {k: v for k, v in oldm.items()
+                            if k != "geo_evidence_version"}
+                base_new = {k: v for k, v in mcfg.items()
+                            if k != "geo_evidence_version"}
+                if (base_old == base_new
+                        and int(oldm.get("geo_evidence_version", 0))
+                        < GEO_EVIDENCE_VERSION):
+                    print("geo evidence v%s -> v%d: regenerating completed "
+                          "macro inputs" % (oldm.get("geo_evidence_version", 0),
+                                            GEO_EVIDENCE_VERSION), flush=True)
+                    open(md_path, "w").close()
+                    tmp = mcfg_path + ".tmp"
+                    with open(tmp, "w") as f:
+                        json.dump(mcfg, f, indent=1)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp, mcfg_path)
+                else:
+                    sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
+                             f"fresh --out directory (delete {mcfg_path} and macro_done.txt), "
+                             f"or delete macro_matches.jsonl as well to reuse the out dir")
         else:
             if os.path.exists(macro_matches_path) and os.path.getsize(macro_matches_path) > 0:
                 sys.exit(f"{macro_matches_path} has rows from a previous configuration; use a "
