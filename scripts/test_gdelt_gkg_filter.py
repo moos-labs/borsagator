@@ -3895,10 +3895,17 @@ def test_959ba_f1_f2_f3():
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
         release = threading.Event()
+        # 959bb F-959-4: the F2 claim is "reported BEFORE the drain", which is only meaningful
+        # while an archive is genuinely in flight. These two events prove n2 had started and had
+        # not finished when the diagnostic arrived, instead of trusting that the pool ran it.
+        n2_started = threading.Event()
+        n2_finished = threading.Event()
 
         def fake(url):
             if url.rsplit("/", 1)[-1].startswith("n2"):
+                n2_started.set()
                 release.wait(20)   # an archive still in flight when the done-mark fsync fails
+                n2_finished.set()
             return good
 
         orig = (G.list_files, G.fetch)
@@ -3935,16 +3942,22 @@ def test_959ba_f1_f2_f3():
         t = threading.Thread(target=runner)
         t.start()
         seen = False
+        n2_running_at_record = False
         deadline = time.time() + 8
         while time.time() < deadline:
             if "gkg-filter-checkpoint-error safe=0 OSError" in buf.getvalue():
                 seen = True
+                # 959bb F-959-4: snapshot the in-flight state AT the moment the record appears
+                n2_running_at_record = n2_started.is_set() and not n2_finished.is_set()
                 break
             time.sleep(0.02)
         release.set()
         t.join(30)
         check("959ba F2: the unsafe record is on stdout before the pool drains in-flight archives",
               seen, buf.getvalue()[-300:])
+        check("959bb F-959-4: the second archive was still running when the record arrived",
+              n2_running_at_record,
+              "started=%s finished=%s" % (n2_started.is_set(), n2_finished.is_set()))
         check("959ba F2: ... and the run still exits 75 with safe=0",
               result.get("code") == 75, str(result))
 
@@ -3961,7 +3974,9 @@ def test_959ba_f1_f2_f3():
                                                        hashlib.sha256(b2).hexdigest()]}))
         j = G._JoinedJsonl(pth)
         j.validate()
-        check("959ba F3: intact parts still stream", list(G._JoinedJsonl(pth)) == [b1, b2], str(list(G._JoinedJsonl(pth))))
+        # 959bb F-959-5: the control must use the VALIDATED reader (j), not a fresh unvalidated
+        # instance whose _digests is None and which therefore never re-checks the stream.
+        check("959ba F3: intact parts still stream", list(j) == [b1, b2], str(list(j)))
         with open(pth + ".part0001", "wb") as f:
             f.write(b'{"b": 3}\n')   # same length, different bytes
         code = None

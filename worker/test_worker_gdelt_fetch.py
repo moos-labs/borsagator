@@ -4148,13 +4148,26 @@ def test_959ar_2_bus_checkouts_are_disposable():
         top = _sp.run(["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
         check("959ar ar-2: %s is its own repository, not an enclosing checkout" % nm,
               os.path.realpath(top) == os.path.realpath(str(d)), top)
-    # a publish failure that reaches push_bus stages nothing outside BUS
-    outside = Path(_test_tmp.mkdtemp()); (outside / "f.txt").write_text("x")
+    # a publish failure that reaches push_bus stages nothing outside BUS.
+    # 959bb F-959-6: the probe checkout lives INSIDE the tree this test protects (ROOT, which holds
+    # the bus checkout) rather than in an unrelated temp directory. A `git add -A` that resolved the
+    # wrong toplevel - the failure this test exists for - can only reach a repository inside that
+    # tree; a probe somewhere else could never be staged and the check passed vacuously.
+    outside = Path(worker.ROOT) / "ar-2-probe"
+    outside.mkdir(parents=True, exist_ok=True)
+    (outside / "f.txt").write_text("x")
     _git("init", "-q", str(outside))
     before = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
-    worker.push_bus("ar-2 probe")
-    after = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+    try:
+        worker.push_bus("ar-2 probe")
+        after = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+        top_after = _sp.run(["git", "-C", str(worker.BUS), "rev-parse", "--show-toplevel"],
+                            capture_output=True, text=True).stdout.strip()
+    finally:
+        _sh.rmtree(outside, ignore_errors=True)
     check("959ar ar-2: push_bus leaves an unrelated checkout untouched", before == after, "%r %r" % (before, after))
+    check("959ar ar-2: the bus checkout still resolves to itself after push_bus",
+          os.path.realpath(top_after) == os.path.realpath(str(worker.BUS)), top_after)
 
 
 def test_959aq_17_claim_obligation_before_the_intent_goes():
@@ -6771,8 +6784,18 @@ def test_959ah_worker_findings():
         finally:
             os.chdir(_cwd)
         _want = str(fxd.resolve() / "masterfilelist.txt")
+        _want_t = str(fxd.resolve() / "masterfilelist-translation.txt")
+        # 959bb F-959-7: assert the RESOLVED paths as argv values. The old substring search built
+        # "--master <path> " and could not match a shell-quoted path containing spaces, so the
+        # check failed for a correct command whenever the fixture path had one.
+        _argv = shlex.split(ran[0]) if ran else []
+
+        def _flag_value(flag):
+            return _argv[_argv.index(flag) + 1] if flag in _argv[:-1] else None
+
         check("959al-8: a relative fixture master dir reaches the filter as an absolute path",
-              bool(ran) and ("--master %s " % _want) in ran[0] + " " and "--master-translation %s" % (fxd.resolve() / "masterfilelist-translation.txt") in ran[0], str(ran))
+              _flag_value("--master") == _want and _flag_value("--master-translation") == _want_t,
+              str(ran))
     finally:
         if prev is None:
             os.environ.pop("GDELT_FIXTURE_MASTER_DIR", None)

@@ -9977,6 +9977,20 @@ def _execute_body(job):
         # the single status (test_worker_371 pins it) and records
         # the cause beside it, so the two are distinguished in the
         # record instead of conflated: see classify_empty_plan.
+        if text.split()[:1] == ["gdelt-fetch"]:
+            # 959bb A1: a worker that cannot place a gdelt-fetch string is too old for the route
+            # (the grammar lives in this file), not the job. Publishing unknown-job here marks the
+            # job done-with-failure for that job ID and the fetch never happens on any worker, so
+            # the failure is terminal for the ID. Leave the job open instead: release the
+            # write-ahead intent (with its claim-cleanup obligation) and hand the claim back so a
+            # worker that can run the route takes it. An older worker's own code cannot be changed
+            # from this head; this guard keeps any current path that reaches unknown-job with a
+            # gdelt-fetch string from reproducing that terminal outcome.
+            print(f"unknown-job: {job['id']} is a gdelt-fetch job this worker cannot place; "
+                  "leaving it for a worker that can run the route", flush=True)
+            if not _gdelt_release_intent_with_obligation(job["id"]):
+                return None
+            return "incomplete"
         manifest["tools"] = {"unknown-job": "unknown-job"}
         manifest["unknown_job_cause"] = classify_empty_plan(text)
         manifest["finished"] = now()
