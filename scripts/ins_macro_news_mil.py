@@ -639,6 +639,7 @@ def _condense_tree(n, edges, min_cluster_size):
                     nodes[idx]["fallen"].append((p, merge["birth"]))
                     point_death[p] = merge["birth"]
                 nodes[idx]["points"].extend(_ref_points(child, merges))
+                nodes[idx]["size"] += _ref_size(child, merges)
             return idx
         idx = len(nodes)
         nodes.append({"birth": merge["birth"], "children": [], "parent": None,
@@ -1017,7 +1018,7 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
-    staged_url = {}
+    staged_url = dict(url_seen) if url_seen is not None else {}
     kept, stats_url = dedup_by_url(rows, seen=staged_url)
     staged_emb = list(emb_seen) if emb_seen is not None else None
     embedded = embed_rows(kept, text_fn or embed_text, embedder)

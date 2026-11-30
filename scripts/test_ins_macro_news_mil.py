@@ -618,6 +618,66 @@ try:
 except SystemExit:
     check("unknown text preset is refused", True)
 
+# F3: sampled-out day survivors seed embedding dedup for a later selected day.
+sampled_rows = [
+    row("20240501090000", url="https://ex.com/sample-day-0"),
+    row("20240502125900", url="https://ex.com/sample-day-1"),
+    row("20240503120000", url="https://ex.com/sample-day-2"),
+    row("20240504100000", url="https://ex.com/sample-day-3"),
+    row("20240505100000", url="https://ex.com/sample-day-4"),
+    row("20240506100000", url="https://ex.com/sample-day-5"),
+]
+sampled_embedding_stats = []
+real_dedup_embedding = mil.dedup_by_embedding
+def record_embedding_dedup(rows, *args, **kwargs):
+    kept, stats = real_dedup_embedding(rows, *args, **kwargs)
+    sampled_embedding_stats.append((
+        [r.get("url") for r in rows], stats))
+    return kept, stats
+mil.dedup_by_embedding = record_embedding_dedup
+
+def sampled_embedder(texts):
+    # Selected days 0/1 are distinct; skipped day 2 and selected day 3
+    # share an embedding, isolating the required cross-day case.
+    out = []
+    for text in texts:
+        if "sample-day-2" in text or "sample-day-3" in text:
+            seed = 21
+        elif "sample-day-1" in text:
+            seed = 31
+        else:
+            seed = 37
+        out.append(vec(seed))
+    return out
+try:
+    sampled_emb_check = yc.run(
+        sampled_rows, tickers, sampled_embedder,
+        lambda r: r.get("url", ""), days=4)
+finally:
+    mil.dedup_by_embedding = real_dedup_embedding
+selected_day_url_stats = [stats for urls, stats in sampled_embedding_stats
+                          if "https://ex.com/sample-day-3" in urls]
+check("sampled-out near-duplicate suppresses later selected-day row",
+      sampled_emb_check["sampled"] is True and len(selected_day_url_stats) == 1
+      and selected_day_url_stats[0]["input"] == 1
+      and selected_day_url_stats[0]["kept"] == 0,
+      (sampled_embedding_stats, sampled_emb_check.get("per_day")))
+
+# F4: the harness self-test must reject a run with days built but ok=False.
+real_yc_run = yc.run
+try:
+    yc.run = lambda *args, **kwargs: {"days_run": 1, "shape_problems": 0,
+                                      "ok": False}
+    try:
+        yc.self_test()
+        self_test_rejected_false_ok = False
+    except AssertionError:
+        self_test_rejected_false_ok = True
+finally:
+    yc.run = real_yc_run
+check("year-check self-test asserts the run's ok result",
+      self_test_rejected_false_ok)
+
 # --------------------------------------------------------------------------
 # INS-FIX-1045c: staged histories, assigned-day coverage, cross-day
 # embedding dedup, cached norms
@@ -675,6 +735,23 @@ _, st_c = mil.build_daily_instances(
 check("without the carried state the pair is invisible to each other",
       st_c["embedding_dedup"]["kept"] == 1, st_c)
 
+# F2: URL history passed to successive builds must suppress duplicates while
+# preserving the first-seen timestamp in the caller's history.
+url_hist = {}
+_, first_url_stats = mil.build_daily_instances(
+    [row("20240501100000", url="https://ex.com/cross-day")], tickers,
+    embedder=same, text_fn=lambda r: "first", url_seen=url_hist, emb_seen=[])
+first_seen_ts = mil._ts_seconds("20240501100000")
+_, second_url_stats = mil.build_daily_instances(
+    [row("20240502100000", url="https://ex.com/cross-day/")], tickers,
+    embedder=same, text_fn=lambda r: "second", url_seen=url_hist, emb_seen=[])
+url_key = mil.url_hash("https://ex.com/cross-day")
+check("successive daily builds suppress repeated URL and retain first timestamp",
+      first_url_stats["url_dedup"]["kept"] == 1
+      and second_url_stats["url_dedup"]["kept"] == 0
+      and url_hist.get(url_key) == first_seen_ts,
+      (first_url_stats, second_url_stats, url_hist.get(url_key)))
+
 # cosine takes precomputed norms, and dedup computes each norm once (c-5)
 a, b = vec(1), vec(2)
 check("cosine with precomputed norms equals cosine without",
@@ -717,6 +794,16 @@ sampled = yc.run(synthetic, tickers, yc.stub_embedder(),
                  yc.text_for_row("themes+geo+source"), days=1)
 check("a sampled run reports the days it did not build",
       sampled["sampled"] is True and sampled["days_missing"] >= 1, sampled)
+
+# F1: absorbing a small merge child into one qualifying condensed node must
+# preserve the node-size invariant without changing its member/label semantics.
+absorb_nodes, _, _ = mil._condense_tree(
+    6, [(0, 1, 1.0), (1, 2, 1.0), (2, 3, 1.0), (3, 4, 1.0),
+        (0, 5, 2.0)], 5)
+check("single-child absorption keeps node size equal to membership",
+      len(absorb_nodes) == 1 and absorb_nodes[0]["size"] == 6
+      and len(absorb_nodes[0]["points"]) == 6,
+      absorb_nodes)
 
 # --------------------------------------------------------------------------
 # hard limit: no outcome fitting

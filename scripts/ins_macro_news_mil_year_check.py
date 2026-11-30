@@ -179,11 +179,18 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         if not window:
             continue
         if d not in build_days:
-            # a sampled-out day still consumes its rows in the URL history, so
-            # a sample sees the same first-seen result as a full run (F-1045c-2)
-            mil.dedup_by_url(
+            # Sampled-out days still consume both URL and embedding survivors,
+            # so later selected days dedup as they would in a full run. Keep
+            # the history changes staged until embedding/dedup succeeds.
+            staged_url = dict(url_seen)
+            day_rows, _ = mil.dedup_by_url(
                 mil.rows_for_instance_day(window, d, lag_days=lag_days),
-                seen=url_seen)
+                seen=staged_url)
+            staged_emb = list(emb_seen)
+            embedded = mil.embed_rows(day_rows, text_fn, embedder)
+            _, _ = mil.dedup_by_embedding(embedded, history=staged_emb)
+            url_seen.update(staged_url)
+            emb_seen[:] = staged_emb
             continue
         try:
             # the previous days are in the window because a late row on day d-1
@@ -290,6 +297,7 @@ def self_test():
               theme_map=theme_map)
     assert out["days_run"] > 0, out
     assert out["shape_problems"] == 0, out
+    assert out["ok"], out
     print(json.dumps({k: v for k, v in out.items() if k != "per_day"},
                      indent=2))
     return 0
