@@ -507,12 +507,51 @@ def test_crash_recovery_tail():
               and data.count(b"R1") >= 1)
 
 
+def test_legacy_geo_core_replay():
+    """Legacy macro row without geo_core + corrected replay of the same record."""
+    base = {"gkg_record_id": "G1", "url": "u1", "date": "20240515000000",
+            "stream": "english", "source": "s", "themes": [], "families": [],
+            "features": [], "geo": [], "tone": "0", "positive": "0",
+            "negative": "0", "word_count": "1", "theme_families": {}}
+    legacy = dict(base)
+    fixed = dict(base, geo_core=1)
+
+    def export(lines):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "macro_matches.jsonl"), "w") as f:
+                for r in lines:
+                    f.write(json.dumps(r) + "\n")
+            open(os.path.join(d, "matches.jsonl"), "w").close()
+
+            class A:
+                pass
+            a = A()
+            a.out = d
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+            p = os.path.join(d, "macro_matches.csv")
+            if os.path.exists(p):
+                return list(csv.DictReader(open(p)))
+            import pyarrow.parquet as pq
+            return pq.read_table(os.path.join(d, "macro_matches.parquet")).to_pylist()
+    rows = export([legacy, fixed])
+    check("legacy+corrected replay exports corrected geo_core",
+          len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
+    rows = export([legacy])
+    check("legacy row alone never exports confirmed 0",
+          len(rows) == 1 and rows[0]["geo_core"] != "0", str(rows))
+    rows = export([fixed, legacy])
+    check("corrected first copy kept over later stale copy",
+          rows[0]["geo_core"] == "1", str(rows))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
-               test_config_atomic_and_restart, test_restart_and_finalize):
+               test_config_atomic_and_restart, test_restart_and_finalize,
+               test_legacy_geo_core_replay):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

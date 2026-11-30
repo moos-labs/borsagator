@@ -176,6 +176,9 @@ def tone_bucket(tone):
     """Frozen bucket boundaries (section 6)."""
     if tone is None:
         raise ValueError("tone is required for bucketing")
+    if not math.isfinite(tone):
+        # NaN fails every comparison below and would land silently in T5
+        raise ValueError("tone must be finite for bucketing, got %r" % (tone,))
     if tone <= -3.0:
         return "T1"
     if tone <= -1.0:
@@ -277,7 +280,9 @@ def canonical_url(url):
                or key.startswith(p + "-") for p in _TRACKING_PREFIXES):
             continue
         params.append(part)
-    params.sort()
+    # sort by key only: Python's sort is stable, so the order of repeated
+    # values within one key is preserved (?id=7&id=9 differs from ?id=9&id=7)
+    params.sort(key=lambda p: p.split("=", 1)[0])
     path = path.rstrip("/")
     out = "%s://%s%s" % (scheme, host, path)
     if params:
@@ -443,6 +448,8 @@ def embed_rows(rows, text_fn, embedder):
         for c in comps:
             if not math.isfinite(c):
                 raise ValueError("embedding has a non-finite component")
+        if all(c == 0.0 for c in comps):
+            raise ValueError("embedding is all-zero (zero norm); cannot normalise")
         new["vector"] = unit(comps)
         out.append(new)
     return out
@@ -1065,6 +1072,11 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
     """
     if embedder is None:
         raise SpecOpen("build_daily_instances needs an embedder; see embed_text")
+    # alias width is checked before any history is staged or committed, so a
+    # bad universe cannot leave a short alias vector behind (F-1045 alias width)
+    if len(tickers) != ALIAS_DIM:
+        raise ValueError("build needs %d tickers (alias width %d), got %d"
+                         % (ALIAS_DIM, ALIAS_DIM, len(tickers)))
     if instance_day is not None:
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:

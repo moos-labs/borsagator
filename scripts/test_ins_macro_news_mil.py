@@ -946,5 +946,45 @@ check("instance_signals geo_core=1 from carried flag with non-core geo list",
 check("instance_signals geo_core=0 without flag or core name",
       dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(_f3n, {})))["geo_core"] == 0)
 
+# ---- review findings (1045h) ----
+def _raises(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+check("NaN tone rejected by tone_bucket", _raises(lambda: mil.tone_bucket(float("nan"))))
+check("inf tone rejected by tone_bucket", _raises(lambda: mil.tone_bucket(float("inf"))))
+check("NaN tone row rejected by group_rows",
+      _raises(lambda: mil.group_rows([row("20240501000000", tone=float("nan"))])))
+check("tone exactly 3.0 still buckets T5", mil.tone_bucket(3.0) == "T5")
+
+check("repeated-key order matters in url_hash",
+      mil.url_hash("https://ex.com/p?id=7&id=9") != mil.url_hash("https://ex.com/p?id=9&id=7"))
+check("different-key order still canonicalises equal",
+      mil.canonical_url("https://ex.com/p?a=1&b=2") == mil.canonical_url("https://ex.com/p?b=2&a=1"))
+
+_z = [row("20240501000000", url="https://ex.com/z1")]
+check("all-zero embedding rejected",
+      _raises(lambda: mil.embed_rows(_z, lambda r: "t", lambda texts: [[0.0] * mil.EMBED_DIM])))
+_ok = mil.embed_rows(_z, lambda r: "t", lambda texts: [[2.0] + [0.0] * (mil.EMBED_DIM - 1)])
+check("valid embedding still unit norm", abs(mil._l2(_ok[0]["vector"]) - 1.0) < 1e-12)
+
+_h_u, _h_e = {}, []
+_short = tickers[:37]
+_refused = _raises(lambda: mil.build_daily_instances(
+    [row("20240501000000", url="https://ex.com/w1")], _short,
+    embedder=lambda texts: [vec(1)] * len(texts), text_fn=lambda r: "t",
+    url_seen=_h_u, emb_seen=_h_e))
+check("37-ticker build refused before any history written",
+      _refused and not _h_u and not _h_e, (_h_u, _h_e))
+_insts, _ = mil.build_daily_instances(
+    [row("20240501000000", url="https://ex.com/w1")], tickers,
+    embedder=lambda texts: [vec(1)] * len(texts), text_fn=lambda r: "t",
+    url_seen=_h_u, emb_seen=_h_e)
+check("38-ticker build still commits", len(tickers) == 38 and _h_u and _h_e, (_h_u, _h_e))
+
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)

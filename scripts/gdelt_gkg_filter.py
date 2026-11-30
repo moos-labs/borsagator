@@ -619,7 +619,7 @@ def run_finalize(a):
           f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
     mpath = os.path.join(a.out, "macro_matches.jsonl")
     if os.path.exists(mpath):
-        mrows, mseen, m_corrupt = [], set(), 0
+        mrows, mseen, m_corrupt = [], {}, 0
         with open(mpath, "rb") as f:
             for raw_line in f:
                 try:
@@ -629,15 +629,20 @@ def run_finalize(a):
                     continue
                 k = (r["gkg_record_id"], r["url"])
                 if k in mseen:
+                    # a corrected replay (carries geo_core) replaces a stale
+                    # first copy captured before geo_core existed
+                    j = mseen[k]
+                    if "geo_core" not in mrows[j] and "geo_core" in r:
+                        mrows[j] = r
                     continue
-                mseen.add(k)
+                mseen[k] = len(mrows)
                 mrows.append(r)
         mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
         mflat = [{
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
             "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
             "families": ";".join(r["families"]), "features": ";".join(r["features"]),
-            "geo": ";".join(r["geo"]), "geo_core": str(int(r.get("geo_core", 0))),
+            "geo": ";".join(r["geo"]), "geo_core": (str(int(r["geo_core"])) if r.get("geo_core") is not None else ""),
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
             "word_count": r["word_count"],
         } for r in mrows]
