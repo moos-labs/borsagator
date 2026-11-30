@@ -960,6 +960,12 @@ def _mark_done(job, archive_sha, extra=None):
     fields (e.g. the superseded markers from _mark_superseded). The
     five RECEIPT_KEYS stay strings; _valid_receipt allows extra
     keys, so a superseded record still validates as a receipt."""
+    if not _claim_still_owned(job["id"]):
+        # 959bc A2: a done marker is authoritative for every worker; a worker whose claim a peer
+        # reclaimed must not publish one. Nothing is written, so the new owner's run decides.
+        print(f"_mark_done: claim-lost for {job['id']} (a peer reclaimed the claim); "
+              "no completion marker written", file=sys.stderr, flush=True)
+        return False
     record_dict = {"worker": os.uname().nodename, "at": now(),
                    "job": job["job"], "archive": archive_sha,
                    "id": job["id"]}
@@ -991,6 +997,7 @@ def _mark_done(job, archive_sha, extra=None):
                     _fsync_dir(JOB_STATE)
             except OSError:
                 pass
+        _ADMITTED_ATTEMPT.pop(job["id"], None)   # 959bc A2: the job is done here
         return True
     if receipt is None:
         _UNDELIVERED.add(job["id"])
@@ -3497,8 +3504,13 @@ def _gdelt_ensure_archive_checkout():
 
 def publish(job, results_dir, manifest):
     """959p F10: every failure path (False return or exception) leaves no
-    uncommitted run directory in the archive checkout."""
+    uncommitted run directory in the archive checkout.
+    959bc A2: nothing is pushed for a job whose claim a peer has reclaimed."""
     arch = ROOT / "archive-push"
+    if not _claim_still_owned(job["id"]):
+        print(f"publish: claim-lost for {job['id']} (a peer reclaimed the claim); "
+              "nothing published", flush=True)
+        return None
     try:
         res = _publish_run(job, results_dir, manifest)
     except BaseException:
@@ -4740,7 +4752,11 @@ class GdeltRestoreMismatch(Exception):
 GDELT_BINDING = "restored-from.json"
 
 
-GDELT_MAX_WORKERS = 32   # 959az A1: upper bound for --workers (thread pool and download batch)
+# 959az A1: upper bound for --workers (thread pool and download batch).
+# 959bc A3: lowered from 32. Each archive operation can hold one whole decompressed ZIP member,
+# so this cap and the filter's aggregate member budget (scripts/gdelt_gkg_filter.py) are the two
+# bounds on total memory; 8 concurrent operations is well inside the budget.
+GDELT_MAX_WORKERS = 8
 GDELT_MATCH_PART_BYTES = 90 * 1024 * 1024
 _GDELT_PART_RE = re.compile(r"^(matches\.jsonl|macro_matches\.jsonl)\.part(\d{4})$")
 # 959az F11: the split records its expected part count and per-part SHA-256 in
@@ -7471,6 +7487,7 @@ def execute(job):
     stop = threading.Event()
 
     admitted_attempt = _local_claim_attempt(job["id"])   # 959z N8: identity of the admitted claim
+    _ADMITTED_ATTEMPT[job["id"]] = admitted_attempt      # 959bc A2: binds publish/_mark_done
 
     def refresh():
         c = BUS / "queue" / "claims" / f"{job['id']}.json"
@@ -7570,6 +7587,28 @@ def _local_claim_attempt(job_id):
         return a if isinstance(a, str) and a else None
     except (OSError, ValueError, AttributeError):
         return None
+
+
+# 959bc A2: the claim attempt admitted for each job THIS process is executing. Publication and
+# the done marker are authoritative for other workers, so they must not be produced by a worker
+# whose claim a peer has since reclaimed.
+_ADMITTED_ATTEMPT = {}
+
+
+def _claim_still_owned(job_id):
+    """959bc A2: True when this worker still owns the claim it was admitted with.
+
+    Fail-open by design: with no admitted attempt recorded (a path that never went through
+    execute(), a legacy claim) or an unreadable/absent local claim, this returns True and the
+    caller behaves exactly as before. Only a claim that is present and names a DIFFERENT
+    attempt - a peer reclaimed the job - returns False."""
+    want = _ADMITTED_ATTEMPT.get(job_id)
+    if not isinstance(want, str) or not want:
+        return True
+    have = _local_claim_attempt(job_id)
+    if not isinstance(have, str) or not have:
+        return True          # absent/unreadable is not proof of loss
+    return have == want
 
 
 def _release_claim(job_id, only_own=False, expect_attempt=False):
@@ -9756,7 +9795,9 @@ def _execute_body(job):
                 return "incomplete"
             # 959ai-16: clear the candidate only after a durable completion receipt.
             _ok = _mark_done(job, _ltip)
-            if _ok or _receipt_paths(job["id"]):
+            # 959bc F-959-3: durable evidence only (the same bar as admission reconcile): a
+            # visible receipt that never fsynced is not proof the completion survived a crash.
+            if _ok or _gdelt_durable_completion(job["id"]):
                 _gdelt_candidate_clear(job["id"])
                 _gdelt_progress_clear(job["id"])
             return
@@ -9929,7 +9970,9 @@ def _execute_body(job):
             # 959ai-16: the candidate (the only reconcile record) is cleared
             # only after a durable completion receipt exists.
             _ok = _mark_done(job, archive_sha)
-            if _ok or _receipt_paths(job["id"]):
+            # 959bc F-959-3: durable evidence only (the same bar as admission reconcile): a
+            # visible receipt that never fsynced is not proof the completion survived a crash.
+            if _ok or _gdelt_durable_completion(job["id"]):
                 _gdelt_candidate_clear(job["id"])
             _gdelt_progress_clear(job["id"])
         return

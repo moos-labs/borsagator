@@ -4156,16 +4156,37 @@ def test_959ar_2_bus_checkouts_are_disposable():
     outside = Path(worker.ROOT) / "ar-2-probe"
     outside.mkdir(parents=True, exist_ok=True)
     (outside / "f.txt").write_text("x")
-    _git("init", "-q", str(outside))
-    before = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+    # 959bc F-959-6: the probe is a PLAIN directory, not a git repo. As its own repository its
+    # status could never change when an enclosing `git add -A` staged it (the outer index is not
+    # the inner one), so before==after was unfalsifiable. As plain files, a wrong-toplevel add
+    # shows up in the enclosing repository's status, which is what is compared here.
+
+    def _enclosing_status():
+        """status of every repository at or above ROOT (the repositories a wrong-toplevel
+        `git add -A` could stage into), or None when there is none."""
+        out = []
+        q = Path(worker.ROOT).resolve()
+        while True:
+            if (q / ".git").exists():
+                out.append(_sp.run(["git", "-C", str(q), "status", "--porcelain"],
+                                   capture_output=True, text=True).stdout)
+            if q.parent == q:
+                break
+            q = q.parent
+        return out or None
+
+    before = _enclosing_status()
     try:
         worker.push_bus("ar-2 probe")
-        after = _sp.run(["git", "-C", str(outside), "status", "--porcelain"], capture_output=True, text=True).stdout
+        after = _enclosing_status()
         top_after = _sp.run(["git", "-C", str(worker.BUS), "rev-parse", "--show-toplevel"],
                             capture_output=True, text=True).stdout.strip()
+        staged = [ln for blob in (after or []) for ln in blob.splitlines() if "ar-2-probe" in ln]
     finally:
         _sh.rmtree(outside, ignore_errors=True)
-    check("959ar ar-2: push_bus leaves an unrelated checkout untouched", before == after, "%r %r" % (before, after))
+    check("959ar ar-2: push_bus stages nothing into an enclosing repository",
+          before == after, "%r %r" % (before, after))
+    check("959ar ar-2: ... and never stages the probe directory", staged == [], str(staged))
     check("959ar ar-2: the bus checkout still resolves to itself after push_bus",
           os.path.realpath(top_after) == os.path.realpath(str(worker.BUS)), top_after)
 
@@ -7860,6 +7881,55 @@ def test_959bb_worker_findings():
           control_last and control_last.get("deferred_until", 0) > 0, str(control_last))
 
 
+def test_959bc_worker_findings():
+    """959bc: F-959-3 at the two execute-path clear sites, A2 claim-ownership binding for
+    publish/_mark_done, and the A3 concurrency cap."""
+    src_exec = inspect.getsource(worker._execute_body)   # both clear sites live here
+    check("959bc F-959-3: the execute path clears the candidate on durable evidence",
+          src_exec.count("_ok or _gdelt_durable_completion(job[\"id\"])") == 2, "execute source")
+    check("959bc F-959-3: ... and no execute-path clear site uses receipt visibility",
+          "_receipt_paths(job[\"id\"])" not in src_exec, "execute source")
+
+    # A2: claim ownership binds publication and the done marker
+    jid = "bc-a2-job"
+    claim = worker.BUS / "queue" / "claims" / (jid + ".json")
+    claim.parent.mkdir(parents=True, exist_ok=True)
+    o_att = dict(worker._ADMITTED_ATTEMPT)
+    out = {}
+    try:
+        claim.write_text(json.dumps({"worker": "w", "attempt": "ATT-1"}))
+        out["no_admission"] = worker._claim_still_owned(jid)          # nothing recorded: fail open
+        worker._ADMITTED_ATTEMPT[jid] = "ATT-1"
+        out["own"] = worker._claim_still_owned(jid)
+        claim.write_text(json.dumps({"worker": "w", "attempt": "ATT-2"}))
+        out["reclaimed"] = worker._claim_still_owned(jid)
+        claim.unlink()
+        out["claim_gone"] = worker._claim_still_owned(jid)            # unreadable is not proof
+        claim.write_text(json.dumps({"worker": "w", "attempt": "ATT-2"}))
+        # publish and _mark_done both refuse to act for a reclaimed claim
+        out["publish"] = worker.publish({"id": jid, "job": "gdelt-fetch --start 1 --end 2"},
+                                        worker.OUT / jid, {})
+        out["mark_done"] = worker._mark_done({"id": jid, "job": "gdelt-fetch --start 1 --end 2"},
+                                             "sha-bc")
+        out["receipt"] = bool(worker._receipt_paths(jid))
+    finally:
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._ADMITTED_ATTEMPT.update(o_att)
+        claim.unlink(missing_ok=True)
+    check("959bc A2: an unrecorded admission fails open", out["no_admission"] is True, str(out))
+    check("959bc A2: the admitted attempt still owns the claim", out["own"] is True, str(out))
+    check("959bc A2: a claim naming another attempt is not ours", out["reclaimed"] is False, str(out))
+    check("959bc A2: an absent claim is not proof of loss", out["claim_gone"] is True, str(out))
+    check("959bc A2: publish pushes nothing for a reclaimed claim", not out["publish"], str(out["publish"]))
+    check("959bc A2: _mark_done writes no marker for a reclaimed claim",
+          out["mark_done"] is False and out["receipt"] is False, str(out))
+
+    # A3: the concurrency cap is bounded
+    check("959bc A3: GDELT_MAX_WORKERS is a bounded pool size",
+          isinstance(worker.GDELT_MAX_WORKERS, int) and 1 <= worker.GDELT_MAX_WORKERS <= 8,
+          str(worker.GDELT_MAX_WORKERS))
+
+
 def _main_body():
     test_959at_worker()
     test_959at_9_byte_limit_crossed_over_several_reads()
@@ -7905,6 +7975,7 @@ def _main_tests():
     test_959az2_f7_timeout_marks_reaped()
     test_959az2_f5_direct_git_tests_are_isolated()
     test_959bb_worker_findings()
+    test_959bc_worker_findings()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()

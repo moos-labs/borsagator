@@ -4112,6 +4112,50 @@ def test_959bb_filter_findings():
               os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
 
 
+def test_959bc_filter_findings():
+    """959bc A3: the aggregate decompressed-bytes budget bounds the pool's total member memory,
+    not just each member."""
+    import threading
+
+    held = []
+    lock = threading.Lock()
+    over = []
+
+    def worker_thread():
+        with G.member_budget(G.MEMBER_BUDGET_BYTES // 2):
+            with lock:
+                held.append(1)
+                if len(held) > 2:
+                    over.append(len(held))
+            time.sleep(0.05)
+            with lock:
+                held.pop()
+
+    ts = [threading.Thread(target=worker_thread) for _ in range(4)]
+    t0 = time.time()
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(30)
+    check("959bc A3: no more than the budget's worth of members is held at once",
+          over == [], str(over))
+    check("959bc A3: the budget still lets the pool run (it serialises, it does not block)",
+          time.time() - t0 < 20, str(time.time() - t0))
+    # a member larger than the whole budget is admitted alone instead of deadlocking
+    done = []
+
+    def big():
+        with G.member_budget(G.MEMBER_BUDGET_BYTES * 4):
+            done.append(1)
+
+    t = threading.Thread(target=big, daemon=True)
+    t.start()
+    t.join(10)
+    check("959bc A3: an oversized member is admitted alone, not deadlocked", done == [1], str(done))
+    check("959bc A3: the budget is fully released afterwards", G._MEMBER_HELD[0] == 0,
+          str(G._MEMBER_HELD))
+
+
 _TMPDIRS = []
 
 
@@ -4140,6 +4184,7 @@ def _main_tests():
                test_unfinished_vs_absent, test_consumed_futures_are_released, test_959ah_stat_failures_and_offline_refusal, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
                test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper,
+               test_959bc_filter_findings,
                test_959bb_filter_findings):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"

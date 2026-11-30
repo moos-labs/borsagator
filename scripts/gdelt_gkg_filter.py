@@ -1277,8 +1277,9 @@ def run_fetch(a):
             _info = z.getinfo(z.namelist()[0])
             if _info.file_size > MAX_MEMBER_BYTES:
                 raise ValueError(f"zip member {_info.filename} declares {_info.file_size} bytes, over the {MAX_MEMBER_BYTES} byte limit")
-            with z.open(_info) as _m:      # zipfile bounds this read by the declared size checked above
-                blob = _m.read()
+            with member_budget(_info.file_size):   # 959bc A3: aggregate bound, not just per member
+                with z.open(_info) as _m:      # zipfile bounds this read by the declared size checked above
+                    blob = _m.read()
         except Exception as e:
             # A listed file that GDELT answers with HTTP 404 is ABSENT
             # (permanent, e.g. a translation file it never served); any
@@ -1562,6 +1563,38 @@ class _JoinedJsonl:
                     yield line
             if h is not None and (_i >= len(digs) or h.hexdigest() != digs[_i]):
                 sys.exit(f"{q} differs from its recorded digest; refusing")
+
+
+# 959bc A3: the declared-size check bounds ONE archive operation; this bounds the AGGREGATE.
+# Every accepted member is read whole, so the pool's total decompressed bytes are capped here,
+# independently of how many workers run.
+MEMBER_BUDGET_BYTES = 512 * 1024 * 1024
+_MEMBER_BUDGET = None      # created on first use (threading is imported lazily elsewhere)
+_MEMBER_HELD = [0]
+
+
+@contextlib.contextmanager
+def member_budget(nbytes):
+    """959bc A3: hold `nbytes` of the aggregate member budget while a member is in memory.
+
+    A member larger than the whole budget is admitted alone (nothing else can be holding bytes
+    when it starts), so one oversized archive still runs instead of deadlocking. The release
+    always runs, including on an exception, so a failed member cannot leak budget."""
+    global _MEMBER_BUDGET
+    import threading
+    n = max(0, min(int(nbytes), MEMBER_BUDGET_BYTES))
+    if _MEMBER_BUDGET is None:
+        _MEMBER_BUDGET = threading.Condition()
+    with _MEMBER_BUDGET:
+        while _MEMBER_HELD[0] and _MEMBER_HELD[0] + n > MEMBER_BUDGET_BYTES:
+            _MEMBER_BUDGET.wait()
+        _MEMBER_HELD[0] += n
+    try:
+        yield
+    finally:
+        with _MEMBER_BUDGET:
+            _MEMBER_HELD[0] -= n
+            _MEMBER_BUDGET.notify_all()
 
 
 def _dup_rank(r):
