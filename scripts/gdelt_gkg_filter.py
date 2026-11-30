@@ -58,8 +58,10 @@ Fetch mode:
 Finalize mode:
   gdelt_gkg_filter.py --finalize --out out
       -> out/matches.parquet (if pyarrow installed) else out/matches.csv,
-         out/alias_hit_summary.csv (per ticker x matched org entry counts,
-         paired per ticker so multi-issuer rows never cross-pair)
+         out/alias_hit_summary.csv (rows per ticker x matched org entry,
+         paired per ticker so multi-issuer rows never cross-pair; column 4
+         ticker_distinct_days is the ticker's distinct day count, the same
+         value on every entry row of that ticker)
       with macro rows present also -> out/macro_matches.parquet (or .csv)
          and out/macro_theme_summary.csv (theme, family, rows, distinct_days)
   Streams input and output with bounded memory (INS-FIX-1049, issue #1049):
@@ -650,12 +652,18 @@ def run_finalize(a):
             "word_count": r["word_count"], "themes": r["themes"],
         })
         # Per ticker x matched org entry, paired per ticker (no cross-pairing).
+        # Column 4 is the TICKER's distinct day count -- len(days[t]) before
+        # the streaming rewrite -- repeated on every entry row of that ticker,
+        # NOT the (ticker, entry) pair's own count (INS-FIX-1049b).
+        db.execute("CREATE TABLE alias_ticker AS "
+                   "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
         with open(os.path.join(a.out, "alias_hit_summary.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
             for t, e, n, nd in db.execute(
-                    "SELECT t, e, COUNT(*), COUNT(DISTINCT d) FROM alias "
-                    "GROUP BY t, e ORDER BY COUNT(*) DESC, t, e"):
+                    "SELECT a.t, a.e, COUNT(*), k.nd FROM alias a "
+                    "JOIN alias_ticker k ON k.t = a.t "
+                    "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
                 w.writerow([t, e, n, nd])
         print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
               f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
