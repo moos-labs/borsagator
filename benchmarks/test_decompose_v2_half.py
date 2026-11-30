@@ -79,6 +79,21 @@ def main():
           rc == 0 and len(pj["rows"]) == 1 and pj["rows"][0]["ticker"] == "OK" and len(pj["excluded"]) == len(bads)
           and all("not inside the archive" in e[2] for e in pj["excluded"]), buf.getvalue())
 
+    # F3: a sweep ensemble.json that parses to a non-object (list, number, string, null) is excluded with the reason
+    arch3 = os.path.join(base, "arch3"); os.makedirs(arch3)
+    vals = {"lst": [1, 2], "num": 5, "txt": "x", "nul": None}
+    for k, v in vals.items():
+        os.makedirs(os.path.join(arch3, k)); _j2.dump(v, open(os.path.join(arch3, k, "ensemble.json"), "w"))
+    os.makedirs(os.path.join(arch3, "good")); _j2.dump({"sigma_daily": 0.02}, open(os.path.join(arch3, "good", "ensemble.json"), "w"))
+    lp3 = os.path.join(base, "l3.json"); out3 = os.path.join(base, "o3.json")
+    _j2.dump({"forecasts_detail": [lr("G", "good")] + [lr("N" + k, k) for k in vals]}, open(lp3, "w"))
+    buf3 = io.StringIO()
+    with contextlib.redirect_stdout(buf3):
+        rc3 = D.main(["--ledger", lp3, "--archive", arch3, "--json", out3])
+    pj3 = _j2.load(open(out3))
+    check("991 F3: a non-object sweep ensemble.json is excluded with 'sweep ensemble.json is not an object: <sweep>'; the good row is scored",
+          rc3 == 0 and len(pj3["rows"]) == 1 and sorted(e[2] for e in pj3["excluded"]) == sorted("sweep ensemble.json is not an object: %s" % k for k in vals), buf3.getvalue())
+
     for bad in (nan, float("inf"), "x", True):
         e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = bad
         c, _ = D.classify(row(-1.0, 3.0), e)

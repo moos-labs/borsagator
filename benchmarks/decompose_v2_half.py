@@ -128,7 +128,12 @@ def main(argv=None):
         if not os.path.exists(p):
             excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
             continue
-        c, why = classify(r, json.load(open(p, encoding="utf-8")))
+        _ens = json.load(open(p, encoding="utf-8"))
+        if not isinstance(_ens, dict):
+            # 991 (F3 reason, same text as replay_ewma94_day): a parsed ensemble.json that is not an object has no fields
+            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json is not an object: %s" % sw))
+            continue
+        c, why = classify(r, _ens)
         if c is None:
             excl.append((r["ticker"], r["as_of"], why))
         else:
