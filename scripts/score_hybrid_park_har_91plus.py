@@ -149,28 +149,31 @@ def hybrid_pairs(rows, want):
     return pairs, dropped
 
 
-_HAR_ROW = re.compile(r"^excluded row (\S+) (\S+) (\S+): log-HAR under \d+ obs$")
-_HAR_GAP = re.compile(r"^(.+) (\S+): log-HAR under \d+ obs, row excluded$")
+def har_gap_text(cap, h):
+    """The exact gap line replay_log_har.build_rows writes for a row with too few HAR obs."""
+    return "%s %s: log-HAR under %d obs, row excluded" % (cap, h, L.MIN_OBS)
 
 
-def dedupe_har_rows(dropped, gaps):
-    """1006o o-12: build_rows reports a missing-HAR row once per (capture, horizon) and
-    hybrid_pairs reports the same row again, so both lines reached the exclusion report. A row a
-    capture-level gap already covers is not listed a second time: each missing-HAR row counts once."""
-    covered = set()
-    for g in gaps:
-        m = _HAR_GAP.match(g)
-        if not m:
-            continue
-        cap = m.group(1).rstrip("/")
-        covered.add((os.path.basename(cap), os.path.basename(os.path.dirname(cap)), m.group(2)))
-    out = []
-    for d in dropped:
-        m = _HAR_ROW.match(d)
-        if m and (m.group(1), m.group(2), m.group(3)) in covered:
-            continue
-        out.append(d)
-    return out
+def build_all(caps, want):
+    """(rows, gaps) from replay_log_har.build_rows, one capture at a time (same result as one call),
+    with ONE HAR exclusion per row (1001a): a row that hybrid_pairs will itself list as 'log-HAR under
+    N obs' (in the 179 set, usable v2 sigma, no HAR sigma) has its build_rows gap of the same kind
+    removed. A HAR gap for a row hybrid_pairs lists for another reason (outside the set, missing v2
+    sigma) stays, so that row's HAR reason is still reported once. Unrelated gaps are untouched."""
+    rows, gaps = [], []
+    for cap in caps:
+        rc, gc = L.build_rows([cap], caps)
+        gc = list(gc)
+        for r in rc:
+            a_, h = str(r["as_of"])[:10], r["horizon"]
+            if ((r["ticker"], a_, h) in want and r.get("v2_sigma")
+                    and r.get(L.KEY) is None):
+                txt = har_gap_text(cap, h)
+                if txt in gc:
+                    gc.remove(txt)
+        rows.extend(rc)
+        gaps.extend(gc)
+    return rows, gaps
 
 
 def mean_ratio(pairs, h):
@@ -207,11 +210,11 @@ def main(argv=None):
     caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)
     caps_all = caps
     caps, no_cutoff = valid_cutoff_caps(caps)   # 1006j j-3: before any HAR enrichment
-    rows, gaps = L.build_rows(caps, caps)
+    rows, gaps = build_all(caps, want)   # 1001a: one HAR exclusion per row
     pairs, dropped = hybrid_pairs(rows, want)
-    dropped = dedupe_har_rows(no_cutoff + dropped, gaps)   # 1006o o-12: one line per missing-HAR row
+    dropped = no_cutoff + dropped
     repairs, excl = AS.split_gaps(gaps)    # 1006d d-3: a rebuilt window is a repair, its rows are still scored
-    ex = ["excluded: %s" % r for r in rejects] + ["excluded: %s" % g for g in excl] + dropped
+    ex = ["excluded: %s" % g for g in excl] + ["excluded: %s" % g for g in rejects] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -243,7 +246,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

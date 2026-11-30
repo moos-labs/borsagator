@@ -165,7 +165,7 @@ def test_1006f_f2_f3_bounds_and_repairs():
         return [], []
 
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows)
-    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None: {})
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {})
     M.HA.hybrid_pairs = fake_hybrid
     M.same_rows = lambda p, q: True
     buf = io.StringIO()
@@ -234,7 +234,7 @@ def test_1006p_b17_b18():
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows, M.S.evaluate)
     M.AS.build = lambda cs: ([], [], {})
     M.HA.load_centres = lambda: {}
-    M.build_mom = lambda cs, nb=None: (nb.append(good) if nb is not None else None) or {}
+    M.build_mom = lambda cs, nb=None, rows=None: (nb.append(good) if nb is not None else None) or {}
     M.HA.hybrid_pairs = lambda *a, **k: ([], [])
     M.same_rows = lambda p, q: True
     M.S.evaluate = lambda *a, **k: (_ for _ in ()).throw(Stop())
@@ -255,7 +255,48 @@ def test_1006p_b17_b18():
           and "excluded" in text.split("NO LOCATION MEAN")[1].split("\n")[0], text[-700:])
 
 
+def test_1004l_build_mom_rejected_capture_not_read():
+    """R244-1: with the build_rows rows given, a capture that produced no row is not read (usable cutoff or not);
+    without rows the old behaviour holds."""
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    reads = []
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: (reads.append(os.path.basename(cap)), bars(20, c=8.0))[1]
+    try:
+        mom = M.build_mom(caps, rows=[{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB"}])
+        reads_rows = list(reads)
+        del reads[:]
+        mom_all = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    check("1004l R244-1: only the capture with a row is read", reads_rows == ["BBB"], str(reads_rows))
+    check("1004l R244-1: only that capture gets a location mean", mom == {M.AS.cap_key(caps[1]): -1.0}, str(mom))
+    check("1004l R244-1: without rows every dated capture is read (interface unchanged)",
+          reads == ["AAA", "BBB"] and len(mom_all) == 2, str((reads, mom_all)))
+
+
+def test_1004l_no_row_capture_one_exclusion():
+    """CodeRabbit F1: a capture that produced no row and has no base_date is already excluded once by build_rows;
+    build_mom must not also put it in no_base ."""
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    cap = "/r/a-cell91/2025-08-15/AAA"
+    other = "/r/a-cell91/2025-08-15/BBB"
+    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda c, base: bars(20, c=8.0)
+    nb = []
+    rows = [{"cell": 91, "as_of": "2025-08-15", "ticker": "BBB"}]
+    try:
+        mom = M.build_mom([cap, other], nb, rows=rows)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    check("1004l F1: a no-row capture is not in no_base", nb == [], str(nb))
+    check("1004l F1: the capture with a row keeps its mean", mom == {M.AS.cap_key(other): -1.0}, str(mom))
+
+
 if __name__ == "__main__":
+    test_1004l_build_mom_rejected_capture_not_read()
+    test_1004l_no_row_capture_one_exclusion()
     test_1006p_b17_b18()
 
     test_1006f_f2_f3_bounds_and_repairs()

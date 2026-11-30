@@ -186,6 +186,15 @@ def sigmas(ohlc):
     return out
 
 
+def cutoff_date(ens):
+    """1004f/1004h: the forecast cutoff of a capture, ensemble `base_date` as YYYY-MM-DD, or None when the
+    ensemble is not an object or the date is missing or not a real calendar date. Delegates to the parser
+    score_capture uses (bs.ensemble_base_date: strip, parse, canonical isoformat), so a capture score_capture
+    scored never loses its pre-cutoff OHLC bound here. read_ohlc with an empty cutoff takes every bar
+    (post-cutoff look-ahead), so callers must not pass it a None-derived ""."""
+    return bs.ensemble_base_date(ens)
+
+
 def read_ohlc(capture, base_date):
     """OHLC bars dated <= base_date from the capture's indicator CSV
     (pandas-ta, then talib). Empty list when unreadable."""
@@ -365,10 +374,12 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
         # ("no matured row (status invalid: split inside the horizon ...)"),
         # so no second line is added for the same row.
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        bdate = cutoff_date(ens)     # 1005n n-2/n-4, 1004f f-3
         if bdate is None:
-            gaps.append("%s: ensemble.json is not an object or has no valid "
-                        "base_date, capture rejected" % cap)
+            # no usable base_date, so no pre-cutoff bound for the OHLC history: the capture is listed with
+            # its reason and never reaches read_ohlc with an empty cutoff
+            gaps.append("%s: ensemble.json has no usable base_date (%r), no pre-cutoff OHLC history"
+                        % (cap, (ens or {}).get("base_date") if isinstance(ens, dict) else None))
             continue
         sig = sigmas(read_ohlc(cap, bdate))
         v2sig = A._sigma60(ens or {})

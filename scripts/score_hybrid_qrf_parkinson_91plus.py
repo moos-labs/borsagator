@@ -136,7 +136,7 @@ def main(argv=None):
     rows, gaps = R.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want, centres)
     repairs, excl = split_gaps(gaps)   # 1006c c-3: a rebuilt window is a repair the row survives
-    ex = ["excluded: %s" % g for g in list(excl) + list(rejects)] + dropped
+    ex = ["excluded: %s" % g for g in rejects] + ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     stale = centres_stale()
     if stale:
@@ -170,7 +170,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": repairs,
+            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

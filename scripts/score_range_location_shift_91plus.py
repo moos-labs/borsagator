@@ -67,19 +67,27 @@ def shifted_centres(rows, centres, sig, mom, lam):
     return out, info
 
 
-def build_mom(caps, no_base=None):
+def build_mom(caps, no_base=None, rows=None):
     """{capture key: location mean}. 1006f f-4: a non-object ensemble.json (null, a list, a
     string) has no base date, as a missing file has. A capture without a base date is NEVER read
     without a cutoff (R.read_ohlc applies its <= base_date filter only for a non-empty date, so
     an empty one would average bars after the as-of date): its mean is None (shift 0, the
     documented no-M fallback) and the capture is appended to `no_base` when given, so the caller
-    lists it. Design choice, mine."""
+    lists it. Design choice, mine.
+    1004l R244-1: `rows` (optional, the R.build_rows rows from AS.build) limits the read to captures that
+    produced a row; a capture build_rows rejected has no row that looks up its location mean, so its
+    indicators.csv is not parsed and it is not listed in no_base (it is already excluded upstream).
+    None keeps the old behaviour (every capture is read). 1004f f-4: the cutoff comes from R.cutoff_date;
+    no usable cutoff means no momentum, never an empty-cutoff read."""
     mom = {}
+    produced = None if rows is None else {AS.row_key(r) for r in rows}
     for cap in caps:
+        if produced is not None and AS.cap_key(cap) not in produced:
+            continue     # 1004l F1: checked first, before any ensemble read
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         if not isinstance(ens, dict):
             ens = None
-        base = bs.ensemble_base_date(ens)     # 1006p B14: the canonical date, as AS.build reads it
+        base = R.cutoff_date(ens)     # 1006p B14 / 1004f: the canonical date, as AS.build reads it
         if not base:
             if no_base is not None:
                 no_base.append(cap)
@@ -130,14 +138,14 @@ def main(argv=None):
     caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
     rows, gaps, sig = AS.build(caps)
     no_base = []
-    mom = build_mom(caps, no_base)
+    mom = build_mom(caps, no_base, rows=rows)
     base, dropped = HA.hybrid_pairs(rows, want, centres, sig)          # 186
     c0, _ = shifted_centres(rows, centres, sig, mom, 0.0)
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0
     c1, info = shifted_centres(rows, centres, sig, mom, LAMBDA)
     pairs, _ = HA.hybrid_pairs(rows, want, c1, sig)                    # A, lam 0.25
     repairs, excl_gaps = AS.split_gaps(gaps)   # 1006f f-3: a rebuilt window is a repair, its rows are scored
-    ex = ["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in excl_gaps] + dropped
+    ex = ["excluded: %s" % g for g in excl_gaps] + ["excluded: %s" % g for g in rejects] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))

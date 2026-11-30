@@ -62,7 +62,7 @@ def main(argv=None):
     caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell, rejects=rejects)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
-    mom = SH.build_mom(caps)
+    mom = SH.build_mom(caps, rows=rows)   # 1004m: read OHLC only for captures that produced a row
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
     ex = ["excluded: %s" % g for g in list(gaps) + list(rejects)] + dropped

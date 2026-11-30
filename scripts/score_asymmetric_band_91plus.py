@@ -86,23 +86,26 @@ def build(caps):
     """Rows from R.build_rows plus the side sigmas of each capture (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
-    accepted = {row_key(r) for r in rows}   # only captures R.build_rows accepted are enriched
+    produced = {row_key(r) for r in rows}   # only captures R.build_rows accepted are enriched
     gaps = list(gaps)
     for cap in caps:
-        if cap_key(cap) not in accepted:
-            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        # 1006p B14: the canonical date from bs.ensemble_base_date (base build()), not a raw [:10] slice:
-        # " 2025-08-15 " sliced to " 2025-08-1" and the capture was rejected although its date is valid.
-        base = bs.ensemble_base_date(ens)
-        if base is None or not S.RM.valid_date(base):
-            # 1006g g-3: R.read_ohlc applies its <= base_date bound only for a non-empty date, so a
-            # capture without a valid base date is never read without a cutoff (side sigmas could use
-            # post-cutoff bars). Not enriched; recorded as a gap (an exclusion). Design choice, mine.
-            gaps.append("%s: ensemble.json has no valid base_date, side sigmas not read (no cutoff to bound the bars)" % cap)
+        if not isinstance(ens, dict):
+            # 1003a: R.build_rows already rejected this capture and kept the reason in gaps; a
+            # non-object ensemble.json must not abort scoring of the other captures
             continue
-        ohlc = R.read_ohlc(cap, base)
-        sig[cap_key(cap)] = side_sigmas(ohlc)
+        if cap_key(cap) not in produced:
+            # 1004l R244-1 / 1004n: R.build_rows rejected this capture and kept the reason in gaps; no row
+            # looks up its side sigma, so indicators.csv is not parsed for it. This check comes before the
+            # cutoff check, so a rejected capture is never listed a second time.
+            continue
+        cut = R.cutoff_date(ens)
+        if cut is None:
+            # 1004f f-1: an unusable base_date never reaches read_ohlc (an empty cutoff takes post-cutoff
+            # bars). A produced row always has a usable base_date, so this is defensive; the side sigma
+            # stays unavailable and the row is listed by asym_pairs as under WINDOW valid bars.
+            continue
+        sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, cut))
     return rows, gaps, sig
 
 
@@ -192,7 +195,7 @@ def main(argv=None):
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
     repairs, excl = split_gaps(gaps)   # 1006b-4: rebuilt-window notices are repairs, not exclusions
-    ex = ["excluded: %s" % r for r in rejects] + ["excluded: %s" % g for g in excl] + dropped
+    ex = ["excluded: %s" % g for g in excl] + ["excluded: %s" % g for g in rejects] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -230,7 +233,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "repairs": repairs, "excluded": ex,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
