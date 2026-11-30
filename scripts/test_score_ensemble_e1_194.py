@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for scripts/score_ensemble_e1_194.py on fixed synthetic inputs (no real cell is read)."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -164,11 +165,25 @@ def run_main(argv):
     return rc, buf.getvalue()
 
 
+def register(p):
+    """1009c: score mode refuses unregistered inputs, so a fixture run registers its files' hashes."""
+    saved = dict(E.SCORE_INPUT_REGISTRY)
+    for role, k in (("asym", "a"), ("hybrid", "h"), ("shift", "s")):
+        E.SCORE_INPUT_REGISTRY[role] = hashlib.sha256(open(p[k], "rb").read()).hexdigest()
+    return saved
+
+
+def restore(saved):
+    E.SCORE_INPUT_REGISTRY.clear()
+    E.SCORE_INPUT_REGISTRY.update(saved)
+
+
 def test_main_score_counts_only_and_determinism():
     with tempfile.TemporaryDirectory() as d:
         _, _, _, p = make_files(7, d=d)
         jf = os.path.join(d, "o.json")
         argv = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf]
+        saved_reg = register(p)
         rc, out = run_main(argv)
         check("score on 2 cutoff clusters returns 0 and prints COUNTS ONLY", rc == 0 and "LOOP BAR: COUNTS ONLY" in out, out[-400:])
         check("no verdict word appears at 2 clusters", "KEEP" not in out and "REJECT" not in out and "ADOPT" not in out)
@@ -188,6 +203,7 @@ def test_main_score_counts_only_and_determinism():
         check("JSON convexity gap is E1 minus the component mean (sign and size)",
               all(abs(g[h] - want[h]) < 1e-12 for h in HOR) and all(g[h] >= -1e-12 for h in HOR), str((g, want)))
         check("a second run gives identical output (fixed seed, 5000 reps)", out == out2)
+        restore(saved_reg)
 
 
 def test_refusals():
@@ -315,6 +331,7 @@ def test_1009a_rest():
               E.merge_excluded(ex_a, E.load_rows(p["h"])[1], E.load_rows(p["s"])[1])
               == ["outside the 179 row set: X 2025-08-15 day", "shared record", "outside the 179 row set: Y 2025-08-15 week"])
         jf = os.path.join(d, "o.json")
+        saved_reg = register(p)
         rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf])
         js = json.load(open(jf))
         check("1009a 1: the report prints the three distinct upstream records before any statistic and counts them",
@@ -322,6 +339,7 @@ def test_1009a_rest():
               and out.count("shared record") == 1 and out.index("EXCLUDED UPSTREAM") < out.index("RangeSkill"), out[:900])
         check("1009a 1: the JSON carries excluded_upstream, apart from not_scored (still 0 scoring failures)",
               js["excluded_upstream"][1] == "shared record" and len(js["excluded_upstream"]) == 3 and js["not_scored"] == [], str((js["excluded_upstream"], js["not_scored"])))
+        restore(saved_reg)
     # 2: a missing or null stored is_ch no longer passes; a present score keeps its 1e-6 tolerance
     for who in ("A", "H", "S"):
         for how in ("missing", "null"):
@@ -345,6 +363,7 @@ def test_1009a_rest():
     # 3: score mode needs exactly 91-102
     with tempfile.TemporaryDirectory() as d:
         _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
         base = ["--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
         for extra, name in ((["--min-cell", "92"], "min 92"), (["--max-cell", "101"], "max 101"), (["--min-cell", "95", "--max-cell", "99"], "95-99")):
             rc, out = run_main(["score"] + extra + base)
@@ -353,6 +372,7 @@ def test_1009a_rest():
         check("1009a 3: score with the explicit 91-102 runs", rc == 0 and "score cells 91-102" in out, out[:200])
         rc, out = run_main(["score"] + base)
         check("1009a 3: the default score run is unchanged", rc == 0, out[:200])
+        restore(saved_reg)
     # 8: a missing H or S centre is an exclusion, never 0.0; an explicit 0.0 is valid
     for who in ("H", "S"):
         for how in ("missing", "null"):
@@ -462,6 +482,7 @@ def test_1009b():
     with tempfile.TemporaryDirectory() as d:
         _, _, _, p = make_files(7, d=d)
         jf = os.path.join(d, "o.json")
+        saved_reg = register(p)
         rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"], "--json", jf])
         js = json.load(open(jf))
         want = [hashlib.sha256(open(p[x], "rb").read()).hexdigest() for x in ("a", "h", "s")]
@@ -470,10 +491,34 @@ def test_1009b():
         check("1009b F2: the JSON records the same identities, in order",
               [i["sha256"] for i in js["inputs"]] == want and [i["path"] for i in js["inputs"]] == [p["a"], p["h"], p["s"]]
               and all(i["bytes"] == os.path.getsize(i["path"]) for i in js["inputs"]), str(js["inputs"]))
+        restore(saved_reg)
+
+
+def test_1009c():
+    # (b): score mode refuses an input whose sha256 is not registered; the registered files still score
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        argv = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        saved_reg = register(p)
+        rc, out = run_main(argv)
+        restore(saved_reg)
+        check("1009c: the registered files still score", rc == 0 and "rows scored=18" in out, out[:300])
+        make_files(8, d=d)   # a tampered-but-consistent replacement: internally consistent, never registered
+        rc, out = run_main(argv)
+        check("1009c: a tampered-but-consistent input is refused with exit 2 and a named reason",
+              rc == 2 and "refusing: asym input" in out and "sha256" in out and "registered" in out, out)
+        rc, out = run_main(argv + ["--reps", "100"])
+        check("1009c: the registered reps/seed refusal still takes precedence over the input check",
+              rc == 2 and "are registered" in out, out)
+    # the registry committed in docs/ matches the three committed component files: the default run scores
+    rc, out = run_main(["score"])
+    check("1009c: the default score run on the committed registered files still scores",
+          rc == 0 and "LOOP BAR" in out, out[:400])
 
 
 def main():
     test_1009b()
+    test_1009c()
     test_edges_and_arms()
     test_convexity()
     test_keep_rule()

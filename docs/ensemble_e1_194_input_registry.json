@@ -1,0 +1,18 @@
+{
+ "purpose": "INS-FIX-1009c: the registered sha256 of each committed E1 score-mode input. Score mode refuses an input whose sha256 is not registered here.",
+ "created_from": "the three committed component files at branch head 0582d881bd83cbfd2876038eaa0d0a236bd901d9",
+ "inputs": {
+  "asym": {
+   "path": "docs/asymmetric_band_91plus/score_asym_91_102.json",
+   "sha256": "ed2a9bb7d87784723ca6328bfa4a775e0c00b911f2bb3a858d246e511c6a44fe"
+  },
+  "hybrid": {
+   "path": "docs/hybrid_qrf_parkinson_91plus/score_hybrid_qrf_park_91_102.json",
+   "sha256": "368613dfcae3297450c7dcb97ba6ffadad0a2a95f1cbf05743372bd2216f90b4"
+  },
+  "shift": {
+   "path": "docs/shift_plus_asymmetric_91plus/score_shift_asym_91_102.json",
+   "sha256": "fa4ca93c3c56b5df68fd5dc6105011662a3ca1a5477610587df09a308d8c9c02"
+  }
+ }
+}

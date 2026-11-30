@@ -18,7 +18,8 @@ Modes:
             mean of P and A, labelled PARTIAL. It is not the E1 ensemble.
   fit       refused: E2 is held, and a fit would be allowed on cells 1-47 only.
 Refuses reps other than 5000, a seed other than 20261125, a score outside cells 91-102, a describe
-outside 48-90 and any fit. A row is scored only when all four component files carry it and agree on
+outside 48-90 and any fit. A score-mode input whose sha256 is not the registered one for its
+component in docs/ensemble_e1_194_input_registry.json is refused (1009c). A row is scored only when all four component files carry it and agree on
 real, is_naive, is_v2 and the stored component Winkler score; every other row is listed.
 Keep rule: benchmarks/loop_bar.py logic (see keep_rule). Fewer than 10 cutoff clusters on any
 horizon gives COUNTS ONLY.
@@ -48,6 +49,7 @@ DOCS = os.path.join(ROOT, "docs")
 ASYM_JSON = os.path.join(DOCS, "asymmetric_band_91plus", "score_asym_91_102.json")
 HYBRID_JSON = os.path.join(DOCS, "hybrid_qrf_parkinson_91plus", "score_hybrid_qrf_park_91_102.json")
 SHIFT_JSON = os.path.join(DOCS, "shift_plus_asymmetric_91plus", "score_shift_asym_91_102.json")
+REGISTRY_JSON = os.path.join(DOCS, "ensemble_e1_194_input_registry.json")
 TOL = 1e-9
 # 1009b F2: the committed rows carry no cell number, so the cell range cannot be read off a row. The check that
 # can be made is on the date: the 91-102 rows are post-freeze, so a row whose as_of is not a valid date on or
@@ -74,6 +76,34 @@ def file_identity(path):
     with open(path, "rb") as f:
         b = f.read()
     return {"path": path, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+
+
+def _load_registry():
+    """1009c (b): component role -> registered sha256, from the committed registry JSON. A missing
+    or unreadable registry registers nothing, so score mode then refuses every input."""
+    try:
+        with open(REGISTRY_JSON, encoding="utf-8") as f:
+            return {k: str(v["sha256"]) for k, v in json.load(f)["inputs"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+SCORE_INPUT_REGISTRY = _load_registry()
+
+
+def refuse_unregistered_inputs(a):
+    """1009c (b): refuse a score-mode input whose sha256 is not the registered one for its component.
+    The inputs were already fingerprinted in the report (1009b F2), which made a substitution
+    auditable; this prevents it: a mutually consistent post-freeze replacement dataset is refused."""
+    for role, path in (("asym", a.asym_json), ("hybrid", a.hybrid_json), ("shift", a.shift_json)):
+        digest = file_identity(path)["sha256"]
+        registered = SCORE_INPUT_REGISTRY.get(role)
+        if registered is None:
+            return "refusing: no sha256 is registered for the %s input (registry %s)" % (role, REGISTRY_JSON)
+        if digest != registered:
+            return ("refusing: %s input %s sha256=%s is not the registered sha256=%s (registry %s)"
+                    % (role, path, digest, registered, REGISTRY_JSON))
+    return None
 
 
 def merge_excluded(*lists):
@@ -270,6 +300,10 @@ def main(argv=None):
         print(msg)
         return 2
     if a.mode == "score":
+        msg = refuse_unregistered_inputs(a)
+        if msg:
+            print(msg)
+            return 2
         (ra_, ea_), (rh_, eh_), (rs_, es_) = load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json)
         inputs = [file_identity(x) for x in (a.asym_json, a.hybrid_json, a.shift_json)]
         rows, notes = build_score_rows(ra_, rh_, rs_)
