@@ -313,9 +313,10 @@ def test_1006p_caps_in_recursive_and_rejects():
 
 def test_1006p_b16_main_lists_rejects():
     with tempfile.TemporaryDirectory() as root:
-        cap = os.path.join(root, "run-cell91", "2025-08-15", "AAA")
-        os.makedirs(cap)
-        open(os.path.join(cap, "realised.json"), "w").write("{}")     # no manifest, no digest/ensemble.json
+        for cell in (40, 91):      # fit reads cells 1-47, score reads 91-102
+            cap = os.path.join(root, "run-cell%d" % cell, "2025-08-15", "AAA")
+            os.makedirs(cap)
+            open(os.path.join(cap, "realised.json"), "w").write("{}")     # no manifest, no digest/ensemble.json
         mf = os.path.join(root, "m.json")
         open(mf, "w").write(json.dumps({"m_day": 1.0}))
         o_build = M.R.build_rows
