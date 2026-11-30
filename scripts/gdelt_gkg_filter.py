@@ -238,7 +238,10 @@ def match_macro(themes_field, locs_field, theme2family, geo_countries,
         if len(parts) < 3:
             continue
         fullname, cc = parts[1], parts[2]
-        if cc == "EG" or any(n in fullname.lower() for n in CORE_GEO_NAMES):
+        # the name arm only applies where the country code is Egypt or absent
+        # (water bodies carry none); "Egypt, Arkansas" (US) is not core
+        if cc == "EG" or (not cc.strip() and any(
+                n in fullname.lower() for n in CORE_GEO_NAMES)):
             geo_core = 1
         if cc in geo_countries:
             geo_hits.append(fullname or cc)

@@ -262,6 +262,16 @@ def test_macro_filter():
     check("F3 core location after five non-core still flags geo_core",
           len(mrows_f3) == 1 and len(mrows_f3[0]["geo"]) == 5
           and mrows_f3[0]["geo_core"] == 1, str(mrows_f3))
+    # F-1045d-2: a namesake outside Egypt is not core
+    rows_ar, mrows_ar, _ = G.process_blob(
+        "f", "english", gkg_line(rec="AR1", orgs="Nope,1", source="example.com",
+                                 url="https://example.com/ar1",
+                                 themes="ECON_INFLATION",
+                                 locs="3#Egypt, Arkansas, United States#US#USAR#35.8#-91.3#0;"
+                                      + loc_mu + ";" + loc_eg.replace("EG", "MU")).encode(),
+        items, blocks, reqs, pre, macro=macro, do_company=True, do_macro=True)
+    check("Egypt, Arkansas (US) does not set geo_core",
+          all(r["geo_core"] == 0 for r in mrows_ar), str(mrows_ar))
     check("F3 non-core record has geo_core 0",
           by_id["M6"]["geo_core"] == 0, str(by_id.get("M6")))
     rows_off, mrows_off, _ = G.process_blob(

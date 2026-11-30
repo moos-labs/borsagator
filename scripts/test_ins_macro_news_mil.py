@@ -1050,5 +1050,47 @@ check("sampled run stops embedding after the last selected day",
       _f3_out["sampled"] is True and len(_f3_calls) == 1,
       (_f3_calls, _f3_out.get("days_run")))
 
+
+# F-1045d-1: walk_forward checks only the instances in a used bag
+def _wf_inst(day, rows):
+    return {"day": day, "cluster": 0, "singleton": False, "groups": [],
+            "count": len(rows), "mean_tone": 0.0, "alias_onehot": [0] * 38,
+            "centroid": vec(1), "rows": rows}
+_wf_ok = _wf_inst(109, [_legacy, _pos])       # confirmed positive wins
+_wf_far = _wf_inst(50, [_legacy])             # outside every bag
+_wf_far2 = _wf_inst(111, [_legacy])           # on/after the cutoff day
+try:
+    _wf_f = mil.walk_forward([110], {109: [_wf_ok], 50: [_wf_far],
+                                     111: [_wf_far2]})
+    _wf_pass = len(_wf_f) == 1 and _wf_f[0]["instance_count"] == 1 and len(_wf_f[0]["instances"]) == 1
+except Exception as exc:
+    _wf_pass = False
+    _wf_err = repr(exc)
+check("walk_forward ignores unresolved rows outside bags and beside a positive",
+      _wf_pass, locals().get("_wf_err"))
+check("walk_forward still refuses an unresolved instance inside a used bag",
+      _raises(lambda: mil.walk_forward(
+          [110], {109: [_wf_inst(109, [_legacy])]})))
+
+# F-1045d-4: duplicate tickers are refused before any history is written
+_d_u, _d_e = {}, []
+_dup = list(tickers[:37]) + [tickers[0]]
+check("38 tickers with a duplicate refused before history written",
+      len(_dup) == 38 and _raises(lambda: mil.build_daily_instances(
+          [row("20240501000000", url="https://ex.com/dup")], _dup,
+          embedder=lambda texts: [vec(1)] * len(texts), text_fn=lambda r: "t",
+          url_seen=_d_u, emb_seen=_d_e)) and not _d_u and not _d_e,
+      (_d_u, _d_e))
+
+# F-1045d-3: a sampled run is not ok when a selected day built nothing
+_s_rows = [row("2024050%d120000" % d, url="https://ex.com/s-%d" % d)
+           for d in range(1, 6)]
+_s_out = yc.run(_s_rows, tickers, lambda texts: [vec(7)] * len(texts),
+                lambda r: r.get("url", ""), days=3, day_fn=lambda r: 0)
+check("sampled run with a selected day that built nothing is not ok",
+      _s_out.get("sampled") is True and _s_out.get("selected_missing_days")
+      and _s_out.get("ok") is False, {k: _s_out.get(k) for k in
+      ("sampled", "ok", "days_run", "selected_missing_days")})
+
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)

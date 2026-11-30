@@ -225,6 +225,8 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
     counts = [r["instances"] for r in report]
     built = {r["day"] for r in report}
     missing = [d for d in assigned if d not in built]
+    # a selected day that produced no instance run is never excused by sampling
+    selected_missing = sorted(build_days - built)
     summary = {
         "days_run": len(report),
         "days_scored": sum(1 for c in counts if c > 0),
@@ -243,6 +245,7 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         "days_missing": len(missing),
         "missing_days": missing[:10],
         "sampled": sampled,
+        "selected_missing_days": selected_missing[:10],
         "lag_days": lag_days,
         "per_day": report,
     }
@@ -253,6 +256,7 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
                      and summary["days_scored"] >= 1
                      and summary["instances_scored"] >= 1
                      and summary["shape_problems"] == 0
+                     and not selected_missing
                      and (sampled or not missing))
     return summary
 

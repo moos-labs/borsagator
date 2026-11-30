@@ -1111,6 +1111,12 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
     if len(tickers) != ALIAS_DIM:
         raise ValueError("build needs %d tickers (alias width %d), got %d"
                          % (ALIAS_DIM, ALIAS_DIM, len(tickers)))
+    # a duplicated ticker would collapse two alias bits into one, so the
+    # universe must be 38 distinct tickers (checked before any history write)
+    _dups = sorted({t for t in tickers if list(tickers).count(t) > 1})
+    if _dups:
+        raise ValueError("build needs %d distinct tickers, duplicates: %s"
+                         % (ALIAS_DIM, ", ".join(str(t) for t in _dups)))
     if instance_day is not None:
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
@@ -1216,17 +1222,23 @@ def walk_forward(cutoffs, instances_by_day, signal_ctx_by_day=None,
     """Feature-side scaffolding only: one row per cutoff with its bag and the
     12-column signal matrix per instance. No label is computed here."""
     folds = []
-    # refuse unresolved geo evidence before any row of the matrix is built
-    for day_insts in instances_by_day.values():
-        for inst in day_insts:
-            for r in inst.get("rows", []):
-                if row_geo_core(r) is None:
-                    raise GeoEvidenceUnresolved(
-                        "walk_forward: day %s has rows with unresolved "
-                        "geo_core evidence (legacy rows, geo list capped at "
-                        "5); replay the source day with the corrected filter "
-                        "or rebuild and re-finalize the archive"
-                        % (inst.get("day"),))
+    # refuse unresolved geo evidence before any row of the matrix is built,
+    # but only for instances that fall in a used bag and only when
+    # instance_signals would itself raise (no confirmed positive row)
+    checked = set()
+    for t in cutoffs:
+        for inst in bag_for_cutoff(instances_by_day, t, window):
+            if id(inst) in checked:
+                continue
+            checked.add(id(inst))
+            states = [row_geo_core(r) for r in inst.get("rows", [])]
+            if 1 not in states and any(s is None for s in states):
+                raise GeoEvidenceUnresolved(
+                    "walk_forward: day %s has rows with unresolved "
+                    "geo_core evidence (legacy rows, geo list capped at "
+                    "5); replay the source day with the corrected filter "
+                    "or rebuild and re-finalize the archive"
+                    % (inst.get("day"),))
     for t in cutoffs:
         bag = bag_for_cutoff(instances_by_day, t, window)
         features = []
