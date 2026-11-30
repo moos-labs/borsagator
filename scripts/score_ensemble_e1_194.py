@@ -25,6 +25,7 @@ Keep rule: benchmarks/loop_bar.py logic (see keep_rule). Fewer than 10 cutoff cl
 horizon gives COUNTS ONLY.
 """
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -61,21 +62,31 @@ def key(r):
     return (r["ticker"], str(r["as_of"])[:10], r["horizon"])
 
 
-def load_rows(path):
+def read_input(path):
+    """1009d F2: read an input file once. The bytes returned here are the bytes that are hashed,
+    parsed and reported, so a path swapped between the registry check and the parse cannot be
+    scored as a registered input (1009c hashed, 1009b F2 fingerprinted and the parse each
+    re-opened the path: three reads of the same file)."""
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def identity_of(path, b):
+    """1009b F2: identity of an input for the report: path as given, byte size, sha256 of the bytes."""
+    return {"path": path, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+
+
+def rows_from_bytes(b):
     """-> (rows by key, the file's own top-level 'excluded' records). 1009a 1: the records are
     carried, not dropped; they are NOT scoring validation failures."""
-    with open(path, encoding="utf-8") as f:
-        d = json.load(f)
+    d = json.loads(b.decode("utf-8"))
     ex = d.get("excluded") if isinstance(d, dict) else None
     return {key(r): r for r in d["rows"]}, [str(x) for x in (ex if isinstance(ex, list) else [])]
 
 
-def file_identity(path):
-    """1009b F2: identity of an input file for the report: path as given, byte size, sha256."""
-    import hashlib
-    with open(path, "rb") as f:
-        b = f.read()
-    return {"path": path, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+def load_rows(path):
+    """-> (rows by key, excluded records): one read of the path, parsed from those bytes."""
+    return rows_from_bytes(read_input(path))
 
 
 def _load_registry():
@@ -91,12 +102,14 @@ def _load_registry():
 SCORE_INPUT_REGISTRY = _load_registry()
 
 
-def refuse_unregistered_inputs(a):
+def refuse_unregistered_inputs(digests):
     """1009c (b): refuse a score-mode input whose sha256 is not the registered one for its component.
     The inputs were already fingerprinted in the report (1009b F2), which made a substitution
-    auditable; this prevents it: a mutually consistent post-freeze replacement dataset is refused."""
-    for role, path in (("asym", a.asym_json), ("hybrid", a.hybrid_json), ("shift", a.shift_json)):
-        digest = file_identity(path)["sha256"]
+    auditable; this prevents it: a mutually consistent post-freeze replacement dataset is refused.
+    1009d F2: `digests` maps role -> (path, sha256) for the bytes main() read once and will parse,
+    so this check and the scored rows cannot come from different reads of the same path."""
+    for role in ("asym", "hybrid", "shift"):
+        path, digest = digests[role]
         registered = SCORE_INPUT_REGISTRY.get(role)
         if registered is None:
             return "refusing: no sha256 is registered for the %s input (registry %s)" % (role, REGISTRY_JSON)
@@ -300,12 +313,18 @@ def main(argv=None):
         print(msg)
         return 2
     if a.mode == "score":
-        msg = refuse_unregistered_inputs(a)
+        # 1009d F2: one read per input. The sha256 refused by the registry check and printed in the
+        # report is the sha256 of the bytes that are parsed, so the check cannot pass on bytes other
+        # than the ones scored.
+        src = [(role, path, read_input(path)) for role, path in
+               (("asym", a.asym_json), ("hybrid", a.hybrid_json), ("shift", a.shift_json))]
+        inputs = [identity_of(path, b) for _, path, b in src]
+        msg = refuse_unregistered_inputs({role: (path, i["sha256"])
+                                         for (role, path, _), i in zip(src, inputs)})
         if msg:
             print(msg)
             return 2
-        (ra_, ea_), (rh_, eh_), (rs_, es_) = load_rows(a.asym_json), load_rows(a.hybrid_json), load_rows(a.shift_json)
-        inputs = [file_identity(x) for x in (a.asym_json, a.hybrid_json, a.shift_json)]
+        (ra_, ea_), (rh_, eh_), (rs_, es_) = [rows_from_bytes(b) for _, _, b in src]
         rows, notes = build_score_rows(ra_, rh_, rs_)
         upstream = merge_excluded(ea_, eh_, es_)
         repairs = []

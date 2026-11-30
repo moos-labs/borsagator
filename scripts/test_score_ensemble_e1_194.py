@@ -500,24 +500,71 @@ def test_1009c():
         _, _, _, p = make_files(7, d=d)
         argv = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
         saved_reg = register(p)
-        rc, out = run_main(argv)
-        restore(saved_reg)
-        check("1009c: the registered files still score", rc == 0 and "rows scored=18" in out, out[:300])
-        make_files(8, d=d)   # a tampered-but-consistent replacement: internally consistent, never registered
-        rc, out = run_main(argv)
-        check("1009c: a tampered-but-consistent input is refused with exit 2 and a named reason",
-              rc == 2 and "refusing: asym input" in out and "sha256" in out and "registered" in out, out)
-        rc, out = run_main(argv + ["--reps", "100"])
-        check("1009c: the registered reps/seed refusal still takes precedence over the input check",
-              rc == 2 and "are registered" in out, out)
-    # the registry committed in docs/ matches the three committed component files: the default run scores
-    rc, out = run_main(["score"])
-    check("1009c: the default score run on the committed registered files still scores",
-          rc == 0 and "LOOP BAR" in out, out[:400])
+        # 1009d F4: the registry must hold the FIXTURE hashes across both runs. Restoring it before the
+        # tampered run made the refusal compare the tampered fixture against the production registry,
+        # so the check passed without proving that a consistent replacement is refused.
+        fixture = {k: hashlib.sha256(open(p[k], "rb").read()).hexdigest() for k in ("a", "h", "s")}
+        try:
+            rc, out = run_main(argv)
+            check("1009c: the registered files still score", rc == 0 and "rows scored=18" in out, out[:300])
+            make_files(8, d=d)   # a tampered-but-consistent replacement: internally consistent, never registered
+            rc, out = run_main(argv)
+            check("1009c: a tampered-but-consistent input is refused with exit 2 and a named reason",
+                  rc == 2 and "refusing: asym input" in out and "sha256" in out and "registered" in out, out)
+            check("1009c: the tampered input is refused against the registered fixture sha256, not the production registry",
+                  rc == 2 and ("registered sha256=%s" % fixture["a"]) in out, out)
+            rc, out = run_main(argv + ["--reps", "100"])
+            check("1009c: the registered reps/seed refusal still takes precedence over the input check",
+                  rc == 2 and "are registered" in out, out)
+        finally:
+            restore(saved_reg)
+    # 1009d F1/F3: the committed default inputs are never scored by the suite. That call was a real
+    # 5000-rep scoring pass on every test run (rc 0, "LOOP BAR: COUNTS ONLY"), not a test. The registry
+    # condition it exercised is verified directly, and the full run is opt-in only.
+    committed = {"asym": E.ASYM_JSON, "hybrid": E.HYBRID_JSON, "shift": E.SHIFT_JSON}
+    mismatch = [r for r in ("asym", "hybrid", "shift")
+                if E.SCORE_INPUT_REGISTRY.get(r) != hashlib.sha256(open(committed[r], "rb").read()).hexdigest()]
+    check("1009d F1: the committed registry matches the three committed component files (checked, not scored)",
+          mismatch == [], str(mismatch))
+    lines = open(__file__, encoding="utf-8").read().splitlines()
+    runs = [n for n, ln in enumerate(lines) if ln.strip() == 'rc, out = run_main(["score"])']
+    check("1009d F1: the only committed-input score run in the suite sits under an explicit opt-in that is off by default",
+          len(runs) == 1 and lines[runs[0] - 1].strip() == 'if os.environ.get("E1_SCORE_COMMITTED") == "1":',
+          str(runs))
+    if os.environ.get("E1_SCORE_COMMITTED") == "1":
+        rc, out = run_main(["score"])
+        check("1009c: the opt-in committed score run still scores (E1_SCORE_COMMITTED=1)",
+              rc == 0 and "LOOP BAR" in out, out[:400])
+
+
+def test_1009d_single_read():
+    # 1009d F2: score mode reads each input exactly once, so the sha256 that is checked against the
+    # registry and printed in the report is the sha256 of the bytes that were parsed (no TOCTOU window).
+    import builtins
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
+        opens = []
+        real_open = builtins.open
+
+        def spy(file, *a, **k):
+            if isinstance(file, str) and file in p.values():
+                opens.append(file)
+            return real_open(file, *a, **k)
+
+        try:
+            builtins.open = spy
+            rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]])
+        finally:
+            builtins.open = real_open
+            restore(saved_reg)
+        check("1009d F2: each score-mode input is opened exactly once (hash, parse and report share one read)",
+              rc == 0 and sorted(opens) == sorted(p[x] for x in ("a", "h", "s")), str(opens))
 
 
 def main():
     test_1009b()
+    test_1009d_single_read()
     test_1009c()
     test_edges_and_arms()
     test_convexity()
