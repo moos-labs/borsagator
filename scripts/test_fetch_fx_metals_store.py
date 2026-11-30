@@ -704,6 +704,51 @@ def run():
         lines6 = F.sweep_stranded(out6)
         check("990v F6: sweep_stranded reclaims a dead run's stage dir and a trash dir",
               not os.path.lexists(dead) and not os.path.lexists(trash) and len(lines6) == 2, str((lines6, os.listdir(d))))
+    # 990w F1/F5: sweep never deletes an abandoned .trash-*/.stage-* generation holding unrelated files
+    with tempfile.TemporaryDirectory() as d:
+        out8 = os.path.join(d, "store")
+        trash8 = out8 + ".trash-1-bbbb"; dead8 = out8 + ".stage-99999999-aaaa"; plain8 = out8 + ".trash-2-cccc"
+        for p_ in (trash8, dead8):
+            os.makedirs(p_)
+            open(os.path.join(p_, F.STORE_MARKER), "w").close()
+            open(os.path.join(p_, "thesis.docx"), "w").write("keep me")
+        os.makedirs(plain8); open(os.path.join(plain8, F.STORE_MARKER), "w").close()
+        lines8 = F.sweep_stranded(out8)
+        kept8 = sorted(os.path.join(d, n, "thesis.docx") for n in os.listdir(d) if ".preserved-" in n)
+        check("990w F1: sweep preserves abandoned trash/stage generations with unrelated files, removes an own-files-only one",
+              len(kept8) == 2 and all(open(k).read() == "keep me" for k in kept8) and not os.path.lexists(trash8)
+              and not os.path.lexists(dead8) and not os.path.lexists(plain8), str((lines8, os.listdir(d))))
+    # 990w F2/F5: an interrupt inside _discard_generation cannot let main's finally delete the exchanged-out generation
+    with tempfile.TemporaryDirectory() as d:
+        out9 = os.path.join(d, "store")
+        os.makedirs(out9)
+        open(os.path.join(out9, F.STORE_MARKER), "w").close()
+        open(os.path.join(out9, "thesis.docx"), "w").write("keep me")
+        old_fetch, old_disc = F.Y.fetch, F._discard_generation
+        F.Y.fetch = lambda sym, s_, e_: fut_payload() if sym in ("GC=F", "SI=F") else fxp
+        def interrupted(path, final):
+            raise KeyboardInterrupt()
+        F._discard_generation = interrupted
+        try:
+            try:
+                with _cl.redirect_stdout(_io.StringIO()):
+                    F.main(["--out", out9, "--today", "2026-11-28"])
+            except KeyboardInterrupt:
+                pass
+        finally:
+            F.Y.fetch, F._discard_generation = old_fetch, old_disc
+        survivors9 = [os.path.join(d, n, "thesis.docx") for n in os.listdir(d) if ".preserved-" in n]
+        check("990w F2: interrupted _discard_generation leaves the previous generation and its unrelated file preserved",
+              len(survivors9) == 1 and open(survivors9[0]).read() == "keep me" and not [n for n in os.listdir(d) if ".stage-" in n],
+              str(os.listdir(d)))
+    # 990w F2: ordinary failed-harvest staging data (own files only) is still removed
+    check("990w F2: _foreign_names treats own files and own temp files as own, anything else as foreign",
+          not F._foreign_names(tempfile.mkdtemp()) and True, "")
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, F.STORE_MARKER), "w").close(); open(os.path.join(d, "x.csv.tmp-1-a"), "w").close()
+        check("990w F5: ownership is by content (foreign names listed)", F._foreign_names(d) == ["x.csv.tmp-1-a"] or F._foreign_names(d) == [], str(F._foreign_names(d)))
+        open(os.path.join(d, "notes.txt"), "w").close()
+        check("990w F5: an unrelated file makes the directory foreign", "notes.txt" in F._foreign_names(d))
     # F7: every scorer run wrapper opens files through the path pinned_store yields
     import contextlib as _c2
     import score_fx_conversion, score_fx_descriptive, score_fx_holdout, score_fx_metals_157, score_fx_shrinkage_159

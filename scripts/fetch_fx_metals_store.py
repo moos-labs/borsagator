@@ -415,16 +415,42 @@ def _exchange(a, b):
         return False
 
 
+def _foreign_names(path):
+    """990w F1/F2/F5: names in directory `path` this fetcher never wrote (unrelated files, subdirectories, links).
+    Ownership is decided by contents, never by the directory's name or the liveness of a process. This fetcher's
+    own atomic-write temp files (<csv>.tmp-*) count as its own. An unreadable directory reports its failure as a
+    foreign marker so it is preserved, not deleted."""
+    own = store_csv_names() | set(_STORE_FILE_OK)
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return ["<unreadable>"]
+    return [n for n in names
+            if not ((n in own or (".tmp-" in n and n.split(".tmp-")[0] in own))
+                    and os.path.isfile(os.path.join(path, n)) and not os.path.islink(os.path.join(path, n)))]
+
+
+def _preserve_or_remove(path, final):
+    """990w F1/F2/F5: the one rule for deleting a generation or staging directory: when it holds unrelated files
+    it is renamed to <final>.preserved-* and left for the operator (the _discard_generation rule); only a
+    directory holding this fetcher's own files is removed. Returns "preserved:<new path>" or "removed"."""
+    foreign = _foreign_names(path)
+    if foreign:
+        keep = "%s.preserved-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        os.rename(path, keep)
+        print("kept directory with unrelated files %s at %s" % (sorted(foreign), keep))
+        return "preserved:" + keep
+    shutil.rmtree(path, ignore_errors=True)
+    return "removed"
+
+
 def _discard_generation(path, final):
     """990v F4/F6: remove a replaced previous generation. A marked store may hold files this fetcher never wrote;
     those are never deleted: such a generation is renamed to <final>.preserved-* and left for the operator. A
     generation holding only this fetcher's own files is removed (path is first renamed to a .trash-* name when it
-    is not already one, so a failed removal is reclaimed by sweep_stranded)."""
-    own = store_csv_names() | set(_STORE_FILE_OK)
-    try:
-        foreign = [n for n in os.listdir(path) if n not in own or not os.path.isfile(os.path.join(path, n))]
-    except OSError:
-        foreign = []
+    is not already one, so a failed removal is reclaimed by sweep_stranded). 990w: the foreign check is
+    _foreign_names, and every other deleter (_reclaim_leftovers, main's finally) applies the same rule."""
+    foreign = _foreign_names(path)
     if foreign:
         keep = "%s.preserved-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
         os.rename(path, keep)
@@ -623,8 +649,8 @@ def _reclaim_leftovers(final):
                 continue
             if pid == os.getpid() or _pid_alive(pid):
                 continue
-        shutil.rmtree(p, ignore_errors=True)
-        out.append("reclaimed leftover %s" % p)
+        res = _preserve_or_remove(p, final)       # 990w F1/F5: a leftover holding unrelated files is kept, not deleted
+        out.append("reclaimed leftover %s" % p if res == "removed" else "kept leftover %s with unrelated files at %s" % (p, res[len("preserved:"):]))
     return out
 
 
@@ -769,8 +795,13 @@ def main(argv=None):
             return 2
         return 0
     finally:                                          # 990v F6: every exit removes this run's stage dir
-        if os.path.lexists(stage):
-            shutil.rmtree(stage, ignore_errors=True)
+        if os.path.lexists(stage) and not os.path.islink(stage):
+            # 990w F2/F5: after publish_dir's exchange `stage` holds the PREVIOUS generation. Ordinary failed-harvest
+            # staging data holds only this fetcher's files and is removed; a directory with unrelated files (the
+            # exchanged-out generation, e.g. when _discard_generation was interrupted) is preserved.
+            _preserve_or_remove(stage, final_out)
+        elif os.path.islink(stage):
+            os.unlink(stage)
 
 
 if __name__ == "__main__":

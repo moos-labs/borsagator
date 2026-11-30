@@ -416,6 +416,49 @@ def test_990e_e1():
           and "first_cutoff" not in json.dumps([v for cc in j["cells"].values() for k, v in cc["horizons"].items() if v.get("counts_only")]))
 
 
+def test_990w_f3_f4():
+    res, d = run_dir(end="2026-11-27", asof="2026-11-28")
+    el = [(n, k, v) for n, c in res["cells"].items() for k, v in c["horizons"].items() if v.get("counts_only") is False]
+    bad, pend_seen = [], 0
+    for n, k, v in el:
+        h, var = k.split("/")
+        rs = [r for r in res["rows"] if r["cell"] == n and r["horizon"] == h and r["variant"] == var]
+        sc = [r["cutoff"] for r in rs if r["in_mature_cluster"]]
+        pend = [r["cutoff"] for r in rs if not r["matured"]]
+        if pend and max(pend) > max(sc):
+            pend_seen += 1
+        if v["first_cutoff"] != min(sc) or v["last_cutoff"] != max(sc):
+            bad.append((n, k, v["last_cutoff"], max(sc)))
+    check("990w F3: first/last cutoff come from the scored rows, not from pending rows", el and not bad, str(bad[:2]))
+    check("990w F3: the fixture has a pending cutoff later than the last scored one", pend_seen > 0, str(pend_seen))
+    bad4 = []
+    for n, c in res["cells"].items():
+        for k, v in c["horizons"].items():
+            h, var = k.split("/")
+            nrows = sum(1 for r in res["rows"] if r["cell"] == n and r["horizon"] == h and r["variant"] == var)
+            if v["rows_intended"] != nrows + v["rows_dropped_for_jump_days"] + len(v["cutoffs_dropped_no_warmup"]):
+                bad4.append((n, k, v["rows_intended"]))
+    check("990w F4: rows_intended counts every intended cutoff in every group, jump-excluded groups included", not bad4, str(bad4[:2]))
+    # the stored report must agree with the same identities
+    here = os.path.dirname(os.path.abspath(__file__))
+    st = json.load(open(os.path.join(here, "..", "evaluation", "fx_holdout_run.json")))
+    badst = []
+    for n, c in st["cells"].items():
+        for k, v in c["horizons"].items():
+            h, var = k.split("/")
+            rs = [r for r in st["rows"] if r["cell"] == n and r["horizon"] == h and r["variant"] == var]
+            if v["rows_intended"] != len(rs) + v["rows_dropped_for_jump_days"] + len(v["cutoffs_dropped_no_warmup"]):
+                badst.append((n, k, "intended", v["rows_intended"]))
+            if v.get("counts_only") is False and v["last_cutoff"] != max(r["cutoff"] for r in rs if r["in_mature_cluster"]):
+                badst.append((n, k, "last", v["last_cutoff"]))
+    check("990w F3/F4: the stored evaluation/fx_holdout_run.json has scored-only cutoffs and full rows_intended", not badst, str(badst[:3]))
+    eu = st["cells"]["EURUSD"]["horizons"]["day/all_rows"]
+    uj = st["cells"]["USDEGP"]["horizons"]["day/jump_days_excluded"]
+    uw = st["cells"]["USDEGP"]["horizons"]["week/jump_days_excluded"]
+    check("990w F3/F4: stored values 2026-10-30 / 206 / 42", eu["last_cutoff"] == "2026-10-30" and uj["rows_intended"] == 206 and uw["rows_intended"] == 42,
+          str((eu["last_cutoff"], uj["rows_intended"], uw["rows_intended"])))
+
+
 def test_990s_pin():
     """990s finding 3: the whole store read happens under the store's publish lock, so a publish between the
     derived-series load and cross_counts cannot leave the cross-rate diagnostics on another generation."""
@@ -448,6 +491,7 @@ if __name__ == "__main__":
         test_990b()
         test_990d()
         test_990e_e1()
+        test_990w_f3_f4()
         test_990u_atomic_report_writes()
         test_990s_pin()
     finally:

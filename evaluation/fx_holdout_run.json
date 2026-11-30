@@ -42,7 +42,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 3.085476162169136,
      "mean_is_v2": 3.0509463417885727,
      "n": 186,
@@ -67,7 +67,7 @@
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1
     },
     "month/all_rows": {
@@ -90,7 +90,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0
     },
     "week/all_rows": {
@@ -118,7 +118,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 7.376167911659781,
      "mean_is_v2": 7.377161430791508,
      "n": 38,
@@ -140,7 +140,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0
     }
    },
@@ -179,7 +179,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 1.4002737686790203,
      "mean_is_v2": 1.4070068940764122,
      "n": 186,
@@ -232,7 +232,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 3.690607132179649,
      "mean_is_v2": 3.6918079395157855,
      "n": 38,
@@ -297,7 +297,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 4.255801909700294,
      "mean_is_v2": 4.230775706181952,
      "n": 186,
@@ -322,7 +322,7 @@
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1
     },
     "month/all_rows": {
@@ -345,7 +345,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0
     },
     "week/all_rows": {
@@ -373,7 +373,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 8.332617750438965,
      "mean_is_v2": 8.33462714813545,
      "n": 38,
@@ -395,7 +395,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0
     }
    },
@@ -434,7 +434,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 3.0886338619788094,
      "mean_is_v2": 3.0539413937254607,
      "n": 186,
@@ -459,7 +459,7 @@
      "n": 1,
      "rows_dropped_for_jump_days": 205,
      "rows_in_mature_clusters": 1,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1
     },
     "month/all_rows": {
@@ -482,7 +482,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 10,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0
     },
     "week/all_rows": {
@@ -510,7 +510,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 7.409728882773334,
      "mean_is_v2": 7.410719869964133,
      "n": 38,
@@ -532,7 +532,7 @@
      "n": 0,
      "rows_dropped_for_jump_days": 42,
      "rows_in_mature_clusters": 0,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0
     }
    },
@@ -571,7 +571,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 1.9525083251975681,
      "mean_is_v2": 1.9178374837465464,
      "n": 186,
@@ -624,7 +624,7 @@
       "n_ge_30": true,
       "range_skill_ge_0.10": false
      },
-     "last_cutoff": "2026-11-27",
+     "last_cutoff": "2026-10-30",
      "mean_is_naive": 5.564339026284905,
      "mean_is_v2": 5.563336977755488,
      "n": 38,

@@ -307,8 +307,8 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
             out["rows"] += counts_only_rows(rows, name, hname, vname, mature)
             continue
         else:
-            info["first_cutoff"] = min(r["cutoff"] for r in rows)
-            info["last_cutoff"] = max(r["cutoff"] for r in rows)
+            info["first_cutoff"] = min(r["cutoff"] for r in scored)    # 990w F3: scored rows only; pending rows stay in the audit list
+            info["last_cutoff"] = max(r["cutoff"] for r in scored)
             info["counts_only"] = False
             info.update({"mean_is_v2": sum(c[1] for c in cl) / n, "mean_is_naive": sum(c[2] for c in cl) / n,
                          "range_skill_v2_vs_naive": skill(cl),
