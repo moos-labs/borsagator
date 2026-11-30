@@ -1375,6 +1375,40 @@ def test_991p_ledger_findings():
     check("991p: ledger findings", True)
 
 
+def test_991q_refusal_only_for_ledger_validation():
+    """991q item 2: main() turns only a ledger-validation ValueError into exit 2; any other ValueError
+    inside run() is an internal error and propagates."""
+    td = tempfile.mkdtemp(prefix="t991q-")
+    try:
+        lp = os.path.join(td, "ledger.json")
+        # (a) bad ledger documents are still refused with exit 2
+        for body in ("[]", "{not json", '{"forecasts_detail": {"a": 1}}'):
+            open(lp, "w").write(body)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", td])
+            check("991q: bad ledger %r refused with exit 2" % body[:12], rc == 2 and "refusing" in buf.getvalue(), buf.getvalue())
+        # (b) an unrelated ValueError raised after validation is not masked as a refusal
+        _wl(lp, [])
+        orig = E.score_rows
+        def boom(rows):
+            raise ValueError("internal boom")
+        E.score_rows = boom
+        try:
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", td])
+                raised = False
+            except ValueError as e:
+                raised = "internal boom" in str(e)
+        finally:
+            E.score_rows = orig
+        check("991q: an internal ValueError in run() propagates, not exit 2", raised and "refusing" not in buf.getvalue(), buf.getvalue())
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def _wl(path, det):
     import json
     json.dump({"forecasts_detail": det}, open(path, "w"))
@@ -1388,7 +1422,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

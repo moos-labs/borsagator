@@ -144,6 +144,11 @@ def select_captures(roots, min_cell, max_cell=None, after=None):
     return [kept[k] for k in sorted(kept)], excl
 
 
+class LedgerRefusal(ValueError):
+    """991q: the ledger input itself is invalid (not JSON, wrong container type). main() refuses these with
+    exit 2; it does not catch other ValueErrors."""
+
+
 def load_ledger_rows(ledger_path, archive):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
@@ -163,14 +168,17 @@ def load_ledger_rows(ledger_path, archive):
     tie) and each other row is excluded with a reason, so a cutoff is weighted once, as the capture
     path weights each (cutoff, ticker)."""
     with open(ledger_path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+        try:
+            doc = json.load(fh)
+        except ValueError as e:
+            raise LedgerRefusal("ledger is not valid JSON: %s: %s" % (ledger_path, e))
     # 991p Minor 2: the container is validated; a document that is not an object, or a forecasts_detail that
     # is not a list, is refused with a clear error, and an entry that is not an object is excluded by index.
     if not isinstance(doc, dict):
-        raise ValueError("ledger document is not a JSON object: %s" % ledger_path)
+        raise LedgerRefusal("ledger document is not a JSON object: %s" % ledger_path)
     det = doc.get("forecasts_detail") or []
     if not isinstance(det, list):
-        raise ValueError("ledger forecasts_detail is not a list: %s" % ledger_path)
+        raise LedgerRefusal("ledger forecasts_detail is not a list: %s" % ledger_path)
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
     cache, seen = {}, {}
     for _idx, r in enumerate(det):
@@ -714,7 +722,7 @@ def main(argv=None):
         c, excluded, other, res, cond, info = run(
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
         a.reps, a.seed, a.ledger, a.archive, a.counts_only)
-    except ValueError as e:
+    except LedgerRefusal as e:   # 991q: ledger validation only; any other ValueError is an internal error and propagates
         print("refusing: %s" % e)
         return 2
     print(render(a.source, a.descriptive, info, c, excluded, other, res,

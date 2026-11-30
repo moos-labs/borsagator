@@ -1,22 +1,22 @@
 {
  "summary": {
   "all": {
-   "rows": 38,
-   "abs_mean": 0.007450569148624071,
+   "rows": 39,
+   "abs_mean": 0.007259603235857418,
    "abs_max": 0.02398115942028986,
-   "rel_mean": 0.17792927386622184,
-   "rel_median": 0.19302839358893636,
+   "rel_mean": 0.17336895112905118,
+   "rel_median": 0.18971816283924847,
    "rel_max": 0.29344,
    "rel_gt_10pct": 34,
    "ratio_min": 0.9983151859582067,
    "ratio_max": 1.4153079710144927
   },
   "centre_zero": {
-   "rows": 4,
-   "abs_mean": 3.277591973244089e-05,
+   "rows": 5,
+   "abs_mean": 2.6800445930880852e-05,
    "abs_max": 5.797101449275463e-05,
-   "rel_mean": 0.0014782907947811332,
-   "rel_median": 0.0012565645644217701,
+   "rel_mean": 0.0011979700591378058,
+   "rel_median": 0.0008254716981132148,
    "rel_max": 0.003041825095057087,
    "rel_gt_10pct": 0,
    "ratio_min": 0.9983151859582067,
@@ -37,7 +37,7 @@
    "1.0": 5,
    "1.2": 8,
    "1.3": 12,
-   "1.5": 13
+   "1.5": 14
   }
  },
  "rows": [
@@ -95,6 +95,17 @@
    "centre": 10.665000000000001,
    "ratio": 1.320932099547894,
    "rel": 0.24295881647341075
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-25",
+   "sweep": "sweeps/2026-11-25/214314__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-25-cohere65",
+   "mult": 1.5,
+   "recomputed": 0.0378,
+   "implied": 0.03779710144927536,
+   "centre": 0.0,
+   "ratio": 0.9999233187638984,
+   "rel": 7.668711656449653e-05
   },
   {
    "ticker": "ACGC.CA",
@@ -540,6 +551,16 @@
    "POUL.CA",
    "2026-11-19",
    "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-19/075206__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-002' kept over 'sweeps/2026-11-19/062255__sweep-lite-poul-ca-market-egx__runsched-2026-11-19'"
+  ],
+  [
+   "GOUR.CA",
+   "2026-11-25",
+   "loader: no usable ewma94 sigma (fewer than 25 returns)"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-25",
+   "loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-25/214314__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-25-cohere65' kept over 'sweeps/2026-11-25/063413__sweep-lite-poul-ca-market-egx__runsched-2026-11-25'"
   ]
  ]
 }
