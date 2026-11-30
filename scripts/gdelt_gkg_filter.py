@@ -624,6 +624,40 @@ def _row_group_rows(total):
     return min(MAX_GROUP_ROWS, max(MIN_GROUP_ROWS, want))
 
 
+_ACL_XATTR = "system.posix_acl_access"
+
+
+def _preserve_access(path, ref):
+    """Give `path` (a stage this run created) the group and, where the
+    platform supports it, the access ACL of the report `ref` it will replace,
+    so the published file never widens the reader group to the process or a
+    setgid-directory group (INS-FIX-1051 A2). The owner is not transferred
+    (only root can); this is the documented gap. If the group cannot be set
+    and the report is group-accessible, or an ACL exists that cannot be
+    copied, raise so nothing is published."""
+    st = os.stat(ref)
+    if hasattr(os, "chown"):
+        try:
+            os.chown(path, -1, st.st_gid)
+        except OSError as e:
+            if stat.S_IMODE(st.st_mode) & 0o070:
+                raise RuntimeError(
+                    "cannot give %s the group of the report it replaces (%s): "
+                    "%r; publishing would change who can read it"
+                    % (path, ref, e)) from e
+    if hasattr(os, "getxattr"):
+        try:
+            acl = os.getxattr(ref, _ACL_XATTR)
+        except OSError:
+            acl = None  # no ACL, or the filesystem has none
+        if acl:
+            try:
+                os.setxattr(path, _ACL_XATTR, acl)
+            except OSError as e:
+                raise RuntimeError(
+                    "cannot copy the ACL of %s to %s: %r" % (ref, path, e)) from e
+
+
 def _open_stage(path, stale_ok):
     """Create a staging file exclusively and without following symlinks
     (INS-FIX-1049f A1). stale_ok (finalize lock held, so any existing file is
@@ -651,6 +685,7 @@ def _open_stage(path, stale_ok):
         raise RuntimeError("staging path already exists: " + path)
     if mode is not None:
         try:
+            _preserve_access(path, final)
             if hasattr(os, "fchmod"):
                 os.fchmod(fd, mode)
             else:
@@ -747,13 +782,17 @@ def _is_retained(path):
     return path in _RETAINED_BACKUPS or os.path.lexists(path + _RETAINED_SUFFIX)
 
 
+def _write_marker(bak):
+    """Create the retained marker next to `bak`. A failure is raised: a
+    marker that only exists in memory would not protect the backup from a
+    later process (INS-FIX-1051)."""
+    fd = os.open(bak + _RETAINED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
+    os.close(fd)
+
+
 def _mark_retained(bak):
-    _RETAINED_BACKUPS.add(bak)
-    try:
-        fd = os.open(bak + _RETAINED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
-        os.close(fd)
-    except OSError:
-        pass  # in-memory record still protects this process
+    _RETAINED_BACKUPS.add(bak)  # protects this process even if the write fails
+    _write_marker(bak)
 
 
 def _publish_staged(out, pairs):
@@ -768,21 +807,33 @@ def _publish_staged(out, pairs):
     its own backup). The staged file takes the mode of the report it
     replaces. If a restore itself fails the backup is KEPT (never deleted by
     this function or the finalize sweep) and the raised error names it and
-    the affected final. SIGKILL mid-switch is not covered."""
+    the affected final. Every backup is marked retained before it is created,
+    so a SIGKILL mid-switch leaves marked backups that no later run deletes or
+    overwrites; a later publish refuses until they are resolved by hand. The
+    staged file also takes the group and ACL of the report (owner is not
+    transferred)."""
     backups = []   # (final_path, backup_path or None)
     switched = []
-    for _, final in pairs:  # never overwrite a recovery copy a past run kept
+    for _, final in pairs:
+        # A backup that exists now was left by an earlier run that did not
+        # finish (SIGKILL, failed restore, or an older version that did not
+        # mark it): it may be the only copy of the previous generation, so
+        # never overwrite or delete it, marked or not (INS-FIX-1051 A1).
         kept = os.path.join(out, ".finalize-bak-" + final)
-        if _is_retained(kept) and os.path.lexists(kept):
-            raise RuntimeError("retained recovery backup from an earlier failed "
+        if os.path.lexists(kept):
+            raise RuntimeError("recovery backup from an earlier unfinished "
                                "publish exists: %s; restore or remove it (and "
-                               "its %s marker) before finalizing again"
+                               "any %s marker) before finalizing again"
                                % (kept, _RETAINED_SUFFIX))
+        if os.path.lexists(kept + _RETAINED_SUFFIX):  # orphan marker only
+            _drop_staged([kept + _RETAINED_SUFFIX])
     try:
         for staged, final in pairs:
             fpath = os.path.join(out, final)
             bak = os.path.join(out, ".finalize-bak-" + final)
-            _drop_staged([bak])
+            # Marked retained BEFORE the backup exists, so a kill at any
+            # later point leaves a protected backup, never an unmarked one.
+            _write_marker(bak)
             try:
                 try:
                     os.link(fpath, bak)
@@ -790,7 +841,11 @@ def _publish_staged(out, pairs):
                     _copy_private(fpath, bak)
                 backups.append((fpath, bak))
             except FileNotFoundError:
+                _drop_staged([bak + _RETAINED_SUFFIX])
                 backups.append((fpath, None))
+            except BaseException:
+                _drop_staged([bak + _RETAINED_SUFFIX])
+                raise
         for staged, final in pairs:
             fpath = os.path.join(out, final)
             try:  # keep a mode-restricted report restricted
@@ -798,6 +853,7 @@ def _publish_staged(out, pairs):
             except FileNotFoundError:
                 want = None
             if want is not None:  # a failure aborts and rolls back
+                _preserve_access(staged, fpath)
                 os.chmod(staged, want)
             switched.append(fpath)  # record first: the rename may land
             os.replace(staged, fpath)  # before an interrupt is delivered
@@ -819,7 +875,10 @@ def _publish_staged(out, pairs):
         if failed:
             for _, bak, _ in failed:
                 if bak is not None:
-                    _mark_retained(bak)
+                    try:
+                        _mark_retained(bak)
+                    except OSError:
+                        pass  # marker was written at creation; memory set holds
             raise RuntimeError(
                 "finalize publish failed (%r) and restore also failed; output "
                 "may be a mixed pair. Recovery copies kept: %s" % (
@@ -827,8 +886,9 @@ def _publish_staged(out, pairs):
                                    for f, b, why in failed))) from exc
         raise
     finally:
-        _drop_staged([b for _, b in backups
-                      if b is not None and not _is_retained(b)])
+        done = [b for _, b in backups
+                if b is not None and b not in _RETAINED_BACKUPS]
+        _drop_staged(done + [b + _RETAINED_SUFFIX for b in done])
 
 
 def _drop_staged(paths):
@@ -1007,9 +1067,9 @@ def _run_finalize_locked(a, locked=True):
             except OSError:
                 names = []
             _drop_staged([os.path.join(a.out, n) for n in names
-                          if (n.startswith(".finalize-stage-")
-                              or n.startswith(".finalize-bak-"))
-                          and not _is_retained(os.path.join(a.out, n))])
+                          if n.startswith(".finalize-stage-")])
+            # .finalize-bak-* (and markers) are never swept: any that exist
+            # may be the only copy of the previous generation (A1)
         try:
             os.unlink(dbpath)
         except OSError:

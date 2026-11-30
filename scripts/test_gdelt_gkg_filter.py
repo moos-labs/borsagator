@@ -524,7 +524,8 @@ def test_finalize_bounded_memory():
     N = 300000
     MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
     MN = 400000  # macro fixture lines
-    with tempfile.TemporaryDirectory() as out:
+    # _stk closes the parquet readers before the temp dir is removed
+    with tempfile.TemporaryDirectory() as out, contextlib.ExitStack() as _stk:
         exp_counts, exp_days, exp_pair_days = {}, {}, {}
         seen, n_lines = set(), 0
         with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
@@ -637,6 +638,7 @@ def test_finalize_bounded_memory():
         if os.path.exists(parquet_path):
             import pyarrow.parquet as pq
             parquet = pq.ParquetFile(parquet_path)
+            _stk.callback(parquet.close)
             check("matches header", parquet.schema_arrow.names == columns)
             output_rows = (row for batch in parquet.iter_batches(batch_size=10000)
                            for row in batch.to_pylist())
@@ -675,6 +677,7 @@ def test_finalize_bounded_memory():
         if os.path.exists(mp):
             import pyarrow.parquet as pq
             mpf = pq.ParquetFile(mp)
+            _stk.callback(mpf.close)
             check("macro matches header", mpf.schema_arrow.names == mcolumns)
             mrows = (r for b in mpf.iter_batches(batch_size=10000) for r in b.to_pylist())
             mkey = lambda r: (r["date"], r["gkg_record_id"], r["url"])
@@ -1065,9 +1068,12 @@ def test_row_group_cap():
             a.out = out
             G.run_finalize(a)
             pf = pq.ParquetFile(os.path.join(out, "matches.parquet"))
-            check("parquet row groups within the cap",
-                  pf.metadata.num_rows == 10 and pf.num_row_groups <= 3,
-                  "groups=%d" % pf.num_row_groups)
+            try:
+                check("parquet row groups within the cap",
+                      pf.metadata.num_rows == 10 and pf.num_row_groups <= 3,
+                      "groups=%d" % pf.num_row_groups)
+            finally:
+                pf.close()
     finally:
         G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = saved
 
@@ -1467,6 +1473,153 @@ def test_backup_copy_is_private_during_copy():
         os.umask(old_umask)
 
 
+def _stage_pairs(out, paths, text="NEW"):
+    pairs = []
+    for p in paths:
+        st = os.path.join(out, ".finalize-stage-" + os.path.basename(p))
+        with open(st, "w") as f:
+            f.write(text)
+        pairs.append((st, os.path.basename(p)))
+    return pairs
+
+
+def test_sigkill_mid_switch_keeps_marked_backups():
+    """INS-FIX-1051 A1: backups are marked retained at creation, so a SIGKILL
+    mid-switch leaves a recoverable pair that no later run deletes or
+    overwrites."""
+    import signal
+    import subprocess
+    if os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o644)
+        _stage_pairs(out, paths)
+        code = (
+            "import importlib.util, os, signal, sys\n"
+            "spec = importlib.util.spec_from_file_location('g', %r)\n"
+            "G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)\n"
+            "out = %r\n"
+            "pairs = [(os.path.join(out, '.finalize-stage-' + n), n) for n in %r]\n"
+            "real = os.replace; n = [0]\n"
+            "def kill(a, b, *x, **k):\n"
+            "    n[0] += 1\n"
+            "    if n[0] == 2: os.kill(os.getpid(), signal.SIGKILL)\n"
+            "    return real(a, b, *x, **k)\n"
+            "os.replace = kill\n"
+            "G._publish_staged(out, pairs)\n"
+        ) % (os.path.join(ROOT, "scripts", "gdelt_gkg_filter.py"), out,
+             [os.path.basename(p) for p in paths])
+        r = subprocess.run([sys.executable, "-c", code])
+        check("child was SIGKILLed", r.returncode == -signal.SIGKILL, str(r.returncode))
+        baks = [os.path.join(out, ".finalize-bak-" + os.path.basename(p)) for p in paths]
+        check("backups exist after SIGKILL", all(os.path.exists(b) for b in baks))
+        check("backups marked retained after SIGKILL",
+              all(os.path.lexists(b + G._RETAINED_SUFFIX) for b in baks))
+        G._RETAINED_BACKUPS.clear()
+        pairs = _stage_pairs(out, paths, "NEWER")
+        try:
+            G._publish_staged(out, pairs)
+            refused = False
+        except RuntimeError:
+            refused = True
+        check("later publish refuses over the marked backups", refused)
+        check("backups intact after later publish",
+              all(_read(b) == b"OLD" for b in baks))
+
+
+def test_unmarked_legacy_backup_never_deleted():
+    """INS-FIX-1051 A1: an unmarked backup left by an older generation is
+    neither deleted by publish nor by the finalize sweep."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        bak = os.path.join(out, ".finalize-bak-" + _matches_name())
+        with open(bak, "wb") as f:
+            f.write(b"LEGACY")
+        G._RETAINED_BACKUPS.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        except RuntimeError:
+            pass
+        check("unmarked backup survives finalize",
+              os.path.exists(bak) and _read(bak) == b"LEGACY")
+        check("no new pair published over an unrecoverable mix",
+              not os.path.exists(os.path.join(out, _matches_name())))
+
+
+def test_mark_retained_failure_is_surfaced():
+    """INS-FIX-1051: a marker that cannot be written is an error, not a
+    silent in-memory-only protection; publish aborts before switching."""
+    if os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o644)
+        pairs = _stage_pairs(out, paths)
+        real_open = os.open
+
+        def deny(path, *x, **k):
+            if str(path).endswith(G._RETAINED_SUFFIX):
+                raise OSError(13, "denied")
+            return real_open(path, *x, **k)
+        os.open = deny
+        try:
+            try:
+                G._mark_retained(os.path.join(out, ".finalize-bak-x"))
+                raised = False
+            except OSError:
+                raised = True
+            check("_mark_retained surfaces marker failure", raised)
+            try:
+                G._publish_staged(out, pairs)
+                aborted = False
+            except OSError:
+                aborted = True
+        finally:
+            os.open = real_open
+        check("publish aborts when a backup cannot be marked", aborted)
+        check("finals untouched after marker failure",
+              all(_read(p) == b"OLD" for p in paths))
+        G._RETAINED_BACKUPS.clear()
+
+
+def test_publish_preserves_report_group_or_guards():
+    """INS-FIX-1051 A2: the published file keeps the replaced report's group;
+    when the group cannot be set and the report is group-accessible, publish
+    fails closed instead of widening the reader group."""
+    if os.name == "nt" or not hasattr(os, "chown"):
+        return
+    real_chown = os.chown
+    for mode, expect_abort in ((0o660, True), (0o600, False)):
+        with tempfile.TemporaryDirectory() as out:
+            paths = _two_reports(out, mode)
+            gid = os.stat(paths[0]).st_gid
+            calls = []
+
+            def deny(path, uid, g, *x, **k):
+                calls.append((str(path), g))
+                raise PermissionError(1, "not a member")
+            os.chown = deny
+            try:
+                try:
+                    G._publish_staged(out, _stage_pairs(out, paths))
+                    aborted = False
+                except (RuntimeError, OSError):
+                    aborted = True
+            finally:
+                os.chown = real_chown
+            check("group preserved or guarded mode=%o" % mode,
+                  aborted == expect_abort, "aborted=%s" % aborted)
+            check("chown to the report group attempted mode=%o" % mode,
+                  any(g == gid for _, g in calls))
+            if expect_abort:
+                check("finals untouched after group guard",
+                      all(_read(p) == b"OLD" for p in paths))
+
+
 def test_unlocked_failed_run_cleans_own_stage_and_retries():
     """INS-FIX-1051 F7: without fcntl a failed run removes its own stage so
     the next run is not blocked by it."""
@@ -1534,6 +1687,10 @@ def main():
                test_help_text_memory_claim, test_stage_created_with_report_mode,
                test_retained_backup_survives_fresh_process,
                test_backup_copy_is_private_during_copy,
+               test_sigkill_mid_switch_keeps_marked_backups,
+               test_unmarked_legacy_backup_never_deleted,
+               test_mark_retained_failure_is_surfaced,
+               test_publish_preserves_report_group_or_guards,
                test_unlocked_failed_run_cleans_own_stage_and_retries,
                test_summary_key_helper_catches_replaced_row,
                test_symlink_denied_is_skipped):
