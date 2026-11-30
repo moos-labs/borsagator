@@ -175,7 +175,7 @@ def main():
           [q["in_ch"] for q in zs] == [True, False, True, False], str([q["in_ch"] for q in zs]))
     p, d = M.hybrid_pairs([row()], want, {}, sg)
     check("missing centre listed", p == [] and "no stored QRF centre" in d[0])
-    p, d = M.hybrid_pairs([row()], want, cen, {1: None})
+    p, d = M.hybrid_pairs([row()], want, cen, {M.AS.row_key(row()): None})
     check("under 60 bars listed", p == [] and "valid bars" in d[0])
     p, d = M.hybrid_pairs([row(v2=0)], want, cen, sg)
     check("zero v2_sigma listed", p == [] and "v2_sigma" in d[0])

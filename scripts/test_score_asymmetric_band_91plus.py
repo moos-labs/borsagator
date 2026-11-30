@@ -42,7 +42,8 @@ def test_1002a_bounds_and_repairs():
     import io
     import json
     import tempfile
-    d = tempfile.mkdtemp()
+    _td = tempfile.TemporaryDirectory()
+    d = _td.name
     caps = {}
     for root, cell in (("a", 91), ("z", 103)):
         pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
@@ -74,6 +75,7 @@ def test_1002a_bounds_and_repairs():
     finally:
         M.build, M.S.evaluate = saved
     text = buf.getvalue()
+    _td.cleanup()
     check("1002a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
     check("1002a: a rebuilt window is a repair, not an exclusion", "repaired: " + str(note) in text
           and "excluded: " + str(note) not in text, text[-600:])
@@ -194,13 +196,27 @@ def test_1004n_no_base_date_listed_once():
     check("1004n: no side sigma for it", sg == {}, str(sg))
 
 
+def test_1004_overlapping_roots_reject_once():
+    """An incomplete capture reached through overlapping --captures roots is rejected once, not once per walk visit."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        bad = os.path.join(d, "a-cell92", "2025-08-15", "BBB")
+        os.makedirs(os.path.join(bad, "digest"))
+        for f in ("realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(bad, f), "w").write("{}")
+        rej = []
+        M.A.find_captures([d, d, os.path.join(d, "a-cell92")], 91, 102, rej)
+        check("1004: overlapping roots list the incomplete capture once", len(rej) == 1 and "missing manifest.json" in rej[0], str(rej))
+
+
 def test_1004e_incomplete_captures_listed():
     """1004e: an in-range capture with realised.json and digest/ensemble.json but no manifest.json is
     listed in the exclusions (and counted), kept out of build, and a complete capture is unchanged."""
     import contextlib
     import io
     import tempfile
-    d = tempfile.mkdtemp()
+    _td = tempfile.TemporaryDirectory()
+    d = _td.name
     def mkcap(root, cell, ticker, files):
         pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", ticker)
         os.makedirs(os.path.join(pth, "digest"))
@@ -231,6 +247,7 @@ def test_1004e_incomplete_captures_listed():
     finally:
         M.build, M.S.evaluate = saved
     text = buf.getvalue()
+    _td.cleanup()
     check("1004e: the incomplete capture stays out of build and the complete one is built", seen.get("caps") == [good], str(seen))
     check("1004e: the incomplete capture is an exclusion naming its path and the missing file",
           "excluded: incomplete capture %s: missing manifest.json" % bad in text, text[-700:])
@@ -313,6 +330,7 @@ def main():
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     test_1002a_bounds_and_repairs()
     test_1004e_incomplete_captures_listed()
+    test_1004_overlapping_roots_reject_once()
     test_1003a_non_object_ensemble_isolated()
     print("test_score_asymmetric_band_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0

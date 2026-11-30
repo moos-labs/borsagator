@@ -28,6 +28,16 @@ def row(h="day", real=0.0, t="AAA"):
             "v2_sigma": 0.02, "naive_half": 3.0}
 
 
+def scored_row():
+    """A built row whose key is in the real 179 row set, with its side sigmas: a repaired capture's row must still be scored."""
+    import json
+    with open(M.HA.ROWS_JSON, encoding="utf-8") as f:
+        r0 = json.load(f)["rows"][0]
+    r = {"cell": 91, "ticker": r0["ticker"], "as_of": r0["as_of"], "horizon": r0["horizon"], "real": 0.5, "mult": 1.0,
+         "v2_sigma": 0.02, "naive_half": 3.0}
+    return r, (r["ticker"], str(r["as_of"])[:10], r["horizon"]), {M.AS.row_key(r): (0.02, 0.03, 0.01, 30, 30, [])}
+
+
 def test_1004a_bounds_and_repairs():
     import contextlib
     import io
@@ -48,11 +58,12 @@ def test_1004a_bounds_and_repairs():
     def fake_eval(*a, **k):
         raise Stop()
     buf = io.StringIO()
+    srow, skey, ssig = scored_row()
     def fake_build(cs):
         seen["caps"] = list(cs)
-        return [], [note, removed], {}
+        return [srow], [note, removed], ssig
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
-    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {})
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {skey: 0.5}), (lambda cs, nb=None, rows=None: {})
     try:
         M.S.evaluate = fake_eval
         try:
@@ -69,6 +80,7 @@ def test_1004a_bounds_and_repairs():
     check("1004a: a removed capture is still an exclusion and the count excludes the repair",
           "excluded: " + removed in text and "exclusions=1" in text, text[-600:])
     check("1004a: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
+    check("1004a: the repaired capture's row is still scored", "rows_built=1 rows_scored=1" in text, text[:600])
 
 
 def test_1004b_build_mom_non_object_and_identity():
@@ -112,11 +124,12 @@ def test_1004e_incomplete_captures_listed():
         pass
     def fake_eval(*a, **k):
         raise Stop()
+    srow, skey, ssig = scored_row()
     def fake_build(cs):
         seen["caps"] = list(cs)
-        return [], [], {}
+        return [srow], [], ssig
     saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate)
-    M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {}), fake_eval
+    M.AS.build, M.HA.load_centres, M.build_mom, M.S.evaluate = fake_build, (lambda: {skey: 0.5}), (lambda cs, nb=None, rows=None: {}), fake_eval
     buf = io.StringIO()
     try:
         try:
@@ -253,8 +266,19 @@ def main():
     check("no M leaves centres as stored", c2 == cen)
     c3, _ = M.shifted_centres(rows, {}, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     check("a missing stored centre gets no shifted centre", c3 == {})
-    c4, _ = M.shifted_centres(rows, cen, {1: None}, {1: 0.4}, 0.25)
+    c4, _ = M.shifted_centres(rows, cen, {1: None}, {M.AS.row_key(rows[0]): 0.4}, 0.25)   # momentum under the real key; the key is absent from sg
     check("a missing sigma gets no shift", c4 == cen)
+    # two tickers with opposite location means: the centres shift in opposite directions by the same amount
+    rows2 = [row(h, t=t) for t in ("AAA", "BBB") for h in ("day", "week", "month")]
+    cen2 = {(t, "2025-08-15", h): 0.5 for t in ("AAA", "BBB") for h in ("day", "week", "month")}
+    sg2 = {M.AS.row_key(row(t=t)): (0.02, 0.03, 0.01, 30, 30, []) for t in ("AAA", "BBB")}
+    mom2 = {M.AS.row_key(row(t="AAA")): 0.4, M.AS.row_key(row(t="BBB")): -0.4}
+    c5, _ = M.shifted_centres(rows2, cen2, sg2, mom2, 0.25)
+    for h, sq in (("day", 1), ("week", 5), ("month", 21)):
+        sh = 0.25 * 0.4 * 0.02 * math.sqrt(sq) * 100
+        check("opposite means shift the centres oppositely %s" % h,
+              abs(c5[("AAA", "2025-08-15", h)] - (0.5 + sh)) < 1e-9 and abs(c5[("BBB", "2025-08-15", h)] - (0.5 - sh)) < 1e-9
+              and c5[("AAA", "2025-08-15", h)] > 0.5 > c5[("BBB", "2025-08-15", h)])
     # widths unchanged, edges move with the centre
     c1, _ = M.shifted_centres(rows, cen, sg, {(1, "2025-08-15", "AAA"): 0.4}, 0.25)
     a0 = M.HA.hybrid_pairs(rows, want, cen, sg)[0][0]

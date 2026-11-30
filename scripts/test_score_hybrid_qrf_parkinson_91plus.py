@@ -87,6 +87,23 @@ def test_1004d_exclusions_and_repairs():
     finally:
         M.S.evaluate, M.R.build_rows = saved
     out = buf.getvalue()
+    # JSON-enabled run: evaluation completes and the serialised lists keep repairs and exclusions apart
+    import json
+    jp = os.path.join(d, "o.json")
+    M.R.build_rows = lambda caps, refs: ([], [note, plain])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = M.main(["--captures", d, "--min-cell", "91", "--max-cell", "102", "--json", jp])
+    finally:
+        M.R.build_rows = saved[1]
+    js = json.load(open(jp))
+    ex_txt = "\n".join(js["excluded"])
+    check("1004d JSON: main completes", rc == 0, str(rc))
+    check("1004d JSON: the repair stays in 'repairs' and is not in 'excluded'",
+          js["repairs"] == [str(note)] and str(note) not in ex_txt, str((js["repairs"], js["excluded"])))
+    check("1004d JSON: the ordinary exclusions (plain gap, missing-manifest capture) stay in 'excluded'",
+          "excluded: " + plain in js["excluded"] and any("a-cell101" in e and "missing manifest.json" in e for e in js["excluded"])
+          and len(js["excluded"]) == 2, str(js["excluded"]))
     check("1004d d-2: the in-range capture without manifest.json is listed with its reason",
           "excluded: incomplete capture" in out and "a-cell101" in out and "missing manifest.json" in out, out)
     check("1004d d-2: the out-of-range cell-103 capture is not listed", "cell103" not in out, out)

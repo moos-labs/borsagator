@@ -42,25 +42,25 @@ def test_1002a_bounds_and_repairs():
     removed = "%s: no usable pre-cutoff OHLC history" % caps[91]
     class Stop(Exception):
         pass
-    def fake_eval(*a, **k):
-        raise Stop()
     def fake_build(cs, refs):
         seen["caps"] = list(cs)
         return [], [note, removed]
-    saved = (H.L.build_rows, H.S.evaluate)
+    saved = H.L.build_rows
     out = os.path.join(d, "o.json")
     buf = io.StringIO()
     try:
         H.L.build_rows = fake_build
-        H.S.evaluate = fake_eval
-        try:
-            with contextlib.redirect_stdout(buf):
-                H.main(["--captures", d, "--json", out])
-        except Stop:
-            pass
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--captures", d, "--json", out])   # evaluation runs to completion and writes the JSON
     finally:
-        H.L.build_rows, H.S.evaluate = saved
+        H.L.build_rows = saved
     text = buf.getvalue()
+    js = json.load(open(out))
+    check("1002a: main completes and writes the JSON", rc == 0, str(rc))
+    check("1002a JSON: the repair is in 'repairs' and not in 'excluded'",
+          js["repairs"] == [str(note)] and str(note) not in " ".join(js["excluded"]), str(js["repairs"]))
+    check("1002a JSON: the removed capture is in 'excluded' (once) and the repair is not counted",
+          js["excluded"] == ["excluded: " + removed], str(js["excluded"]))
     check("1002a: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
     check("1002a: a rebuilt window is a repair, not an exclusion", "repaired: " + str(note) in text
           and "excluded: " + str(note) not in text, text[-600:])
@@ -89,7 +89,7 @@ def test_1001a_one_har_exclusion_per_row():
     ex = ["excluded: %s" % g for g in gaps] + d
     har = [e for e in ex if "log-HAR under" in e]
     check("1001a: the missing-HAR row is excluded once, not twice", len(har) == 1 and len(p) == 1, str(ex))
-    check("1001a: the kept line names the row", "AAA 2025-08-15 day" in har[0], har[0])
+    check("1001a: the kept line names the row", bool(har) and "AAA 2025-08-15 day" in har[0], str(har[:1]))
     check("1001a: an unrelated gap is kept", "excluded: " + other_gap in ex, str(ex))
     # a HAR row that hybrid_pairs excludes for another reason keeps its HAR gap (reported once)
     out_row = dict(har_none, ticker="ZZZ")
