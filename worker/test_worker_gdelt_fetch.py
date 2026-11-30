@@ -10,6 +10,18 @@ import tempfile
 import time
 from pathlib import Path
 
+
+def _git_isolated(fn):
+    """959az2 F5: a test that runs git is wrapped in _isolated_git_env, so it is isolated when it is
+    called directly as well as under main()."""
+    import functools
+    @functools.wraps(fn)
+    def w(*a, **k):
+        with _isolated_git_env():
+            return fn(*a, **k)
+    return w
+
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_tmp
 _TMP = _test_tmp.mkdtemp(prefix="gator-gdelt-test-")
@@ -161,6 +173,7 @@ def _local_state(wd, text, binding=None, matches=True, config=True):
     if binding is not None:
         (st / worker.GDELT_BINDING).write_text(json.dumps({"run": binding}))
 
+@_git_isolated
 def test_restore_checks_recorded_mode():
     _fixtures_env()
     live = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode live"
@@ -189,6 +202,7 @@ def test_restore_checks_recorded_mode():
     res, seen = _run_capture({"id": "own-cross", "job": fix}, worker.OUT / "t959-mode5", lambda c: _Res())
     check("a same-id run recorded in another mode is rejected too", res == {"gdelt-fetch": "resume-mode-mismatch"})
 
+@_git_isolated
 def test_restore_is_staged_and_atomic():
     _fixtures_env()
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -212,6 +226,7 @@ def test_restore_is_staged_and_atomic():
           and (wd2 / "gdelt-out" / "macro_matches.jsonl").exists()
           and json.loads((wd2 / "gdelt-state" / worker.GDELT_BINDING).read_text())["run"] == _rel(d2))
 
+@_git_isolated
 def test_new_claim_checks_the_published_snapshot():
     _fixtures_env()
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -815,6 +830,7 @@ def test_parse_resume_key():
                 "--resume-from a;b", "--resume-from " + "a" * 129):
         check("parse: rejects %r" % bad, worker.parse_gdelt_fetch_job(base + bad) is None)
 
+@_git_isolated
 def test_restore_from_dated_dirs():
     _fixtures_env()
     jid = "restore-own-1"
@@ -832,6 +848,7 @@ def test_restore_from_dated_dirs():
     res, seen = _run_capture(job, worker.OUT / "t959-restore2", lambda c: _Res())
     check("restore: only the exact __<jobid> suffix matches", seen["state_text"] == "NEW\n")
 
+@_git_isolated
 def test_resume_key_predecessor_and_requeue():
     _fixtures_env()
     _make_archive_run("2026-11-26", "100000", "x", "pred-A", "PRED-OLD\n")
@@ -967,6 +984,7 @@ def test_nonzero_exit_log_tail_bounded():
     res, _ = _run_capture(job, ok_wd, lambda c: _Res(0, big, ""))
     check("successful run has no output tail in the log", "filter output tail" not in (ok_wd / "gdelt" / "gdelt-fetch.log").read_text())
 
+@_git_isolated
 def test_restore_ignores_unpublished_local_residue():
     _fixtures_env()
     jid = "resid-1"
@@ -1000,6 +1018,7 @@ def test_restore_ignores_unpublished_local_residue():
     res, seen = _run_capture({"id": "resid-only", "job": job["job"]}, worker.OUT / "t959-resid3", lambda c: _Res())
     check("only-residue job starts fresh", seen["state_text"] is None)
 
+@_git_isolated
 def test_restore_brings_back_predecessor_matches():
     _fixtures_env()
     jid = "matches-1"
@@ -1070,6 +1089,7 @@ def test_restore_brings_back_predecessor_matches():
     res, seen = _run_capture({"id": "matches-none", "job": job["job"].split(" --resume-from")[0]}, wd2, lambda c: _Res())
     check("fresh run restores no matches", not (wd2 / "gdelt-out" / "matches.jsonl").exists())
 
+@_git_isolated
 def test_restore_brings_back_absent_state():
     _fixtures_env()
     jid = "absent-1"
@@ -1086,6 +1106,7 @@ def test_restore_brings_back_absent_state():
     check("no absent.txt invented when the predecessor had none",
           not (worker.OUT / "t959-absent2" / "gdelt-state" / "absent.txt").exists())
 
+@_git_isolated
 def test_master_download_failed_publishes_restored_matches():
     _fixtures_env()
     jid = "mdf-1"
@@ -1127,6 +1148,7 @@ def test_unfinished_status_from_filter_output():
     log = (worker.OUT / "t959-unf" / "gdelt" / "gdelt-fetch.log").read_text()
     check("unfinished run keeps the skip diagnostics in the log", "skip a.zip: URLError" in log)
 
+@_git_isolated
 def test_959af_9_release_uses_admitted_attempt():
     """The immediate release removes only the claim this run was admitted with."""
     base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus9-"))
@@ -1168,6 +1190,7 @@ def test_959af_9_release_uses_admitted_attempt():
     check("959af-9: an admitted claim with no attempt id is left to stale reclaim", "queue/claims/noatt-1.json" in ls)
 
 
+@_git_isolated
 def test_959ar_ap13_replacement_injected_at_first_push_boundary():
     """A replacement claim lands on origin exactly at the release's first push: it survives,
     while the admitted claim of a job with no replacement is removed (control)."""
@@ -1220,6 +1243,7 @@ def test_959ar_ap13_replacement_injected_at_first_push_boundary():
     check("959ar ap-13: the admitted claim without a replacement is removed", "queue/claims/own-1.json" not in ls, ls)
 
 
+@_git_isolated
 def test_959af_6_7_8_10():
     _fixtures_env()
     # 6: a trailing "#/" leaves the text after the last slash empty; the parsed
@@ -1292,6 +1316,7 @@ def test_959af_6_7_8_10():
     check("959af-10: a non-GDELT job's workdir OSError is re-raised for the cycle logger", err is not None and "no space" in str(err), str(err))
 
 
+@_git_isolated
 def test_execute_releases_bus_claim_for_incomplete_run():
     """execute() level: an incomplete run stops the refresh thread and the
     bus claim is gone from origin/queue; a finished run keeps its claim."""
@@ -1615,6 +1640,7 @@ def test_progress_total_never_decreases():
     check("a genuinely higher total (120) resets stalls to 0 and raises the total", r["stalls"] == 0 and r["total"] == 120)
     worker._gdelt_progress_clear(jid)
 
+@_git_isolated
 def test_download_failure_reports_restored_progress():
     _fixtures_env()
     jid = "mdf-prog"
@@ -1677,6 +1703,7 @@ def test_absent_counts_as_progress():
     check("repeated no-new runs defer after the stall limit", worker._gdelt_deferred(jid))
     worker._gdelt_progress_clear(jid)
 
+@_git_isolated
 def test_sidecar_reports_absent_both_paths():
     _fixtures_env()
     jid = "abs-side"
@@ -1710,6 +1737,7 @@ def test_sidecar_reports_absent_both_paths():
     data2 = json.loads((wd2 / "gdelt" / "gdelt_fetch.json").read_text())
     check("normal path sidecar reports absent_files", data2.get("absent_files") == 2)
 
+@_git_isolated
 def test_959au_6_landed_cleanup_keeps_a_recovery_record():
     _fixtures_env()
     win = ("20240501000000", "20240501235959")
@@ -1883,6 +1911,7 @@ def test_959au_7_failed_publication_counts_one_stall():
          worker._gdelt_persist_claim_obligation, worker._gdelt_candidate_probe) = o_pub, o_run, o_md, o_po, o_pr
 
 
+@_git_isolated
 def test_959ax_8_seed_is_git_env_isolated():
     base = Path(_test_tmp.mkdtemp(prefix="gdelt-seed-"))
     bare, seed = base / "bare.git", base / "seed"
@@ -1904,6 +1933,7 @@ def test_959ax_8_seed_is_git_env_isolated():
     check("959ax ax-8: the caller's environment is restored afterwards", restored)
 
 
+@_git_isolated
 def test_959ax_worker_durability_and_probe():
     """959ax ax-10 (matching last_pub fsyncs the progress dir), ax-11 (a malformed or null done_sha256 is
     unknown, a well-formed non-matching one stays absent), ax-12 (a failed progress write keeps intent and
@@ -2165,6 +2195,7 @@ def test_959av_12_progress_recorded_before_release():
     worker._gdelt_progress_clear(jid)
 
 
+@_git_isolated
 def test_959au_5_transient_counts_complete_records_only():
     _fixtures_env()
     # the helper itself: terminated records only, then distinct; absent file is 0
@@ -2882,6 +2913,7 @@ def test_959m_f7_f8_f5():
           not (d / ".gdelt-restore-abc").exists() and (d / "gdelt" / "keep.txt").exists())
 
 
+@_git_isolated
 def test_959m_f6_f9_f10_f12():
     _fixtures_env()
     # F6: the output directory's parent is synced after the output install and BEFORE the state install
@@ -2971,6 +3003,7 @@ def test_959m_f6_f9_f10_f12():
           out == "incomplete" and failed == ["recorded"] and not worker._intent_path(jid).exists(), str((out, failed)))
 
 
+@_git_isolated
 def test_959n_worker_findings():
     _fixtures_env()
     base = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -3251,6 +3284,7 @@ def test_959o_worker_findings():
           failed == ["o-f8"] and noted == [("o-f8", 0)] and released == ["o-f8"] and ret == "incomplete", str((failed, noted, released, ret)))
 
 
+@_git_isolated
 def test_959p_f2_split_matches():
     """959p F2: oversize matches files are committed as line-aligned parts and rebuilt on restore."""
     d = Path(_test_tmp.mkdtemp())
@@ -3296,6 +3330,7 @@ def test_959p_f2_split_matches():
           and not list((wd / "gdelt-out").glob("*.part*")), str(got))
 
 
+@_git_isolated
 def test_959p_worker_findings():
     import subprocess as sp
     # F10: no failure path of publish() leaves residue in the archive checkout
@@ -3446,6 +3481,7 @@ class _RespCL(_Resp):
         self.headers = {"Content-Length": str(len(b) + cl)} if cl is not None else {}
 
 
+@_git_isolated
 def test_959q_findings():
     import io as _io
     fixjob = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -3711,6 +3747,7 @@ def test_959q_findings():
     check("959q M1: a read-denied direct parent of a directory the job created is still a hard error", hard2)
 
 
+@_git_isolated
 def test_959s_worker_findings():
     import subprocess as sp
     _fixtures_env()
@@ -3851,6 +3888,7 @@ def test_959s_worker_findings():
     check("959s F8: a later publication in an earlier date dir (midnight case) wins", p3 and p3[0].endswith("2026-11-26/235900__x__s-f8"), str(p3 and p3[0]))
 
 
+@_git_isolated
 def test_959aq_15_staging_space_keeps_the_checkpoint():
     import errno as _errno
     _fixtures_env()
@@ -3961,6 +3999,7 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
     check("959aq-15: dispatch of setup-io-failed publishes nothing and quarantines nothing", not pubs and not q, str((r, pubs, q)))
 
 
+@_git_isolated
 def test_959aq_14_a_tag_cannot_shadow_the_restore_ref():
     _fixtures_env()
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -4059,6 +4098,7 @@ def test_959aq_16_cross_device_quarantine():
           (base / "dst" / "f").read_text() == "complete" and not (base / "src").exists())
 
 
+@_git_isolated
 def test_959ar_2_bus_checkouts_are_disposable():
     for nm, d in (("BUS", worker.BUS), ("BUS_PUB", worker.BUS_PUB)):
         top = _sp.run(["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
@@ -4157,6 +4197,7 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
     worker._intent_path("aq17-d").unlink(missing_ok=True)
 
 
+@_git_isolated
 def test_959aq_13_destructive_recovery_needs_its_own_worktree():
     import subprocess as sp
     base = Path(_test_tmp.mkdtemp())
@@ -4182,6 +4223,7 @@ def test_959aq_13_destructive_recovery_needs_its_own_worktree():
           os.path.realpath(_git("rev-parse", "--show-toplevel", cwd=str(inner)).strip()) == os.path.realpath(str(parent)))
 
 
+@_git_isolated
 def test_959t_worker_f5_f6():
     import subprocess as sp
     # F5: a failed update-ref (unconfirmed commit not preserved) fails cleanup
@@ -4439,6 +4481,7 @@ def test_959v_quarantine_record_identity():
         worker._release_claim, worker._local_claim_attempt = o_rc, o_lc
 
 
+@_git_isolated
 def test_959v_archive_rebase_recovery():
     import subprocess as sp
     def g(cwd, *a):
@@ -4681,6 +4724,7 @@ def test_959u_worker():
     worker._intent_path(jid).unlink(missing_ok=True)
 
 
+@_git_isolated
 def test_959w_f4_to_f8():
     import contextlib
     import subprocess as sp
@@ -4908,6 +4952,7 @@ def test_959w_f4_to_f8():
     ip.unlink(missing_ok=True)
 
 
+@_git_isolated
 def test_959x_worker_findings():
     import shutil as _sh
     _fixtures_env()
@@ -5165,6 +5210,7 @@ def test_959x_worker_findings():
     ip.unlink(missing_ok=True); rec.unlink(missing_ok=True)
 
 
+@_git_isolated
 def test_959y_worker():
     import io as _io
     import urllib.error as _ue
@@ -5462,6 +5508,7 @@ def test_959ad_worker_findings():
         worker.publish, worker.run_gdelt_fetch, worker._mark_done = o_pub, o_run, o_md
 
 
+@_git_isolated
 def test_959ae_worker_findings():
     import shutil as _shu
     _fixtures_env()
@@ -5647,6 +5694,7 @@ def test_959ae_worker_findings():
         worker._gdelt_progress_clear(jid); worker._gdelt_candidate_clear(jid)
 
 
+@_git_isolated
 def test_959ac_worker_findings():
     _fixtures_env()
     dg = worker._gdelt_input_digests()
@@ -5814,6 +5862,7 @@ def test_959ac_worker_findings():
         for j in (jid, "ac-13b", "ac-13c"):
             worker._intent_path(j).unlink(missing_ok=True); worker._gdelt_candidate_clear(j)
 
+@_git_isolated
 def test_959ag_staged_rows_need_completion_markers():
     """959ag-7 / 959ag-10: staged, published and counted rows are trimmed and
     reconciled against done.txt / macro_done.txt, on the master-failure and the
@@ -5889,6 +5938,7 @@ class _Crash(BaseException):
     pass
 
 
+@_git_isolated
 def test_959ag_publication_recovery_and_restore_point():
     """959ag-8: the candidate is recorded before the push and admission
     reconciles it while its intent is present; 959ag-9: the restore point is
@@ -6085,6 +6135,7 @@ def test_959ag_publication_recovery_and_restore_point():
             worker._intent_path(j).unlink(missing_ok=True)
 
 
+@_git_isolated
 def test_959ai_worker_findings():
     """959ai: marker parsing, master fragment, fixture master dir, state summary,
     durable candidate retain, probe unknown vs absent, attempt-bound candidate,
@@ -6417,6 +6468,7 @@ def test_959ai_worker_findings():
           okm is False and (wm / "gdelt-state").exists() and (wm / "gdelt-out").exists(), str(okm))
 
 
+@_git_isolated
 def test_959ak_job_runs_skip_history_scan():
     _fixtures_env()
     _ensure_remote()
@@ -6459,6 +6511,7 @@ def test_959ak_job_runs_skip_history_scan():
     check("959ak-10: with two runs a failed history read still propagates", raised)
 
 
+@_git_isolated
 def test_959akb_worker_findings():
     import subprocess as _sp2
     _fixtures_env()
@@ -6529,6 +6582,7 @@ def test_959akb_worker_findings():
           str(list((worker.OUT / "t959akb4-0").rglob("*"))[:10]))
 
 
+@_git_isolated
 def test_959ah_worker_findings():
     _fixtures_env()
     _ensure_remote()
@@ -6923,6 +6977,7 @@ def test_959ar_4_failed_clone_removes_partial_checkout():
           len(seen) == 1 and seen[0].name == "archive-push.staging", str(seen))
 
 
+@_git_isolated
 def test_959ar_5_probe_after_clone_reports_absent():
     import shutil as _sh
     root = worker.ROOT / "archive-push"
@@ -7211,6 +7266,7 @@ def test_959ap_8_refresh_thread_joined_on_every_outcome():
 
 
 
+@_git_isolated
 def test_959ap_9_unknown_probe_stays_on_reconciliation():
     _fixtures_env()
     _ensure_remote()
@@ -7655,6 +7711,7 @@ def _main_tests():
     test_959y_worker()
     test_959v_archive_rebase_recovery()
     test_959az2_f7_timeout_marks_reaped()
+    test_959az2_f5_direct_git_tests_are_isolated()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
@@ -7745,6 +7802,7 @@ def _main_tests():
     print("\n%d passed" % PASSED)
     return 0
 
+@_git_isolated
 def test_959r_worker_findings():
     import subprocess as _subp
     _fixtures_env()
@@ -8525,6 +8583,7 @@ def test_959aa_worker_findings():
           mk == {"claim_pending": True, "claim_attempt": "ATT-aa-n9c"}, str(mk))
 
 
+@_git_isolated
 def test_959z_worker_findings():
     import threading
     _fixtures_env()
@@ -8870,6 +8929,26 @@ def test_959az2_f7_timeout_marks_reaped():
         real_killpg(os.getpgid(0), 0)
     except OSError:
         pass
+
+
+def test_959az2_f5_direct_git_tests_are_isolated():
+    """959az2 F5: a git-running test entry point called DIRECTLY (outside main()) runs under
+    _isolated_git_env, and the inherited GIT_* variables come back afterwards."""
+    saved = os.environ.get("GIT_INDEX_FILE")
+    os.environ["GIT_INDEX_FILE"] = "/nonexistent/index"
+    try:
+        seen = _git_isolated(lambda: (os.environ.get("GIT_INDEX_FILE"), os.environ.get("GIT_CONFIG_GLOBAL")))()
+        after = os.environ.get("GIT_INDEX_FILE")
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_INDEX_FILE", None)
+        else:
+            os.environ["GIT_INDEX_FILE"] = saved
+    check("959az2 F5: the wrapped test sees no inherited GIT_INDEX_FILE and the isolated config",
+          seen == (None, os.devnull), str(seen))
+    check("959az2 F5: the inherited variable is restored after the wrapped test", after == "/nonexistent/index", str(after))
+    check("959az2 F5: test_restore_from_dated_dirs is wrapped (direct calls are isolated)",
+          getattr(test_restore_from_dated_dirs, "__wrapped__", None) is not None)
 
 
 def main():

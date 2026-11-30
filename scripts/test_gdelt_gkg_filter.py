@@ -5,6 +5,7 @@ import contextlib
 import csv
 import io
 import importlib.util
+import inspect
 import json
 import os
 import sys
@@ -2784,7 +2785,7 @@ def test_959au_2_legacy_stream_from_committed_rows():
     good = zb.getvalue()
     name = "n1.gkg.csv.zip"
     def legacy(rows_by_file, macro_rows=(), macro_mark=True, raw_rows=b"", macro_raw=None):
-        d = os.path.realpath(tempfile.mkdtemp())
+        d = os.path.realpath(_mkd())
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
         _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
@@ -2901,7 +2902,7 @@ def test_959au_2_legacy_stream_from_committed_rows():
     # 959ay F4: a migration-required archive together with a verified stream conflict still emits the
     # migration marker (the worker keeps the job open) and reports both; a conflict-only run keeps the generic refusal
     def two(rows):
-        d2 = os.path.realpath(tempfile.mkdtemp())
+        d2 = os.path.realpath(_mkd())
         st2, out2 = os.path.join(d2, "st"), os.path.join(d2, "out")
         os.makedirs(out2)
         _run_fetch_with(st2, out2, ["n1", "n2"], lambda u: good, stream="english")
@@ -3027,7 +3028,7 @@ def test_959aw_1_invalid_utf8_resume_policy():
     good = zb.getvalue()
     name = "n1.gkg.csv.zip"
     def setup():
-        d = os.path.realpath(tempfile.mkdtemp())
+        d = os.path.realpath(_mkd())
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
         _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
@@ -3673,7 +3674,7 @@ def test_959ax_filter():
     check("959ax ax-1: terminated_only drops an unterminated tail",
           G._done_markers("a\nb", terminated_only=True) == {"a"} and G._done_markers("a\nb") == {"a", "b"})
     for chan in ("company", "macro"):
-        d = os.path.realpath(tempfile.mkdtemp())
+        d = os.path.realpath(_mkd())
         st, out = os.path.join(d, "st"), os.path.join(d, "out")
         os.makedirs(out)
         _run_fetch_with(st, out, ["a", "b"], lambda u: good, themes=THEMES_CSV)
@@ -3689,7 +3690,7 @@ def test_959ax_filter():
         check("959ax ax-1 (%s): a CR-joined line is one unknown marker, so both archives are still fetched" % chan,
               sorted(fetched) == ["a.gkg.csv.zip", "b.gkg.csv.zip"], str(fetched))
     # ax-2: a failing reopen of matches.jsonl in the legacy evidence scan exits 75 (not a traceback)
-    d = os.path.realpath(tempfile.mkdtemp())
+    d = os.path.realpath(_mkd())
     st, out = os.path.join(d, "st"), os.path.join(d, "out")
     os.makedirs(out)
     _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
@@ -3711,11 +3712,17 @@ def test_959ax_filter():
         del G.open
     nth = len(seen)
     check("959ax ax-2 setup: the legacy scan opens matches.jsonl for reading", nth >= 1, str(nth))
-    left = [0]
+    # 959az2 F4: the fault targets the legacy evidence read SPECIFICALLY (the `with open(_rp, "rb")` line inside
+    # run_fetch), not "the nth matching open", and the test asserts that read was reached.
+    _src, _first = inspect.getsourcelines(G.run_fetch)
+    _legacy_lines = {_first + i for i, _l in enumerate(_src) if 'with open(_rp, "rb")' in _l}
+    check("959az2 F4 setup: the legacy evidence read is found in run_fetch", len(_legacy_lines) == 1, str(_legacy_lines))
+    hit = [0]
     def failing(path, mode="r", *a_, **k_):
         if str(path) == mp and "b" in mode and "r" in mode:
-            left[0] += 1
-            if left[0] == nth:
+            fr = sys._getframe(1)
+            if fr.f_code is G.run_fetch.__code__ and fr.f_lineno in _legacy_lines:
+                hit[0] += 1
                 raise OSError(5, "Input/output error")
         return real_open(path, mode, *a_, **k_)
     os.remove(os.path.join(st, "done_streams.txt")) if os.path.exists(os.path.join(st, "done_streams.txt")) else None
@@ -3728,6 +3735,7 @@ def test_959ax_filter():
             code, txt = e.code, getattr(e, "stdout", "")
     finally:
         del G.open
+    check("959az2 F4: the injected fault was actually raised on the legacy evidence read", hit[0] >= 1, str(hit))
     check("959ax ax-2: an EIO on the legacy evidence reopen exits 75 with the checkpoint diagnostic",
           code == 75 and "gkg-filter-checkpoint-error" in txt, "%s %s" % (code, txt))
     # no matches.jsonl at all stays the no-evidence path (migration refusal), not a crash
@@ -3791,7 +3799,26 @@ def test_959az2_f1_f2_manifest_resume_and_read():
         check("959az2 F2: a non-FileNotFound read error on the manifest is refused", isinstance(c3, str) and "unreadable" in c3, str(c3))
 
 
+_TMPDIRS = []
+
+
+def _mkd():
+    """959az2 F3: a temp directory registered for removal when the suite ends (main() cleans up)."""
+    d = tempfile.mkdtemp()
+    _TMPDIRS.append(d)
+    return d
+
+
 def main():
+    try:
+        _main_tests()
+    finally:
+        import shutil
+        for _d in _TMPDIRS:
+            shutil.rmtree(_d, ignore_errors=True)
+
+
+def _main_tests():
     for fn in (test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
