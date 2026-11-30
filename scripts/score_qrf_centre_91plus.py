@@ -367,8 +367,12 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    caps = caps_in(a.captures, a.min_cell, a.max_cell)   # 1006o caps_in: the 05:11 decision
-    rows, gaps = R.build_rows(caps, caps)
+    # 1006p B7: a rejects list collects an incomplete in-range capture (find_captures records one only
+    # when it is given a list) so the EXCLUSIONS report names it instead of dropping it silently.
+    # 1006p B6: a repairs list keeps a retained capture's rebuilt-window notice out of the exclusions.
+    rejects, repairs = [], []
+    caps = caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
+    rows, gaps = R.build_rows(caps, caps, repairs)
     pool, tinfo = training_pool(a.store, counts, decisions, cpi)
     cache = {}
     if a.cache and os.path.exists(a.cache):
@@ -382,7 +386,7 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pairs, dropped, fit_info = centres(rows, pool, a.store, counts, decisions,
                                        cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    ex = ["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in gaps] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
@@ -398,6 +402,8 @@ def main(argv=None):
         print("  %s: %s" % (t, tinfo[t]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     res = evaluate(pairs, a.reps, a.seed)
     print("DESCRIPTIVE ONLY cells %d-%d, QRF centre with frozen v2 width, %d reps seed %d, "
           "cutoff-clustered bootstrap" % (a.min_cell, a.max_cell, a.reps, a.seed))
@@ -412,7 +418,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex,
+            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": [str(g) for g in repairs],
                        "training_rows": fit_info, "training_tickers": tinfo,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

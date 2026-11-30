@@ -332,7 +332,7 @@ def test_1006g_g1_upper_bound_before_dedup():
         seen = []
         class Stop(Exception):
             pass
-        def stop(a, b):
+        def stop(a, b, *rest):
             seen.append(list(a))
             raise Stop()
         saved = (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.R.build_rows)
@@ -425,7 +425,48 @@ def test_1006p_load_bars_keeps_missing_adjclose():
             check("1006p #5: adjclose %r is kept as None" % junk, len(b2) == len(dates) and b2[bad][1] is None)
 
 
+def _capture_main(mod, argv, patches):
+    saved = [(o, k, getattr(o, k)) for o, k, _ in patches]
+    for o, k, v in patches:
+        setattr(o, k, v)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(argv)
+    finally:
+        for o, k, v in saved:
+            setattr(o, k, v)
+    return rc, buf.getvalue()
+
+
+def test_1006p_b6_b7_repairs_and_rejects():
+    seen = {}
+    def caps_in(roots, lo, hi, rejects=None):
+        seen["rejects"] = rejects
+        if rejects is not None:
+            rejects.append("incomplete capture /x/2025-08-15/AAA: missing realised.json")
+        return ["/x/c"]
+    def build_rows(caps, refs, repairs=None, **kw):
+        seen["repairs"] = repairs
+        if repairs is not None:
+            repairs.append("/x/c: realised window rebuilt from price.csv")
+            return [], ["/x/d: no price file"]
+        return [], ["/x/c: realised window rebuilt from price.csv", "/x/d: no price file"]
+    patches = [(S.RM, "load_decisions", lambda p: ([], 0)), (S.Q, "load_cpi", lambda p: []),
+               (S.DC, "load_counts", lambda p: {}), (S, "caps_in", caps_in), (S.R, "build_rows", build_rows),
+               (S, "training_pool", lambda *a, **k: ({}, {})), (S, "centres", lambda *a, **k: ([], [], {}))]
+    rc, out = _capture_main(S, ["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"], patches)
+    check("1006p B7: main passes a rejects list to caps_in", isinstance(seen.get("rejects"), list), str(seen))
+    check("1006p B7: an incomplete in-range capture is listed in EXCLUSIONS",
+          "excluded: incomplete capture /x/2025-08-15/AAA: missing realised.json" in out, out)
+    check("1006p B6: main passes a repairs list to build_rows", isinstance(seen.get("repairs"), list), str(seen))
+    check("1006p B6: a rebuilt-window notice is a repair, not an exclusion",
+          "excluded: /x/c: realised window rebuilt" not in out and "exclusions=2" in out and "REPAIRS" in out, out)
+
+
 def main():
+    test_1006p_b6_b7_repairs_and_rejects()
+
     test_1006p_caps_in_recursive()
     test_1006p_load_bars_keeps_missing_adjclose()
     test_1006g_g1_upper_bound_before_dedup()
