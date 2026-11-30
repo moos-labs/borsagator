@@ -1513,7 +1513,7 @@ def _stage_pairs(out, paths, text="NEW"):
     return pairs
 
 
-def test_sigkill_mid_switch_keeps_marked_backups():
+def _sigkill_mid_switch(nolink):
     """INS-FIX-1051 A1: backups are marked retained at creation, so a SIGKILL
     mid-switch leaves a recoverable pair that no later run deletes or
     overwrites."""
@@ -1531,9 +1531,12 @@ def test_sigkill_mid_switch_keeps_marked_backups():
             "out = %r\n"
             "pairs = [(os.path.join(out, '.finalize-stage-' + n), n) for n in %r]\n"
             "real = os.replace; n = [0]\n"
+            + ("def nolink(*a, **k): raise OSError('no hard links')\n"
+               "os.link = nolink\n" if nolink else "") +
             "def kill(a, b, *x, **k):\n"
-            "    n[0] += 1\n"
-            "    if n[0] == 2: os.kill(os.getpid(), signal.SIGKILL)\n"
+            "    if '.finalize-stage-' in os.path.basename(str(a)):\n"
+            "        n[0] += 1\n"
+            "        if n[0] == 2: os.kill(os.getpid(), signal.SIGKILL)\n"
             "    return real(a, b, *x, **k)\n"
             "os.replace = kill\n"
             "G._publish_staged(out, pairs)\n"
@@ -1555,6 +1558,11 @@ def test_sigkill_mid_switch_keeps_marked_backups():
         check("later publish refuses over the marked backups", refused)
         check("backups intact after later publish",
               all(_read(b) == b"OLD" for b in baks))
+
+
+def test_sigkill_mid_switch_keeps_marked_backups():
+    _sigkill_mid_switch(False)
+    _sigkill_mid_switch(True)  # copy fallback reaches the same phase
 
 
 def test_unmarked_legacy_backup_never_deleted():
@@ -1875,10 +1883,10 @@ def test_restart_distinguishes_switched_backup():
         except RuntimeError as e:
             msg2 = str(e)
         check("unswitched backup offers restore-or-remove",
-              "restore or remove" in msg2, msg2)
+              "Restore the pair" in msg2 and "do not remove" in msg2, msg2)
 
 
-def test_interrupt_during_rollback_keeps_backups():
+def _interrupt_during_rollback(nolink):
     """INS-FIX-1051 F5: the summary rename fails after matches switched, and
     a KeyboardInterrupt lands during the restore of matches. The interrupt
     bypasses the OSError handlers, so every switched backup must be kept and
@@ -1898,10 +1906,16 @@ def test_interrupt_during_rollback_keeps_backups():
         def flaky(src, dst, *x, **k):
             if os.path.basename(src) == ".finalize-stage-s.csv":
                 raise OSError("replace failed")  # summary rename fails
-            if ".finalize-bak-m.csv" in os.path.basename(src):
+            if os.path.basename(src) == ".finalize-bak-m.csv":
                 raise KeyboardInterrupt()  # interrupt during the restore
             return real(src, dst, *x, **k)
         os.replace = flaky
+        real_link = os.link
+
+        def nolink_fn(*a, **k):
+            raise OSError("no hard links")
+        if nolink:
+            os.link = nolink_fn
         msg = None
         try:
             try:
@@ -1910,6 +1924,7 @@ def test_interrupt_during_rollback_keeps_backups():
                 msg = str(e)
         finally:
             os.replace = real
+            os.link = real_link
         bak_m = os.path.join(out, ".finalize-bak-m.csv")
         bak_s = os.path.join(out, ".finalize-bak-s.csv")
         check("interrupted rollback raises and names the kept backup",
@@ -1921,6 +1936,178 @@ def test_interrupt_during_rollback_keeps_backups():
         check("later unrestored backup also kept",
               os.path.exists(bak_s) and _read(bak_s) == b"OLD-S")
         G._RETAINED_BACKUPS.clear()
+
+
+def test_interrupt_during_rollback_keeps_backups():
+    _interrupt_during_rollback(False)
+    _interrupt_during_rollback(True)  # copy fallback reaches the same phase
+
+
+def _pair_dir(out):
+    olds = {"m.csv": b"OLD-M", "s.csv": b"OLD-S"}
+    pairs = []
+    for n, c in olds.items():
+        with open(os.path.join(out, n), "wb") as f:
+            f.write(c)
+        st = os.path.join(out, ".finalize-stage-" + n)
+        with open(st, "wb") as f:
+            f.write(b"NEW")
+        pairs.append((st, n))
+    return pairs
+
+
+def _publish_msg(out, pairs):
+    try:
+        G._publish_staged(out, pairs)
+        return ""
+    except RuntimeError as e:
+        return str(e)
+
+
+def test_restart_after_matches_marker_before_summary_rename():
+    """INS-FIX-1049l F1: killed after the matches marker, before the summary
+    rename: matches is new, summary is old. Restart must keep the matches
+    backup and direct a restore, never its removal. Second case: the summary
+    rename fails and the matches restore fails too."""
+    for nolink in (False, True):
+        real, real_link = os.replace, os.link
+
+        def nolink_fn(*a, **k):
+            raise OSError("no hard links")
+        # case 1: process dies (BaseException stand-in) right after the
+        # matches marker; rollback is bypassed by simulating the kill with a
+        # leftover state built from the real publish steps
+        with tempfile.TemporaryDirectory() as out:
+            pairs = _pair_dir(out)
+            real_unlink = os.unlink
+
+            def keep(p, *x, **k):  # a kill: no rollback, no cleanup
+                if ".finalize-" in os.path.basename(str(p)):
+                    return
+                return real_unlink(p, *x, **k)
+
+            def die(src, dst, *x, **k):
+                if os.path.basename(src) == ".finalize-stage-s.csv":
+                    raise KeyboardInterrupt()
+                return real(src, dst, *x, **k)
+
+            def noroll(src, dst, *x, **k):  # rollback restores never land
+                if ".finalize-bak-" in os.path.basename(src) and \
+                        ".copying" not in os.path.basename(src):
+                    raise KeyboardInterrupt()
+                return die(src, dst, *x, **k)
+            os.replace, os.unlink = noroll, keep
+            if nolink:
+                os.link = nolink_fn
+            try:
+                try:
+                    G._publish_staged(out, pairs)
+                except BaseException:
+                    pass
+            finally:
+                os.replace, os.unlink, os.link = real, real_unlink, real_link
+            G._RETAINED_BACKUPS.clear()
+            bak_m = os.path.join(out, ".finalize-bak-m.csv")
+            check("state: matches new, summary old",
+                  _read(os.path.join(out, "m.csv")) == b"NEW"
+                  and _read(os.path.join(out, "s.csv")) == b"OLD-S")
+            check("matches marker present, summary marker absent",
+                  os.path.lexists(bak_m + G._SWITCHED_SUFFIX)
+                  and not os.path.lexists(os.path.join(
+                      out, ".finalize-bak-s.csv") + G._SWITCHED_SUFFIX))
+            msg = _publish_msg(out, _pair_dir_stage(out))
+            check("restart refuses", bool(msg))
+            check("restart does not direct removal of the matches backup",
+                  "do not restore" not in msg and "Restore the pair" in msg
+                  and "do not remove any backup" in msg, msg)
+            check("matches backup kept", _read(bak_m) == b"OLD-M")
+        # case 2: summary rename fails and restoring matches fails
+        with tempfile.TemporaryDirectory() as out:
+            pairs = _pair_dir(out)
+
+            def flaky(src, dst, *x, **k):
+                if os.path.basename(src) == ".finalize-stage-s.csv":
+                    raise OSError("replace failed")
+                if os.path.basename(src) == ".finalize-bak-m.csv":
+                    raise OSError("restore failed")
+                return real(src, dst, *x, **k)
+            os.replace = flaky
+            if nolink:
+                os.link = nolink_fn
+            G._RETAINED_BACKUPS.clear()
+            try:
+                msg0 = _publish_msg(out, pairs)
+            finally:
+                os.replace, os.link = real, real_link
+            G._RETAINED_BACKUPS.clear()
+            check("failed restore raised", "restore also failed" in msg0, msg0)
+            msg = _publish_msg(out, _pair_dir_stage(out))
+            check("restart after failed restore directs restore, not removal",
+                  "Restore the pair" in msg and "do not restore" not in msg, msg)
+            check("matches backup kept after failed restore",
+                  _read(os.path.join(out, ".finalize-bak-m.csv")) == b"OLD-M")
+
+
+def _pair_dir_stage(out):
+    pairs = []
+    for n in ("m.csv", "s.csv"):
+        st = os.path.join(out, ".finalize-stage-" + n)
+        with open(st, "wb") as f:
+            f.write(b"NEWER")
+        pairs.append((st, n))
+    return pairs
+
+
+def test_first_publish_interrupted_rollback_reports_new_file():
+    """INS-FIX-1049l F2: first publish (no earlier reports); the summary
+    rename fails and a KeyboardInterrupt stops the rollback before the new
+    matches file is removed: the error must name that file. When rollback
+    removes everything, only the original error propagates."""
+    real, real_unlink = os.replace, os.unlink
+    with tempfile.TemporaryDirectory() as out:
+        pairs = []
+        for n in ("m.csv", "s.csv"):
+            st = os.path.join(out, ".finalize-stage-" + n)
+            with open(st, "wb") as f:
+                f.write(b"NEW")
+            pairs.append((st, n))
+
+        def fail_s(src, dst, *x, **k):
+            if os.path.basename(src) == ".finalize-stage-s.csv":
+                raise OSError("replace failed")
+            return real(src, dst, *x, **k)
+
+        def intr(p, *x, **k):
+            if os.path.basename(str(p)) == "m.csv":
+                raise KeyboardInterrupt()
+            return real_unlink(p, *x, **k)
+        os.replace, os.unlink = fail_s, intr
+        try:
+            msg = _publish_msg(out, pairs)
+        finally:
+            os.replace, os.unlink = real, real_unlink
+        check("interrupted first-publish rollback names the new file",
+              os.path.join(out, "m.csv") in msg and "remove it" in msg, msg)
+    with tempfile.TemporaryDirectory() as out:
+        pairs = []
+        for n in ("m.csv", "s.csv"):
+            st = os.path.join(out, ".finalize-stage-" + n)
+            with open(st, "wb") as f:
+                f.write(b"NEW")
+            pairs.append((st, n))
+        os.replace = fail_s
+        got = None
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except BaseException as e:
+                got = e
+        finally:
+            os.replace = real
+        check("clean rollback propagates the original error alone",
+              isinstance(got, OSError) and "replace failed" in str(got), repr(got))
+        check("rollback removed the new matches",
+              not os.path.exists(os.path.join(out, "m.csv")))
 
 
 def test_help_text_memory_claim():
@@ -1960,6 +2147,8 @@ def main():
                test_backup_copy_preserves_group_or_guards,
                test_restart_distinguishes_switched_backup,
                test_interrupt_during_rollback_keeps_backups,
+               test_restart_after_matches_marker_before_summary_rename,
+               test_first_publish_interrupted_rollback_reports_new_file,
                test_summary_key_helper_catches_replaced_row,
                test_symlink_denied_is_skipped):
         fn()

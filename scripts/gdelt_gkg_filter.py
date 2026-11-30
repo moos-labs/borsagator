@@ -806,9 +806,12 @@ def _mark_retained(bak):
     _write_marker(bak)
 
 
-# A backup whose final was already replaced by the new generation: after a
-# kill during cleanup the live report holds the NEW data, so the backup must
-# never be offered for restore (INS-FIX-1051 F4).
+# Marker next to a final's backup path, written right after that final was
+# replaced by the new generation. It records only that THIS final switched: a
+# kill mid-switch (matches switched, summary still old) leaves it too, not only
+# a kill during cleanup. Whether both finals hold the new generation is decided
+# by reading the markers of the whole pair, never one final's marker alone
+# (INS-FIX-1049l F1). Also written when the final had no earlier version.
 _SWITCHED_SUFFIX = ".switched"
 # Suffix of the private temp a backup is copied through before it is renamed
 # to the recovery pathname (INS-FIX-1051 F2).
@@ -834,31 +837,49 @@ def _publish_staged(out, pairs):
     fail closed, INS-FIX-1051 ARCH-2). A copied backup is written to a private
     temp and renamed to the recovery pathname only after the copy closed and
     its metadata is set, so the recovery pathname never holds an incomplete
-    report beside its retained marker (F2). Each switched final's backup gets
-    a .switched marker, so a later run can tell a backup left by a kill during
-    cleanup (finals already hold the new generation: remove, never restore)
-    from one left mid-switch (F4). The staged file also takes the group and
+    report beside its retained marker (F2). Each switched final gets a
+    .switched marker. One marker alone proves only that final switched: a kill
+    mid-switch leaves it too, not only a kill during cleanup. A later run
+    directs removal only when EVERY final of the pair is marked switched (both
+    hold the new generation); in any other state it directs restoring the pair
+    and keeps the old-generation backups (INS-FIX-1049l F1). The staged file also takes the group and
     ACL of the report (owner is not transferred)."""
     backups = []   # (final_path, backup_path or None)
     switched = []
+    # A backup that exists now was left by an earlier run that did not finish
+    # (SIGKILL, failed restore, or an older version that did not mark it): it
+    # may be the only copy of the previous generation, so never overwrite or
+    # delete it, marked or not (INS-FIX-1051 A1). Which instruction is safe
+    # depends on the state of BOTH finals (INS-FIX-1049l F1).
+    leftovers = [f for _, f in pairs
+                 if os.path.lexists(os.path.join(out, ".finalize-bak-" + f))]
+    if leftovers:
+        baks = {f: os.path.join(out, ".finalize-bak-" + f) for _, f in pairs}
+        new_gen = [f for _, f in pairs
+                   if os.path.lexists(baks[f] + _SWITCHED_SUFFIX)]
+        if len(new_gen) == len(pairs):
+            raise RuntimeError(
+                "recovery backups %s exist and every report in the pair is "
+                "marked switched: both already hold the new generation (an "
+                "earlier publish was killed during cleanup), so restoring "
+                "would revert it; remove the backups and their %s/%s markers, "
+                "do not restore them"
+                % (", ".join(baks[f] for f in leftovers), _RETAINED_SUFFIX,
+                   _SWITCHED_SUFFIX))
+        raise RuntimeError(
+            "recovery backup(s) from an earlier unfinished publish exist: %s; "
+            "the pair may hold a mix of generations (switched: %s; not "
+            "switched: %s). Restore the pair (move each backup over its "
+            "report; delete a report that has a switched marker but no backup, "
+            "it is new) before removing anything, and do not remove any "
+            "backup while a report may still be the old generation; only then "
+            "delete the backups and their %s/%s markers, and finalize again"
+            % (", ".join(baks[f] for f in leftovers),
+               ", ".join(new_gen) or "none",
+               ", ".join(f for _, f in pairs if f not in new_gen) or "none",
+               _RETAINED_SUFFIX, _SWITCHED_SUFFIX))
     for _, final in pairs:
-        # A backup that exists now was left by an earlier run that did not
-        # finish (SIGKILL, failed restore, or an older version that did not
-        # mark it): it may be the only copy of the previous generation, so
-        # never overwrite or delete it, marked or not (INS-FIX-1051 A1).
         kept = os.path.join(out, ".finalize-bak-" + final)
-        if os.path.lexists(kept):
-            if os.path.lexists(kept + _SWITCHED_SUFFIX):
-                raise RuntimeError(
-                    "recovery backup %s is marked switched: its report already "
-                    "holds the new generation (an earlier publish was killed "
-                    "during cleanup), so restoring would revert it; remove the "
-                    "backup and its %s/%s markers, do not restore it"
-                    % (kept, _RETAINED_SUFFIX, _SWITCHED_SUFFIX))
-            raise RuntimeError("recovery backup from an earlier unfinished "
-                               "publish exists: %s; restore or remove it (and "
-                               "any %s marker) before finalizing again"
-                               % (kept, _RETAINED_SUFFIX))
         # Orphan markers and a stale copy temp protect nothing (a kill before
         # the temp was renamed leaves the live final as the only copy): drop.
         _drop_staged([kept + _RETAINED_SUFFIX, kept + _SWITCHED_SUFFIX,
@@ -884,7 +905,6 @@ def _publish_staged(out, pairs):
             except BaseException:
                 _drop_staged([bak + _RETAINED_SUFFIX, bak + _COPYING_SUFFIX])
                 raise
-        bak_of = dict(backups)
         for staged, final in pairs:
             fpath = os.path.join(out, final)
             try:  # keep a mode-restricted report restricted
@@ -896,10 +916,11 @@ def _publish_staged(out, pairs):
                 os.chmod(staged, want)
             switched.append(fpath)  # record first: the rename may land
             os.replace(staged, fpath)  # before an interrupt is delivered
-            if bak_of.get(fpath):  # the final now holds the new generation
-                fd = os.open(bak_of[fpath] + _SWITCHED_SUFFIX,
-                             os.O_WRONLY | os.O_CREAT, 0o600)
-                os.close(fd)
+            # the final now holds the new generation; marker kept even when
+            # there was no earlier version, so the pair state stays readable
+            fd = os.open(os.path.join(out, ".finalize-bak-" + final)
+                         + _SWITCHED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
+            os.close(fd)
     except BaseException as exc:
         failed = []
         for i, (fpath, bak) in enumerate(backups):
@@ -929,6 +950,14 @@ def _publish_staged(out, pairs):
                         failed.append((f2, b2, "rollback interrupted before "
                                                "its restore"))
                 break
+        # A newly created final (no earlier version) has no backup, so the
+        # loop above records nothing when rollback was interrupted before
+        # removing it: report every such file still present (INS-FIX-1049l F2).
+        named = {f for f, _, _ in failed}
+        for fpath, bak in backups:
+            if (bak is None and fpath in switched and fpath not in named
+                    and os.path.lexists(fpath)):
+                failed.append((fpath, None, "new file still present; remove it"))
         if failed:
             for _, bak, _ in failed:
                 if bak is not None:
@@ -939,13 +968,18 @@ def _publish_staged(out, pairs):
             raise RuntimeError(
                 "finalize publish failed (%r) and restore also failed; output "
                 "may be a mixed pair. Recovery copies kept: %s" % (
-                    exc, "; ".join("%s -> %s (%s)" % (f, b, why)
-                                   for f, b, why in failed))) from exc
+                    exc, "; ".join(
+                        ("%s -> %s (%s)" % (f, b, why)) if b is not None
+                        else ("%s (%s)" % (f, why))
+                        for f, b, why in failed))) from exc
         raise
     finally:
         done = [b for _, b in backups
                 if b is not None and b not in _RETAINED_BACKUPS]
-        _drop_staged(done + [b + s for b in done
+        # markers of a final with no earlier version go too (no backup file)
+        nobak = [os.path.join(out, ".finalize-bak-" + os.path.basename(f))
+                 for f, b in backups if b is None]
+        _drop_staged(done + [b + s for b in done + nobak
                              for s in (_RETAINED_SUFFIX, _SWITCHED_SUFFIX,
                                        _COPYING_SUFFIX)])
 
