@@ -785,6 +785,18 @@ def require_utf8_records(path):
         return
 
 
+def ledger_missing(path):
+    """959de F-1074: True only when the ledger file does not exist (FileNotFoundError).
+    A missing ledger reads as an empty set, but it is NOT evidence that every committed row
+    is an orphan: callers must not reconcile rows against it (a present-empty ledger is
+    still authoritative and reconciles as before)."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    return False
+
+
 def read_completion_ledger(path):
     """959ba F1: ONE bytes-based reader for BOTH completion ledgers (done.txt and
     macro_done.txt). Only the unterminated tail is dropped (an interrupted append, as
@@ -1071,7 +1083,12 @@ def run_fetch(a):
                     transient[nm] = transient.get(nm, 0) + 1
     with ck_setup():
         require_utf8_records(matches_path)   # 959aw aw-1
-        n_orphan = reconcile_orphan_rows(matches_path, done)
+        if ledger_missing(done_path):
+            # 959de F-1074: absent done ledger != empty ledger; keep the committed rows.
+            print(f"done ledger {done_path} is absent: committed rows in {matches_path} preserved, not reconciled", flush=True)
+            n_orphan = 0
+        else:
+            n_orphan = reconcile_orphan_rows(matches_path, done)
     if n_orphan:
         print(f"reconciled {n_orphan} rows of files not marked done in {matches_path}", flush=True)
     macro = None
@@ -1129,7 +1146,12 @@ def run_fetch(a):
             # 959ba F1: the same reader as the company channel (invalid UTF-8 -> exit 75)
             macro_done = read_completion_ledger(md_path)
             require_utf8_records(macro_matches_path)   # 959aw aw-1
-            n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
+            if ledger_missing(md_path):
+                # 959de F-1074: absent macro ledger != empty ledger; keep the committed rows.
+                print(f"macro done ledger {md_path} is absent: committed rows in {macro_matches_path} preserved, not reconciled", flush=True)
+                n_orphan = 0
+            else:
+                n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
         if n_orphan:
             print(f"reconciled {n_orphan} rows of files not marked done in {macro_matches_path}", flush=True)
     stream_bind = {}
@@ -1154,6 +1176,12 @@ def run_fetch(a):
                 sys.exit(CHECKPOINT_IO_EXIT)
             _p = _ln.split()
             if len(_p) == 2:
+                if _p[1] not in ("english", "translation"):
+                    # 959de F-1156: an unrecognised saved stream is invalid checkpoint data
+                    # (safe=0, exit 75), not a stream mismatch that refuses a migration.
+                    print(f"gkg-filter-checkpoint-error safe=0 setup InvalidStreamValue "
+                          f"{os.path.basename(streams_path)} line {_n}", flush=True)
+                    sys.exit(CHECKPOINT_IO_EXIT)
                 stream_bind[_p[0]] = _p[1]
     extra_needles = ([norm(t) for t in macro[0]] + [norm(n) for n in macro[2]]) if macro else ()
     alias_items, block_map, require_map, prefilter = load_aliases(a.aliases, extra_needles=extra_needles)
@@ -1316,6 +1344,12 @@ def run_fetch(a):
                                                 do_company=need_c, do_macro=need_m)
                 blob = None
         except Exception as e:
+            # 959de F-1314: drop the traceback (it keeps the process_blob frame, its blob
+            # parameter and the decoded text alive) before anything else runs; the budget
+            # reservation was already released by the with-block, so no second member is
+            # admitted while this member's memory is still reachable.
+            e.__traceback__ = None
+            blob = None
             # A listed file that GDELT answers with HTTP 404 is ABSENT
             # (permanent, e.g. a translation file it never served); any
             # other failure is transient or corrupt and stays unfinished.
@@ -1728,7 +1762,7 @@ def _precheck_finalize_macro(path):
     j = _JoinedJsonl(path)
     if not j.exists():
         return
-    j.validate()
+    # 959de N-1731: __enter__ validates (digest-checked over the streamed bytes); no second pass.
     with j as f:
         for _raw in f:
             pass

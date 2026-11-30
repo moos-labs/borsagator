@@ -609,13 +609,19 @@ def _valid_receipt(text, job_id):
             and all(isinstance(d.get(k), str) for k in RECEIPT_KEYS))
 
 
-def _claim_admitted_on_fetched_queue(job_id):
-    """959cc F7/F9: True unless this host recorded an admitted attempt for job_id and
-    the queue revision fetched into the publication clone does not carry that exact
-    claim. Fail-open (legacy behaviour) only when no attempt was recorded here; an
-    unreadable claim, a failed lookup, an absent claim, or a different attempt is NOT
-    ownership."""
-    want = _ADMITTED_ATTEMPT.get(job_id)
+def _claim_admitted_on_fetched_queue(job_id, want=None, allow_absent=False):
+    """959cc F7/F9: True unless an attempt is bound to job_id and the queue revision
+    fetched into the publication clone does not carry that exact claim. 959de F-8165/F-671:
+    the bound attempt is the explicit `want` (the producing attempt carried by the receipt
+    or the retained publication), else this host's admitted attempt.
+
+    LEGACY POLICY (959de F-671, explicit): fail-open ONLY for a legacy attempt-less receipt,
+    i.e. when neither a `want` nor an admitted attempt exists (a receipt written before
+    receipts carried the producing attempt). Every receipt written now that has a claim-bound
+    attempt carries it, so a restart no longer opens the gate. An unreadable claim, a failed
+    lookup, an absent claim, or a different attempt is NOT ownership."""
+    if not (isinstance(want, str) and want):
+        want = _ADMITTED_ATTEMPT.get(job_id)
     if not isinstance(want, str) or not want:
         return True
     rel = f"queue/claims/{job_id}.json"
@@ -624,17 +630,20 @@ def _claim_admitted_on_fetched_queue(job_id):
     if lt.returncode != 0:
         return False
     if rel not in (lt.stdout or "").split():
-        return False   # the fetched queue carries no claim for this job
+        # 959de F-9663: a verified-absent claim is accepted ONLY for admission recovery of the
+        # retained producing attempt (the stale claim was reclaimed away before reconciliation);
+        # a claim naming a different attempt below is never accepted.
+        return bool(allow_absent)   # the fetched queue carries no claim for this job
     cs = _pub_git("show " + shlex.quote(f"refs/remotes/origin/queue:{rel}"), timeout=60)
     if cs.returncode != 0:
         return False
     try:
         return json.loads(cs.stdout).get("attempt") == want
-    except ValueError:
+    except (ValueError, AttributeError):
         return False
 
 
-def _publish_done(job_id, record, attempts=PUSH_ATTEMPTS):
+def _publish_done(job_id, record, attempts=PUSH_ATTEMPTS, attempt=None, allow_absent=False):
     """Issue #216: publish a done marker against a FRESH queue base.
     Every attempt re-fetches and hard-resets the dedicated
     publication clone to origin/queue, and every git exit status is
@@ -654,6 +663,15 @@ def _publish_done(job_id, record, attempts=PUSH_ATTEMPTS):
     legitimately holds, so bounded reconcile-retry belongs only
     here, in done-marker publication."""
     rel = f"queue/done/{job_id}.json"
+    # 959de F-8165/F-671: the producing attempt is bound on every try: the explicit argument,
+    # else the one recorded inside the receipt; absent both it is a legacy attempt-less receipt.
+    _want = attempt if isinstance(attempt, str) and attempt else None
+    if _want is None:
+        try:
+            _ra = json.loads(record).get("attempt")
+            _want = _ra if isinstance(_ra, str) and _ra else None
+        except (ValueError, AttributeError):
+            _want = None
     for attempt in range(attempts):
         try:
             if attempt:
@@ -668,7 +686,7 @@ def _publish_done(job_id, record, attempts=PUSH_ATTEMPTS):
             # the admitted claim attempt is verified against it here, on every
             # attempt (push retries re-fetch and re-check): a superseded attempt
             # never publishes a done marker.
-            if not _claim_admitted_on_fetched_queue(job_id):
+            if not _claim_admitted_on_fetched_queue(job_id, want=_want, allow_absent=allow_absent):
                 print(f"_publish_done {job_id}: the fetched queue does not carry this "
                       "worker's admitted claim attempt; the marker is not committed",
                       file=sys.stderr, flush=True)
@@ -826,11 +844,23 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
         # replay verifies that attempt still owns the claim. Verified supersede: the peer owns the job,
         # the receipt is dropped without publishing. Unreadable queue: kept for the next cycle.
         try:
-            _r_att = json.loads(record).get("attempt")
+            _rdoc = json.loads(record)
+            _r_att = _rdoc.get("attempt")
+            _r_rec = _rdoc.get("recovered") is True
         except ValueError:
-            _r_att = None
+            _r_att, _r_rec = None, False
+        except AttributeError:   # 959de: JSON null / non-object receipt cannot name an attempt
+            _r_att, _r_rec = None, False
         if isinstance(_r_att, str) and _r_att and job_id not in _VERIFIED_DONE:
-            if not _claim_still_owned_remote(job_id, want=_r_att):
+            try:
+                _owned = _claim_still_owned_remote(job_id, want=_r_att, allow_absent=_r_rec)
+            except Exception as _e:   # noqa: BLE001 - 959de F-7875: unverifiable, keep draining
+                print(f"flush_pending_done {job_id}: ownership check unverifiable "
+                      f"({type(_e).__name__}); receipt kept, drain continues",
+                      file=sys.stderr, flush=True)
+                _REMOTE_CLAIM_VERDICT[job_id] = "unverifiable"
+                continue
+            if not _owned:
                 if _REMOTE_CLAIM_VERDICT.get(job_id) == "superseded":
                     print(f"flush_pending_done {job_id}: claim superseded; receipt dropped "
                           "without publishing", file=sys.stderr, flush=True)
@@ -858,7 +888,9 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
                       f"for manual reconciliation",
                       file=sys.stderr, flush=True)
             continue
-        if _publish_done(job_id, record, attempts=attempts):
+        if _publish_done(job_id, record, attempts=attempts,
+                         attempt=_r_att if isinstance(_r_att, str) and _r_att else None,
+                         allow_absent=_r_rec):
             _UNDELIVERED.discard(job_id)
             _forget_completion(f, job_id)
 
@@ -998,7 +1030,7 @@ def _done_or_pending(job_id):
             or bool(_receipt_paths(job_id)))
 
 
-def _mark_done(job, archive_sha, extra=None, attempt=None):
+def _mark_done(job, archive_sha, extra=None, attempt=None, recover=False):
     """#149/#216/#231: mark completion only AFTER a successful effect.
     First stage exact completion bytes in the primary outbox. If that
     write fails, try JOB_STATE with the same crash-durable write, then
@@ -1025,6 +1057,9 @@ def _mark_done(job, archive_sha, extra=None, attempt=None):
     (admission recovery after a restart, when _ADMITTED_ATTEMPT is empty). When given, both
     claim checks bind to it, so a peer's reclaim blocks the done marker after a restart."""
     _ck = {"want": attempt} if isinstance(attempt, str) and attempt else {}
+    # 959de F-9663/F-9736: `recover` (admission/deferred reconcile of a retained publication) also
+    # accepts a claim that is VERIFIED absent on a fresh queue revision, never one held by another attempt.
+    _rk = dict(_ck, allow_absent=True) if (recover and _ck) else _ck
     if not _claim_still_owned(job["id"], **_ck):
         # 959bc A2: a done marker is authoritative for every worker; a worker whose claim a peer
         # reclaimed must not publish one. Nothing is written, so the new owner's run decides.
@@ -1033,7 +1068,7 @@ def _mark_done(job, archive_sha, extra=None, attempt=None):
         return False
     _REMOTE_CLAIM_VERDICT.pop(job["id"], None)
     _defer_publish = False
-    if not _claim_still_owned_remote(job["id"], **_ck):
+    if not _claim_still_owned_remote(job["id"], **_rk):
         # 959cc F7/F9: the same binding against a FRESH fetch of origin/queue: the
         # local claim file can lag a peer's reclaim while this worker's refresh
         # pushes fail, and a done marker is authoritative for every worker.
@@ -1055,10 +1090,13 @@ def _mark_done(job, archive_sha, extra=None, attempt=None):
                    "id": job["id"]}
     if extra:
         record_dict.update(extra)
-    if _defer_publish:
-        _att = _ck.get("want") or _ADMITTED_ATTEMPT.get(job["id"])
-        if isinstance(_att, str) and _att:
-            record_dict["attempt"] = _att
+    if recover and _ck:
+        record_dict["recovered"] = True   # flush replay accepts a verified-absent claim for this receipt
+    # 959de F-671: the producing attempt is recorded on EVERY claim-bound receipt (not only a
+    # deferred one), so flush_pending_done and _publish_done bind to it after a restart.
+    _att = _ck.get("want") or _ADMITTED_ATTEMPT.get(job["id"])
+    if isinstance(_att, str) and _att:
+        record_dict["attempt"] = _att
     record = json.dumps(record_dict)
     receipt = None
     for directory in _completion_dirs():
@@ -1080,7 +1118,8 @@ def _mark_done(job, archive_sha, extra=None, attempt=None):
                  if receipt is not None else "NO durable receipt; intent retained"),
               file=sys.stderr, flush=True)
         return False
-    if _publish_done(job["id"], record):
+    if _publish_done(job["id"], record, attempt=_att if isinstance(_att, str) and _att else None,
+                     allow_absent=bool(recover and _ck)):
         _VERIFIED_DONE.add(job["id"])
         _UNDELIVERED.discard(job["id"])
         if receipt is not None:
@@ -1168,6 +1207,11 @@ def _quarantine_malformed_job(job, reason):
 
 
 def claim(job):
+    # 959de ARCH-3 (operational mitigation, no code gate in this change): claim() has no
+    # worker-version or job-kind gate. The 959bb A1 guard that leaves an unplaceable gdelt-fetch
+    # job open exists only in this code; a base-revision worker would claim it and publish the
+    # terminal unknown-job failure. Drain/isolate old workers before submitting GDELT jobs during
+    # promotion or rollback. A capability/version gate in claim() is deferred.
     # Issue #391: a malformed queue entry must be quarantined with
     # evidence, never raised out of claim() into the cycle. Before
     # this guard, job["id"]/job["job"] raised KeyError here — before
@@ -3287,7 +3331,7 @@ def push_archive(arch, attempts=3, still_owned=None):
     the rebased commit left local, so a superseded attempt cannot publish while a peer
     holds the job. The caller keeps its own check before the initial push."""
     for attempt in range(1, attempts + 1):
-        if attempt > 1 and still_owned is not None and not still_owned():
+        if still_owned is not None and not still_owned():   # 959de ARCH-2/F-3982: also before the FIRST push
             print("push_archive: claim lost or unverifiable before the retry push; "
                   "the rebased commit stays local", flush=True)
             return False
@@ -5303,6 +5347,14 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests
                 if isinstance(_c, dict) and _c.get(_dkey) != _dwant:
                     _stale = (_cfg, _dkey)
                     break
+                if window is not None and isinstance(_c, dict):
+                    # 959de F-5309: the SAME exact-config rule _gdelt_restore_remote applies after the
+                    # out rebind (no extra keys, exact digest/start/end, no coercion), so a higher-progress
+                    # checkpoint with an extra key is excluded here and the compatible lower-progress run wins.
+                    _exp_cfg = {_dkey: _dwant, "start": str(window[0]), "end": str(window[1])}
+                    if {k: v for k, v in _c.items() if k != "out"} != _exp_cfg:
+                        _stale = (_cfg, "config")
+                        break
             if _stale is not None:
                 _incompat = (run_path, "digest", _stale)
                 continue
@@ -7838,29 +7890,37 @@ def _remote_claim_attempt(job_id):
     origin/queue revision. attempt is None when the fetched revision carries no claim
     for the job; ok is False when the remote could not be read (a failed fetch or an
     unreadable or malformed claim), which is never proof of ownership."""
-    if git_bus("fetch origin queue", timeout=120).returncode != 0:
-        return None, False
-    rel = f"queue/claims/{job_id}.json"
-    lt = git_bus("ls-tree --name-only refs/remotes/origin/queue -- " + shlex.quote(rel),
-                 timeout=60)
-    if lt.returncode != 0:
-        return None, False
-    if rel not in (lt.stdout or "").split():
-        return None, True    # verified absent on the fetched revision
-    cs = git_bus("show " + shlex.quote(f"refs/remotes/origin/queue:{rel}"), timeout=60)
-    if cs.returncode != 0:
+    # 959de F-7875: a git timeout / I/O error is "unverifiable", never an exception that
+    # aborts the caller's drain; a claim that is not a JSON object is unreadable too.
+    try:
+        if git_bus("fetch origin queue", timeout=120).returncode != 0:
+            return None, False
+        rel = f"queue/claims/{job_id}.json"
+        lt = git_bus("ls-tree --name-only refs/remotes/origin/queue -- " + shlex.quote(rel),
+                     timeout=60)
+        if lt.returncode != 0:
+            return None, False
+        if rel not in (lt.stdout or "").split():
+            return None, True    # verified absent on the fetched revision
+        cs = git_bus("show " + shlex.quote(f"refs/remotes/origin/queue:{rel}"), timeout=60)
+        if cs.returncode != 0:
+            return None, False
+    except (subprocess.SubprocessError, OSError):
         return None, False
     try:
-        att = json.loads(cs.stdout).get("attempt")
+        _doc = json.loads(cs.stdout)
     except ValueError:
         return None, False
+    if not isinstance(_doc, dict):
+        return None, False
+    att = _doc.get("attempt")
     return (att, True) if isinstance(att, str) else (None, False)
 
 
 _REMOTE_CLAIM_VERDICT = {}   # 959dd F13: job id -> "owned" | "superseded" | "unverifiable" (last remote check)
 
 
-def _claim_still_owned_remote(job_id, want=None):
+def _claim_still_owned_remote(job_id, want=None, allow_absent=False):
     """959cc F7/F9: claim ownership validated against a FRESH fetch of origin/queue
     instead of the potentially stale local claim file (a peer reclaiming on
     origin/queue while this worker's refresh pushes fail leaves the local file naming
@@ -7874,7 +7934,7 @@ def _claim_still_owned_remote(job_id, want=None):
         return True
     have, ok = _remote_claim_attempt(job_id)
     # 959dd F13: a failed queue read is "unverifiable", distinct from a verified supersede
-    verdict = "unverifiable" if not ok else ("owned" if have == want else "superseded")
+    verdict = "unverifiable" if not ok else ("owned" if (have == want or (allow_absent and have is None)) else "superseded")
     _REMOTE_CLAIM_VERDICT[job_id] = verdict
     return verdict == "owned"
 
@@ -9661,7 +9721,8 @@ def _gdelt_reconcile_at_admission(job_id):
                 return ("unknown",)
             # 959dd F19: bind the completion to the PRODUCING claim read from the retained candidate
             _ok = _mark_done({"id": job_id, "job": jobtext}, tip,
-                             attempt=rec_claim if isinstance(rec_claim, str) and rec_claim else None)
+                             attempt=rec_claim if isinstance(rec_claim, str) and rec_claim else None,
+                             recover=True)
             # 959bb F-959-3: a visible receipt is not durable evidence; see
             # _gdelt_durable_completion. Without durable evidence the candidate stays.
             if not (_ok or _gdelt_durable_completion(job_id)):
@@ -9733,7 +9794,15 @@ def _gdelt_reconcile_deferred(job):
         _gdelt_candidate_clear(job_id)
         _gdelt_progress_clear(job_id)
         return ("mismatch",)
-    if (_mark_done({"id": job_id, "job": job.get("job")}, tip)
+    # 959de ARCH-1/F-9736: bind the completion to the PRODUCING attempt retained in the candidate
+    # (a restart leaves _ADMITTED_ATTEMPT empty); complete only if the fresh queue revision holds
+    # that attempt or no claim at all, never a replacement attempt's claim.
+    try:
+        _rc = json.loads(_gdelt_candidate_path(job_id).read_text()).get("claim_attempt")
+    except (OSError, ValueError, AttributeError):
+        _rc = None
+    if (_mark_done({"id": job_id, "job": job.get("job")}, tip,
+                   attempt=_rc if isinstance(_rc, str) and _rc else None, recover=True)
             or _gdelt_durable_completion(job_id)):
         _gdelt_candidate_clear(job_id)
         _gdelt_progress_clear(job_id)

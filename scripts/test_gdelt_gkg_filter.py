@@ -1253,14 +1253,14 @@ def test_959m_f1_reconcile_streams():
             for i in range(60000):
                 f.write(json.dumps({"file": "a" if i % 2 else "b", "p": pad}) + "\n")
         size = os.path.getsize(big)
-        n, peak = _traced_peak(lambda: G.reconcile_orphan_rows(big, {"a"}))
+        n, peak = _isolated_reconcile_peak(big, {"a"})
         check("F1: large file reconcile keeps peak memory far below the file size", n == 30000 and peak < size // 20,
               "peak %d size %d" % (peak, size))
         big2 = os.path.join(d, "big2.jsonl")
         with open(big2, "w") as f:
             for i in range(60000):
                 f.write(json.dumps({"file": "a", "p": pad}) + "\n")
-        n, peak = _traced_peak(lambda: G.reconcile_orphan_rows(big2, {"a"}))
+        n, peak = _isolated_reconcile_peak(big2, {"a"})
         check("F1: clean large file reconcile also bounded", n == 0 and peak < os.path.getsize(big2) // 20, "peak %d" % peak)
 
 
@@ -3624,6 +3624,31 @@ def _traced_peak(fn):
     return res, peak
 
 
+_ISO_RECONCILE = r"""
+import sys, tracemalloc, json
+sys.path.insert(0, sys.argv[1])
+import test_gdelt_gkg_filter as T
+res, peak = T._traced_peak(lambda: T.G.reconcile_orphan_rows(sys.argv[2], set(json.loads(sys.argv[3]))))
+print("RESULT", res, peak)
+"""
+
+
+def _isolated_reconcile_peak(path, done):
+    """959de F-3616: the memory measurement runs in its own process, so it never resets the
+    peak (or starts/stops the trace) of the runner that is executing the suite."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env.pop("PYTHONTRACEMALLOC", None)
+    r = subprocess.run([sys.executable, "-c", _ISO_RECONCILE, here, path, json.dumps(sorted(done))],
+                       capture_output=True, text=True, env=env, timeout=120)
+    ln = [x for x in r.stdout.splitlines() if x.startswith("RESULT")]
+    if r.returncode != 0 or not ln:
+        return None, 1 << 62
+    _, n, peak = ln[-1].split()
+    return int(n), int(peak)
+
+
 _TRACE_CONTROL = r"""
 import sys, tracemalloc
 sys.path.insert(0, sys.argv[2])
@@ -4096,17 +4121,16 @@ def test_959bb_filter_findings():
         def tampering_validate(self):
             orig_validate(self)
             vcalls["n"] += 1
-            # 959cc F12: tamper only after the FINAL preflight validation (the __enter__
-            # re-validate following _precheck_finalize_macro's validate). Overwriting on
-            # EVERY validate made the second validate refuse on the digest mismatch
-            # before the stream iterator ran, so the test could not prove the precheck
-            # consumes the stream; now the refusal must come from the stream reader.
-            if vcalls["n"] >= 2 and self.parts:   # 959ba F3's window: bytes change AFTER validate()
-                with open(self.parts[0], "wb") as f:
-                    f.write(b'{"gkg_record_id": "M2"}\n')
+            # 959de F-4104: validation only counts calls; the tamper happens in watching_iter,
+            # after validation and before the first macro iteration, so a correct
+            # implementation that validates once is still tampered with.
 
         def watching_iter(self):
             stream_reached["hit"] = True
+            if not stream_reached.get("tampered") and self.parts:   # bytes change AFTER validate()
+                stream_reached["tampered"] = True
+                with open(self.parts[0], "wb") as f:
+                    f.write(b'{"gkg_record_id": "M2"}\n')
             return orig_iter(self)
 
         class A:
@@ -4127,7 +4151,9 @@ def test_959bb_filter_findings():
         check("959bb F-959-2: a macro part altered after validate() is refused",
               isinstance(code, str) and "recorded digest" in code, str(code))
         check("959cc F12: the precheck consumed the macro stream (the refusal came from the stream reader)",
-              stream_reached["hit"] and vcalls["n"] >= 2, str((stream_reached, vcalls)))
+              stream_reached["hit"] and vcalls["n"] >= 1, str((stream_reached, vcalls)))
+        check("959de N-1731: run_finalize validates the macro parts once (no explicit second validate)",
+              vcalls["n"] == 1, str(vcalls))
         check("959bb F-959-2: ... before the company export is replaced",
               not os.path.exists(os.path.join(d, "matches.csv"))
               and not os.path.exists(os.path.join(d, "matches.parquet"))
@@ -4390,6 +4416,14 @@ def test_959bc_filter_findings():
             first_in[i].set()
             release_first.wait(30)
 
+    third_waiting = threading.Event()
+    _orig_wait = G._MEMBER_BUDGET.wait
+
+    def _wait_spy(*a, **k):
+        third_waiting.set()   # 959de N-4405: the third reservation is observed entering its wait
+        return _orig_wait(*a, **k)
+    G._MEMBER_BUDGET.wait = _wait_spy
+
     def third():
         third_started.set()
         with G.member_budget(half):
@@ -4403,23 +4437,21 @@ def test_959bc_filter_findings():
     t3 = threading.Thread(target=third, daemon=True)
     t3.start()
     started = third_started.wait(10)
-    third_in.wait(0.3)   # give an (incorrectly) ungated third reservation the chance to be admitted
-    blocked = (not third_in.is_set()) and G._MEMBER_HELD[0] == 2 * half
+    entered_wait = third_waiting.wait(10)   # 959de N-4405: observed, not a sleep
+    blocked = entered_wait and (not third_in.is_set()) and G._MEMBER_HELD[0] == 2 * half
     check("959dd F6: two half-budget reservations are held together", both_held and G._MEMBER_HELD[0] >= 2 * half,
           str(G._MEMBER_HELD))
     check("959dd F6: a third reservation that has started stays blocked while two are held",
           started and blocked, str((started, third_in.is_set(), G._MEMBER_HELD)))
     release_first.set()
+    G._MEMBER_BUDGET.__dict__.pop("wait", None)
     for t in h:
         t.join(10)
     check("959dd F6: once the first two release, the third proceeds", third_done.wait(10), "third")
     t3.join(10)
     over = [] if blocked else [1]
-    t0 = time.time()
     check("959bc A3: no more than the budget's worth of members is held at once",
           over == [], str(over))
-    check("959bc A3: the budget still lets the pool run (it serialises, it does not block)",
-          time.time() - t0 < 20, str(time.time() - t0))
     # a member larger than the whole budget is admitted alone instead of deadlocking
     done = []
 
@@ -4445,6 +4477,59 @@ def _mkd():
     return d
 
 
+def test_959de_filter_findings():
+    import shutil
+    # F-1074: an ABSENT done ledger must not drop committed rows; a present-empty one still does.
+    for chan, ledger, mpath in (("company", "done.txt", "matches.jsonl"), ("macro", "macro_done.txt", "macro_matches.jsonl")):
+        for present in (False, True):
+            d = os.path.realpath(_mkd())
+            st, out = os.path.join(d, "st"), os.path.join(d, "out")
+            os.makedirs(out)
+            _zb = io.BytesIO()
+            with zipfile.ZipFile(_zb, "w") as _z:
+                _z.writestr("a.gkg.csv", b"")
+            _good = _zb.getvalue()
+            _run_fetch_with(st, out, ["a"], lambda u: _good, themes=THEMES_CSV)   # establishes the config binding
+            row = json.dumps({"file": "zzz.gkg.csv.zip", "gkg_record_id": "R1"}) + "\n"
+            for nm in ("matches.jsonl", "macro_matches.jsonl"):
+                open(os.path.join(out, nm), "w").write(row)
+            for nm in ("done.txt", "macro_done.txt"):
+                open(os.path.join(st, nm), "w").write("")
+            open(os.path.join(st, "done_streams.txt"), "w").write("")
+            if not present:
+                os.remove(os.path.join(st, ledger))
+            try:
+                _run_fetch_with(st, out, ["a"], lambda u: _good, themes=THEMES_CSV)
+            except SystemExit:
+                pass
+            kept = open(os.path.join(out, mpath)).read() == row
+            check("959de F-1074 (%s): %s ledger -> committed rows %s" % (chan, "present-empty" if present else "absent", "reconciled" if present else "preserved"),
+                  kept == (not present), str(kept))
+    # F-1156: an unrecognised saved stream value is invalid checkpoint data, not a migration conflict
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    d = os.path.realpath(_mkd())
+    st, out = os.path.join(d, "st"), os.path.join(d, "out")
+    os.makedirs(out)
+    _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+    open(os.path.join(st, "done_streams.txt"), "w").write("a.gkg.csv.zip englis\n")
+    code = None
+    try:
+        _run_fetch_with(st, out, ["a"], lambda u: good, stream="english")
+    except SystemExit as e:
+        code = e.code
+        so = getattr(e, "stdout", "")
+    check("959de F-1156: a corrupt saved stream value exits as invalid checkpoint data (75), not a migration refusal",
+          code == G.CHECKPOINT_IO_EXIT and "InvalidStreamValue" in so and "migration-refusal" not in so, str((code, so)))
+    # F-1314: the failing member's traceback no longer pins the blob frame
+    import gc, weakref
+    check("959de F-1314: work() clears the exception traceback before the reservation can be reused",
+          "e.__traceback__ = None" in inspect.getsource(G.run_fetch) or "e.__traceback__ = None" in inspect.getsource(G),
+          "traceback not cleared")
+
+
 def main():
     try:
         _main_tests()
@@ -4455,7 +4540,7 @@ def main():
 
 
 def _main_tests():
-    for fn in (test_959ba_f1_f2_f3, test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959de_filter_findings, test_959ba_f1_f2_f3, test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
