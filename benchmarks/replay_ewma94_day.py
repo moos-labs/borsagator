@@ -161,16 +161,39 @@ def load_ledger_rows(ledger_path, archive):
                                  "band endpoint or realised move"))
             continue
         sweep = r.get("sweep") or ""
+        # 991k F5 (same rule and reason as 994r F4): the row's sweep must be a text path that stays strictly
+        # inside the resolved archive root (an absolute path, "..", "." or a symlink out is excluded)
+        if sweep:
+            if not isinstance(sweep, str) or "\x00" in sweep:
+                excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % (sweep,)))
+                continue
+            _ab = os.path.realpath(archive)
+            _sd = os.path.realpath(os.path.join(archive, sweep))
+            if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab:
+                excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % sweep))
+                continue
         sdir = os.path.join(archive, sweep)
         if sweep not in cache:
             ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
                 if sweep else None
-            base = str((ens or {}).get("base_date")
-                       or (ens or {}).get("date") or r.get("as_of")
-                       or "")[:10]
+            # 991k F3: a parsed ensemble.json that is not an object has no fields; no field access on it.
+            _eo = ens if isinstance(ens, dict) else {}
+            # 991k F4: the cutoff is CANONICALISED (YYYY-MM-DD, parsed) before the OHLC read; the old
+            # str(...)[:10] kept bars sorting after a compact "20261110" cutoff. Same fallback chain as
+            # before (base_date, date, as_of); an unparseable or non-text cutoff gives None (row excluded
+            # below, as the cells path rejects a capture with no valid base_date).
+            _raw = _eo.get("base_date") or _eo.get("date") or r.get("as_of")
+            base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
             cache[sweep] = (ens, R.sigmas(R.read_ohlc(sdir, base))
-                            if ens is not None else {})
-        ens, sig = cache[sweep]
+                            if isinstance(ens, dict) and base else {}, base)
+        ens, sig, base = cache[sweep]
+        if ens is not None and not isinstance(ens, dict):
+            excluded.append(dict(who, reason="sweep ensemble.json is not an object: %s" % sweep))
+            continue
+        if ens is not None and base is None:
+            excluded.append(dict(who, reason="sweep cutoff date missing or not an ISO date, capture "
+                                 "history cannot be bounded: %s" % sweep))
+            continue
         if ens is None:
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))

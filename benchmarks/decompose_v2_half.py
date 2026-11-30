@@ -33,7 +33,7 @@ def classify(row, ens):
     sig = ens.get("sigma60_daily") or ens.get("sigma_daily")
     if not sig:
         return None, "no sigma in sweep ensemble.json"
-    if not (isinstance(sig, (int, float)) and math.isfinite(sig)):
+    if not (isinstance(sig, (int, float)) and not isinstance(sig, bool) and math.isfinite(sig)):
         return None, "non-finite sigma in sweep ensemble.json"
     if sig <= 0:
         # 991d d-1: a negative sigma would give a negative recomputed half and ratio
@@ -113,7 +113,18 @@ def main(argv=None):
         if r.get("horizon") != "day" or r.get("status") != "matured" \
                 or r.get("dividend_gap"):
             continue
-        p = os.path.join(a.archive, r.get("sweep") or "", "ensemble.json")
+        sw = r.get("sweep") or ""
+        # 991k F5: the sweep must be a text path strictly inside the resolved archive root
+        if sw:
+            if not isinstance(sw, str) or "\x00" in sw:
+                excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % (sw,)))
+                continue
+            _ab = os.path.realpath(a.archive)
+            _sd = os.path.realpath(os.path.join(a.archive, sw))
+            if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab:
+                excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % sw))
+                continue
+        p = os.path.join(a.archive, sw, "ensemble.json")
         if not os.path.exists(p):
             excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
             continue

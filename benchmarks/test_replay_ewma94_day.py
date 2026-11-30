@@ -535,12 +535,74 @@ def test_991h_gaps_and_nonfinite():
           and json.loads(txt, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))["stats"]["ch"]["range_skill"] is None, txt[:300])
 
 
+def test_991k_ledger_loader_findings():
+    import json
+    d = tempfile.mkdtemp()
+    _mk_archive(d, "sw1")
+    # F3: a non-object ensemble is excluded with a reason and the loop continues
+    os.makedirs(os.path.join(d, "swlist"))
+    json.dump([1, 2], open(os.path.join(d, "swlist", "ensemble.json"), "w"))
+    os.makedirs(os.path.join(d, "swstr"))
+    json.dump("text", open(os.path.join(d, "swstr", "ensemble.json"), "w"))
+    det = [_lrow("L", "swlist"), _lrow("S", "swstr"), _lrow("A", "sw1")]
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    exd = {e["ticker"]: e["reason"] for e in ex}
+    check("991k F3: list and string ensembles excluded as not an object, the next row still scored",
+          [r["ticker"] for r in rows] == ["A"] and "not an object" in exd.get("L", "") and "not an object" in exd.get("S", ""), str((rows, ex)))
+    # F4: a compact cutoff never keeps post-cutoff bars
+    _mk_archive(d, "swc")
+    full = E.R.sigmas(E.R.read_ohlc(os.path.join(d, "swc"), "2026-11-30"))["ewma94"]
+    cut = E.R.sigmas(E.R.read_ohlc(os.path.join(d, "swc"), "2026-11-05"))["ewma94"]
+    check("991k F4 setup: the cutoff changes the sigma", cut != full)
+    json.dump({"base_date": "20261105", "sigma60_daily": 0.02, "risk": {"level": "shock"}},
+              open(os.path.join(d, "swc", "ensemble.json"), "w"))
+    det = [_lrow("C", "swc")]
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    ok_row = (len(rows) == 1 and rows[0]["sig"]["ewma94"] == cut)
+    ok_excl = (not rows and len(ex) == 1 and "ISO" in ex[0]["reason"])
+    check("991k F4: a compact cutoff is canonicalised (bars <= 2026-11-05) or the row is excluded, never the full history",
+          ok_row or ok_excl, str((rows, ex)))
+    json.dump({"base_date": "2026-11-05", "sigma60_daily": 0.02, "risk": {"level": "shock"}},
+              open(os.path.join(d, "swc", "ensemble.json"), "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991k F4: an ISO cutoff is read at that date", len(rows) == 1 and rows[0]["sig"]["ewma94"] == cut, str((rows, ex)))
+    json.dump({"sigma60_daily": 0.02, "risk": {"level": "shock"}}, open(os.path.join(d, "swc", "ensemble.json"), "w"))
+    json.dump({"forecasts_detail": [_lrow("C", "swc", as_of="2026-11-05")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991k F4: with no base_date or date the row's as_of is the cutoff",
+          len(rows) == 1 and rows[0]["sig"]["ewma94"] == cut, str((rows, ex)))
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    json.dump({"base_date": "garbage", "sigma60_daily": 0.02, "risk": {"level": "shock"}},
+              open(os.path.join(d, "swc", "ensemble.json"), "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991k F4: an unparseable cutoff excludes the row with a reason",
+          not rows and len(ex) == 1 and "ISO" in ex[0]["reason"], str((rows, ex)))
+    # F5: the sweep stays inside the archive
+    outside = tempfile.mkdtemp()
+    _mk_archive(outside, "esc")
+    arch = os.path.join(d, "arch")
+    os.makedirs(arch)
+    _mk_archive(arch, "ok")
+    os.symlink(os.path.join(outside, "esc"), os.path.join(arch, "lnk"))
+    bads = ["../../" + os.path.relpath(os.path.join(outside, "esc"), os.path.dirname(d)),
+            os.path.join(outside, "esc"), ".", "lnk", 5, "a\x00b"]
+    det = [_lrow("OK", "ok")] + [_lrow("B%d" % i, b) for i, b in enumerate(bads)]
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, arch)
+    check("991k F5: only the in-archive sweep is scored", [r["ticker"] for r in rows] == ["OK"], str((rows, ex)))
+    check("991k F5: every escaping sweep (.., absolute, '.', symlink out, non-text, NUL) excluded with the reason",
+          len(ex) == len(bads) and all("not inside the archive" in e["reason"] for e in ex), str(ex))
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
-              test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite):
+              test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

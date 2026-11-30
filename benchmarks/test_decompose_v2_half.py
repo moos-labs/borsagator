@@ -51,6 +51,34 @@ def main():
     s = D.summarise([r1, r2])["none|sigma_daily|absent"]
     check("991a: string levels keep their counts beside None", s["levels"] == {"None": 1, "shock": 1}, str(s["levels"]))
     _j.dumps(D.summarise([r1]), allow_nan=False)
+    # 991k F1: a boolean sigma is unusable, like the endpoint check
+    for b in (True, False):
+        c, why = D.classify(row(-1, 1), ens(sigma60_daily=b))
+        check("991k F1: sigma60_daily %r is rejected on the unusable-sigma path" % (b,), c is None and ("sigma" in why), str((c, why)))
+    c, why = D.classify(row(-1, 1), ens(sigma_daily=True))
+    check("991k F1: sigma_daily True rejected, not treated as 1.0", c is None and "sigma" in why, str((c, why)))
+    # 991k F5: ledger sweeps outside the archive are excluded
+    import json as _j2, tempfile, io, contextlib
+    base = tempfile.mkdtemp()
+    arch = os.path.join(base, "arch"); os.makedirs(os.path.join(arch, "ok")); os.makedirs(os.path.join(base, "esc"))
+    for dd in (os.path.join(arch, "ok"), os.path.join(base, "esc")):
+        _j2.dump({"sigma_daily": 0.02}, open(os.path.join(dd, "ensemble.json"), "w"))
+    os.symlink(os.path.join(base, "esc"), os.path.join(arch, "lnk"))
+    def lr(tk, sw):
+        return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw,
+                "range_low_pct": -2.0, "range_high_pct": 2.0}
+    bads = ["../esc", os.path.join(base, "esc"), ".", "lnk", 7]
+    lp = os.path.join(base, "l.json")
+    _j2.dump({"forecasts_detail": [lr("OK", "ok")] + [lr("B%d" % i, b) for i, b in enumerate(bads)]}, open(lp, "w"))
+    out = os.path.join(base, "o.json")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
+    pj = _j2.load(open(out))
+    check("991k F5: one in-archive row scored, every escaping sweep excluded with the reason",
+          rc == 0 and len(pj["rows"]) == 1 and pj["rows"][0]["ticker"] == "OK" and len(pj["excluded"]) == len(bads)
+          and all("not inside the archive" in e[2] for e in pj["excluded"]), buf.getvalue())
+
     for bad in (nan, float("inf"), "x", True):
         e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = bad
         c, _ = D.classify(row(-1.0, 3.0), e)

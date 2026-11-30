@@ -69,7 +69,14 @@ def measure(rows, excluded=None):
 def _mean(xs):
     """991i i-1: overflow-safe mean (each term divided first, so a sum of huge finite values cannot reach inf)."""
     n = len(xs)
-    return sum(x / n for x in xs)
+    t = sum(x / n for x in xs)
+    if math.isfinite(t):
+        return t       # unchanged result for every input the plain form handles
+    # 991k F2: rounding in the plain form can still reach inf near DBL_MAX (18 rows at DBL_MAX). Exact rational
+    # arithmetic has no intermediate overflow, and the mean of finite floats is at most the largest of them,
+    # so the final conversion is finite.
+    from fractions import Fraction
+    return float(sum(Fraction(x) for x in xs) / n)
 
 
 def _median(xs):

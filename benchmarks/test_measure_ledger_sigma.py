@@ -149,8 +149,28 @@ def test_991j_f1_extreme_band():
           ms3 == [] and len(ex3) == 2, str((ms3, ex3)))
 
 
+def test_991k_f2_mean_overflow():
+    import math
+    M_ = 1.7976931348623157e308
+    xs = [M_] * 18
+    r = M._mean(xs)
+    check("991k F2: 18 values at DBL_MAX give a finite mean equal to DBL_MAX", math.isfinite(r) and abs(r / M_ - 1) < 1e-12, str(r))
+    mix = [M_, -M_, M_] * 6
+    check("991k F2: mixed signs near DBL_MAX stay finite", math.isfinite(M._mean(mix)) and abs(M._mean(mix) / (M_ / 3) - 1) < 1e-12, str(M._mean(mix)))
+    check("991k F2: ordinary inputs give the same value as the plain form", M._mean([1.0, 2.0, 4.0]) == sum(x / 3 for x in [1.0, 2.0, 4.0]))
+    sk = [1.0] + [-M_] * 17
+    check("991k F2: one small value among huge negatives stays finite (scale by the largest magnitude)",
+          math.isfinite(M._mean(sk)) and abs(M._mean(sk) / (-M_ / 18 * 17) - 1) < 1e-12, str(M._mean(sk)))
+    check("991k F2: all zeros give zero", M._mean([0.0, 0.0]) == 0.0)
+    st = M.stats(M.measure([row("R%d" % i, -1e305, 1e305, 1.5e308) for i in range(18)], []))
+    import json
+    json.dumps(st, allow_nan=False)
+    check("991k F2: stats over 18 extreme rows serialise as strict JSON", st["rows"] == 18)
+
+
 def main():
     test_991j_f1_extreme_band()
+    test_991k_f2_mean_overflow()
     for t in (test_measure, test_stats, test_991i_i1_overflow_safe_stats, test_991a, test_991b, test_991c_loader_exclusions):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
