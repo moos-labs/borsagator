@@ -837,6 +837,21 @@ def test_1006q_findings():
               seen.index("POUL.inprogress") < seen.index("POUL.json") < seen.index("POUL.jsonl"), str(seen))
 
 
+def test_1006x_a1_reader_range_match():
+    """1006x A1: reader-side mitigation. A completed-looking state whose `since` is later than a dated
+    archive row (new metadata beside the previous archive, as a reader that predates store-pending sees
+    it) is refused: the ticker is unmeasured. A matching pair is still read."""
+    import disclosure_counts as _DC
+    for since, rows_date, expect in (("2023-01-01", "10-Jun-2022 10:00", False), ("2022-01-01", "10-Jun-2022 10:00", True)):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_state"))
+            open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": rows_date}) + "\n")
+            json.dump({"symbol": "POUL", "since": since, "stopped": "isLast", "acquired_from": "2026-11-02T00:00:00+00:00"},
+                      open(os.path.join(d, "_state", "POUL.json"), "w"))
+            got = "POUL.CA" in _DC.load_counts(d)
+            check("1006x A1: since %s vs row %s -> measured=%s" % (since, rows_date, expect), got == expect, str(got))
+
+
 def test_1006w_a1_publication_order():
     """1006w A1: the pending state stays BEFORE the archive replace. Reordering would let a crash between
     the two leave a new archive beside the OLD completed state (a narrowed or widened range the state no
@@ -1287,6 +1302,7 @@ def main():
     test_1006t_findings()
     test_1006s_findings()
     test_1006w_a1_publication_order()
+    test_1006x_a1_reader_range_match()
     test_1006r_findings()
     test_1006q_findings()
     test_1006p_harvest()

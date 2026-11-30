@@ -305,12 +305,29 @@ def _snapshot(directory, stem, filename=None):
                 if _e is None:
                     _unknown = True  # 1006u F2: the last-resort fallback found no stamp: unknown, not unbounded
             _since = _since_from(raw0) if raw0 else None
+            if _since is not None and _rows_before(lines, _since):
+                # 1006x A1: range match. store() filters rows dated before the state's `since`, so a
+                # completed pair never holds one. A dated row before it means the archive belongs to
+                # another publication (new metadata beside the previous archive): unmeasured.
+                return None
             if _since is None and raw0 and _since_is_invalid(raw0):
                 # 1006v F2: a managed state that names a `since` which does not parse bounds nothing:
                 # the start is unknown, not unbounded history.
                 _unknown = True
             return (_since, _e, lines, _unknown)
     return None
+
+
+def _rows_before(lines, since):
+    """1006x A1: True when any JSONL row has a parseable stamp on a calendar date before `since`."""
+    for line in lines:
+        try:
+            t = parse_stamp(json.loads(line).get("date"))
+        except (ValueError, AttributeError):
+            continue
+        if t is not None and t.date().isoformat() < since:
+            return True
+    return False
 
 
 def load_counts(directory):
