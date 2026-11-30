@@ -122,9 +122,32 @@ def coverage_ci_reason(h, ci, cov, band=None):
                               "n/a" if cov is None else "%.3f" % cov,
                               lo, hi))
 LN2 = math.log(2.0)
+EWMA_MIN_RETURNS = 25   # 991s F7: the ewma94 estimator's own history floor, named once so callers can tell it apart
 
 
 # ------------------------------------------------------- estimators
+def _closes(ohlc):
+    return [c for _, _, _, c in ohlc if c > 0]
+
+
+def _returns_count(closes):
+    """991s F7: the number of close-to-close returns the estimators see, so a caller can tell a genuinely short
+    history (the estimator's own floor) from an estimator that failed on a long one."""
+    n = len(closes)
+    return n - 1 if n > 1 else 0
+
+
+def ewma94_reason(n_returns):
+    """991s F7: why a row carries no usable ewma94 sigma. The estimator's own floor (fewer than
+    EWMA_MIN_RETURNS returns) is named as such; a long history whose estimate came out unusable (a
+    zero-variance or non-finite result) is not reported as a short history. Shared by the canonical
+    scorer and the reconcile variants, which must drop rows for the same reasons."""
+    if isinstance(n_returns, int) and not isinstance(n_returns, bool) \
+            and n_returns < EWMA_MIN_RETURNS:
+        return "no usable ewma94 sigma (fewer than %d returns)" % EWMA_MIN_RETURNS
+    return "no usable ewma94 sigma"
+
+
 def _logrets(closes):
     return [math.log(closes[i] / closes[i - 1])
             for i in range(1, len(closes))
@@ -140,7 +163,7 @@ def _sd(rets):
 
 
 def _ewma(rets, lam=0.94):
-    if len(rets) < 25:
+    if len(rets) < EWMA_MIN_RETURNS:
         return None
     var = sum(r * r for r in rets[:20]) / 20.0
     for r in rets[20:]:
@@ -175,14 +198,30 @@ def _gk(ohlc):
 def sigmas(ohlc):
     """{candidate: daily sigma or None} from [(o, h, l, c)] bars
     (oldest first, nothing after the cutoff)."""
-    closes = [c for _, _, _, c in ohlc if c > 0]
+    closes = _closes(ohlc)
+    try:
+        return _sigmas_from(ohlc, closes)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        # INS-FIX-991r F5: one bar pair whose ratio underflows/overflows (1e200 -> 1e-200) makes math.log raise;
+        # that gives no usable sigma, so the row is excluded by its callers instead of the replay stopping.
+        # 991s F4: only the close history's own return calculation reaches this handler; the range estimators are
+        # isolated inside _sigmas_from, so their failure never discards the completed close-based estimates.
+        return {"s60": None, "s20": None, "ewma94": None, "blend2060": None, "park60": None, "gk60": None}
+
+
+def _sigmas_from(ohlc, closes):
     rets = _logrets(closes)
     s60, s20 = _sd(rets[-60:]), _sd(rets[-20:])
     out = {"s60": s60, "s20": s20, "ewma94": _ewma(rets)}
     out["blend2060"] = (math.sqrt(0.5 * s20 ** 2 + 0.5 * s60 ** 2)
                         if s20 is not None and s60 is not None else None)
-    out["park60"] = _park(ohlc)
-    out["gk60"] = _gk(ohlc)
+    # 991s F4: a range estimator that raises (a bar whose high/low ratio overflows the log) costs only its own
+    # candidate; the close-based estimates above are kept and the row stays usable.
+    for name, fn in (("park60", _park), ("gk60", _gk)):
+        try:
+            out[name] = fn(ohlc)
+        except (ValueError, OverflowError, ZeroDivisionError):
+            out[name] = None
     return out
 
 
@@ -329,6 +368,7 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
         # their month rows would stay "pending". This is the same
         # staging score_adoption_594 uses.
         tmp = tempfile.mkdtemp(prefix="replay-")
+        scored, scored_gaps, real_end = None, [], []
         try:
             staged = A._stage(cap, "v2", tmp)
             if _extend_realised(staged, prices.get(
@@ -347,16 +387,26 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
                 held_info = list(scored_gaps)
             else:
                 gaps.extend(scored_gaps)
-            real_end = _realised_endpoints(staged)
+                # 991h h-1 (kept in the merge): a rejection that came with no reason
+                # is still reported, never silently counted as kept. 991s F5: recorded here,
+                # inside the staging try, so a later read cannot replace the reason.
+                if not scored_gaps:
+                    gaps.append("%s: score_capture returned no rows and no reason" % cap)
+            # 991s F5: endpoints are read only for a capture that scored. A rejected capture has no rows to
+            # date, and its realised.json may be absent or unreadable: reading it there raised, and the generic
+            # "scoring failed" line then hid the rejection reason already recorded above.
+            if scored:
+                real_end = _realised_endpoints(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         if not scored:
-            # Rejected by score_capture: its reasons are already in gaps,
-            # so the OHLC check must not add a second exclusion for the
-            # same capture (958q). Its held notices are not released.
+            # Rejected by score_capture: its reasons are already in gaps (main's
+            # scored_gaps handling), so the OHLC check must not add a second
+            # exclusion for the same capture (958q). Its held notices are not
+            # released.
             continue
         # 986k k-2 (merged with #958u/#969): every naive-range row a split
         # invalidated is listed with its reason, whether or not other rows of
@@ -370,7 +420,9 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             gaps.append("%s: ensemble.json is not an object or has no valid "
                         "base_date, capture rejected" % cap)
             continue
-        sig = sigmas(read_ohlc(cap, bdate))
+        _ohlc = read_ohlc(cap, bdate)
+        sig = sigmas(_ohlc)
+        n_rets = _returns_count(_closes(_ohlc))
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
@@ -430,6 +482,9 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
                 "mult": ens_mod.RISK_MULT.get(
                     ((ens or {}).get("risk") or {}).get("level"), 1.0),
                 "v2_sigma": v2sig, "sig": sig,
+                # 991s F7: the number of returns the sigmas saw, so a caller can tell a short
+                # ewma94 history from an estimator that failed on a long one
+                "sig_n": n_rets,
                 # date of the close that produced `real` (the capture's
                 # own staged realised sessions), see _realised_endpoints
                 "real_end": endpoint_date(real_end, r["as_of"],

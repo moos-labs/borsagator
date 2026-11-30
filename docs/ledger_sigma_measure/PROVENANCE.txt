@@ -1,0 +1,6 @@
+INS-FIX-991q: measure.json and measure.txt regenerated against the runner archive.
+Command: python3 benchmarks/measure_ledger_sigma.py --ledger ledger/ledger.json --archive <checkout of origin/archive> --json docs/ledger_sigma_measure/measure.json
+Ledger: ledger/ledger.json as on this branch, sha256 0d54c4847afff34a1d2710419b07d5ff6a3aaf3704e7d043def03db2961db9b7
+Archive: branch origin/archive of moos-labs/borsagator (git fetch origin archive), git HEAD 549a31b1fb9f6813f1336bba0b7191c3224de729.
+Result: 39 rows compared, 18 excluded (previous snapshot: 38 rows, 16 excluded, archive older). Includes GOUR.CA 2026-11-25
+(no usable ewma94 sigma, fewer than 25 returns). The counts changed because the archive has newer sweeps.

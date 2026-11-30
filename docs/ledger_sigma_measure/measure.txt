@@ -1,0 +1,24 @@
+COUNTS
+  rows compared 39 (centre 0: 5, centre non-zero: 34), excluded 18
+  excluded row: POUL.CA 2026-11-12: loader: no positive finite sigma60 in the sweep ensemble: naive baseline cannot be built
+  excluded row: NVDA 2026-11-12: loader: no positive finite sigma60 in the sweep ensemble: naive baseline cannot be built
+  excluded row: POUL.CA 2026-11-13: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186' kept over 'sweeps/2026-11-13/060515__backfill-issue-17__sweep-lite-poul-ca-market-egx'
+  excluded row: POUL.CA 2026-11-13: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-13/095050__sweep-lite-poul-ca-market-egx__run43402572619' kept over 'sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/065405__sweep-lite-poul-ca__run43815097317' kept over 'sweeps/2026-11-16/050559__sweep-lite-poul-ca-market-egx__run43805931446'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/085806__sweep-lite-poul-ca__run43829283730' kept over 'sweeps/2026-11-16/065405__sweep-lite-poul-ca__run43815097317'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/141124__sweep-lite-poul-ca__run43875894633' kept over 'sweeps/2026-11-16/085806__sweep-lite-poul-ca__run43829283730'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/161116__sweep-lite-poul-ca-market-egx__run43900851478' kept over 'sweeps/2026-11-16/141124__sweep-lite-poul-ca__run43875894633'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/172328__sweep-lite-poul-ca__run43889942381' kept over 'sweeps/2026-11-16/161116__sweep-lite-poul-ca-market-egx__run43900851478'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446' kept over 'sweeps/2026-11-16/172328__sweep-lite-poul-ca__run43889942381'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/205314__sweep-lite-poul-ca__run43946976908' kept over 'sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446'
+  excluded row: POUL.CA 2026-11-16: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-16/214732__sweep-lite-poul-ca__run43957316426' kept over 'sweeps/2026-11-16/205314__sweep-lite-poul-ca__run43946976908'
+  excluded row: POUL.CA 2026-11-18: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/140522__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-18-001' kept over 'sweeps/2026-11-18/123709__sweep-lite-poul-ca-market-egx__runsched-2026-11-18'
+  excluded row: POUL.CA 2026-11-18: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/202544__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-18-001' kept over 'sweeps/2026-11-18/140522__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-18-001'
+  excluded row: POUL.CA 2026-11-18: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-18/222037__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-001' kept over 'sweeps/2026-11-18/202544__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-18-001'
+  excluded row: POUL.CA 2026-11-19: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-19/075206__sweep-lite-poul-ca-market-egx__runmanual-sweep-lite-2026-11-19-002' kept over 'sweeps/2026-11-19/062255__sweep-lite-poul-ca-market-egx__runsched-2026-11-19'
+  excluded row: GOUR.CA 2026-11-25: loader: no usable ewma94 sigma (fewer than 25 returns)
+  excluded row: POUL.CA 2026-11-25: loader: duplicate (ticker, as_of): sweep 'sweeps/2026-11-25/214314__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-25-cohere65' kept over 'sweeps/2026-11-25/063413__sweep-lite-poul-ca-market-egx__runsched-2026-11-25'
+ALL: rows 39 abs diff mean 0.007260 max 0.023981; rel diff mean 0.1734 median 0.1897 max 0.2934; rows rel>10% 34; implied/recomputed min 0.9983 max 1.4153
+CENTRE 0: rows 5 abs diff mean 0.000027 max 0.000058; rel diff mean 0.0012 median 0.0008 max 0.0030; rows rel>10% 0; implied/recomputed min 0.9983 max 1.0031
+CENTRE NON-ZERO: rows 34 abs diff mean 0.008323 max 0.023981; rel diff mean 0.1987 median 0.2010 max 0.2934; rows rel>10% 34; implied/recomputed min 1.1209 max 1.4153
+RISK_MULT counts: {'1.0': 5, '1.2': 8, '1.3': 12, '1.5': 14}
