@@ -73,7 +73,12 @@ LEDGER_OHLC = (("collected", "pandas-ta", "indicators.csv"), ("collected", "tali
 
 def _finite(x):
     """A real, finite number (bool and strings are not)."""
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:   # 991n F1: an int too large for a float (10**400) is not finite
+        return False
 
 
 def _is_capture(dp, fn):
@@ -152,11 +157,15 @@ def load_ledger_rows(ledger_path, archive):
     finite sigma, is excluded with its reason. The ledger row carries no sigma, so the v2 sigma, the
     RISK_MULT level and the ewma94 sigma come from the row's sweep under
     `archive` (<archive>/<row.sweep>/ensemble.json and the sweep's
-    indicator CSV), the same inputs build_rows reads from a capture."""
+    indicator CSV), the same inputs build_rows reads from a capture.
+    991n F5: one row per (ticker, as_of). When several sweeps carry the same pair, the row from the
+    lexicographically greatest sweep path is kept (the latest dated sweep; the first listed wins a
+    tie) and each other row is excluded with a reason, so a cutoff is weighted once, as the capture
+    path weights each (cutoff, ticker)."""
     with open(ledger_path, encoding="utf-8") as fh:
         det = json.load(fh).get("forecasts_detail") or []
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
-    cache = {}
+    cache, seen = {}, {}
     for r in det:
         if r.get("horizon") != HORIZON:
             other += 1
@@ -212,17 +221,24 @@ def load_ledger_rows(ledger_path, archive):
         if sweep not in cache:
             ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
                 if sweep else None
-            # 991k F3: a parsed ensemble.json that is not an object has no fields; no field access on it.
-            _eo = ens if isinstance(ens, dict) else {}
-            # 991k F4: the cutoff is CANONICALISED (YYYY-MM-DD, parsed) before the OHLC read; the old
-            # str(...)[:10] kept bars sorting after a compact "20261110" cutoff. Same fallback chain as
-            # before (base_date, date, as_of); an unparseable or non-text cutoff gives None (row excluded
-            # below, as the cells path rejects a capture with no valid base_date).
-            _raw = _eo.get("base_date") or _eo.get("date") or r.get("as_of")
-            base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
-            cache[sweep] = (ens, R.sigmas(R.read_ohlc(sdir, base))
-                            if isinstance(ens, dict) and base else {}, base)
-        ens, sig, base = cache[sweep]
+            cache[sweep] = ens
+        ens = cache[sweep]
+        # 991k F3: a parsed ensemble.json that is not an object has no fields; no field access on it.
+        _eo = ens if isinstance(ens, dict) else {}
+        # 991k F4: the cutoff is CANONICALISED (YYYY-MM-DD, parsed) before the OHLC read; the old
+        # str(...)[:10] kept bars sorting after a compact "20261110" cutoff. Same fallback chain as
+        # before (base_date, date, as_of); an unparseable or non-text cutoff gives None (row excluded
+        # below, as the cells path rejects a capture with no valid base_date).
+        # 991n F2: resolved PER ROW (the ensemble is cached by sweep, the sigmas by (sweep, cutoff)),
+        # so a later row with an earlier as_of never reuses sigma built from bars after its own cutoff.
+        _raw = _eo.get("base_date") or _eo.get("date") or r.get("as_of")
+        base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
+        if isinstance(ens, dict) and base:
+            if (sweep, base) not in cache:
+                cache[(sweep, base)] = R.sigmas(R.read_ohlc(sdir, base))
+            sig = cache[(sweep, base)]
+        else:
+            sig = {}
         if ens is not None and not isinstance(ens, dict):
             excluded.append(dict(who, reason="sweep ensemble.json is not an object: %s" % sweep))
             continue
@@ -244,14 +260,31 @@ def load_ledger_rows(ledger_path, archive):
         # naive range endpoints to 2 decimals), so this baseline is the one the scorer publishes.
         naive_half = round(ens_mod.V2_NAIVE_K * sig60
                            * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0, 2)
-        rows.append({
+        _new = {
             "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
+            # 991n F3: the level is read only from an object risk; any other shape gives the default 1.0
             "mult": ens_mod.RISK_MULT.get(
-                (ens.get("risk") or {}).get("level"), 1.0),
+                ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
             "v2_sigma": A._sigma60(ens), "sig": sig,
-            "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
+            "sweep": sweep, "pub_lo": lo, "pub_hi": hi}
+        _key = (r["ticker"], r["as_of"])
+        try:
+            hash(_key)
+        except TypeError:
+            _key = (repr(r["ticker"]), repr(r["as_of"]))
+        if _key in seen:
+            _i = seen[_key]
+            _old = rows[_i]
+            if str(sweep) > str(_old["sweep"]):
+                excluded.append(dict(who, reason="duplicate (ticker, as_of): sweep %r kept over %r" % (sweep, _old["sweep"])))
+                rows[_i] = _new
+            else:
+                excluded.append(dict(who, reason="duplicate (ticker, as_of): sweep %r kept over %r" % (_old["sweep"], sweep)))
+            continue
+        seen[_key] = len(rows)
+        rows.append(_new)
     if skipped:
         gaps.append("ledger: %d day rows skipped (not matured, or "
                     "dividend_gap)" % skipped)
@@ -423,9 +456,12 @@ def score_rows(rows):
         if r.get("pub_lo") is not None and r.get("pub_hi") is not None:
             # 168d (c): the published band exactly (centre and width), as a
             # reference column only; not a challenger or a keep-rule input.
-            pairs[-1]["is_pub"] = R.bs.winkler_is(r["real"], r["pub_lo"],
-                                                  r["pub_hi"])
-            pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
+            # 991n F4: a finite-but-huge band can overflow the Winkler score to inf, which would make
+            # RangeSkill None for the whole published column; such a reference entry is skipped
+            pub = R.bs.winkler_is(r["real"], r["pub_lo"], r["pub_hi"])
+            if math.isfinite(pub):
+                pairs[-1]["is_pub"] = pub
+                pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
     return pairs, excluded, other
 
 
@@ -627,11 +663,13 @@ def main(argv=None):
                  cond, counts_only=a.counts_only))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"source": a.source, "descriptive": a.descriptive,
+            # 991n F6: every report field goes through finite_or_none (an as_of of 1e400 parses to inf and
+            # would make json.dump raise after the counts print); allow_nan=False stays as the guard
+            json.dump(finite_or_none({"source": a.source, "descriptive": a.descriptive,
                        "counts": c, "excluded_rows": excluded,
                        "excluded_captures": info["excluded"],
                        "gaps": info["gaps"], "stats": res,
-                       "conditions": cond}, fh, indent=1, allow_nan=False)
+                       "conditions": cond}), fh, indent=1, allow_nan=False)
     return 0
 
 

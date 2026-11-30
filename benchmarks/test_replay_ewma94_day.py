@@ -232,7 +232,8 @@ def test_991m_f2_pr_roots_are_cleaned():
     """991m F2: every ledger/capture test this PR added removes its temporary roots (none left under tempdir)."""
     names = ("test_991d_sessions_not_one_excluded", "test_ledger_loader", "test_991a_bounds_before_dedup",
              "test_991a_render_counts_only", "test_991b_naive_and_finite", "test_991b_cutoff_after",
-             "test_991h_gaps_and_nonfinite", "test_991k_ledger_loader_findings")
+             "test_991h_gaps_and_nonfinite", "test_991k_ledger_loader_findings",
+             "test_out_of_range_cells_not_read", "test_991n_ledger_findings")
     old_tempdir = tempfile.tempdir
     try:
         for nm in names:
@@ -269,8 +270,9 @@ def test_991j_f2_descriptive_default_min_cell():
               r2 == 0 and seen[1] == [] and r4 == 2 and len(seen) == 3, str((r2, r4, seen)))
 
 
+@_cleans_roots
 def test_out_of_range_cells_not_read():
-    d = tempfile.mkdtemp()
+    d = _tmp()   # 991n F7: owned by _tmp and removed by _cleans_roots
     p = os.path.join(d, "x-cell95", "2026-01-05", "T0")
     os.makedirs(os.path.join(p, "digest"))
     for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
@@ -1194,6 +1196,76 @@ def test_995k_dropped_rows_accounted():
     check("k-2: the text report counts and lists them", "day rows excluded 3" in out and out.count("excluded row: COMI") == 3, out)
 
 
+@_cleans_roots
+def test_991n_ledger_findings():
+    import json
+    # F1: a huge int endpoint is not finite and no longer raises
+    check("991n F1: _finite(10**400) is False, not OverflowError", E._finite(10 ** 400) is False and E._finite(-10 ** 400) is False)
+    check("991n F1: ordinary numbers unchanged", E._finite(1) is True and E._finite(1.5) is True and E._finite(True) is False and E._finite(float("inf")) is False)
+    d = _tmp()
+    _mk_archive(d, "sw1")
+    lp = os.path.join(d, "ledger.json")
+    json.dump({"forecasts_detail": [_lrow("H", "sw1", range_high_pct=10 ** 400), _lrow("A", "sw1")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    check("991n F1: the loader excludes the huge-int row and keeps the next", [r["ticker"] for r in rows] == ["A"]
+          and [e["ticker"] for e in ex] == ["H"] and "non-finite" in ex[0]["reason"], str((rows, ex)))
+    # F2: no base_date/date in the ensemble; the cutoff is each row's own as_of, never the first row's
+    sd = _mk_archive(d, "swn")
+    json.dump({"sigma60_daily": 0.02, "risk": {"level": "shock"}}, open(os.path.join(sd, "ensemble.json"), "w"))
+    late = E.R.sigmas(E.R.read_ohlc(sd, "2026-11-10"))["ewma94"]
+    early = E.R.sigmas(E.R.read_ohlc(sd, "2026-11-05"))["ewma94"]
+    json.dump({"forecasts_detail": [_lrow("L", "swn", as_of="2026-11-10"), _lrow("E", "swn", as_of="2026-11-05")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    got = {r["ticker"]: r["sig"]["ewma94"] for r in rows}
+    check("991n F2 setup: the two cutoffs give different sigmas", late != early)
+    check("991n F2: the later row with an earlier as_of uses sigma from bars up to ITS cutoff (no lookahead)",
+          got.get("L") == late and got.get("E") == early, str((got, late, early, ex)))
+    # F3: a non-dict risk gives the default multiplier instead of AttributeError
+    for nm, risk in (("str", "shock"), ("list", ["shock"]), ("num", 3)):
+        sw = "sw_risk_" + nm
+        sd = _mk_archive(d, sw)
+        json.dump({"base_date": "2026-11-10", "sigma60_daily": 0.02, "risk": risk}, open(os.path.join(sd, "ensemble.json"), "w"))
+        json.dump({"forecasts_detail": [_lrow("R", sw)]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        check("991n F3: risk as %s gives mult 1.0 and the row is kept" % nm, len(rows) == 1 and rows[0]["mult"] == 1.0, str((rows, ex)))
+    json.dump({"forecasts_detail": [_lrow("R", "sw1")]}, open(lp, "w"))
+    rows, _e, _g, _o = E.load_ledger_rows(lp, d)
+    check("991n F3: an object risk still maps its level", rows[0]["mult"] == E.ens_mod.RISK_MULT.get("shock", 1.0))
+    # F4: a finite-but-huge published band is skipped as a reference entry, the column survives
+    good = row("G", "2026-11-10", 1.0, 0.01, 0.02)
+    good.update(pub_lo=-3.0, pub_hi=5.0)
+    huge = row("Z", "2026-11-10", 1.0, 0.01, 0.02)
+    huge.update(pub_lo=-1e308, pub_hi=1e308)
+    pairs, ex, _o = E.score_rows([good, huge])
+    check("991n F4: both rows are still paired", len(pairs) == 2 and not ex, str((pairs, ex)))
+    check("991n F4: the huge band carries no is_pub/in_pub", "is_pub" not in pairs[1] and "in_pub" not in pairs[1], str(pairs[1]))
+    col = E.published_column(pairs)
+    check("991n F4: the published column is built from the finite entry only", col is not None and col["rows"] == 1
+          and all(math.isfinite(v) for v in pairs[0].values() if isinstance(v, float)), str(col))
+    # F5: one row per (ticker, as_of), deterministic rule, listed as excluded
+    _mk_archive(d, "sw-a")
+    _mk_archive(d, "sw-b")
+    for order in (("sw-a", "sw-b"), ("sw-b", "sw-a")):
+        json.dump({"forecasts_detail": [_lrow("D", order[0]), _lrow("D", order[1]), _lrow("O", "sw-a")]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        dd = [r for r in rows if r["ticker"] == "D"]
+        check("991n F5: duplicates collapse to one row from the greatest sweep whatever the file order (%s)" % "/".join(order),
+              len(dd) == 1 and dd[0]["sweep"] == "sw-b" and len(rows) == 2, str(rows))
+        check("991n F5: the dropped duplicate is listed with a reason",
+              len(ex) == 1 and ex[0]["ticker"] == "D" and "duplicate" in ex[0]["reason"], str(ex))
+    # F6: an inf identity field in an exclusion record does not break the --json report
+    with open(lp, "w") as fh:
+        fh.write('{"forecasts_detail": [{"ticker": "X", "as_of": 1e400, "sweep": "sw1", "horizon": "day", '
+                 '"status": "matured", "sessions": 2, "range_low_pct": -3.0, "range_high_pct": 5.0, "realized_move_pct": 1.0}]}')
+    out = os.path.join(d, "report.json")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only", "--json", out])
+    rep_ = json.load(open(out)) if os.path.exists(out) else None
+    check("991n F6: main exits 0 and writes a complete report whose excluded row has a null as_of",
+          rc == 0 and rep_ and rep_["excluded_rows"][0]["as_of"] is None and rep_["excluded_rows"][0]["ticker"] == "X", str((rc, rep_)))
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -1201,7 +1273,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files):
+              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0
