@@ -5603,5 +5603,10 @@
   "id": "sched-2026-11-30",
   "job": "sweep-lite POUL.CA market=EGX",
   "added": "2026-11-30T06:16:02.310414+00:00"
+ },
+ {
+  "id": "watch-2026-11-30T0630Z",
+  "job": "ledger-watchdog",
+  "added": "2026-11-30T06:33:20.287895+00:00"
  }
 ]
