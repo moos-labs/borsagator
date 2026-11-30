@@ -150,9 +150,7 @@ def test_1004f_unusable_base_date_no_side_sigma():
     check("1004f f-1: only the capture with a usable base_date is read, with that bound", reads == [("CCC", "2025-08-15")], str(reads))
     check("1004f f-1: unusable base_dates leave no side sigma; the valid capture keeps its sigma",
           list(sg) == [M.cap_key(caps[2])], str(list(sg)))
-    check("1004f f-1: each unusable capture is reported with its reason",
-          len(gaps) == 2 and "AAA: ensemble.json has no usable base_date (None), side sigma unavailable" in gaps[0]
-          and "BBB: ensemble.json has no usable base_date ('not-a-date'), side sigma unavailable" in gaps[1], str(gaps))
+    check("1004n: build adds no gap for captures build_rows rejected (the reason stays upstream)", gaps == [], str(gaps))
     check("1004f f-1: a capture already listed by build_rows is not listed twice", gaps2 == [caps[0] + ": already listed upstream"] and sg2 == {}, str((gaps2, sg2)))
 
 
@@ -175,6 +173,25 @@ def test_1004l_rejected_capture_not_read():
           list(sg) == [M.cap_key(caps[1])], str(list(sg)))
     check("1004l R244-1: build adds no gap line for the rejected capture (reason stays upstream)",
           gaps == [caps[0] + ": no realised"], str(gaps))
+
+
+def test_1004n_no_base_date_listed_once():
+    """A capture with no usable base_date is rejected by build_rows, whose reason is keyed by the staged
+    temp path (not the capture path); EXCLUSIONS must list it exactly once."""
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA"]
+    staged = "/tmp/stage-xyz/AAA"
+    up = staged + ": ensemble.json has no usable base_date (None), no pre-cutoff OHLC history"
+    M.R.build_rows = lambda cs, refs: ([], [up])
+    M.bs.load_json = lambda path: {"date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: bars("ud" * 40)
+    try:
+        rows, gaps, sg = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    _rep, excl = M.S.split_gaps(gaps)
+    check("1004n: the capture with no usable base_date appears once in EXCLUSIONS", len(excl) == 1 and excl == [up], str(excl))
+    check("1004n: no side sigma for it", sg == {}, str(sg))
 
 
 def test_1004e_incomplete_captures_listed():
@@ -225,6 +242,7 @@ def main():
     test_1004b_sigmas_keyed_by_capture_identity()
     test_1004f_unusable_base_date_no_side_sigma()
     test_1004l_rejected_capture_not_read()
+    test_1004n_no_base_date_listed_once()
     # 1 warm-up bar then 60 window bars: 30 up (range .02), 30 down (range .04)
     pat = ["u"] + ["u", "d"] * 30
     s = M.side_sigmas(bars(pat))

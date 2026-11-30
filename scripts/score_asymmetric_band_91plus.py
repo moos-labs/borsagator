@@ -94,19 +94,18 @@ def build(caps):
             # 1003a: R.build_rows already rejected this capture and kept the reason in gaps; a
             # non-object ensemble.json must not abort scoring of the other captures
             continue
+        if cap_key(cap) not in produced:
+            # 1004l R244-1: R.build_rows rejected this capture (no manifest / no realised / identity mismatch /
+            # no usable base_date / no usable pre-cutoff OHLC / no matured horizon) and kept the reason in gaps;
+            # no row looks up its side sigma, so indicators.csv is not parsed for it. 1004n: this check comes
+            # before the cutoff check, so a rejected capture is never listed a second time (build_rows keys
+            # its reason by the staged temp path, which a startswith(cap) guard cannot match).
+            continue
         cut = R.cutoff_date(ens)
         if cut is None:
             # 1004f f-1: an unusable base_date never reaches read_ohlc (an empty cutoff takes post-cutoff
-            # bars). The side sigma stays unavailable; R.build_rows already listed the capture, and a
-            # reason is added here only if it has not been (no double listing).
-            if not any(str(g).startswith(cap + ":") for g in gaps):
-                gaps.append("%s: ensemble.json has no usable base_date (%r), side sigma unavailable"
-                            % (cap, ens.get("base_date")))
-            continue
-        if cap_key(cap) not in produced:
-            # 1004l R244-1: R.build_rows rejected this capture (no manifest / no realised / identity mismatch /
-            # no usable pre-cutoff OHLC / no matured horizon) and kept the reason in gaps; no row looks up its
-            # side sigma, so indicators.csv is not parsed for it.
+            # bars). A produced row always has a usable base_date, so this is defensive; the side sigma
+            # stays unavailable and the row is listed by asym_pairs as under WINDOW valid bars.
             continue
         sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, cut))
     return rows, gaps, sig
