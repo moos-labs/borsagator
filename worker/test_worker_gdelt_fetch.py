@@ -2368,6 +2368,20 @@ def test_959j_durability_and_failures():
     check("no-publish failures publish nothing and release the claim", pubs == [pubs[0]] and rets == ["incomplete"] * worker.GDELT_STALL_LIMIT)
     check("first no-publish retry stays eligible; the stored total stays 5", first_deferred is False and rec["total"] == 5)
     check("repeated no-publish failures defer the job", worker._gdelt_deferred(j6) is True)
+    # 959az2 F11: the no-publish branch persists the claim obligation BEFORE the intent goes; when that
+    # write fails the intent is kept (the job is not reported incomplete).
+    j7 = "j-nopub-oblig"; worker._gdelt_progress_clear(j7)
+    o_pub, o_run, o_po = worker.publish, worker.run_gdelt_fetch, worker._gdelt_persist_claim_obligation
+    worker.publish = lambda job, wd, m: "sha"
+    worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "archive-check-failed"}
+    worker._gdelt_persist_claim_obligation = lambda *a, **k: False
+    try:
+        r7 = worker._execute({"id": j7, "job": fix})
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._gdelt_persist_claim_obligation = o_pub, o_run, o_po
+    check("959az2 F11: an obligation that cannot be persisted keeps the intent and the attempt is not reported incomplete",
+          worker._intent_path(j7).exists() and r7 != "incomplete", str((r7, worker._intent_path(j7).exists())))
+    worker._intent_path(j7).unlink(missing_ok=True)
 
 def test_959j_more_asks():
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -2645,6 +2659,7 @@ def test_959l():
         def gb(cmd, timeout=120):
             if cmd.startswith("fetch"):
                 return _Res(0 if fetch_ok else 1, "")
+            if cmd.startswith("rev-parse"): return _Res(0, "c" * 40 + "\n")   # 959az2 F10 (existing fake extended)
             if cmd.startswith("ls-tree"):
                 return _Res(0, "queue/claims/l-cl.json\n" if st["claim"] else "")
             if cmd.startswith("show"):
@@ -2682,6 +2697,7 @@ def test_959l():
     mk.write_text(json.dumps({"claim_pending": True, "claim_attempt": "att-1"}))   # the pending marker of the failed release
     st2 = {"claim": True}
     def gb2(cmd, timeout=120):
+        if cmd.startswith("rev-parse"): return _Res(0, "c" * 40 + "\n")   # 959az2 F10 (existing fake extended)
         if cmd.startswith("ls-tree"):
             return _Res(0, "queue/claims/l-cl.json\n" if st2["claim"] else "")
         if cmd.startswith("show"):
@@ -2717,6 +2733,7 @@ def test_959m_claim_attempt_identity_f11():
         def gb(cmd, timeout=120):
             if cmd.startswith("fetch"):
                 return _Res(0, "")
+            if cmd.startswith("rev-parse"): return _Res(0, "c" * 40 + "\n")   # 959az2 F10 (existing fake extended)
             if cmd.startswith("ls-tree"):
                 return _Res(0, "queue/claims/m-f11.json\n" if st["claim"] else "")
             if cmd.startswith("show"):
@@ -3109,6 +3126,7 @@ def test_959n_worker_findings():
         j = "n-f14"; mk = worker._gdelt_cleanup_marker(j); mk.parent.mkdir(parents=True, exist_ok=True)
         mk.write_text(json.dumps(marker)); pushed = []
         def gb(cmd, timeout=120):
+            if cmd.startswith("rev-parse"): return _Res(0, "c" * 40 + "\n")   # 959az2 F10 (existing fake extended)
             if cmd.startswith("ls-tree"):
                 return _Res(0, "queue/claims/n-f14.json\n")
             if cmd.startswith("show"):
@@ -4481,6 +4499,16 @@ def test_959v_archive_rebase_recovery():
     ok = worker._publish_clean_residue(arch)
     check("959v F6: a detached HEAD is re-attached to the local archive branch before staging",
           ok is True and worker._archive_head_attached(arch), str(ok))
+    # (c2) 959az2 F8: a checkout on another NAMED branch is not detached: cleanup refuses and keeps unstaged edits
+    base, arch = setup()
+    g(arch, "checkout", "-q", "-b", "someone-elses-branch")
+    _tracked = g(arch, "ls-files").splitlines()[0]
+    _edit = Path(arch) / _tracked
+    _edit.write_text(_edit.read_text() + "unstaged edit\n")
+    ok = worker._publish_clean_residue(arch)
+    check("959az2 F8: another named branch -> cleanup refuses and the unstaged edit survives",
+          ok is False and g(arch, "symbolic-ref", "-q", "HEAD") == "refs/heads/someone-elses-branch"
+          and _edit.read_text().endswith("unstaged edit\n"), str(ok))
     # (e) a detached HEAD on an unconfirmed commit keeps that commit on a ref
     base, arch = setup()
     lsha = g(arch, "rev-parse", "HEAD")
@@ -5318,6 +5346,13 @@ def test_959ab_worker_findings():
     (sd / "done.txt").write_text("")
     (sd / "config.json").write_text(json.dumps(dict(cfg, out=str(link))))
     check("959ab H: an empty done.txt does not block a symlink out", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    # 959az2 F9: an unterminated final marker is not a completed file; a terminated one still is
+    (sd / "done.txt").write_text("20240501000000.gkg.csv.zip")
+    check("959az2 F9: an UNTERMINATED marker does not block a symlink out", worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").write_text("20240501000000.gkg.csv.zip\n20240501001500.gkg.csv.zip")
+    check("959az2 F9: a terminated marker before an unterminated one still blocks",
+          not worker._gdelt_local_state_compatible(sd, win, dg, od))
+    (sd / "done.txt").write_text("")
     (sd / "done.txt").unlink()
     (sd / "done.txt").mkdir()
     check("959ab H: an unreadable done.txt (not merely absent) leaves a symlink out incompatible",
@@ -5486,7 +5521,9 @@ def test_959ae_worker_findings():
                 st["fetch"] += 1
                 return _Res(0, "")
             cur = None if st["gone"] else claim_seq[min(max(st["fetch"] - 1, 0), len(claim_seq) - 1)]
-            if cmd.startswith("reset --hard origin/queue"):
+            if cmd.startswith("rev-parse"):     # 959az2 F10 (existing test changed): the queue commit is resolved to a SHA
+                return _Res(0, "c" * 40 + "\n")
+            if cmd.startswith("reset --hard "):
                 st["log"].append("reset")
                 # 959ao-4: a reset restores the claim file in the checkout (as the real
                 # reset to origin/queue does while the claim is still on origin), so the
@@ -5519,8 +5556,12 @@ def test_959ae_worker_findings():
               ok is True and st["pushes"] == 2, str((ok, st["pushes"], st["cmds"])))
         check("959ao-4: the claim file is absent from the checkout at each of the two pushes (deletion rebuilt after every reset)",
               st.get("file_at_push") == [False, False], str(st.get("file_at_push")))
-        resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard origin/queue")]
+        resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard " + "c" * 40)]
         check("959ae-10: each deletion is built on the fetched origin/queue revision", len(resets) == 2 and resets[0] > 0, str(st["cmds"]))
+        _nonfetch = [c for c in st["cmds"] if not c.startswith("fetch")]
+        check("959az2 F10: after the fetch every read and the reset name the resolved SHA, never the short ref origin/queue",
+              _nonfetch and not any("origin/queue" in c.replace("refs/remotes/origin/queue", "") for c in _nonfetch)
+              and all(("c" * 40 in c) for c in _nonfetch if c.startswith(("ls-tree", "show", "reset"))), str(st["cmds"]))
         # 959af-5: per attempt, fetch precedes reset and reset precedes push (one ordered log)
         lg = st["log"]
         attempts, cur_ = [], []
@@ -7613,6 +7654,7 @@ def _main_tests():
     test_959u_worker()
     test_959y_worker()
     test_959v_archive_rebase_recovery()
+    test_959az2_f7_timeout_marks_reaped()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
@@ -8472,7 +8514,9 @@ def test_959aa_worker_findings():
         worker._gdelt_cleanup_marker(jid).unlink(missing_ok=True)
         return left, during, mk
     left, during, _mk0 = n9("aa-n9a", False, False)
-    check("959aa N9: claim release failed AND no durable marker: the pending record is retained", left is True and during == [True], str((left, during)))
+    # 959az2 F11 (existing check changed): with no durable marker the claim obligation cannot be persisted, so the
+    # intent is now KEPT and the claim release is never reached (during == []); the record is still retained.
+    check("959aa N9: claim release failed AND no durable marker: the pending record is retained", left is True and during == [], str((left, during)))
     left, during, _mk0 = n9("aa-n9b", True, True)
     check("959aa N9: claim release confirmed: the record was still present during the release, then dropped", left is False and during == [True], str((left, during)))
     left, during, mk = n9("aa-n9c", False, True)
@@ -8787,6 +8831,45 @@ def test_959az_worker_findings():
     check("959az A1: one above the cap is refused", worker.parse_gdelt_fetch_job(base % (worker.GDELT_MAX_WORKERS + 1)) is None)
     check("959az A1: a huge count is refused", worker.parse_gdelt_fetch_job(base % 10**9) is None)
     check("959az A1: 1 parses and 0 is refused", worker.parse_gdelt_fetch_job(base % 1) is not None and worker.parse_gdelt_fetch_job(base % 0) is None)
+
+
+def test_959az2_f7_timeout_marks_reaped():
+    """959az2 F7: sh_group's timeout branch adds the spawn token to _SPAWN_REAPED once the group tests
+    empty, and does NOT when the group still tests alive after the SIGKILL poll."""
+    import tempfile as _tf
+    real_killpg = os.killpg
+    def run(probe_empty):
+        def fake(pg, sig):
+            if sig == 0:
+                if probe_empty:
+                    raise ProcessLookupError()
+                return None
+            return real_killpg(pg, sig)
+        with _tf.TemporaryDirectory() as d:
+            o_path = getattr(worker._GROUP_RECORD, "path", None)
+            worker._GROUP_RECORD.path = os.path.join(d, "rec", "group.json")
+            o_sleep = worker.time.sleep
+            before = len(worker._SPAWN_REAPED)
+            raised = False
+            os.killpg = fake
+            worker.time.sleep = lambda *_: None
+            try:
+                worker.sh_group("sleep 30", timeout=1)
+            except _sp.TimeoutExpired:
+                raised = True
+            finally:
+                os.killpg = real_killpg
+                worker.time.sleep = o_sleep
+                worker._GROUP_RECORD.path = o_path
+            return raised, len(worker._SPAWN_REAPED) - before
+    r_empty = run(True)
+    r_alive = run(False)
+    check("959az2 F7: a timed-out group confirmed empty adds its spawn token to _SPAWN_REAPED", r_empty == (True, 1), str(r_empty))
+    check("959az2 F7: a group still alive after the poll is NOT marked reaped", r_alive == (True, 0), str(r_alive))
+    try:
+        real_killpg(os.getpgid(0), 0)
+    except OSError:
+        pass
 
 
 def main():

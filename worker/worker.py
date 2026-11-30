@@ -307,6 +307,7 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
             group_alive = True
         except ProcessLookupError:
             group_alive = False
+        group_empty = not group_alive
         if group_alive:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -316,12 +317,15 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
                 try:
                     os.killpg(proc.pid, 0)
                 except ProcessLookupError:
+                    group_empty = True
                     break
                 time.sleep(0.1)
             try:
                 out, err = proc.communicate(timeout=5)
             except Exception:
                 pass
+        if _tok is not None and group_empty:
+            _SPAWN_REAPED.add(_tok)     # 959az2 F7: the timeout path confirmed the group empty: nothing can write
         raise subprocess.TimeoutExpired(cmd, timeout, output=out,
                                         stderr=err)
     if _tok is not None:
@@ -3267,6 +3271,14 @@ def _publish_clean_residue(arch):
         # running. A HEAD still detached afterwards keeps its commit on a
         # ref, then the checkout returns to the local archive branch.
         sh(f"git -C {arch} rebase --abort", timeout=60)
+        # 959az2 F8: a checkout on ANOTHER named branch is not a detached HEAD: the forced checkout and
+        # reset below would discard its unstaged edits. Only detached HEAD (or the archive branch) proceeds.
+        _sr = sh(f"git -C {arch} symbolic-ref -q HEAD", timeout=60)
+        _cur = (_sr.stdout or "").strip() if _sr.returncode == 0 else ""
+        if _cur and _cur != "refs/heads/archive":
+            print(f"publish: {arch} is on {_cur}, not the archive branch; refusing destructive "
+                  f"cleanup", flush=True)
+            return False
         if not _archive_head_attached(arch):
             det = sh(f"git -C {arch} rev-parse HEAD", timeout=60)
             dsha = (det.stdout or "").strip() if det.returncode == 0 else ""
@@ -5162,7 +5174,10 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
                 if os.path.realpath(co) != os.path.normpath(co):
                     marks = Path(state_dir) / ("macro_done.txt" if name == "macro_config.json" else "done.txt")
                     try:
-                        if marks.read_text(encoding="utf-8").split():
+                        # 959az2 F9: only LF-terminated records count (the filter's _ledger_has_marks rule); an
+                        # unterminated final fragment is ignored. Bytes: an undecodable record still counts.
+                        _mb = marks.read_bytes()
+                        if _mb[:_mb.rfind(b"\n") + 1].split():
                             return False
                     except FileNotFoundError:
                         pass
@@ -7521,13 +7536,19 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
             f0 = git_bus("fetch origin queue", timeout=120)
             if f0.returncode != 0:
                 raise RuntimeError("fetch failed")
-            r0 = git_bus("ls-tree --name-only origin/queue " + shlex.quote(rel),
+            # 959az2 F10: resolve the fetched queue commit to a SHA once per attempt from the FULL ref name
+            # (a local tag called origin/queue cannot shadow it) and use that SHA for every read and the reset.
+            rq = git_bus("rev-parse --verify -q refs/remotes/origin/queue^{commit}", timeout=60)
+            qsha = (rq.stdout or "").strip() if rq.returncode == 0 else ""
+            if not re.fullmatch(r"[0-9a-f]{40,64}", qsha):
+                raise RuntimeError("queue ref unresolved")
+            r0 = git_bus("ls-tree --name-only " + qsha + " " + shlex.quote(rel),
                          timeout=60)
             if r0.returncode != 0:
                 raise RuntimeError("ls-tree failed")
             if not (r0.stdout or "").strip():
                 return True                       # already gone
-            r1 = git_bus("show origin/queue:" + shlex.quote(rel), timeout=60)
+            r1 = git_bus("show " + qsha + ":" + shlex.quote(rel), timeout=60)
             if r1.returncode != 0:
                 raise RuntimeError("show failed")
             try:
@@ -7552,7 +7573,7 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
                 snapshot = ident
             elif ident != snapshot:
                 return True                       # replaced while retrying: leave it
-            rr = git_bus("reset --hard origin/queue", timeout=60)
+            rr = git_bus("reset --hard " + qsha, timeout=60)
             if rr.returncode != 0:
                 raise RuntimeError("reset failed")
             claim.unlink(missing_ok=True)
@@ -7564,7 +7585,11 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
         f1 = git_bus("fetch origin queue", timeout=120)
         if f1.returncode != 0:
             raise RuntimeError("fetch failed")
-        r = git_bus("ls-tree --name-only origin/queue " + shlex.quote(rel),
+        rq2 = git_bus("rev-parse --verify -q refs/remotes/origin/queue^{commit}", timeout=60)
+        qsha2 = (rq2.stdout or "").strip() if rq2.returncode == 0 else ""
+        if not re.fullmatch(r"[0-9a-f]{40,64}", qsha2):
+            raise RuntimeError("queue ref unresolved")
+        r = git_bus("ls-tree --name-only " + qsha2 + " " + shlex.quote(rel),
                     timeout=60)
         gone = (r.returncode == 0 and not (r.stdout or "").strip())
     except Exception:
@@ -9698,7 +9723,7 @@ def _execute_body(job):
                 # gone: do NOT admit a retry that would reuse it. The intent
                 # stays, so the job is held on this host for resolution.
                 return None
-            if _gdelt_release_intent(job["id"]):
+            if _gdelt_release_intent_with_obligation(job["id"]):   # 959az2 F11: obligation durable BEFORE the intent goes
                 # 959aa N9: the pending record is NOT dropped here. The intent
                 # is released but the claim is not yet: execute() drops the
                 # record only after its refresh thread has stopped and the

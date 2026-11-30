@@ -3741,8 +3741,58 @@ def test_959ax_filter():
           isinstance(code, str) and "explicit migration" in code, str(code))
 
 
+def test_959az2_f1_f2_manifest_resume_and_read():
+    """959az2 F1: run_fetch refuses a resume when a parts manifest exists and every part is missing, before
+    any output opens. F2: the manifest is opened directly: FileNotFoundError skips validation (legacy),
+    another I/O error is refused even when an exists() probe says no."""
+    import unittest.mock as _um
+    class A:
+        pass
+    with tempfile.TemporaryDirectory() as base:
+        out, st = os.path.join(base, "out"), os.path.join(base, "st")
+        os.makedirs(out); os.makedirs(st)
+        open(os.path.join(out, "matches.jsonl.parts.json"), "w").write(json.dumps({"count": 1, "sha256": ["0" * 64]}))
+        a = A(); a.out = out; a.state = st; a.start = "20240515"; a.end = "20240516"
+        a.aliases = os.path.join(out, "no-such-aliases.csv"); a.themes = None
+        code = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_fetch(a)
+        except SystemExit as e:
+            code = e.code
+        check("959az2 F1: a manifest with every part missing refuses the resume",
+              isinstance(code, str) and "none of them exist" in code, str(code))
+        check("959az2 F1: refused before any config or output is written",
+              not os.path.exists(os.path.join(st, "config.json")) and not os.path.exists(os.path.join(out, "matches.jsonl")),
+              str(os.listdir(st)) + str(os.listdir(out)))
+        d2 = os.path.join(base, "legacy"); os.makedirs(d2)
+        open(os.path.join(d2, "matches.jsonl"), "wb").write(b"")
+        c2 = None
+        try:
+            G._JoinedJsonl(os.path.join(d2, "matches.jsonl")).validate()
+        except SystemExit as e:
+            c2 = e.code
+        check("959az2 F2: no manifest (FileNotFoundError) is legacy and passes", c2 is None, str(c2))
+        d3 = os.path.join(base, "unread"); os.makedirs(d3)
+        pth = os.path.join(d3, "matches.jsonl")
+        open(pth + ".part0000", "wb").write(b"")
+        mp = pth + ".parts.json"
+        real_open = open
+        def fake_open(f, *a_, **k_):
+            if f == mp:
+                raise PermissionError(13, "denied")
+            return real_open(f, *a_, **k_)
+        c3 = None
+        with _um.patch("builtins.open", fake_open), _um.patch.object(G.os.path, "exists", lambda q: False if q == mp else os.path.lexists(q)):
+            try:
+                G._JoinedJsonl(pth).validate()
+            except SystemExit as e:
+                c3 = e.code
+        check("959az2 F2: a non-FileNotFound read error on the manifest is refused", isinstance(c3, str) and "unreadable" in c3, str(c3))
+
+
 def main():
-    for fn in (test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,

@@ -884,6 +884,13 @@ def run_fetch(a):
         if not os.path.exists(_op) and glob.glob(glob.escape(_op) + ".part[0-9][0-9][0-9][0-9]"):
             sys.exit(f"{a.out} has {_nm} part files but no whole {_nm}; reassemble the parts into "
                      f"{_nm} to resume a verified checkpoint, or use a fresh --out directory")
+    # 959az2 F1: a parts manifest whose recorded parts are ALL missing must not resume: the output
+    # would be opened and rebuilt as if fresh. Refuse before any output is opened.
+    for _nm in ("matches.jsonl",) + (("macro_matches.jsonl",) if getattr(a, "themes", None) else ()):
+        _op = os.path.join(a.out, _nm)
+        if os.path.lexists(_op + ".parts.json") and not glob.glob(glob.escape(_op) + ".part[0-9][0-9][0-9][0-9]"):
+            sys.exit(f"{_op}.parts.json records parts but none of them exist; refusing to resume. "
+                     f"Restore the parts or use a fresh --out directory")
     a.start = a.start.ljust(14, "0")
     a.end = a.end.ljust(14, "9")
     aliases_sha = hashlib.sha256(open(a.aliases, "rb").read()).hexdigest()
@@ -1436,10 +1443,19 @@ class _JoinedJsonl:
         # 959az F11: the worker records the expected part count and digests in <path>.parts.json;
         # a lost or altered part (including the last one) is refused. No manifest: legacy, unchecked.
         mp = self.path + ".parts.json"
-        if os.path.exists(mp):
+        # 959az2 F2: open the manifest directly; only FileNotFoundError means "no manifest" (legacy).
+        # Any other I/O error is refused (an exists() probe turned it into "no manifest").
+        _mf = None
+        try:
+            _mf = open(mp)
+        except FileNotFoundError:
+            _mf = None
+        except OSError as e:
+            sys.exit(f"parts manifest {mp} is unreadable ({e}); refusing")
+        if _mf is not None:
             import hashlib
             try:
-                with open(mp) as f:
+                with _mf as f:
                     m = json.load(f)
                 count, digs = m["count"], m["sha256"]
                 ok = (isinstance(count, int) and not isinstance(count, bool) and count >= 1
