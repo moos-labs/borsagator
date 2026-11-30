@@ -345,15 +345,24 @@ class StoreRefused(Exception):
     """--out is not a place this fetcher may replace."""
 
 
+def store_csv_names():
+    """990q: the exact CSV filenames this fetcher writes, so a directory holding some other .csv is never
+    mistaken for a store. Built at call time because the derived-cross table is defined further down."""
+    return {n + ".csv" for n in set(FX_SYMBOLS) | set(METAL_PROXY) | set(DERIVED_CROSS) | {"XAUEGP_FUTURES_PROXY"}}
+
+
 def looks_like_store(path):
     """990p F8: an existing --out is replaceable only when it carries the store marker, or (a store written
-    before the marker existed) holds nothing but the CSV files and FROZEN_DEFINITIONS.json this fetcher writes."""
+    before the marker existed) holds nothing but the files this fetcher writes: its own CSV names and
+    FROZEN_DEFINITIONS.json. 990q: a .csv file of any other name is foreign, so a CSV-only directory such as one
+    holding savings.csv is not a store and is never replaced or deleted."""
     if os.path.islink(path) or not os.path.isdir(path):
         return False
     names = os.listdir(path)
     if STORE_MARKER in names:
         return True
-    return all(n in _STORE_FILE_OK or (n.endswith(".csv") and os.path.isfile(os.path.join(path, n))) for n in names)
+    own = store_csv_names()
+    return all(n in _STORE_FILE_OK or (n in own and os.path.isfile(os.path.join(path, n))) for n in names)
 
 
 def validate_out(path):
@@ -389,9 +398,13 @@ def _exchange(a, b):
 def publish_dir(stage, final):
     """990p F9: publish a completely written staging directory as `final`, as a unit. A single-publisher lock
     (flock on <final>.publish.lock) stops a second publisher from removing a just-installed generation. When the
-    platform has an atomic exchange the two directories swap in one step, so a reader opening several files by
-    path never sees the path absent or files from two generations; otherwise the old directory is moved aside and
-    put back on ANY interruption. An existing `final` that does not look like a store is refused (990p F8)."""
+    platform has an atomic exchange the two directories swap in one step, so `final` is never absent and every
+    file in it is complete; otherwise the old directory is moved aside and put back on ANY interruption, and
+    `final` is briefly absent between the two renames. 990q: what is promised is a complete directory, not a
+    multi-file snapshot - a reader that opens several files by path across a publish can see one file from the
+    previous generation and the next from the new one (scripts/score_fx_holdout.py cross_counts does exactly
+    that). A consumer that needs one generation must hold <final>.publish.lock while it reads, or read a single
+    file. An existing `final` that does not look like a store is refused (990p F8)."""
     import fcntl
     final = os.path.abspath(final)
     lockp = final + ".publish.lock"
@@ -419,10 +432,9 @@ def publish_dir(stage, final):
             raise
         shutil.rmtree(old, ignore_errors=True)
     finally:
-        try:
-            os.unlink(lockp)
-        except OSError:
-            pass
+        # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
+        # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
+        # old inode, so the lock file stays and only the descriptor is closed.
         lf.close()
 
 

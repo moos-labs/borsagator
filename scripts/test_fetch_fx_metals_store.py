@@ -222,6 +222,7 @@ def run():
     out = os.path.join(base, "store")
     os.makedirs(out)
     open(os.path.join(out, "STALE.csv"), "w").write("old run\n")
+    open(os.path.join(out, F.STORE_MARKER), "w").write("m")   # 990q: only a marked store may carry extra files
     seen = []
     real_fetch = F.Y.fetch
     def spy(sym, s_, e_):
@@ -234,9 +235,9 @@ def run():
         code = F.main(["--out", out, "--today", "2026-11-28"])
     left = sorted(os.listdir(base))
     check("990o f-2: mid-run the final directory still shows only the previous complete state",
-          code == 0 and seen and all(x == ["STALE.csv"] for x in seen), str(seen[:2]))
+          code == 0 and seen and all(x == sorted([F.STORE_MARKER, "STALE.csv"]) for x in seen), str(seen[:2]))
     check("990o f-2: after the run the directory holds the complete new run (stale file gone), and no stage, old or tmp leftovers",
-          left == ["store"] and "STALE.csv" not in os.listdir(out) and "FROZEN_DEFINITIONS.json" in os.listdir(out)
+          left == ["store", "store.publish.lock"] and "STALE.csv" not in os.listdir(out) and "FROZEN_DEFINITIONS.json" in os.listdir(out)
           and not any(".tmp-" in n for n in os.listdir(out)) and len([n for n in os.listdir(out) if n.endswith(".csv")]) == 18, str((left, sorted(os.listdir(out))[:5])))
     # a failed fetch publishes nothing and leaves the previous directory exactly as it was
     open(os.path.join(out, "MARK.txt"), "w").write("keep\n")
@@ -251,7 +252,7 @@ def run():
         code2 = F.main(["--out", out, "--today", "2026-11-28"])
     after = {n: open(os.path.join(out, n), "rb").read() for n in os.listdir(out)}
     check("990o f-2: a run with a failed fetch returns 1, publishes nothing, leaves the old directory byte-identical, no leftovers",
-          code2 == 1 and after == before and sorted(os.listdir(base)) == ["store"] and "nothing published" in buf.getvalue(), str((code2, sorted(os.listdir(base)))))
+          code2 == 1 and after == before and sorted(os.listdir(base)) == ["store", "store.publish.lock"] and "nothing published" in buf.getvalue(), str((code2, sorted(os.listdir(base)))))
     # run-unique temp names
     n1, n2 = F._tmp_name("/x/a.csv"), F._tmp_name("/x/a.csv")
     check("990o f-2: temp file names are run-unique (two calls differ, both carry the pid)", n1 != n2 and str(os.getpid()) in n1 and n1 != "/x/a.csv.tmp", str((n1, n2)))
@@ -300,8 +301,8 @@ def run():
     F._exchange = real_exch
     # atomic exchange (when the platform has it): the final path holds the new generation and no leftovers remain
     d5 = tempfile.mkdtemp(); fin5 = os.path.join(d5, "f"); stg5 = os.path.join(d5, "s")
-    os.makedirs(fin5); open(os.path.join(fin5, "a.csv"), "w").write("1")
-    os.makedirs(stg5); open(os.path.join(stg5, "b.csv"), "w").write("2")
+    os.makedirs(fin5); open(os.path.join(fin5, "USDEGP.csv"), "w").write("1")
+    os.makedirs(stg5); open(os.path.join(stg5, "USDSAR.csv"), "w").write("2")
     if F._exchange(stg5, fin5):
         F._exchange(stg5, fin5)    # undo the probe swap
         moved = []
@@ -311,16 +312,16 @@ def run():
             F.publish_dir(stg5, fin5)
         finally:
             os.rename = o_ren
-        check("990p F9: the exchange installs the new generation and leaves only the store directory",
-              os.listdir(fin5) == ["b.csv"] and os.listdir(d5) == ["f"], str(os.listdir(d5)))
+        check("990p F9/990q: the exchange installs the new generation and leaves only the store and its publisher lock",
+              os.listdir(fin5) == ["USDSAR.csv"] and sorted(os.listdir(d5)) == ["f", "f.publish.lock"], str(os.listdir(d5)))
         check("990p F9: the final path is never renamed away (it is never absent for a reader)", fin5 not in moved, str(moved))
     else:
         check("990p F9: no atomic exchange on this platform (fallback covered above)", True)
     # single publisher: a second publisher is refused while the lock is held, and the held store is untouched
     import fcntl
     d6 = tempfile.mkdtemp(); fin6 = os.path.join(d6, "f"); stg6 = os.path.join(d6, "s")
-    os.makedirs(fin6); open(os.path.join(fin6, "a.csv"), "w").write("1")
-    os.makedirs(stg6); open(os.path.join(stg6, "b.csv"), "w").write("2")
+    os.makedirs(fin6); open(os.path.join(fin6, "USDEGP.csv"), "w").write("1")
+    os.makedirs(stg6); open(os.path.join(stg6, "USDSAR.csv"), "w").write("2")
     held = open(fin6 + ".publish.lock", "a+"); fcntl.flock(held, fcntl.LOCK_EX)
     try:
         try:
@@ -331,7 +332,9 @@ def run():
     finally:
         held.close()
     check("990p F9: a second publisher is refused while the lock is held; the store and the stage are untouched",
-          refused and os.listdir(fin6) == ["a.csv"] and os.listdir(stg6) == ["b.csv"], str((os.listdir(fin6), os.listdir(stg6))))
+          refused and os.listdir(fin6) == ["USDEGP.csv"] and os.listdir(stg6) == ["USDSAR.csv"], str((os.listdir(fin6), os.listdir(stg6))))
+    check("990q: the refusing publisher leaves .publish.lock in place (it never unlinks the pathname it could not lock)",
+          os.path.exists(fin6 + ".publish.lock"), str(os.listdir(d6)))
     def _refused(fn, x):
         try:
             fn(x)
@@ -349,14 +352,47 @@ def run():
         ref7 = True
     check("990p F8: publish_dir refuses a directory with foreign files and leaves it intact",
           ref7 and os.listdir(fin7) == ["thesis.docx"] and os.listdir(stg7) == ["b.csv"], str(os.listdir(d7)))
-    check("990p F8: looks_like_store: marker yes; csv-only (legacy) yes; foreign file no; symlink no; plain file no",
+    check("990q: a refused publish leaves .publish.lock beside the directory it refused",
+          os.path.exists(fin7 + ".publish.lock"), str(os.listdir(d7)))
+    # 990q (advisory A1): a directory that holds only an unrelated CSV is not a store, so it is never replaced
+    fin9 = os.path.join(d7, "savings"); stg9 = os.path.join(d7, "s9")
+    os.makedirs(fin9); open(os.path.join(fin9, "savings.csv"), "w").write("keep")
+    os.makedirs(stg9); open(os.path.join(stg9, "USDEGP.csv"), "w").write("2")
+    try:
+        F.publish_dir(stg9, fin9)
+        ref9 = False
+    except F.StoreRefused:
+        ref9 = True
+    check("990q: publish_dir refuses a CSV-only non-store directory and leaves it intact",
+          ref9 and os.listdir(fin9) == ["savings.csv"] and os.listdir(stg9) == ["USDEGP.csv"], str(os.listdir(d7)))
+    # 990q: a genuine marker-less legacy store is still replaced (the fix must not break old stores)
+    fin10 = os.path.join(d7, "legacy10"); stg10 = os.path.join(d7, "s10")
+    os.makedirs(fin10); open(os.path.join(fin10, "USDEGP.csv"), "w").write("old")
+    os.makedirs(stg10); open(os.path.join(stg10, "USDEGP.csv"), "w").write("new")
+    F.publish_dir(stg10, fin10)
+    check("990q: a genuine marker-less legacy store is still replaced",
+          open(os.path.join(fin10, "USDEGP.csv")).read() == "new", str(os.listdir(d7)))
+    check("990p F8: looks_like_store: marker yes; missing path no",
           (open(os.path.join(fin7, F.STORE_MARKER), "w").write("m") or F.looks_like_store(fin7))
-          and F.looks_like_store(fin5) and not F.looks_like_store(os.path.join(d7, "nope")), "")
+          and not F.looks_like_store(os.path.join(d7, "nope")), "")
+    # 990q: a marker-less legacy store is recognised by this fetcher's own filenames; a foreign CSV is not a store
+    d8 = tempfile.mkdtemp(); leg = os.path.join(d8, "legacy"); os.makedirs(leg)
+    for n_ in ("USDEGP.csv", "EURUSD.csv", "XAUUSD_FUTURES_PROXY.csv", "SAREGP_DERIVED.csv", "FROZEN_DEFINITIONS.json"):
+        open(os.path.join(leg, n_), "w").write("x")
+    check("990q: looks_like_store accepts a marker-less legacy store of this fetcher's own files",
+          F.looks_like_store(leg), str(os.listdir(leg)))
+    os.unlink(os.path.join(leg, "FROZEN_DEFINITIONS.json"))
+    check("990q: a marker-less store is still a store without FROZEN_DEFINITIONS.json",
+          F.looks_like_store(leg), str(os.listdir(leg)))
+    open(os.path.join(leg, "savings.csv"), "w").write("x")
+    check("990q: one unrelated .csv makes the directory not a store", not F.looks_like_store(leg), str(os.listdir(leg)))
+    only = os.path.join(d8, "onlycsv"); os.makedirs(only); open(os.path.join(only, "savings.csv"), "w").write("x")
+    check("990q: a CSV-only directory of foreign CSVs is not a store", not F.looks_like_store(only), str(os.listdir(only)))
     os.unlink(os.path.join(fin7, F.STORE_MARKER))
     check("990p F8: a foreign file without the marker is not a store", not F.looks_like_store(fin7))
     lnk = os.path.join(d7, "lnk"); os.symlink(fin5, lnk)
     check("990p F8: validate_out refuses a symlink, a file, the cwd, the home directory and an ancestor of the repository",
-          all(_refused(F.validate_out, x) for x in (lnk, os.path.join(fin5, "b.csv"), os.getcwd(), os.path.expanduser("~"),
+          all(_refused(F.validate_out, x) for x in (lnk, os.path.join(fin7, "thesis.docx"), os.getcwd(), os.path.expanduser("~"),
                                                     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "")), "")
     import contextlib as _cl, io as _io
     with _cl.redirect_stdout(_io.StringIO()) as _b7:

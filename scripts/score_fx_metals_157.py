@@ -13,6 +13,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
@@ -363,8 +364,20 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
-    with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+    # 990q: write beside the target and os.replace onto it only once write and close succeeded, so a failed
+    # serialisation leaves the previous report in place (same pattern as score_fx_shrinkage_159.publish_json)
+    dest = os.path.dirname(os.path.abspath(a.out_json))
+    fd, tmp = tempfile.mkstemp(prefix=".fx-metals-157-", suffix=".tmp", dir=dest)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+        os.replace(tmp, a.out_json)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill; treat as leakage/bug")
         return 3

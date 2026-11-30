@@ -238,14 +238,20 @@ def run(data_dir, reps=REPS):
                     cell["horizons"]["%s/%s" % (hname, vname)] = {
                         "n": 0, "clusters": 0, "clusters_mature": 0, "rows_dropped_for_jump_days": exj}
                     continue
-                cl = score(rows, hname)
                 pend = pending_clusters(sessions, h, egp)
-                n_mature = len({r["cluster"] for r in rows} - pend)
+                # 990q: stats() and boot() describe the mature clusters only - the population n_mature counts -
+                # so the pending months' rows are dropped before scoring. score() returns value-lists with no
+                # cluster identity, so the filter has to happen on the rows.
+                mature_rows = [r for r in rows if r["cluster"] not in pend]
+                cl = score(mature_rows, hname)
+                n_mature = len({r["cluster"] for r in mature_rows})
                 if counts_only(n_mature):
                     # pre-reg section 8: under 10 mature clusters, counts only. A month whose last
                     # intended cutoff has no realised close yet is not mature (990b b-2).
                     cell["horizons"]["%s/%s" % (hname, vname)] = {
-                        "n": len(rows), "clusters": len(cl), "clusters_mature": n_mature, "counts_only": True,
+                        # 990q: the counts-only record keeps reporting every cluster present in the rows
+                        "n": len(rows), "clusters": len({r["cluster"] for r in rows}),
+                        "clusters_mature": n_mature, "counts_only": True,
                         "rows_dropped_for_jump_days": exj,
                         "first_cutoff": rows[0]["cutoff"], "last_cutoff": rows[-1]["cutoff"]}
                     continue
