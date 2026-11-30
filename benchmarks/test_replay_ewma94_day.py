@@ -234,8 +234,8 @@ def test_991m_f2_pr_roots_are_cleaned():
              "test_991a_render_counts_only", "test_991b_naive_and_finite", "test_991b_cutoff_after",
              "test_991h_gaps_and_nonfinite", "test_991k_ledger_loader_findings",
              "test_out_of_range_cells_not_read", "test_991n_ledger_findings",
-             "test_995a_bounds_before_dedup", "test_995o_incomplete_captures_and_staging_failures",
-             "test_991o_ledger_identity_dedup_and_source_guard")
+             "test_995o_incomplete_captures_and_staging_failures",
+             "test_991o_ledger_identity_dedup_and_source_guard", "test_991p_ledger_findings")
     old_tempdir = tempfile.tempdir
     try:
         for nm in names:
@@ -685,38 +685,6 @@ def test_991k_ledger_loader_findings():
     check("991k F5: every escaping sweep (.., absolute, '.', symlink out, non-text, NUL) excluded with the reason",
           len(ex) == len(bads) and all("not inside the archive" in e["reason"] for e in ex), str(ex))
 
-
-@_cleans_roots
-def test_995a_bounds_before_dedup():
-    """995a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
-    capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
-    d = _tmp()
-    p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
-    p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
-    kept, excl = E.select_captures([d], 91)
-    check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
-    check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
-    d2 = _tmp()
-    p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
-    p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
-    kept2, excl2 = E.select_captures([d2], 48, 90)
-    check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
-    check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
-    # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
-    d3 = _tmp()
-    q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
-    q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
-    kept3, excl3 = E.select_captures([d3], 48, 90)
-    check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
-    check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
-    # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
-    d4 = _tmp()
-    k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
-    k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
-    _mk_capture(d4, "a", 62, "not-a-date", "DDD")
-    os.makedirs(os.path.join(d4, "x-cell63.tmp-1", "2026-01-05", "EEE", "digest"))
-    kept4, excl4 = E.select_captures([d4], 48, 90)
-    check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
 
 def test_995a_overlap_only_coverage():
     check("wide overlapping CI [0.60, 0.90] overlaps", E.cov_overlaps([0.60, 0.90]) is True)
@@ -1338,6 +1306,81 @@ def test_991o_ledger_identity_dedup_and_source_guard():
     check("991o F4: the ledger source with --ledger and --archive still runs", rc == 0, buf.getvalue())
 
 
+@_cleans_roots
+def test_991p_ledger_findings():
+    import json
+    d = _tmp()
+    lp = os.path.join(d, "ledger.json")
+    # Major: a sweep whose base_date (2026-11-10) is later than the row's as_of must not feed bars after as_of
+    _mk_archive(d, "sw1")
+    asof = "2026-11-03"
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("A", "sw1", as_of=asof)]), d)
+    want = R.sigmas(R.read_ohlc(os.path.join(d, "sw1"), asof))["ewma94"]
+    late = R.sigmas(R.read_ohlc(os.path.join(d, "sw1"), "2026-11-10"))["ewma94"]
+    assert want != late, "premise: later bars change the sigma"
+    assert len(rows) == 1 and rows[0]["sig"]["ewma94"] == want, (rows, ex, want, late)
+    # as_of after base_date is unchanged (still capped by base_date)
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("A", "sw1", as_of="2026-11-20")]), d)
+    assert rows[0]["sig"]["ewma94"] == late, rows
+    # Minor 2: non-object document refused; null / non-object entry excluded by index, run continues
+    for bad in ([], "x", None, 3):
+        json.dump(bad, open(lp, "w"))
+        try:
+            E.load_ledger_rows(lp, d)
+            raise AssertionError("non-object document accepted: %r" % (bad,))
+        except ValueError as e:
+            assert "not a JSON object" in str(e), str(e)
+    json.dump({"forecasts_detail": {"a": 1}}, open(lp, "w"))
+    try:
+        E.load_ledger_rows(lp, d)
+        raise AssertionError("non-list forecasts_detail accepted")
+    except ValueError:
+        pass
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [None, _lrow("A", "sw1"), 5, ["x"]]), d)
+    assert [r["ticker"] for r in rows] == ["A"], rows
+    assert [e["reason"] for e in ex] == ["ledger entry 0 is not an object", "ledger entry 2 is not an object",
+                                         "ledger entry 3 is not an object"], ex
+    buf = io.StringIO()
+    json.dump([1], open(lp, "w"))
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only"])
+    assert rc == 2 and "not a JSON object" in buf.getvalue(), (rc, buf.getvalue())
+    # Minor 3: a later sweep with an infinite Winkler score must not win dedup over a scorable earlier one
+    _mk_archive(d, "sw_a")
+    _mk_archive(d, "sw_z")
+    big = 1e308
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("D", "sw_a"), _lrow("D", "sw_z", realized_move_pct=big)]), d)
+    assert len(rows) == 1 and rows[0]["sweep"] == "sw_a", (rows, ex)
+    assert len(ex) == 1 and ex[0]["reason"] == "non-finite interval score", ex
+    # Minor 4: --descriptive with no scorable rows does not cite the cluster threshold
+    info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
+    t = E.render("cells", True, info, {"rows": 0, "clusters": 0, "tickers": 0}, [], 0, None, None)
+    assert "no scorable day rows" in t and "cutoff clusters <" not in t, t
+    t = E.render("cells", False, info, {"rows": 0, "clusters": 0, "tickers": 0}, [], 0, None, None)
+    assert "0 cutoff clusters < 10" in t, t
+    # Minor 5: mixed ledger input forms are refused (exit 2) and name the ignored input
+    json.dump({"forecasts_detail": []}, open(lp, "w"))
+    for argv, word in ((["--captures", d, "--ledger", lp, "--archive", d], "--captures"),
+                       (["--captures", d, "--archive", d], "--archive")):
+        reached = []
+        orig = E.run
+        E.run = lambda *a_, **k_: reached.append(1)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = E.main(["score", "--source", "ledger"] + argv)
+        finally:
+            E.run = orig
+        assert rc == 2 and not reached and word in buf.getvalue(), (argv, rc, reached, buf.getvalue())
+    check("991p: ledger findings", True)
+
+
+def _wl(path, det):
+    import json
+    json.dump({"forecasts_detail": det}, open(path, "w"))
+    return path
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -1345,7 +1388,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

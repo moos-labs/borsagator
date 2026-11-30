@@ -163,10 +163,21 @@ def load_ledger_rows(ledger_path, archive):
     tie) and each other row is excluded with a reason, so a cutoff is weighted once, as the capture
     path weights each (cutoff, ticker)."""
     with open(ledger_path, encoding="utf-8") as fh:
-        det = json.load(fh).get("forecasts_detail") or []
+        doc = json.load(fh)
+    # 991p Minor 2: the container is validated; a document that is not an object, or a forecasts_detail that
+    # is not a list, is refused with a clear error, and an entry that is not an object is excluded by index.
+    if not isinstance(doc, dict):
+        raise ValueError("ledger document is not a JSON object: %s" % ledger_path)
+    det = doc.get("forecasts_detail") or []
+    if not isinstance(det, list):
+        raise ValueError("ledger forecasts_detail is not a list: %s" % ledger_path)
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
     cache, seen = {}, {}
-    for r in det:
+    for _idx, r in enumerate(det):
+        if not isinstance(r, dict):
+            excluded.append({"ticker": None, "as_of": None, "cell": None,
+                             "reason": "ledger entry %d is not an object" % _idx})
+            continue
         if r.get("horizon") != HORIZON:
             other += 1
             continue
@@ -239,6 +250,11 @@ def load_ledger_rows(ledger_path, archive):
         # so a later row with an earlier as_of never reuses sigma built from bars after its own cutoff.
         _raw = _eo.get("base_date") or _eo.get("date") or r.get("as_of")
         base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
+        # 991p Major: the row clusters under as_of, so no bar after as_of may feed its EWMA94 sigma; a sweep
+        # whose base_date is later than the row's as_of is read only up to as_of (min(base_date, as_of)).
+        _asof = R.bs.ensemble_base_date({"base_date": r.get("as_of")})
+        if base and _asof and _asof < base:
+            base = _asof
         if isinstance(ens, dict) and base:
             if (sweep, base) not in cache:
                 cache[(sweep, base)] = R.sigmas(R.read_ohlc(sdir, base))
@@ -280,6 +296,11 @@ def load_ledger_rows(ledger_path, archive):
                 ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
             "v2_sigma": A._sigma60(ens), "sig": sig,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi}
+        # 991p Minor 3: the non-finite interval-score exclusion runs BEFORE the (ticker, as_of) dedup (same
+        # position as the ewma94 check), so an unscorable later sweep cannot displace a scorable earlier one.
+        if not _scores_finite(_new, sig["ewma94"]):
+            excluded.append(dict(who, reason="non-finite interval score"))
+            continue
         _key = (r["ticker"], r["as_of"])
         try:
             hash(_key)
@@ -300,6 +321,14 @@ def load_ledger_rows(ledger_path, archive):
         gaps.append("ledger: %d day rows skipped (not matured, or "
                     "dividend_gap)" % skipped)
     return rows, excluded, gaps, other
+
+
+def _scores_finite(r, se):
+    """991p Minor 3: the three interval scores score_rows computes (naive, v2, challenger) are all finite."""
+    k = ens_mod.V2_BAND_K[HORIZON]
+    ch = R.half_pct(se, HORIZON, k, r["mult"])
+    v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
+    return all(math.isfinite(R.row_is(r, h)) for h in (r["naive_half"], v2, ch))
 
 
 def _unsafe_ticker(tk):
@@ -545,6 +574,8 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond,
             if c["clusters"] < MIN_CLUSTERS:
                 L.append("  (also %d cutoff clusters < %d)"
                          % (c["clusters"], MIN_CLUSTERS))
+        elif descriptive:   # 991p Minor 4: the cluster threshold does not apply to --descriptive
+            L.append("STATISTICS: not printed, no scorable day rows")
         else:
             L.append("STATISTICS: not printed, %d cutoff clusters < %d"
                      % (c["clusters"], MIN_CLUSTERS))
@@ -671,9 +702,21 @@ def main(argv=None):
     if not (a.source == "ledger" and a.ledger) and not a.captures:
         print("refusing: --captures required")
         return 2
-    c, excluded, other, res, cond, info = run(
+    if a.source == "ledger":
+        # 991p Minor 5: the ledger source reads --ledger and --archive; a mixed input form is refused, not ignored
+        if a.ledger and a.captures:
+            print("refusing: --captures is ignored by the ledger source (--ledger and --archive); drop --captures")
+            return 2
+        if a.captures and a.archive and not a.ledger:
+            print("refusing: --archive is ignored without --ledger; use --ledger and --archive, or --captures alone")
+            return 2
+    try:
+        c, excluded, other, res, cond, info = run(
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
         a.reps, a.seed, a.ledger, a.archive, a.counts_only)
+    except ValueError as e:
+        print("refusing: %s" % e)
+        return 2
     print(render(a.source, a.descriptive, info, c, excluded, other, res,
                  cond, counts_only=a.counts_only))
     if a.json:

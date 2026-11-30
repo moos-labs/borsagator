@@ -4,7 +4,9 @@
 Standalone: `python3 scripts/test_adoption_594.py` (stdlib only, no
 network, no model). Builds small synthetic captures in a temp dir.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -359,7 +361,30 @@ def test_dedup_prefers_numbered_and_cell_anchor():
 
 def test_no_pycache_written():
     new = sorted(_pycache_set(ROOT) - PYCACHE_BEFORE)
+    fails0 = CHECKS["fail"]
     check("no new pycache artefacts written by the code under test", not new, repr(new[:3]))
+    # 991p Minor 7: check() only counts, so the test itself must fail under pytest when the check failed
+    assert CHECKS["fail"] == fails0, "new pycache artefacts written: %r" % (new[:3],)
+
+
+def test_991p_pycache_test_fails_on_artefact():
+    """991p Minor 7: with a .pyc written after the snapshot, test_no_pycache_written raises (it cannot pass silently)."""
+    global ROOT, PYCACHE_BEFORE
+    saved = (ROOT, PYCACHE_BEFORE, dict(CHECKS))
+    raised = False
+    with tempfile.TemporaryDirectory() as d:
+        ROOT, PYCACHE_BEFORE = d, _pycache_set(d)
+        open(os.path.join(d, "stray.pyc"), "w").close()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):   # the expected FAIL line is not noise in the run log
+                test_no_pycache_written()
+        except AssertionError:
+            raised = True
+        finally:
+            ROOT, PYCACHE_BEFORE = saved[0], saved[1]
+            CHECKS.clear()
+            CHECKS.update(saved[2])
+    assert raised, "test_no_pycache_written did not fail on a new .pyc"
 
 
 def test_991f_pycache_check_is_hermetic():
@@ -423,6 +448,7 @@ if __name__ == "__main__":
     test_dedup_prefers_numbered_and_cell_anchor()
     test_991f_pycache_check_is_hermetic()
     test_no_pycache_written()
+    test_991p_pycache_test_fails_on_artefact()
     print("test_adoption_594: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

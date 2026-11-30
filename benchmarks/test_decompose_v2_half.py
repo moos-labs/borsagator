@@ -86,7 +86,20 @@ def test_991o_non_object_sweep_metadata():
     check("991o F1: well-formed metadata is unchanged", c["mult"] == D.ens_mod.RISK_MULT["shock"] and c["band_cal"] == "applied", str(c))
 
 
+def test_991p_formula_tag_validated():
+    """991p Minor 1: a formula that is not text is treated as absent (era none); summarise never sees an unhashable era."""
+    for bad in (["v2-594"], {"a": 1}, 3, True, 1.5):
+        c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02, formula=bad))
+        assert c is not None and c["era"] == "none", (bad, c, why)
+        out = D.summarise([c])
+        assert list(out) == ["none|sigma_daily|absent"], out
+    c, _ = D.classify(row(-1.0, 1.0), ens(sigma_daily=0.02, formula="v2-594"))
+    assert c["era"] == "v2-594", c
+    check("991p Minor 1: non-text formula gives era none and summarises", True)
+
+
 def main():
+    test_991p_formula_tag_validated()
     test_991o_non_object_sweep_metadata()
     test_991l_overflowing_json_integers()
     test_991m_huge_endpoint_pair_does_not_escape()

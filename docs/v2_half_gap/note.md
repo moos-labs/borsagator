@@ -117,6 +117,13 @@ Two different row sets are in this directory and they must not be mixed:
   `measure.json`, with the loader's own duplicate rule (greatest sweep path, in ledger order) and
   `measure_ledger_sigma.stats`; no sweep was re-read. Re-running `measure_ledger_sigma.py` against the
   archive should give the same 38 rows and 16 exclusions.
+- **`measure.json` is stale and the re-run is still owed (991p).** The committed `measure.json` lists 16
+  exclusions (2 missing-sigma and 14 duplicates) and no GOUR.CA 2026-11-25 entry. `load_ledger_rows` records
+  GOUR.CA 2026-11-25 as an exclusion (no usable ewma94 sigma, fewer than 25 returns) and
+  `measure_ledger_sigma.py` keeps loader exclusions, so a fresh run against the archive should list at least
+  17. The 38 rows and 16 exclusions are therefore not confirmed. The archive checkout was not available when
+  this was revised, so the re-run was not done and `measure.json` and `measure.txt` were not changed; no
+  figure here was re-derived. Until the re-run is committed, treat the exclusion count as stale.
 
 How the counts fit together (all from files in this checkout):
 

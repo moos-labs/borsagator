@@ -95,7 +95,7 @@ def classify(row, ens):
     if not _is_finite_number(ex):
         ex = None       # 991b: a non-finite or non-numeric expected move never reaches the JSON
     return {"ticker": row["ticker"], "as_of": row["as_of"],
-            "era": ens.get("formula") or "none",
+            "era": ens.get("formula") if isinstance(ens.get("formula"), str) and ens.get("formula") else "none",
             "sigma_key": "sigma60_daily" if ens.get("sigma60_daily")
             else "sigma_daily",
             "level": lvl, "mult": mult, "band_cal": bcs,
