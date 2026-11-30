@@ -302,7 +302,7 @@ def test_990t_stranded_store():
 
         @contextlib.contextmanager
         def rec(path):
-            seen.append(os.path.abspath(path))
+            seen.append(os.path.realpath(path))
             with orig(path) as p:
                 yield p
 
@@ -312,7 +312,7 @@ def test_990t_stranded_store():
         finally:
             S.F.pinned_store = orig
         check("990t: run() reads the store under pinned_store",
-              seen == [os.path.abspath(store)], str(seen))
+              seen == [os.path.realpath(store)], str(seen))
         check("990t: a stranded generation is restored before the read (cells returned, no FileNotFoundError)",
               isinstance(res, dict) and set(res["cells"]) == {"EURUSD", "USDJPY", "USDEGP"}, str(type(res)))
         check("990t: the restore is real on disk (final exists again, the stranded directory is consumed)",
@@ -340,7 +340,7 @@ def test_990t_other_readers_pinned():
 
             @contextlib.contextmanager
             def rec(path):
-                seen.append(os.path.abspath(path))
+                seen.append(os.path.realpath(path))
                 with orig(path) as p:
                     try:
                         yield p
@@ -358,7 +358,7 @@ def test_990t_other_readers_pinned():
             finally:
                 F.pinned_store = orig
             check("990t: %s reads the store under pinned_store" % label,
-                  seen == [os.path.abspath(store)], str(seen))
+                  seen == [os.path.realpath(store)], str(seen))
             check("990x F14: %s's empty-store read failure happened while the pin was held" % label,
                   raised is not None and inside == [raised], str((raised, inside)))
     assert FAIL == fails0, "test_990t_other_readers_pinned: %d check(s) failed" % (FAIL - fails0)

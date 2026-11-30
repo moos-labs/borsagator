@@ -116,6 +116,10 @@ def run():
     check("frozen: proxy label, roll not adjusted, New York session date, week 5 / month 21",
           "futures-proxy" in d["metals_proxy_label"] and "NOT back-adjusted" in d["metals_proxy_roll"]
           and "America/New_York" in d["metals_proxy_close"] and d["week_sessions"] == 5 and d["month_sessions"] == 21)
+    check("F1: the fx_close definition states the UTC-date rule, not 'API timestamp + gmtoffset'; futures keep New York",
+          "UTC" in d["fx_close"] and "gmtoffset is not added" in d["fx_close"] and "+ gmtoffset" not in d["fx_close"]
+          and "America/New_York" in d["metals_proxy_close"]
+          and "gmtoffset is not added" in F.parse_fx.__doc__ and "+ meta.gmtoffset" not in F.parse_fx.__doc__)
     check("manifest: splice dates not asserted, window rule and holiday limitation recorded",
           "No roll date is asserted" in d["metals_proxy_roll_dates"] and "roll_window=1" in d["metals_proxy_roll_dates"]
           and "NOT sourced" in d["metals_roll_window_rule"] and "ALL 12" in d["metals_roll_window_rule"])
@@ -553,7 +557,7 @@ def run():
         os.makedirs(stg)
         open(os.path.join(stg, F.STORE_MARKER), "w").close()
         with F.pinned_store(fin) as pinned:
-            check("990s: pinned_store yields the store path it pinned", os.path.abspath(pinned) == os.path.abspath(fin))
+            check("990s: pinned_store yields the store path it pinned", os.path.realpath(pinned) == os.path.realpath(fin))
             try:
                 F.publish_dir(stg, fin)
                 refused = None
@@ -1277,7 +1281,46 @@ def test_fix_round():
     assert FAIL == fails0, "test_fix_round: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
+def test_arch_interrupt_after_old_moved():
+    """CodeRabbit ARCH: an interrupt after final was moved aside but before `moved` is set must not leave an
+    absent store marked live: the previous generation is put back."""
+    fails0 = FAIL
+    real_rn, real_ex = os.rename, F._exchange
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        os.makedirs(fin)
+        open(os.path.join(fin, F.STORE_MARKER), "w").close()
+        open(os.path.join(fin, "USDEGP.csv"), "w").write("previous")
+        stg = os.path.join(d, "stage")
+        os.makedirs(stg)
+        open(os.path.join(stg, F.STORE_MARKER), "w").close()
+        F._exchange = lambda a_, b_: False
+        class Flag(dict):
+            pass
+        def rn(src, dst):
+            real_rn(src, dst)
+            if src == fin and ".old-" in dst:
+                raise KeyboardInterrupt()     # lands right after the first rename succeeded
+        os.rename = rn
+        try:
+            try:
+                F.publish_dir(stg, fin)
+                r = "published"
+            except KeyboardInterrupt:
+                r = "interrupted"
+        finally:
+            os.rename, F._exchange = real_rn, real_ex
+        rec = json.loads(open(fin + ".publish.lock").read())
+        check("ARCH: interrupt right after the old directory moved restores the store",
+              r == "interrupted" and os.path.isfile(os.path.join(fin, "USDEGP.csv")) and not F.glob.glob(fin + ".old-*"),
+              str((r, os.listdir(d))))
+        check("ARCH: the record never says live for an absent store",
+              rec.get("state") == "live" and os.path.lexists(fin), str(rec))
+    assert FAIL == fails0, "test_arch_interrupt_after_old_moved: %d check(s) failed" % (FAIL - fails0)
+
+
 if __name__ == "__main__":
+    test_arch_interrupt_after_old_moved()
     test_fix_round()
     rc = run()
     print("test_fetch_fx_metals_store: %d passed, %d failed" % (PASS, FAIL))

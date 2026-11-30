@@ -74,7 +74,8 @@ WEEK_SESSIONS, MONTH_SESSIONS = 5, 21
 
 FROZEN_DEFINITIONS = {
     "fx_close": "Yahoo chart-API daily bar close (raw close), session date "
-                "= API timestamp + gmtoffset (CCY gmtoffset 0 = UTC date).",
+                "= the UTC calendar date of the bar timestamp (meta.gmtoffset "
+                "is not added). Futures use a separate New York date rule.",
     "metals_proxy_label": PROXY_LABEL + ": research proxy for model "
                           "development only; the product stays spot-only "
                           "until a verified spot source exists.",
@@ -227,8 +228,9 @@ def parse_futures(payload, invalid_dates=None):
 
 
 def parse_fx(payload, invalid_dates=None):
-    """(rows, skipped) for an FX chart response (990l l-1). Same rows and session date as
-    fetch_ohlcv_store.parse_chart (UTC date of timestamp + meta.gmtoffset), but a bar is dropped only
+    """(rows, skipped) for an FX chart response (990l l-1). Same rows as
+    fetch_ohlcv_store.parse_chart, except the session date: here it is the UTC date of the timestamp and
+    meta.gmtoffset is not added (futures use the separate New York date rule, parse_futures). A bar is dropped only
     when its close is null, zero, negative or non-finite; a positive-close bar with a missing high or low is kept with those fields empty.
     fetch_ohlcv_store.parse_chart itself is shared with the equity harvest and is not changed."""
     def day(r, t):
@@ -599,15 +601,17 @@ def publish_dir(stage, final):
         # 6112464884 F1: BOTH renames sit inside the try. The rollback restores the previous generation from
         # whichever rename state the failure left behind: only when the first rename happened and the second
         # did not (a failed rollback still leaves the "moving" record for sweep_stranded to recover from).
-        moved = False
         try:
             os.rename(final, old)
-            moved = True
             os.rename(stage, final)
         except BaseException:
-            if moved and not os.path.lexists(final):
+            # ARCH (CodeRabbit 6113591936): decide from the filesystem, not from a flag set after the first
+            # rename, so an interrupt between the rename and the flag cannot leave `final` absent and the
+            # record marked live: when final is gone and the moved-aside generation exists, put it back.
+            if not os.path.lexists(final) and os.path.isdir(old):
                 os.rename(old, final)
-            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # publish failed; the original exception propagates
+            if os.path.lexists(final):      # an absent store is never marked live; "moving" stays for sweep_stranded
+                _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # publish failed; the original exception propagates
             raise
         w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
         trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])

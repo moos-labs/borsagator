@@ -524,7 +524,7 @@ def test_990s_pin():
 
     @contextlib.contextmanager
     def rec(path):
-        seen.append(os.path.abspath(path))
+        seen.append(os.path.realpath(path))
         with orig(path) as p:
             yield p
 
@@ -534,7 +534,7 @@ def test_990s_pin():
     finally:
         H.F.pinned_store = orig
     check("990s: the hold-out scorer reads the store under its publish lock (pinned_store is what run() uses)",
-          seen == [os.path.abspath(d)] and isinstance(res, dict), str(seen))
+          seen == [os.path.realpath(d)] and isinstance(res, dict), str(seen))
 
 
 def test_f4_generation_marker_alias():
