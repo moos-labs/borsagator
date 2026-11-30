@@ -41,7 +41,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: ([], [], {})
-    M.SH.build_mom = lambda caps, no_base=None: {}
+    M.SH.build_mom = lambda caps, no_base=None, rows=None: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
     try:
@@ -67,7 +67,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: ([], [M.SH.AS.R.RebuildNote("x: realised window rebuilt (n)"), "y: no price file"], {})
-    M.SH.build_mom = lambda caps, no_base=None: {}
+    M.SH.build_mom = lambda caps, no_base=None, rows=None: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
     try:
@@ -111,7 +111,7 @@ def main():
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
     M.SH.AS.build = lambda caps: (_rows, [], {})
-    M.SH.build_mom = lambda caps, no_base=None: (no_base.append(((91, "2025-08-15", "AAA"), "/r/cell91/2025-08-15/AAA")), {})[1]
+    M.SH.build_mom = lambda caps, no_base=None, rows=None: (no_base.append(((91, "2025-08-15", "AAA"), "/r/cell91/2025-08-15/AAA")), {})[1]
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: (_seen.append([r["ticker"] for r in rows]) or [], [])
     try:
@@ -124,6 +124,25 @@ def main():
     check("1005k k-4 (shift_plus_asymmetric): no row of the capture without base_date is scored", _seen == [["BBB"]], str(_seen))
     check("1005k k-4 (shift_plus_asymmetric): the capture is listed as one exclusion",
           "exclusions=1" in _b.getvalue() and "excluded: /r/cell91/2025-08-15/AAA: ensemble has no base_date" in _b.getvalue(), _b.getvalue()[:500])
+    # 1004m: main passes the AS.build rows to build_mom, so a capture build_rows rejected is not read for OHLC.
+    saved = (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.shifted_centres, M.HA.hybrid_pairs,
+             M.SH.bs.load_json, M.SH.R.read_ohlc)
+    _caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    _reads = []
+    M.HA.load_centres = lambda: {}
+    M.SH.A.find_captures = lambda roots, lo, hi=None: list(_caps)
+    M.SH.AS.build = lambda caps: ([{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB", "horizon": "day"}], [], {})
+    M.SH.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.SH.R.read_ohlc = lambda cap, base: (_reads.append(os.path.basename(cap)), [(10.0, 12.0, 8.0, 12.0)] * 20)[1]
+    M.SH.shifted_centres = lambda *a, **k: ({}, None)
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            M.main(["--captures", "x"])
+    finally:
+        (M.HA.load_centres, M.SH.A.find_captures, M.SH.AS.build, M.SH.shifted_centres, M.HA.hybrid_pairs,
+         M.SH.bs.load_json, M.SH.R.read_ohlc) = saved
+    check("1004m: only the capture that produced a row is read for OHLC", _reads == ["BBB"], str(_reads))
     print("test_score_shift_plus_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

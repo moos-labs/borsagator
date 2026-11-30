@@ -53,7 +53,7 @@ def main(argv=None):
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
     _nb = []
-    mom = SH.build_mom(caps, _nb)
+    mom = SH.build_mom(caps, _nb, rows=rows)   # 1004m: read OHLC only for captures that produced a row
     rows, gaps = SH.drop_no_base(rows, gaps, _nb)
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
