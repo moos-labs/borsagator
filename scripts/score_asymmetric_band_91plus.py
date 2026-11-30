@@ -115,6 +115,10 @@ def asym_pairs(rows, want, sig):
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
             continue
+        _rl = r.get("real")      # 1006n G2: a non-finite realised move is dropped before any arithmetic
+        if not (isinstance(_rl, (int, float)) and not isinstance(_rl, bool) and math.isfinite(_rl)):
+            dropped.append("excluded row %s: missing or non-finite realised move" % tag)
+            continue
         s = sig.get(row_key(r))
         if s is None:
             dropped.append("excluded row %s: under %d valid bars" % (tag, WINDOW))

@@ -65,20 +65,26 @@ def valid_cutoff_caps(caps):
                 pass
         late = False
         if ok:
-            # 1006m m-5: the training boundary must not be later than the capture's scoring cutoff
-            # (ensemble.date): base_date > date would train on bars after the labelled observation. An
-            # EARLIER base_date stays valid (the last session can precede the cutoff). When ensemble.date is
-            # absent or not a calendar date there is no cutoff to compare against here; scoring's own
-            # identity checks decide such a capture (design choice mine).
-            dd = ens.get("date") if isinstance(ens, dict) else None
-            if isinstance(dd, str) and len(dd) >= 10:
+            # 1006m m-5 / 1006n G3: the training boundary must not be later than the capture's scoring cutoff,
+            # derived as backtest_score.score_capture derives its as_of: ensemble.date, else realised.json
+            # cutoff (first 10 characters). base_date > cutoff would train on bars after the labelled
+            # observation. An EARLIER base_date stays valid. With neither date readable there is no cutoff
+            # to compare, and scoring's own identity checks decide (design choice mine).
+            try:
+                with open(os.path.join(cap, "realised.json"), encoding="utf-8") as fh:
+                    rl = json.load(fh)
+            except (OSError, ValueError):
+                rl = None
+            dd = str((ens.get("date") if isinstance(ens, dict) else None)
+                     or (rl.get("cutoff") if isinstance(rl, dict) else None) or "")
+            if len(dd) >= 10:
                 try:
                     late = _dt.date.fromisoformat(dd[:10]).isoformat() == dd[:10] and bd[:10] > dd[:10]
                 except ValueError:
                     late = False
         if late:
-            ex.append("excluded capture %s: ensemble.base_date %s is after the scoring cutoff ensemble.date %s, HAR enrichment refused"
-                      % (cap, bd[:10], ens.get("date")[:10]))
+            ex.append("excluded capture %s: ensemble.base_date %s is after the scoring cutoff %s, HAR enrichment refused"
+                      % (cap, bd[:10], dd[:10]))
         elif ok:
             kept.append(cap)
         else:

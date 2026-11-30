@@ -191,7 +191,35 @@ def test_1006d_d3_repairs_apart():
     assert ok
 
 
+def test_1006n_g3_cutoff_from_realised():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        def cap(name, ens, real):
+            dd = os.path.join(root, "2026-01-01", "a-cell91", "2025-08-15", name)
+            os.makedirs(os.path.join(dd, "digest"))
+            open(os.path.join(dd, "manifest.json"), "w").write("{}")
+            if real is not None:
+                open(os.path.join(dd, "realised.json"), "w").write(real)
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write(ens)
+            return dd
+        late = cap("LATE", '{"base_date": "2025-08-18"}', '{"cutoff": "2025-08-15"}')
+        same = cap("SAME", '{"base_date": "2025-08-15"}', '{"cutoff": "2025-08-15T00:00:00"}')
+        early = cap("EARLY", '{"base_date": "2025-08-14"}', '{"cutoff": "2025-08-15"}')
+        nodate = cap("NODATE", '{"base_date": "2025-08-18"}', None)
+        badcut = cap("BADCUT", '{"base_date": "2025-08-18"}', '{"cutoff": "soon"}')
+        datewins = cap("DATEWINS", '{"base_date": "2025-08-18", "date": "2025-08-20"}', '{"cutoff": "2025-08-15"}')
+        latedate = cap("LATEDATE", '{"base_date": "2025-08-18", "date": "2025-08-15"}', '{"cutoff": "2025-08-20"}')
+        kept, ex = H.valid_cutoff_caps([late, same, early, nodate, badcut, datewins, latedate])
+        check("1006n G3: with no ensemble.date, base_date after realised.cutoff is refused; equal or earlier is kept",
+              late not in kept and same in kept and early in kept and any(late in x and "2025-08-15" in x and "refused" in x for x in ex), str((kept, ex)))
+        check("1006n G3: ensemble.date takes precedence over realised.cutoff (as score_capture does), both directions",
+              datewins in kept and latedate not in kept, str((kept, ex)))
+        check("1006n G3: with no readable cutoff anywhere the capture is not refused here (scoring's checks decide)",
+              nodate in kept and badcut in kept, str((kept, ex)))
+
+
 if __name__ == "__main__":
+    test_1006n_g3_cutoff_from_realised()
     test_1006c_c1_bounds_before_dedup()
     test_1006d_d3_repairs_apart()
     test_1006j_j3_cutoff_required()

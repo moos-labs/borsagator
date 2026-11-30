@@ -134,10 +134,12 @@ def test_pool_walk_forward_and_scored_rows():
                 super().__init__(n_trees=5, **kw)
         S.Q.QRF = Tiny
         try:
-            cache = {}
+            cache = {"1999-01-04 day": {"n": 99, "c": {}, "fp": "stale"}}    # 1006n G4: an inactive cache entry
             pairs, dropped, fit = S.centres(rows, pool, d, counts, DEC, CPI, cache=cache)
         finally:
             S.Q.QRF = orig
+        check("1006n G4: fit_info lists only this run's active fit; the inactive entry stays in the cache",
+              list(fit) == ["%s day" % dates[500]] and "1999-01-04 day" in cache and "1999-01-04 day" not in fit, str((fit, list(cache))))
         check("one scored row", len(pairs) == 1 and pairs[0]["ticker"] == "AAA.CA", str(pairs))
         check("NVDA dropped and listed with its reason", any("NVDA" in x and "no disclosure file" in x for x in dropped), str(dropped))
         check("undefined-feature row dropped and listed", any("feature undefined" in x and "r21" in x for x in dropped), str(dropped))

@@ -101,6 +101,11 @@ def main():
           and ps[3]["is_ch"] > up + dn)
     check("v2 column uses v2_sigma", abs(ps[0]["half_v2"] - 1.15 * 0.02 * 100) < 1e-9)
     check("above_v2/below_v2 are symmetric v2 tests", ps[1]["above_v2"] and ps[3]["below_v2"] is False)
+    for bad in (float("nan"), float("inf"), float("-inf"), None, True, "1.0"):
+        pb, db = M.asym_pairs([row(bad)], want, sg)
+        check("1006n G2: realised move %r is dropped with a reason, not scored" % (bad,),
+              pb == [] and len(db) == 1 and "non-finite realised move" in db[0] and "AAA 2025-08-15 day" in db[0], str(db))
+    check("1006n G2: a finite zero move is still scored", len(M.asym_pairs([row(0.0)], want, sg)[0]) == 1)
     p, d = M.asym_pairs([row(0.0)], want, {1: None})
     check("under 60 bars row listed", p == [] and "valid bars" in d[0])
     p, d = M.asym_pairs([dict(row(0.0), v2_sigma=0)], want, sg)

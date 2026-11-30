@@ -298,7 +298,9 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             "is_ch": bs.winkler_is(r["real"], c - v2h, c + v2h),
             "in_v2": abs(r["real"]) <= v2h,
             "in_ch": abs(r["real"] - c) <= v2h})
-    fit_info = {k: v["n"] for k, v in cache.items()}
+    # 1006n G4: only the (as_of, horizon) fits this run actually used; inactive cache entries stay in the
+    # cache (and the saved file) but are not reported as this run's training rows.
+    fit_info = {"%s %s" % (a, h): cache["%s %s" % (a, h)]["n"] for a, h in keys}
     return pairs, dropped, fit_info
 
 
