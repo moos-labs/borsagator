@@ -1,7 +1,7 @@
 {
- "kind": "publish-failed",
- "job_id": "guard-2026-11-27T0847Z",
- "at": "2026-11-27T09:04:39.149715+00:00",
+ "kind": "envelope-unconfirmed",
+ "job_id": "guard-2026-11-30T1947Z",
+ "at": "2026-11-30T20:30:26.534461+00:00",
  "worker": "borsagator-worker-6",
- "detail": "[ledger-publish] FAILED: degraded run: per-file fetch failed: sweeps/2026-11-25/124806__sweep-lite-etrs-ca-market-egx__runw5-sweeplite-etrs-001: ensemble.json could not be fetched (IncompleteRead(0 bytes read, 3017 more expected))\n[ledger-publish] signal issue search failed (HTTP 422) \u2014 assuming none\n[ledger-publish] durable signal: ledger-failure issue #895 filed\n"
+ "detail": "staged envelope on publish/ledger-guard-2026-11-30T1947Z not confirmed on main after 1500s; slot not marked done"
 }
