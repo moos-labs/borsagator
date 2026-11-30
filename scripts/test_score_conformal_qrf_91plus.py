@@ -179,7 +179,87 @@ def test_1006o_o11_group_without_training_rows_is_complete():
           C.cache_complete({}, "2025-08-15", "1d", [], None, None, None, None, {"1d": []}) is True)
 
 
+def test_1006p_b9_b10_b11():
+    import contextlib
+    import io
+    # B9: --budget without --cache is refused before any work
+    def boom(p):
+        raise AssertionError("work started before the --budget/--cache check")
+    o = C.S.RM.load_decisions
+    C.S.RM.load_decisions = boom
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as b:
+            try:
+                rc = C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x",
+                             "--decisions", "x", "--cpi", "x", "--budget", "5"])
+            except AssertionError as e:
+                rc = str(e)
+    finally:
+        C.S.RM.load_decisions = o
+    check("1006p B9: --budget without --cache is refused (rc 2) before any work", rc == 2 and "refusing" in b.getvalue(), "%s %s" % (rc, b.getvalue()))
+    # B10: rows with a missing or zero v2_sigma still reach centres() (which lists them)
+    t_ok = {"ticker": "A", "as_of": "2025-08-15", "horizon": "day", "v2_sigma": 0.01}
+    t_zero = {"ticker": "B", "as_of": "2025-08-15", "horizon": "day", "v2_sigma": 0}
+    t_none = {"ticker": "C", "as_of": "2025-08-15", "horizon": "day"}
+    t_out = {"ticker": "D", "as_of": "2025-08-15", "horizon": "day", "v2_sigma": 0.01}
+    want = {("A", "2025-08-15", "day"), ("B", "2025-08-15", "day"), ("C", "2025-08-15", "day")}
+    h_none = {"ticker": "A", "as_of": "2025-01-02", "horizon": "day"}
+    try:
+        targets, hist = C.select_rows([t_ok, t_zero, t_none, t_out], [h_none], want)
+    except AttributeError:
+        targets, hist = None, None
+    check("1006p B10: select_rows keeps the sigma-less registered rows (centres() lists them as excluded); history is not filtered",
+          targets == [t_ok, t_zero, t_none] and hist == [h_none], str((targets, hist)))
+    # B11: history later than (latest target cutoff of the horizon minus 35 days) is pruned and counted
+    tg = [{"ticker": "A", "as_of": "2025-08-15", "horizon": "day"}]
+    old = {"ticker": "A", "as_of": "2025-07-01", "horizon": "day"}
+    edge = {"ticker": "B", "as_of": "2025-07-11", "horizon": "day"}          # exactly 35 days before: kept
+    late = {"ticker": "A", "as_of": "2026-02-13", "horizon": "day"}
+    other_h = {"ticker": "A", "as_of": "2025-07-01", "horizon": "week"}      # no week target: pruned
+    try:
+        kept, pruned = C.usable_history(tg, [old, edge, late, other_h])
+    except AttributeError:
+        kept, pruned = None, None
+    check("1006p B11: usable_history keeps rows reachable by a target (<= cutoff - 35 days) and prunes the rest",
+          kept == [old, edge] and pruned == [late, other_h], str((kept, pruned)))
+    # main prints the not-scored keys and the pruned count
+    patches = [(C.S.RM, "load_decisions", lambda p: ([], 0)), (C.Q, "load_cpi", lambda *a, **k: []),
+               (C.S.DC, "load_counts", lambda p: {}), (C.AS, "caps_in", lambda *a, **k: []),
+               (C.R, "build_rows", lambda *a, **k: ([t_ok, t_none, dict(t_ok, ticker="D")] if a[0] is None else [], [])),
+               (C.S, "training_pool", lambda *a, **k: ({}, {})),
+               (C.S, "centres", lambda rows, *a, **k: ([], ["excluded row %s: missing or zero v2_sigma" % r["ticker"] for r in rows if not r.get("v2_sigma")], {}))]
+    saved = [(o_, k_, getattr(o_, k_)) for o_, k_, _ in patches]
+    for o_, k_, v_ in patches:
+        setattr(o_, k_, v_)
+    seen = {}
+    def build_rows(caps, caps2, *a, **k):
+        return ([t_ok, t_none], []) if caps == ["T"] else ([old, late], [])
+    C.R.build_rows = build_rows
+    C.AS.caps_in = lambda roots, lo, hi, *a: ["T"] if lo != 1 else ["H"]
+    buf = io.StringIO()
+    rw = C.ROWS_JSON
+    import tempfile, json as _j
+    d = tempfile.mkdtemp()
+    C.ROWS_JSON = os.path.join(d, "rows.json")
+    _j.dump({"rows": [{"ticker": k[0], "as_of": k[1], "horizon": k[2]} for k in sorted(want)]}, open(C.ROWS_JSON, "w"))
+    try:
+        with contextlib.redirect_stdout(buf):
+            C.main(["--captures", "x", "--hist-captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"])
+    finally:
+        C.ROWS_JSON = rw
+        for o_, k_, v_ in saved:
+            setattr(o_, k_, v_)
+    out = buf.getvalue()
+    check("1006p B10: the sigma-less target is listed as excluded by centres and under TARGET KEYS NOT SCORED",
+          "excluded row C: missing or zero v2_sigma" in out and "TARGET KEYS NOT SCORED" in out
+          and "not scored from the 179 set: C 2025-08-15 day" in out, out[:1500])
+    check("1006p B11: main prints the number of history rows not fitted",
+          "history rows not fitted" in out and "): 1" in out.split("history rows not fitted")[1].split("\n")[0] or "history rows not fitted (no target cutoff can use them, 35-day maturity): 1" in out, out[:1500])
+
+
 if __name__ == "__main__":
+    test_1006p_b9_b10_b11()
+
     test_1006o_o11_group_without_training_rows_is_complete()
     test_1006f_f5_bounds_before_dedup()
     test_residual_rows()
