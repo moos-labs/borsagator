@@ -3,31 +3,31 @@
     "EURUSD": {
       "horizons": {
         "day/all_rows": {
-          "clusters": 82,
+          "clusters": 81,
           "clusters_mature": 81,
-          "coverage_naive": 0.8211749515816655,
+          "coverage_naive": 0.8200261780104712,
           "coverage_naive_ci95": [
-            0.7987220447284346,
-            0.8444592790387183
+            0.7969875573018992,
+            0.8426461143224149
           ],
-          "coverage_v2": 0.7727566171723693,
+          "coverage_v2": 0.7709424083769634,
           "coverage_v2_ci95": [
-            0.7479206653870761,
-            0.7984445884640311
+            0.7456423499031634,
+            0.7966321243523317
           ],
           "first_cutoff": "2019-03-26",
           "last_cutoff": "2025-12-30",
-          "mean_is_naive": 1.6953887135272634,
-          "mean_is_v2": 1.6942012014341121,
-          "n": 1549,
+          "mean_is_naive": 1.705451785172656,
+          "mean_is_v2": 1.7048558029586818,
+          "n": 1528,
           "range_skill_ci95": [
-            -0.008401179693959149,
-            0.010552642828941083
+            -0.008690852401711746,
+            0.010314066758941864
           ],
-          "range_skill_v2_vs_naive": 0.0007004364743473657,
+          "range_skill_v2_vs_naive": 0.0003494570876502179,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.36199522621857283,
-          "share_up": 0.49128469980632666,
+          "rw_mean_abs_move_pp": 0.36462941469935206,
+          "share_up": 0.49149214659685864,
           "skill_undefined_replicates": 0
         },
         "month/all_rows": {
@@ -59,31 +59,31 @@
           "skill_undefined_replicates": 0
         },
         "week/all_rows": {
-          "clusters": 82,
+          "clusters": 81,
           "clusters_mature": 81,
-          "coverage_naive": 0.8252427184466019,
+          "coverage_naive": 0.826797385620915,
           "coverage_naive_ci95": [
-            0.7755775577557755,
-            0.8694267515923567
+            0.7770491803278688,
+            0.8725490196078431
           ],
-          "coverage_v2": 0.8252427184466019,
+          "coverage_v2": 0.826797385620915,
           "coverage_v2_ci95": [
-            0.7755775577557755,
-            0.8694267515923567
+            0.7770491803278688,
+            0.8725490196078431
           ],
           "first_cutoff": "2019-03-26",
           "last_cutoff": "2025-12-17",
-          "mean_is_naive": 3.679219733303908,
-          "mean_is_v2": 3.6786286656513645,
-          "n": 309,
+          "mean_is_naive": 3.692939881259612,
+          "mean_is_v2": 3.6923286230546175,
+          "n": 306,
           "range_skill_ci95": [
-            -3.525930845471592e-05,
-            0.00036477647662114254
+            -3.1226021027341844e-05,
+            0.0003754783252094551
           ],
-          "range_skill_v2_vs_naive": 0.0001606502724459391,
+          "range_skill_v2_vs_naive": 0.00016552075707931824,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.7879870096272634,
-          "share_up": 0.4854368932038835,
+          "rw_mean_abs_move_pp": 0.791035473330699,
+          "share_up": 0.4803921568627451,
           "skill_undefined_replicates": 0
         }
       },
@@ -98,31 +98,31 @@
     "USDEGP": {
       "horizons": {
         "day/all_rows": {
-          "clusters": 19,
+          "clusters": 18,
           "clusters_mature": 18,
-          "coverage_naive": 0.8518518518518519,
+          "coverage_naive": 0.8545454545454545,
           "coverage_naive_ci95": [
-            0.7977839335180056,
-            0.905982905982906
+            0.7934131736526946,
+            0.9099099099099099
           ],
-          "coverage_v2": 0.8347578347578347,
+          "coverage_v2": 0.8363636363636363,
           "coverage_v2_ci95": [
-            0.784741144414169,
-            0.8827160493827161
+            0.7800586510263929,
+            0.8869047619047619
           ],
           "first_cutoff": "2024-06-13",
           "last_cutoff": "2025-12-30",
-          "mean_is_naive": 1.162267180155561,
-          "mean_is_v2": 1.1395651033226077,
-          "n": 351,
+          "mean_is_naive": 1.1758306620271657,
+          "mean_is_v2": 1.1520542302714292,
+          "n": 330,
           "range_skill_ci95": [
-            0.000963145546731714,
-            0.042567612502752206
+            0.00036002191896744584,
+            0.04380389575155452
           ],
-          "range_skill_v2_vs_naive": 0.01953258013352388,
+          "range_skill_v2_vs_naive": 0.020220965929520163,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.1954537958082797,
-          "share_up": 0.46438746438746437,
+          "rw_mean_abs_move_pp": 0.19722241312402547,
+          "share_up": 0.4575757575757576,
           "skill_undefined_replicates": 0
         },
         "day/jump_days_excluded": {
@@ -172,31 +172,31 @@
           "rows_dropped_for_jump_days": 13
         },
         "week/all_rows": {
-          "clusters": 19,
+          "clusters": 18,
           "clusters_mature": 18,
-          "coverage_naive": 0.9,
+          "coverage_naive": 0.9090909090909091,
           "coverage_naive_ci95": [
-            0.8428571428571429,
-            0.9565217391304348
+            0.8507462686567164,
+            0.9682539682539683
           ],
-          "coverage_v2": 0.9,
+          "coverage_v2": 0.9090909090909091,
           "coverage_v2_ci95": [
-            0.8428571428571429,
-            0.9565217391304348
+            0.8507462686567164,
+            0.9682539682539683
           ],
           "first_cutoff": "2024-06-13",
           "last_cutoff": "2025-12-22",
-          "mean_is_naive": 2.3286761661058164,
-          "mean_is_v2": 2.3272991689335334,
-          "n": 70,
+          "mean_is_naive": 2.3628782400913426,
+          "mean_is_v2": 2.3614033736609086,
+          "n": 66,
           "range_skill_ci95": [
-            0.00029346132325425156,
-            0.0009514676049201531
+            0.0003100260494816043,
+            0.000997919072541098
           ],
-          "range_skill_v2_vs_naive": 0.0005913218816447907,
+          "range_skill_v2_vs_naive": 0.0006241821543784276,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.4448137995338831,
-          "share_up": 0.4142857142857143,
+          "rw_mean_abs_move_pp": 0.4505603995924662,
+          "share_up": 0.4090909090909091,
           "skill_undefined_replicates": 0
         },
         "week/jump_days_excluded": {
@@ -220,31 +220,31 @@
     "USDJPY": {
       "horizons": {
         "day/all_rows": {
-          "clusters": 82,
+          "clusters": 81,
           "clusters_mature": 81,
-          "coverage_naive": 0.8192382182052937,
+          "coverage_naive": 0.8174083769633508,
           "coverage_naive_ci95": [
-            0.7907732293697206,
-            0.8458149779735683
+            0.7901155327342747,
+            0.8447368421052631
           ],
-          "coverage_v2": 0.7779212395093609,
+          "coverage_v2": 0.7768324607329843,
           "coverage_v2_ci95": [
-            0.746606334841629,
-            0.8079385403329066
+            0.7457969065232011,
+            0.8071661237785016
           ],
           "first_cutoff": "2019-03-26",
           "last_cutoff": "2025-12-30",
-          "mean_is_naive": 2.1396395722049046,
-          "mean_is_v2": 2.1308103712402438,
-          "n": 1549,
+          "mean_is_naive": 2.1458057457830177,
+          "mean_is_v2": 2.1377157041710597,
+          "n": 1528,
           "range_skill_ci95": [
-            -0.005824974338836109,
-            0.014496261596136817
+            -0.006036528685251952,
+            0.014276254978473069
           ],
-          "range_skill_v2_vs_naive": 0.004126489844063941,
+          "range_skill_v2_vs_naive": 0.003770164949859378,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.4309005359869846,
-          "share_up": 0.5313105229180116,
+          "rw_mean_abs_move_pp": 0.4320175750247814,
+          "share_up": 0.5314136125654451,
           "skill_undefined_replicates": 0
         },
         "month/all_rows": {
@@ -276,31 +276,31 @@
           "skill_undefined_replicates": 0
         },
         "week/all_rows": {
-          "clusters": 82,
+          "clusters": 81,
           "clusters_mature": 81,
-          "coverage_naive": 0.7993527508090615,
+          "coverage_naive": 0.7973856209150327,
           "coverage_naive_ci95": [
-            0.7484276729559748,
-            0.847682119205298
+            0.7459807073954984,
+            0.8459016393442623
           ],
-          "coverage_v2": 0.7993527508090615,
+          "coverage_v2": 0.7973856209150327,
           "coverage_v2_ci95": [
-            0.7484276729559748,
-            0.847682119205298
+            0.7459807073954984,
+            0.8459016393442623
           ],
           "first_cutoff": "2019-03-26",
           "last_cutoff": "2025-12-17",
-          "mean_is_naive": 4.738398588208939,
-          "mean_is_v2": 4.738064664812473,
-          "n": 309,
+          "mean_is_naive": 4.75496878651714,
+          "mean_is_v2": 4.754668898587617,
+          "n": 306,
           "range_skill_ci95": [
-            -0.00014310613294221675,
-            0.00029546260910040534
+            -0.00014526996431052375,
+            0.0002927314522048752
           ],
-          "range_skill_v2_vs_naive": 7.04717828713397e-05,
+          "range_skill_v2_vs_naive": 6.306832767721815e-05,
           "rows_dropped_for_jump_days": 0,
-          "rw_mean_abs_move_pp": 0.9810827382898939,
-          "share_up": 0.5566343042071198,
+          "rw_mean_abs_move_pp": 0.981286623503136,
+          "share_up": 0.5555555555555556,
           "skill_undefined_replicates": 0
         }
       },
