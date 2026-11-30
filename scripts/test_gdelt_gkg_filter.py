@@ -576,20 +576,36 @@ def test_finalize_bounded_memory():
         check("finalize peak RSS bounded on large shard",
               0 < peak <= MAX_KB,
               "peak=%d KB limit=%d KB" % (peak, MAX_KB))
-        # correctness: dedupe, sorted order, corrupt tail skipped
+        # correctness: dedupe, sorted order, corrupt tail skipped. --finalize
+        # writes Parquet when optional pyarrow is installed, otherwise CSV.
+        columns = ["gkg_record_id", "date", "stream", "source", "url",
+                   "tickers", "matched_org_entries", "reason", "tone",
+                   "positive", "negative", "word_count", "themes"]
+        parquet_path = os.path.join(out, "matches.parquet")
+        csv_path = os.path.join(out, "matches.csv")
+        if os.path.exists(parquet_path):
+            import pyarrow.parquet as pq
+            parquet = pq.ParquetFile(parquet_path)
+            check("matches header", parquet.schema_arrow.names == columns)
+            output_rows = (row for batch in parquet.iter_batches(batch_size=10000)
+                           for row in batch.to_pylist())
+            def output_key(row):
+                return (row["date"], row["gkg_record_id"])
+        else:
+            def csv_output_rows(path):
+                with open(path, newline="", encoding="utf-8") as f:
+                    rd = csv.reader(f)
+                    check("matches header", next(rd) == columns)
+                    yield from rd
+            output_rows = csv_output_rows(csv_path)
+            def output_key(row):
+                return (row[1], row[0])
         prev, n_out, sorted_ok = None, 0, True
-        with open(os.path.join(out, "matches.csv"), newline="",
-                  encoding="utf-8") as f:
-            rd = csv.reader(f)
-            check("matches header", next(rd) == [
-                "gkg_record_id", "date", "stream", "source", "url",
-                "tickers", "matched_org_entries", "reason", "tone",
-                "positive", "negative", "word_count", "themes"])
-            for row in rd:
-                k = (row[1], row[0])
-                if prev is not None and prev > k:
-                    sorted_ok = False
-                prev, n_out = k, n_out + 1
+        for row in output_rows:
+            k = output_key(row)
+            if prev is not None and prev > k:
+                sorted_ok = False
+            prev, n_out = k, n_out + 1
         check("sorted by (date, gkg_record_id)", sorted_ok)
         check("dedupe row count", n_out == len(seen),
               "%d != %d" % (n_out, len(seen)))
