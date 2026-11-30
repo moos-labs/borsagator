@@ -100,7 +100,7 @@ def test_1004d_exclusions_and_repairs():
 
 def test_1004f_unusable_base_date_listed():
     """f-3: a capture whose ensemble has no usable base_date is listed as an exclusion before any statistic, and
-    never reaches read_ohlc with an empty cutoff (the validation is inside AS.build, which this scorer calls)."""
+    never reaches read_ohlc with an empty cutoff (R.build_rows rejects it upstream; AS.build keeps that gap)."""
     import contextlib
     import io
     import tempfile
@@ -115,7 +115,8 @@ def test_1004f_unusable_base_date_listed():
     def fake_eval(*a, **k):
         raise Stop()
     saved = (M.AS.R.build_rows, M.AS.bs.load_json, M.AS.R.read_ohlc, M.S.evaluate)
-    M.AS.R.build_rows = lambda cs, refs: ([], [])
+    gap = "%s: ensemble.json has no usable base_date (None), no pre-cutoff OHLC history" % pth
+    M.AS.R.build_rows = lambda cs, refs: ([], [gap])
     M.AS.bs.load_json = lambda path: {"date": "2025-08-15"}
     M.AS.R.read_ohlc = lambda cap, base: (reads.append(base), [])[1]
     M.S.evaluate = fake_eval
@@ -130,8 +131,8 @@ def test_1004f_unusable_base_date_listed():
         M.AS.R.build_rows, M.AS.bs.load_json, M.AS.R.read_ohlc, M.S.evaluate = saved
     text = buf.getvalue()
     check("1004f f-3: read_ohlc is never called with an empty cutoff", reads == [], str(reads))
-    check("1004f f-3: the capture is an exclusion with its reason, counted",
-          "excluded: %s: ensemble.json has no usable base_date (None), side sigma unavailable" % pth in text and "exclusions=1" in text, text[-700:])
+    check("1004f f-3: the capture is an exclusion with the real build_rows reason, listed once, counted",
+          text.count("excluded: " + gap) == 1 and "exclusions=1" in text, text[-700:])
 
 
 def main():
