@@ -60,7 +60,6 @@ Usage:
 """
 import argparse
 import csv
-import datetime
 import json
 import math
 import os
@@ -191,15 +190,11 @@ def cutoff_date(ens):
     """1004f: the forecast cutoff of a capture, ensemble `base_date` as YYYY-MM-DD, or None when the
     ensemble is not an object or the date is missing or not a real calendar date. read_ohlc with an empty
     cutoff takes every bar (post-cutoff look-ahead), so callers must not pass it a None-derived ""."""
-    d = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
-    try:
-        # one check: a real calendar date that round-trips to exactly YYYY-MM-DD (newer Pythons also accept
-        # 20240101 or 2024-W01-1, which would break the string comparison read_ohlc makes)
-        if datetime.date.fromisoformat(d).isoformat() != d:
-            return None
-    except ValueError:
-        return None
-    return d
+    # 1004h: delegate to the parser score_capture uses (bs.ensemble_base_date: strip, parse, canonical
+    # isoformat), so a capture score_capture scored never loses its pre-cutoff OHLC bound here. Reading the
+    # raw first 10 characters refused a padded (" 2025-08-15 ") or compact ("20250815") base_date that
+    # score_capture accepts, and build_rows then dropped a previously scoreable capture from the cohort.
+    return bs.ensemble_base_date(ens)
 
 
 def read_ohlc(capture, base_date):
