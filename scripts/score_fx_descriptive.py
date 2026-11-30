@@ -14,6 +14,9 @@ import random
 import statistics
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
+
 HOLDOUT_START = "2026-01-01"
 TRAIN_START = "2019-01-01"
 EGP_FLOAT_FIRST = "2024-03-07"   # first session of the float regime; 2024-03-06 excluded
@@ -224,6 +227,16 @@ def boot(cl, reps=REPS, seed=SEED):
 
 
 def run(data_dir, reps=REPS):
+    """990t (the 990s partial): the whole store read happens under the store's publish lock, as in
+    score_fx_holdout.run - a publish cannot swap the store between the per-cell CSV opens, and a
+    generation stranded by a publish killed between its two renames (publish_dir's documented
+    SIGKILL/power-loss window) is restored before the read, so a descriptive run never sees the
+    store absent only because a publish died."""
+    with F.pinned_store(data_dir):
+        return _run(data_dir, reps)
+
+
+def _run(data_dir, reps=REPS):
     out = {"holdout_start": HOLDOUT_START, "train_start": TRAIN_START, "reps": reps, "seed": SEED,
            "v2_k": V2_K, "naive_k": NAIVE_K, "cells": {}}
     for name, egp in CELLS:

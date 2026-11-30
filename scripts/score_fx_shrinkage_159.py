@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
 import score_fx_holdout as H  # noqa: E402
 import score_fx_metals_157 as S  # noqa: E402
+import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
 
 GRID = [round(0.05 * i, 2) for i in range(21)]
 BASE_WINDOW = 250
@@ -122,6 +123,13 @@ def select_scored(rows, mature):
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
+    """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run):
+    one pinned generation, and a stranded generation restored before the read."""
+    with F.pinned_store(data_dir):
+        return _run(data_dir, asof, reps, seed)
+
+
+def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out = {"mode": "shrinkage_966_on_fx", "holdout_start": H.HOLDOUT_START, "asof_utc_date": asof, "reps": reps,
            "seed": seed, "grid": [GRID[0], GRID[-1], 0.05], "fit_cells": FIT_CELLS, "cells": {}, "rows": [],
            "gate": {"zero_move": []}}

@@ -18,6 +18,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
 import score_fx_holdout as H  # noqa: E402
+import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
 
 K_GRID = [round(0.50 + 0.05 * i, 2) for i in range(51)]   # 0.50 .. 3.00
 MIN_TRAIN_ROWS = 20
@@ -160,6 +161,13 @@ def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
 
 
 def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
+    """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run):
+    one pinned generation, and a stranded generation restored before the read."""
+    with F.pinned_store(data_dir):
+        return _run_fx(data_dir, asof, reps, seed)
+
+
+def _run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out = {"mode": "fx_fit_challenger", "holdout_start": H.HOLDOUT_START, "asof_utc_date": asof, "reps": reps,
            "seed": seed, "k_grid": [K_GRID[0], K_GRID[-1], 0.05], "gate": {"zero_move": []}, "cells": {}, "rows": []}
     prepared = []
@@ -298,6 +306,12 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
 
 
 def run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unflagged"):
+    """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run)."""
+    with F.pinned_store(data_dir):
+        return _run_metals(data_dir, asof, reps, seed, sigma_mode)
+
+
+def _run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unflagged"):
     out = {"mode": "metals_futures_proxy_holdout", "label": "futures research proxy, NOT tradeable spot", "holdout_start": H.HOLDOUT_START,
            "asof_utc_date": asof, "reps": reps, "seed": seed, "sigma_mode": sigma_mode, "gate": {"zero_move": []}, "cells": {}, "rows": []}
     prepared = []

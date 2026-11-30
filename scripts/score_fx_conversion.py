@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
+import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
 
 HOLDOUT_START = "2026-01-01"
 MAJORS = ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "EURGBP", "EURJPY"]
@@ -193,6 +194,13 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
+    """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run):
+    one pinned generation, and a stranded generation restored before the read."""
+    with F.pinned_store(data_dir):
+        return _run(data_dir, asof, reps, seed)
+
+
+def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     series, load_counts = {}, {}
     for n in MAJORS:
         load_counts[n] = {}
