@@ -163,8 +163,8 @@ def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
 def run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
     """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run):
     one pinned generation, and a stranded generation restored before the read."""
-    with F.pinned_store(data_dir):
-        return _run_fx(data_dir, asof, reps, seed)
+    with F.pinned_store(data_dir) as pinned:   # 990v F7: open files through the pinned path
+        return _run_fx(pinned, asof, reps, seed)
 
 
 def _run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
@@ -307,8 +307,8 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
 
 def run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unflagged"):
     """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run)."""
-    with F.pinned_store(data_dir):
-        return _run_metals(data_dir, asof, reps, seed, sigma_mode)
+    with F.pinned_store(data_dir) as pinned:   # 990v F7: open files through the pinned path
+        return _run_metals(pinned, asof, reps, seed, sigma_mode)
 
 
 def _run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unflagged"):

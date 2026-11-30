@@ -240,8 +240,8 @@ def counts_only_rows(rows, name, hname, vname, mature, with_cutoff=False):
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     """990s: the whole store read happens under the store's publish lock, so a publish between the derived
     series load and cross_counts() cannot leave the cross-rate diagnostics describing another generation."""
-    with F.pinned_store(data_dir):
-        return _run(data_dir, asof, reps, seed)
+    with F.pinned_store(data_dir) as pinned:   # 990v F7: open files through the pinned path
+        return _run(pinned, asof, reps, seed)
 
 
 def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
@@ -285,7 +285,7 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         return out
     for name, hname, vname, rows, scored, mature, dropped, cell in prepared:
         key = "%s/%s" % (hname, vname)
-        info = {"rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+        info = {"rows_intended": len(rows) + dropped + len(getattr(rows, "warmup_dropped", ())), "rows_matured": sum(r["matured"] for r in rows),
                 "rows_in_mature_clusters": len(scored), "clusters_total": len({r["cluster"] for r in rows}),
                 "clusters_mature": len(mature), "rows_dropped_for_jump_days": dropped,
                 "cutoffs_dropped_no_warmup": list(getattr(rows, "warmup_dropped", ()))}

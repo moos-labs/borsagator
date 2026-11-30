@@ -232,8 +232,8 @@ def run(data_dir, reps=REPS):
     generation stranded by a publish killed between its two renames (publish_dir's documented
     SIGKILL/power-loss window) is restored before the read, so a descriptive run never sees the
     store absent only because a publish died."""
-    with F.pinned_store(data_dir):
-        return _run(data_dir, reps)
+    with F.pinned_store(data_dir) as pinned:   # 990v F7: open files through the pinned path
+        return _run(pinned, reps)
 
 
 def _run(data_dir, reps=REPS):

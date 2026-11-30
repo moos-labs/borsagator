@@ -186,7 +186,7 @@ def _bars_keep_close(payload, session_date):
     out, skipped = {}, 0
     for i, t in enumerate(r.get("timestamp") or []):
         c = field("close", i)
-        if c is None:
+        if c is None or not c > 0:      # 990v F2: a NULL or non-positive (zero) close is not a session
             skipped += 1
             continue
         h, lo = field("high", i), field("low", i)
@@ -388,9 +388,10 @@ def validate_out(path):
     """990p F8: resolve --out once and refuse paths that must never be moved aside and removed."""
     if not path or not str(path).strip():
         raise StoreRefused("--out is empty")
-    final = os.path.abspath(path)
-    real = os.path.realpath(final)
-    if os.path.islink(final):
+    raw = os.path.expanduser(str(path))
+    final = os.path.realpath(raw)       # 990v F1: realpath first (resolves alias/.. through the link), never abspath first
+    real = final
+    if os.path.islink(raw.rstrip(os.sep) or os.sep):
         raise StoreRefused("--out %s is a symlink; give the real store directory" % final)
     if os.path.exists(final) and not os.path.isdir(final):
         raise StoreRefused("--out %s exists and is not a directory" % final)
@@ -412,6 +413,28 @@ def _exchange(a, b):
         return fn(-100, os.fsencode(a), -100, os.fsencode(b), 2) == 0
     except (AttributeError, OSError):
         return False
+
+
+def _discard_generation(path, final):
+    """990v F4/F6: remove a replaced previous generation. A marked store may hold files this fetcher never wrote;
+    those are never deleted: such a generation is renamed to <final>.preserved-* and left for the operator. A
+    generation holding only this fetcher's own files is removed (path is first renamed to a .trash-* name when it
+    is not already one, so a failed removal is reclaimed by sweep_stranded)."""
+    own = store_csv_names() | set(_STORE_FILE_OK)
+    try:
+        foreign = [n for n in os.listdir(path) if n not in own or not os.path.isfile(os.path.join(path, n))]
+    except OSError:
+        foreign = []
+    if foreign:
+        keep = "%s.preserved-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        os.rename(path, keep)
+        print("kept previous generation with unrelated files %s at %s" % (sorted(foreign), keep))
+        return
+    if ".trash-" not in os.path.basename(path):
+        trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        os.rename(path, trash)
+        path = trash
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def publish_dir(stage, final):
@@ -445,7 +468,7 @@ def publish_dir(stage, final):
             raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
                                % (final, STORE_MARKER))
         if _exchange(stage, final):
-            shutil.rmtree(stage, ignore_errors=True)      # the exchanged-out previous generation
+            _discard_generation(stage, final)             # the exchanged-out previous generation
             return
         old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
         os.rename(final, old)
@@ -456,7 +479,7 @@ def publish_dir(stage, final):
             raise
         trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
         os.rename(old, trash)
-        shutil.rmtree(trash, ignore_errors=True)
+        _discard_generation(trash, final)
     finally:
         # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
         # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
@@ -575,6 +598,36 @@ def egp_regime(date):
     return "float" if date >= EGP_FLOAT_FIRST_CLOSE else "pre-float"
 
 
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _reclaim_leftovers(final):
+    """990v F6: delete <final>.trash-* (only ever created under the publish lock) and <final>.stage-<pid>-* whose
+    run is no longer alive; a live run's staging directory is left alone. Caller holds the publish lock."""
+    out = []
+    for p in glob.glob(glob.escape(final) + ".trash-*") + glob.glob(glob.escape(final) + ".stage-*"):
+        if os.path.islink(p) or not os.path.isdir(p):
+            continue
+        tail = p[len(final) + 1:].split("-")
+        if tail[0] == "stage":
+            try:
+                pid = int(tail[1])
+            except (IndexError, ValueError):
+                continue
+            if pid == os.getpid() or _pid_alive(pid):
+                continue
+        shutil.rmtree(p, ignore_errors=True)
+        out.append("reclaimed leftover %s" % p)
+    return out
+
+
 def sweep_stranded(final):
     """990r A3: startup recovery for a publish killed between its two renames (see publish_dir). Runs under the
     same publish lock, so it never races a live publisher (when the lock is held it does nothing and says so).
@@ -593,6 +646,7 @@ def sweep_stranded(final):
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return ["sweep skipped: another publisher holds %s.publish.lock" % final]
+        out += _reclaim_leftovers(final)
         olds = _stranded_olds(final)
         if not olds:
             return out
@@ -631,76 +685,92 @@ def main(argv=None):
         return 2
     stage = "%s.stage-%d-%s" % (final_out, os.getpid(), uuid.uuid4().hex[:8])
     os.makedirs(stage)
-    a.out = stage
-    end = int(time.time()) + 86400
-    fx_start = years_back(a.today, a.fx_years)
-    m_start = years_back(a.today, a.metal_years)
-    fails, store = 0, {}
-
-    def finish(rows):
-        return drop_final_partial(rows, a.today) if a.score_run else (rows, 0)
-
-    for name, sym in FX_SYMBOLS.items():
-        try:
-            rows, skipped = parse_fx(Y.fetch(sym, fx_start, end))
-        except (RuntimeError, ValueError) as e:
-            print("FAIL %s %s" % (name, e))
-            fails += 1
-            continue
-        rows, dropped = finish(rows)
-        store[name] = rows
-        Y.write_csv(os.path.join(a.out, name + ".csv"), rows)
-        print("%-22s yahoo:%-10s %s .. %s rows %d skipped %d dropped_final %d" % (
-            name, sym, rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
-            len(rows), skipped, dropped))
-    for name, sym in METAL_PROXY.items():
-        try:
-            rows, skipped = parse_futures(Y.fetch(sym, m_start, end))
-        except (RuntimeError, ValueError) as e:
-            print("FAIL %s %s" % (name, e))
-            fails += 1
-            continue
-        rows, dropped = finish(rows)
-        store[name] = rows
-        write_proxy_csv(os.path.join(a.out, name + ".csv"), rows)
-        print("%-22s yahoo:%-10s [%s] %s .. %s rows %d skipped %d dropped_final %d" % (
-            name, sym, PROXY_LABEL, rows[0][0] if rows else "-",
-            rows[-1][0] if rows else "-", len(rows), skipped, dropped))
-    if "XAUUSD_FUTURES_PROXY" in store and "USDEGP" in store:
-        rows = derive_gold_egp(store["XAUUSD_FUTURES_PROXY"], store["USDEGP"])
-        write_proxy_csv(os.path.join(a.out, "XAUEGP_FUTURES_PROXY.csv"), rows)
-        print("XAUEGP_FUTURES_PROXY   derived %d rows [%s]" % (len(rows), PROXY_LABEL))
-    for dname, (nn, dd) in DERIVED_CROSS.items():
-        if nn in store and dd in store:
-            rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd])
-            write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
-            print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
-                dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
-                DERIVED_LABEL, nn, n_only, dd, d_only, bad_both))
-    man = dict(FROZEN_DEFINITIONS)
-    man["derived_cross_rates"] = {k: {"formula": "%s / %s" % v, "label": DERIVED_LABEL,
-        "common_date_rule": "kept only on session dates where both series have a positive close; close only, no high/low",
-        "session_rules": "inputs are the harvested per-series session dates unchanged; no extra merge applied here"}
-        for k, v in DERIVED_CROSS.items()}
-    man["rejected_yahoo_spot_metal_symbols"] = REJECTED_YAHOO
-    man["fx_symbols"] = FX_SYMBOLS
-    man["metal_proxy_symbols"] = METAL_PROXY
-    man["score_run_drops_final_bar_dated_on_or_after_today"] = True
-    with open(os.path.join(a.out, "FROZEN_DEFINITIONS.json"), "w") as f:
-        json.dump(man, f, indent=2, sort_keys=True)
-    with open(os.path.join(a.out, STORE_MARKER), "w") as f:
-        f.write("fx-metals store written by fetch_fx_metals_store.py\n")
-    if fails:
-        shutil.rmtree(stage, ignore_errors=True)
-        print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
-        return 1
     try:
-        publish_dir(stage, final_out)
-    except StoreRefused as e:
-        shutil.rmtree(stage, ignore_errors=True)
-        print("refusing: %s" % e)
-        return 2
-    return 0
+        a.out = stage
+        end = int(time.time()) + 86400
+        fx_start = years_back(a.today, a.fx_years)
+        m_start = years_back(a.today, a.metal_years)
+        fails, store = 0, {}
+
+        def finish(rows):
+            return drop_final_partial(rows, a.today) if a.score_run else (rows, 0)
+
+        for name, sym in FX_SYMBOLS.items():
+            try:
+                rows, skipped = parse_fx(Y.fetch(sym, fx_start, end))
+            except (RuntimeError, ValueError) as e:
+                print("FAIL %s %s" % (name, e))
+                fails += 1
+                continue
+            rows, dropped = finish(rows)
+            if not rows:                                  # 990v F5: no usable bars is a failure, never a header-only CSV
+                print("FAIL %s no usable bars" % name)
+                fails += 1
+                continue
+            store[name] = rows
+            Y.write_csv(os.path.join(a.out, name + ".csv"), rows)
+            print("%-22s yahoo:%-10s %s .. %s rows %d skipped %d dropped_final %d" % (
+                name, sym, rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
+                len(rows), skipped, dropped))
+        for name, sym in METAL_PROXY.items():
+            try:
+                rows, skipped = parse_futures(Y.fetch(sym, m_start, end))
+            except (RuntimeError, ValueError) as e:
+                print("FAIL %s %s" % (name, e))
+                fails += 1
+                continue
+            rows, dropped = finish(rows)
+            if not rows:
+                print("FAIL %s no usable bars" % name)
+                fails += 1
+                continue
+            store[name] = rows
+            write_proxy_csv(os.path.join(a.out, name + ".csv"), rows)
+            print("%-22s yahoo:%-10s [%s] %s .. %s rows %d skipped %d dropped_final %d" % (
+                name, sym, PROXY_LABEL, rows[0][0] if rows else "-",
+                rows[-1][0] if rows else "-", len(rows), skipped, dropped))
+        if "XAUUSD_FUTURES_PROXY" in store and "USDEGP" in store:
+            rows = derive_gold_egp(store["XAUUSD_FUTURES_PROXY"], store["USDEGP"])
+            write_proxy_csv(os.path.join(a.out, "XAUEGP_FUTURES_PROXY.csv"), rows)
+            print("XAUEGP_FUTURES_PROXY   derived %d rows [%s]" % (len(rows), PROXY_LABEL))
+        for dname, (nn, dd) in DERIVED_CROSS.items():
+            if nn in store and dd in store:
+                rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd])
+                write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
+                print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
+                    dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
+                    DERIVED_LABEL, nn, n_only, dd, d_only, bad_both))
+        man = dict(FROZEN_DEFINITIONS)
+        man["derived_cross_rates"] = {k: {"formula": "%s / %s" % v, "label": DERIVED_LABEL,
+            "common_date_rule": "kept only on session dates where both series have a positive close; close only, no high/low",
+            "session_rules": "inputs are the harvested per-series session dates unchanged; no extra merge applied here"}
+            for k, v in DERIVED_CROSS.items()}
+        man["rejected_yahoo_spot_metal_symbols"] = REJECTED_YAHOO
+        man["fx_symbols"] = FX_SYMBOLS
+        man["metal_proxy_symbols"] = METAL_PROXY
+        man["score_run_drops_final_bar_dated_on_or_after_today"] = True
+        with open(os.path.join(a.out, "FROZEN_DEFINITIONS.json"), "w") as f:
+            json.dump(man, f, indent=2, sort_keys=True)
+        with open(os.path.join(a.out, STORE_MARKER), "w") as f:
+            f.write("fx-metals store written by fetch_fx_metals_store.py\n")
+        for fn in sorted(os.listdir(stage)):              # 990v F5: never publish a header-only CSV
+            if fn[:-4] in store and fn.endswith(".csv"):    # harvested series only; a derived cross may be legitimately empty
+                with open(os.path.join(stage, fn)) as fh:
+                    if sum(1 for _ in fh) <= 1:
+                        print("FAIL %s header-only CSV" % fn)
+                        fails += 1
+        if fails:
+            print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
+            return 1
+        try:
+            publish_dir(stage, final_out)
+        except StoreRefused as e:
+            print("refusing: %s" % e)
+            return 2
+        return 0
+    finally:                                          # 990v F6: every exit removes this run's stage dir
+        if os.path.lexists(stage):
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 if __name__ == "__main__":

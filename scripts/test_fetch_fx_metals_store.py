@@ -237,7 +237,7 @@ def run():
     check("990o f-2: mid-run the final directory still shows only the previous complete state",
           code == 0 and seen and all(x == sorted([F.STORE_MARKER, "STALE.csv"]) for x in seen), str(seen[:2]))
     check("990o f-2: after the run the directory holds the complete new run (stale file gone), and no stage, old or tmp leftovers",
-          left == ["store", "store.publish.lock"] and "STALE.csv" not in os.listdir(out) and "FROZEN_DEFINITIONS.json" in os.listdir(out)
+          [n for n in left if not n.startswith("store.preserved-")] == ["store", "store.publish.lock"] and "STALE.csv" not in os.listdir(out) and "FROZEN_DEFINITIONS.json" in os.listdir(out)
           and not any(".tmp-" in n for n in os.listdir(out)) and len([n for n in os.listdir(out) if n.endswith(".csv")]) == 18, str((left, sorted(os.listdir(out))[:5])))
     # a failed fetch publishes nothing and leaves the previous directory exactly as it was
     open(os.path.join(out, "MARK.txt"), "w").write("keep\n")
@@ -252,7 +252,7 @@ def run():
         code2 = F.main(["--out", out, "--today", "2026-11-28"])
     after = {n: open(os.path.join(out, n), "rb").read() for n in os.listdir(out)}
     check("990o f-2: a run with a failed fetch returns 1, publishes nothing, leaves the old directory byte-identical, no leftovers",
-          code2 == 1 and after == before and sorted(os.listdir(base)) == ["store", "store.publish.lock"] and "nothing published" in buf.getvalue(), str((code2, sorted(os.listdir(base)))))
+          code2 == 1 and after == before and [n for n in sorted(os.listdir(base)) if not n.startswith("store.preserved-")] == ["store", "store.publish.lock"] and "nothing published" in buf.getvalue(), str((code2, sorted(os.listdir(base)))))
     # run-unique temp names
     n1, n2 = F._tmp_name("/x/a.csv"), F._tmp_name("/x/a.csv")
     check("990o f-2: temp file names are run-unique (two calls differ, both carry the pid)", n1 != n2 and str(os.getpid()) in n1 and n1 != "/x/a.csv.tmp", str((n1, n2)))
@@ -621,6 +621,110 @@ def run():
         with F.pinned_store(fin):
             check("990s: pinned_store restores a stranded previous generation before the read",
                   os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER)) and not os.path.isdir(old))
+
+    # ---- 990v regression tests ----
+    import contextlib as _cl
+    import io as _io
+    # F1: validate_out resolves the link BEFORE collapsing "..": alias/../store is <link target parent>/store
+    with tempfile.TemporaryDirectory() as d:
+        real_parent = os.path.join(d, "real", "deep"); os.makedirs(real_parent)
+        os.symlink(real_parent, os.path.join(d, "alias"))
+        got = F.validate_out(os.path.join(d, "alias", "..", "store"))
+        want = os.path.join(os.path.realpath(d), "real", "store")
+        check("990v F1: validate_out(alias/../store) resolves through the link, not to <dir>/store", got == want, str((got, want)))
+        old_fetch = F.Y.fetch
+        t0 = 1675339200
+        fxp = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [t0, t0 + 86400],
+            "indicators": {"quote": [{"high": [2.0, 2.0], "low": [1.0, 1.0], "close": [1.5, 1.6], "volume": [0, 0]}]}}]}}
+        F.Y.fetch = lambda sym, s_, e_: fut_payload() if sym in ("GC=F", "SI=F") else fxp
+        try:
+            with _cl.redirect_stdout(_io.StringIO()):
+                rc = F.main(["--out", os.path.join(d, "alias", "..", "store"), "--today", "2026-11-28"])
+        finally:
+            F.Y.fetch = old_fetch
+        check("990v F1: main() publishes to the resolved directory only",
+              rc == 0 and os.path.exists(os.path.join(want, F.STORE_MARKER)) and not os.path.lexists(os.path.join(d, "store")),
+              str((rc, sorted(os.listdir(d)))))
+    # F2: a zero close is dropped by the parser
+    zp = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [1709683200, 1709769600],
+        "indicators": {"quote": [{"high": [1, 1], "low": [1, 1], "close": [0.0, 31.0], "volume": [0, 0]}]}}]}}
+    zr, zs = F.parse_fx(zp)
+    check("990v F2: parse_fx drops a zero close and counts it skipped", len(zr) == 1 and zr[0][3] == 31.0 and zs == 1, str((zr, zs)))
+    # F4: unrelated files in a marked store are never deleted by publish_dir
+    for use_exchange in (True, False):
+        with tempfile.TemporaryDirectory() as d:
+            fin, stg = os.path.join(d, "store"), os.path.join(d, "stage")
+            os.makedirs(fin); os.makedirs(stg)
+            open(os.path.join(fin, F.STORE_MARKER), "w").close(); open(os.path.join(fin, "thesis.docx"), "w").write("mine")
+            open(os.path.join(stg, F.STORE_MARKER), "w").close()
+            oe = F._exchange
+            if not use_exchange:
+                F._exchange = lambda a_, b_: False
+            try:
+                with _cl.redirect_stdout(_io.StringIO()):
+                    F.publish_dir(stg, fin)
+            finally:
+                F._exchange = oe
+            kept = [os.path.join(d, n, "thesis.docx") for n in os.listdir(d) if ".preserved-" in n]
+            check("990v F4: unrelated file in a marked store survives a publish (exchange=%s)" % use_exchange,
+                  len(kept) == 1 and open(kept[0]).read() == "mine" and not os.path.exists(os.path.join(fin, "thesis.docx")), str(os.listdir(d)))
+    # F5: no usable bars is a failure and nothing is published
+    with tempfile.TemporaryDirectory() as d:
+        out5 = os.path.join(d, "store")
+        empty = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [], "indicators": {"quote": [{}]}}]}}
+        old_fetch = F.Y.fetch
+        F.Y.fetch = lambda sym, s_, e_: fut_payload() if sym in ("GC=F", "SI=F") else (empty if sym == "EURGBP=X" else fxp)
+        buf5 = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf5):
+                rc5 = F.main(["--out", out5, "--today", "2026-11-28"])
+        finally:
+            F.Y.fetch = old_fetch
+        check("990v F5: an empty Yahoo result counts as a failure, exit 1, no header-only CSV published",
+              rc5 == 1 and not os.path.lexists(out5) and "no usable bars" in buf5.getvalue(), str((rc5, os.listdir(d))))
+    # F6: stage dir removed on an unexpected exception; sweep reclaims stage/trash leftovers
+    with tempfile.TemporaryDirectory() as d:
+        out6 = os.path.join(d, "store")
+        old_fetch = F.Y.fetch
+        def kaboom(sym, s_, e_):
+            raise KeyError("unexpected")
+        F.Y.fetch = kaboom
+        try:
+            try:
+                with _cl.redirect_stdout(_io.StringIO()):
+                    F.main(["--out", out6, "--today", "2026-11-28"])
+            except KeyError:
+                pass
+        finally:
+            F.Y.fetch = old_fetch
+        check("990v F6: an unexpected exception leaves no stage directory", not [n for n in os.listdir(d) if ".stage-" in n], str(os.listdir(d)))
+        dead = out6 + ".stage-99999999-aaaa"; trash = out6 + ".trash-1-bbbb"; live = "%s.stage-%d-cccc" % (out6, os.getpid() + 0)
+        for p_ in (dead, trash):
+            os.makedirs(p_); open(os.path.join(p_, "x"), "w").close()
+        lines6 = F.sweep_stranded(out6)
+        check("990v F6: sweep_stranded reclaims a dead run's stage dir and a trash dir",
+              not os.path.lexists(dead) and not os.path.lexists(trash) and len(lines6) == 2, str((lines6, os.listdir(d))))
+    # F7: every scorer run wrapper opens files through the path pinned_store yields
+    import contextlib as _c2
+    import score_fx_conversion, score_fx_descriptive, score_fx_holdout, score_fx_metals_157, score_fx_shrinkage_159
+    sentinel = "/pinned/resolved/store"
+    for mod, wrap, inner in ((score_fx_conversion, "run", "_run"), (score_fx_descriptive, "run", "_run"),
+                             (score_fx_holdout, "run", "_run"), (score_fx_metals_157, "run_fx", "_run_fx"),
+                             (score_fx_metals_157, "run_metals", "_run_metals"), (score_fx_shrinkage_159, "run", "_run")):
+        seen7 = []
+        real_pin, real_inner = F.pinned_store, getattr(mod, inner)
+        @_c2.contextmanager
+        def fake_pin(p):
+            yield sentinel
+        F.pinned_store = fake_pin
+        setattr(mod, inner, lambda data_dir, *a_, **k_: seen7.append(data_dir) or "ok")
+        try:
+            args = ("/caller/original/store",) if mod is score_fx_descriptive else ("/caller/original/store", "2026-05-01")
+            getattr(mod, wrap)(*args)
+        finally:
+            F.pinned_store = real_pin
+            setattr(mod, inner, real_inner)
+        check("990v F7: %s.%s passes the pinned path, not the caller's, to its reader" % (mod.__name__, wrap), seen7 == [sentinel], str(seen7))
     return 0 if FAIL == 0 else 1
 
 

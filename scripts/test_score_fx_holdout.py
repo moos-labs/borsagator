@@ -111,6 +111,9 @@ def test_990d():
     c0 = next(iter(res["cells"].values()))
     info = next(iter(c0["horizons"].values()))
     check("990d d-2: the run reports the skipped cutoffs under the horizon info", info["cutoffs_dropped_no_warmup"] == H.build_rows(sh, 1, False, False)[0].warmup_dropped and len(info["cutoffs_dropped_no_warmup"]) == 47, str(len(info["cutoffs_dropped_no_warmup"])))
+    r1, dj1 = H.build_rows(sh, 1, False, False)
+    check("990v F3: rows_intended counts retained + warm-up-dropped + jump-dropped cutoffs",
+          info["rows_intended"] == len(r1) + dj1 + len(r1.warmup_dropped) and info["rows_intended"] > len(r1), str((info["rows_intended"], len(r1), dj1, len(r1.warmup_dropped))))
     # a file whose every cutoff lacks warm-up: empty rows, all listed (explained, not silent)
     tiny = [x for x in series("2026-02-27") if x[0] >= "2025-12-29"]
     rt, _ = H.build_rows(tiny, 5, False, False)

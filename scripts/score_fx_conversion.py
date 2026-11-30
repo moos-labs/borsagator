@@ -196,8 +196,8 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     """990t: the whole store read happens under the store's publish lock (see score_fx_descriptive.run):
     one pinned generation, and a stranded generation restored before the read."""
-    with F.pinned_store(data_dir):
-        return _run(data_dir, asof, reps, seed)
+    with F.pinned_store(data_dir) as pinned:   # 990v F7: open files through the pinned path
+        return _run(pinned, asof, reps, seed)
 
 
 def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
