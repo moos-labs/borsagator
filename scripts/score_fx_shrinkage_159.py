@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
@@ -154,7 +155,9 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
                         "counts_only": True, "keep_rule": "NO FIT (fewer than %d pooled covered rows), counts only" % MIN_FIT_ROWS,
                         "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
                         "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
-                        "rows_dropped_for_jump_days": dropped}
+                        "rows_dropped_for_jump_days": dropped,
+                        # 990p F3: the sigma warm-up exclusion count, kept apart from the baseline exclusion counts
+                        "cutoffs_dropped_no_warmup": list(getattr(rows, "warmup_dropped", ()))}
         return out
     pair = fitted[:2]
     out["fit"].update({"a": pair[0], "b": pair[1], "mean_is_train": fitted[2],
@@ -193,7 +196,8 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         info = {"rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
                 "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
                 "rows_dropped_for_jump_days": dropped, "short_history_rows": short, "crossed_edge_rows": crossed,
-                "n": len(scored)}
+                "n": len(scored),
+                "cutoffs_dropped_no_warmup": list(getattr(rows, "warmup_dropped", ()))}   # 990p F3
         cl = S.tuples(scored, mature) if scored else []
         info["clusters"] = len(cl)
         if len(cl) < H.MIN_CLUSTERS:
@@ -206,6 +210,23 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         # maturity flags only. Eligible groups carry full rows, including the usable flag.
         out["rows"] += S.serialise_rows(rows, name, hname, vname, mature, info)
     return out
+
+
+def publish_json(path, res):
+    """990p F4: write to a temporary file in the destination directory, close it, then os.replace onto the
+    target, so a failed write (e.g. a NaN under allow_nan=False) leaves the previous report in place."""
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".fx-shrinkage-", suffix=".tmp", dir=d)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv=None):
@@ -227,8 +248,7 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
-    with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+    publish_json(a.out_json, res)   # 990p F4: atomic, before any exit code is returned
     if res["gate"].get("evaluated") is False:
         print("NO FIT: zero-move gate not evaluated; counts only")
         return 0

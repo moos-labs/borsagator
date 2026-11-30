@@ -337,22 +337,93 @@ def _tmp_name(path):
     return "%s.tmp-%d-%s" % (path, os.getpid(), uuid.uuid4().hex[:8])
 
 
-def publish_dir(stage, final):
-    """990o f-2: swap a completely written staging directory in as `final`, as a unit. An existing
-    `final` is moved aside first and removed only after the new directory is in place; if the second
-    rename fails the old directory is put back."""
-    final = os.path.abspath(final)
-    if not os.path.lexists(final):
-        os.rename(stage, final)
-        return
-    old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-    os.rename(final, old)
+STORE_MARKER = ".fx-metals-store"      # 990p F8: written into every published store; its presence says "this is a store"
+_STORE_FILE_OK = ("FROZEN_DEFINITIONS.json", STORE_MARKER)
+
+
+class StoreRefused(Exception):
+    """--out is not a place this fetcher may replace."""
+
+
+def looks_like_store(path):
+    """990p F8: an existing --out is replaceable only when it carries the store marker, or (a store written
+    before the marker existed) holds nothing but the CSV files and FROZEN_DEFINITIONS.json this fetcher writes."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        return False
+    names = os.listdir(path)
+    if STORE_MARKER in names:
+        return True
+    return all(n in _STORE_FILE_OK or (n.endswith(".csv") and os.path.isfile(os.path.join(path, n))) for n in names)
+
+
+def validate_out(path):
+    """990p F8: resolve --out once and refuse paths that must never be moved aside and removed."""
+    if not path or not str(path).strip():
+        raise StoreRefused("--out is empty")
+    final = os.path.abspath(path)
+    real = os.path.realpath(final)
+    if os.path.islink(final):
+        raise StoreRefused("--out %s is a symlink; give the real store directory" % final)
+    if os.path.exists(final) and not os.path.isdir(final):
+        raise StoreRefused("--out %s exists and is not a directory" % final)
+    guard = [os.path.realpath(os.getcwd()), os.path.realpath(os.path.expanduser("~")),
+             os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))]
+    for g in guard:
+        if real == g or g.startswith(real.rstrip(os.sep) + os.sep) or os.path.dirname(real) == real:
+            raise StoreRefused("--out %s is, or contains, the working directory, the repository or the home directory" % final)
+    return final
+
+
+def _exchange(a, b):
+    """Atomically exchange two directory entries (renameat2 RENAME_EXCHANGE). False when the platform has no such call."""
     try:
-        os.rename(stage, final)
-    except OSError:
-        os.rename(old, final)
-        raise
-    shutil.rmtree(old, ignore_errors=True)
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.renameat2
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        return fn(-100, os.fsencode(a), -100, os.fsencode(b), 2) == 0
+    except (AttributeError, OSError):
+        return False
+
+
+def publish_dir(stage, final):
+    """990p F9: publish a completely written staging directory as `final`, as a unit. A single-publisher lock
+    (flock on <final>.publish.lock) stops a second publisher from removing a just-installed generation. When the
+    platform has an atomic exchange the two directories swap in one step, so a reader opening several files by
+    path never sees the path absent or files from two generations; otherwise the old directory is moved aside and
+    put back on ANY interruption. An existing `final` that does not look like a store is refused (990p F8)."""
+    import fcntl
+    final = os.path.abspath(final)
+    lockp = final + ".publish.lock"
+    lf = open(lockp, "a+")
+    try:
+        try:
+            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise StoreRefused("another publisher holds %s" % lockp)
+        if not os.path.lexists(final):
+            os.rename(stage, final)
+            return
+        if not looks_like_store(final):
+            raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
+                               % (final, STORE_MARKER))
+        if _exchange(stage, final):
+            shutil.rmtree(stage, ignore_errors=True)      # the exchanged-out previous generation
+            return
+        old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        os.rename(final, old)
+        try:
+            os.rename(stage, final)
+        except BaseException:
+            os.rename(old, final)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+    finally:
+        try:
+            os.unlink(lockp)
+        except OSError:
+            pass
+        lf.close()
 
 
 def write_proxy_csv(path, rows):
@@ -432,7 +503,15 @@ def main(argv=None):
         return 2
     # 990o f-2: a run writes into its own fresh staging directory and publishes it as a unit only when
     # every fetch succeeded; a failed run leaves the existing output directory untouched.
-    final_out = os.path.abspath(a.out)
+    try:
+        final_out = validate_out(a.out)           # 990p F8: validated once, before anything is staged
+    except StoreRefused as e:
+        print("refusing: %s" % e)
+        return 2
+    if os.path.lexists(final_out) and not looks_like_store(final_out):
+        print("refusing: %s exists and does not look like a store (no %s marker, other files present); not replacing it"
+              % (final_out, STORE_MARKER))
+        return 2
     stage = "%s.stage-%d-%s" % (final_out, os.getpid(), uuid.uuid4().hex[:8])
     os.makedirs(stage)
     a.out = stage
@@ -492,11 +571,18 @@ def main(argv=None):
     man["score_run_drops_final_bar_dated_on_or_after_today"] = True
     with open(os.path.join(a.out, "FROZEN_DEFINITIONS.json"), "w") as f:
         json.dump(man, f, indent=2, sort_keys=True)
+    with open(os.path.join(a.out, STORE_MARKER), "w") as f:
+        f.write("fx-metals store written by fetch_fx_metals_store.py\n")
     if fails:
         shutil.rmtree(stage, ignore_errors=True)
         print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
         return 1
-    publish_dir(stage, final_out)
+    try:
+        publish_dir(stage, final_out)
+    except StoreRefused as e:
+        shutil.rmtree(stage, ignore_errors=True)
+        print("refusing: %s" % e)
+        return 2
     return 0
 
 

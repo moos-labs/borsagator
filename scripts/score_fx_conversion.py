@@ -211,9 +211,13 @@ def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
             # December but closes in January has no training return (pre-reg: training only)
             tr = training_rows(rows)
             ho = [r for r in rows if r[0] >= HOLDOUT_START]
-            for b, brows in buckets(tr, slot).items():
-                hb = buckets(ho, slot).get(b, [])
-                out["cells"]["%s|%s|%s" % (n, slot, b)] = score_bucket(brows, hb, COST_RT[cls], reps, seed)
+            tb, hbk = buckets(tr, slot), buckets(ho, slot)
+            # 990p F2: the day slot scores ALL five expected weekday labels; a label with no training rows
+            # gets an empty list and is recorded as a train_n_under_30 abstention (not silently absent)
+            labels = ["dow%d" % i for i in range(5)] if slot == "day" else []
+            labels += [b for b in tb if b not in labels]
+            for b in labels:
+                out["cells"]["%s|%s|%s" % (n, slot, b)] = score_bucket(tb.get(b, []), hbk.get(b, []), COST_RT[cls], reps, seed)
     for direct, legs in TRIANGLES:
         cls = "egp" if direct in EGP or any(l[0] in EGP for l in legs) else "major"
         out["triangles"][direct] = score_triangle(triangle_resid(series, direct, legs), COST_RT[cls], reps, seed)

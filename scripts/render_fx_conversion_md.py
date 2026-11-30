@@ -40,7 +40,7 @@ def render(j):
              % (len(cells), len(scored), len(counts_only), n_abs, why))
     L.append("Scored cells with conservative edge > registered cost: %d. By grid value: %s."
              % (sum(1 for v in scored.values() if v["lower_gt_cost"]), by_grid))
-    L.append("Scored cells where the grid value abstains (|training mean| not above it): %s." % grid_abs)
+    L.append("Grid-eligible cells where the grid value abstains (|training mean| not above it): %s." % grid_abs)
     L += ["", "## Highest conservative edges (%, gain after direction fitted on training; cost in last column)", "",
           "| cell | n | clusters | training mean | mean gain | conservative edge | cost |", "|---|---|---|---|---|---|---|"]
     top = sorted(scored.items(), key=lambda kv: (-kv[1]["conservative_edge_pct"], kv[0]))[:8]

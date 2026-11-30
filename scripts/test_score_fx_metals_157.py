@@ -210,6 +210,7 @@ def test_990b():
     res, dd = T.run_dir(end="2026-11-27", asof="2026-11-28")
     out = M.run_fx(dd, "2026-11-28", reps=100)
     flagged = {(c, hk) for c, cell in out["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
+    CO_FIELDS = {"cell", "horizon", "matured", "in_mature_cluster", "cutoff"}   # 990p F5: the counts-only field set (direct tests above)
     sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_ch"}   # 990c: the cutoff is carried, not a scoring field
     # 990g g-4: a row's summary key is the bare horizon for all_rows (or no variant) and "horizon/variant"
     # otherwise, the key `flagged` uses; resolve it before BOTH membership checks
@@ -220,7 +221,8 @@ def test_990b():
     n_flagged_var = [r for r in n_flagged_rows if r.get("variant") not in (None, "all_rows")]
     check("fx run: counts-only groups have no scoring field and carry the cutoff; the fixture has both kinds",
           flagged and any(not i.get("counts_only") for cell in out["cells"].values() for i in cell["horizons"].values())
-          and all(not (sc & set(r)) and r["cutoff"] for r in n_flagged_rows)
+          and all(set(r) == CO_FIELDS | {"variant"} and r["cutoff"] for r in n_flagged_rows)   # 990p F5: the exact identity and maturity fields
+          and not any(set(r) & {"half_v2", "half_naive", "is_zero"} for r in n_flagged_rows)
           and any("is_ch" in r for r in out["rows"] if skey(r) not in flagged))
     check("990g g-4: the check reaches counts-only VARIANT rows (jump_days_excluded), not only plain-horizon rows",
           len(n_flagged_var) > 0 and any("/" in k for _, k in flagged), str((len(n_flagged_rows), len(n_flagged_var), sorted(flagged)[:4])))
@@ -281,8 +283,15 @@ def test_990b():
                 f.write("%s,,,%s,,,%d,x\n" % (a_, b_, 1 if fl else 0))
     om = M.run_metals(dm, "2026-12-31", reps=100)
     mflag = {(c, hk) for c, cell in om["cells"].items() for hk, i in cell["horizons"].items() if i.get("counts_only")}
-    check("metals run: counts-only groups carry no scoring field",
-          mflag and all(not (sc & set(r)) and r["cutoff"] for r in om["rows"] if (r["cell"], r["horizon"]) in mflag), str(mflag))
+    # 990p F6: each counts-only group is checked on its own records: their count equals rows_intended, and each
+    # record carries exactly the identity and maturity fields plus the cutoff (F5 field set)
+    _mrows_ok = bool(mflag)
+    for (c_, hk_) in sorted(mflag):
+        recs = [r for r in om["rows"] if r["cell"] == c_ and r["horizon"] == hk_]
+        want = om["cells"][c_]["horizons"][hk_]["rows_intended"]
+        _mrows_ok = _mrows_ok and len(recs) == want and want > 0 and all(set(r) == CO_FIELDS and r["cutoff"] for r in recs)
+    check("metals run: every counts-only group has rows_intended records with exactly the identity, maturity and cutoff fields",
+          _mrows_ok, str(sorted(mflag)[:4]))
     # b-2 and asof: non-finite metal close and strict --asof
     with open(os.path.join(dm, "GC.csv"), "w") as f:
         f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n2026-01-02,,,1e309,,,0,x\n")
@@ -364,7 +373,25 @@ def test_990b():
     check("M main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
 
 
+def test_990p_f7_committed_snapshot_carries_warmup_field():
+    """990p F7: every horizon summary in the committed FX challenger snapshot carries cutoffs_dropped_no_warmup
+    (empty lists and counts-only groups included); EURUSD day and month both have it."""
+    import json as _j
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "evaluation", "fx_challenger_holdout_run.json")) as f:
+        snap = _j.load(f)
+    infos = [(c, hk, i) for c, cell in snap["cells"].items() for hk, i in cell["horizons"].items()]
+    check("990p F7: every horizon summary carries cutoffs_dropped_no_warmup as a list",
+          infos and all(isinstance(i.get("cutoffs_dropped_no_warmup"), list) for _, _, i in infos),
+          str([(c, hk) for c, hk, i in infos if "cutoffs_dropped_no_warmup" not in i][:4]))
+    eu = snap["cells"]["EURUSD"]["horizons"]
+    check("990p F7: EURUSD day and month both carry it", all(isinstance(eu[h].get("cutoffs_dropped_no_warmup"), list) for h in ("day", "month")))
+    check("990p F7: counts-only groups carry it too",
+          any(i.get("counts_only") for _, _, i in infos) and all("cutoffs_dropped_no_warmup" in i for _, _, i in infos if i.get("counts_only")))
+
+
 if __name__ == "__main__":
+    test_990p_f7_committed_snapshot_carries_warmup_field()
     test_990b()
     test_all()
     test_990e_e3_pending_survives_sigma_filter()

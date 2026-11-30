@@ -328,7 +328,34 @@ def test_990l_grid_and_artifacts():
           "training_mean_not_above_cost" in md and "grid value abstains" in md and "training mean" in md)
 
 
+def test_990p_f1_f2():
+    import tempfile, shutil
+    # F2: every expected weekday label is scored; a label with no training rows is a train_n_under_30 abstention
+    d = tempfile.mkdtemp()
+    try:
+        hdr = "date,high,low,close,volume,adjclose\n"
+        for n in list(C.MAJORS) + list(C.EGP):
+            with open(os.path.join(d, n + ".csv"), "w") as f:
+                f.write(hdr)
+                for i, day in enumerate(("2025-03-03", "2025-03-04", "2025-03-05", "2025-03-06")):   # Mon-Thu, no Friday
+                    f.write("%s,,,%s,,\n" % (day, 1.1 + 0.01 * i))
+        res = C.run(d, "2026-04-01", reps=20)
+        days = {k.split("|")[2]: v for k, v in res["cells"].items() if k.startswith("EURUSD|day|")}
+        check("990p F2: all five weekday labels are scored for the day slot", set(days) == {"dow0", "dow1", "dow2", "dow3", "dow4"}, str(sorted(days)))
+        check("990p F2: the weekday with no training rows is a train_n_under_30 abstention with train_n 0",
+              days["dow4"].get("abstain") == "train_n_under_30" and days["dow4"]["train_n"] == 0, str(days.get("dow4")))
+        check("990p F2: populated weekdays keep their own count", all(days[k]["train_n"] == 1 for k in ("dow0", "dow1", "dow2")) and days["dow3"]["train_n"] == 0, str(days))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    # F1: the grid-abstention line names grid-eligible cells
+    here = os.path.dirname(os.path.abspath(__file__))
+    md = open(os.path.join(here, "..", "evaluation", "fx_conversion_run.md")).read()
+    check("990p F1: the abstention line says Grid-eligible cells, not Scored cells",
+          "Grid-eligible cells where the grid value abstains" in md and "Scored cells where the grid value abstains" not in md)
+
+
 def main():
+    test_990p_f1_f2()
     test_990l_grid_and_artifacts()
     test_990g_load_counts()
     test_990b()

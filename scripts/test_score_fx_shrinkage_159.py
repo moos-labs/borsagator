@@ -301,7 +301,59 @@ def test_990g_g3_row_level_exclusion():
           and "mature = H.mature_clusters(rows)\n                prepared.append(" in src)
 
 
+def test_990p_f3_f4():
+    import json
+    names = [c[0] for c in Z.H.CELLS]
+    with tempfile.TemporaryDirectory() as d:
+        for i, n in enumerate(names):
+            write_series(d, n, 7 + i, False)
+        for extra in ("USDSAR", "USDAED"):
+            write_series(d, extra, 99, False)
+        class _Rows(list):
+            pass
+        orig_br = Z.H.build_rows
+        def wrapped(*a, **k):
+            rws, dr = orig_br(*a, **k)
+            lst = _Rows(rws)
+            lst.warmup_dropped = [{"cutoff": "2026-01-02", "reason": "warm-up marker"}]
+            return lst, dr
+        saved = Z.fit_pair
+        Z.H.build_rows = wrapped
+        try:
+            fitted = Z.run(d, "2026-07-01", reps=50)
+            Z.fit_pair = lambda rows: None
+            nofit = Z.run(d, "2026-07-01", reps=50)
+        finally:
+            Z.fit_pair = saved
+            Z.H.build_rows = orig_br
+        for label, res in (("fitted", fitted), ("NO FIT", nofit)):
+            infos = [i for c in res["cells"].values() for i in c["horizons"].values()]
+            check("990p F3 (%s): every horizon summary carries cutoffs_dropped_no_warmup as a list" % label,
+                  infos and all(isinstance(i.get("cutoffs_dropped_no_warmup"), list) for i in infos), str(infos[:1]))
+            check("990p F3 (%s): the value is the rows.warmup_dropped list of that group" % label,
+                  all(i["cutoffs_dropped_no_warmup"] == [{"cutoff": "2026-01-02", "reason": "warm-up marker"}] for i in infos), str(infos[:1]))
+        # F4: atomic publication
+        out = os.path.join(d, "report.json")
+        open(out, "w").write('{"previous": true}')
+        try:
+            Z.publish_json(out, {"x": float("nan")})
+            raised = False
+        except ValueError:
+            raised = True
+        check("990p F4: a failed write keeps the previous report and leaves no temp file",
+              raised and open(out).read() == '{"previous": true}' and not [f for f in os.listdir(d) if f.endswith(".tmp")], str(os.listdir(d)))
+        Z.publish_json(out, {"ok": 1})
+        check("990p F4: a successful write replaces the report", json.load(open(out)) == {"ok": 1})
+        Z.fit_pair = lambda rows: None
+        try:
+            rc = Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", os.path.join(d, "nf.json")])
+        finally:
+            Z.fit_pair = saved
+        check("990p F4: the NO FIT report is published before its exit code (0)", rc == 0 and os.path.exists(os.path.join(d, "nf.json")))
+
+
 def main():
+    test_990p_f3_f4()
     test_990g_g3_row_level_exclusion()
     test_990b()
     test_no_fit_gate_status()

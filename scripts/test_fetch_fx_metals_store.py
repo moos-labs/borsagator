@@ -257,7 +257,12 @@ def run():
     check("990o f-2: temp file names are run-unique (two calls differ, both carry the pid)", n1 != n2 and str(os.getpid()) in n1 and n1 != "/x/a.csv.tmp", str((n1, n2)))
     # publish_dir puts the previous directory back when the swap-in fails
     d3 = tempfile.mkdtemp(); fin = os.path.join(d3, "f"); stg = os.path.join(d3, "s")
-    os.makedirs(fin); open(os.path.join(fin, "old"), "w").write("1"); os.makedirs(stg); open(os.path.join(stg, "new"), "w").write("2")
+    # 990p (existing test changed): the old directory now carries the store marker (F8 refuses an unmarked one), and
+    # the atomic exchange is switched off so the move-aside fallback path is the one exercised here
+    os.makedirs(fin); open(os.path.join(fin, "old"), "w").write("1"); open(os.path.join(fin, F.STORE_MARKER), "w").write("m")
+    os.makedirs(stg); open(os.path.join(stg, "new"), "w").write("2")
+    real_exch = F._exchange
+    F._exchange = lambda a_, b_: False
     real_rename, calls = os.rename, []
     def bad_rename(a_, b_):
         calls.append((a_, b_))
@@ -273,7 +278,96 @@ def run():
             raised = True
     finally:
         os.rename = real_rename
-    check("990o f-2: when the swap-in fails the previous directory is restored intact", raised and os.listdir(fin) == ["old"] and os.path.exists(os.path.join(stg, "new")), str(os.listdir(d3)))
+    check("990o f-2: when the swap-in fails the previous directory is restored intact", raised and sorted(os.listdir(fin)) == sorted(["old", F.STORE_MARKER]) and os.path.exists(os.path.join(stg, "new")), str(os.listdir(d3)))
+    # 990p F9: ANY interruption (not only OSError) restores the old directory in the fallback path
+    d4 = tempfile.mkdtemp(); fin4 = os.path.join(d4, "f"); stg4 = os.path.join(d4, "s")
+    os.makedirs(fin4); open(os.path.join(fin4, "old"), "w").write("1"); open(os.path.join(fin4, F.STORE_MARKER), "w").write("m")
+    os.makedirs(stg4); open(os.path.join(stg4, "new"), "w").write("2")
+    def int_rename(a_, b_):
+        if a_ == stg4:
+            raise KeyboardInterrupt()
+        return real_rename(a_, b_)
+    os.rename = int_rename
+    try:
+        try:
+            F.publish_dir(stg4, fin4)
+            intr = False
+        except KeyboardInterrupt:
+            intr = True
+    finally:
+        os.rename = real_rename
+    check("990p F9: a KeyboardInterrupt during the swap-in puts the previous directory back", intr and "old" in os.listdir(fin4), str(os.listdir(d4)))
+    F._exchange = real_exch
+    # atomic exchange (when the platform has it): the final path holds the new generation and no leftovers remain
+    d5 = tempfile.mkdtemp(); fin5 = os.path.join(d5, "f"); stg5 = os.path.join(d5, "s")
+    os.makedirs(fin5); open(os.path.join(fin5, "a.csv"), "w").write("1")
+    os.makedirs(stg5); open(os.path.join(stg5, "b.csv"), "w").write("2")
+    if F._exchange(stg5, fin5):
+        F._exchange(stg5, fin5)    # undo the probe swap
+        moved = []
+        o_ren = os.rename
+        os.rename = lambda a_, b_: (moved.append(a_), o_ren(a_, b_))[1]
+        try:
+            F.publish_dir(stg5, fin5)
+        finally:
+            os.rename = o_ren
+        check("990p F9: the exchange installs the new generation and leaves only the store directory",
+              os.listdir(fin5) == ["b.csv"] and os.listdir(d5) == ["f"], str(os.listdir(d5)))
+        check("990p F9: the final path is never renamed away (it is never absent for a reader)", fin5 not in moved, str(moved))
+    else:
+        check("990p F9: no atomic exchange on this platform (fallback covered above)", True)
+    # single publisher: a second publisher is refused while the lock is held, and the held store is untouched
+    import fcntl
+    d6 = tempfile.mkdtemp(); fin6 = os.path.join(d6, "f"); stg6 = os.path.join(d6, "s")
+    os.makedirs(fin6); open(os.path.join(fin6, "a.csv"), "w").write("1")
+    os.makedirs(stg6); open(os.path.join(stg6, "b.csv"), "w").write("2")
+    held = open(fin6 + ".publish.lock", "a+"); fcntl.flock(held, fcntl.LOCK_EX)
+    try:
+        try:
+            F.publish_dir(stg6, fin6)
+            refused = False
+        except F.StoreRefused:
+            refused = True
+    finally:
+        held.close()
+    check("990p F9: a second publisher is refused while the lock is held; the store and the stage are untouched",
+          refused and os.listdir(fin6) == ["a.csv"] and os.listdir(stg6) == ["b.csv"], str((os.listdir(fin6), os.listdir(stg6))))
+    def _refused(fn, x):
+        try:
+            fn(x)
+        except F.StoreRefused:
+            return True
+        return False
+    # 990p F8: an existing --out that does not look like a store is never moved aside or removed
+    d7 = tempfile.mkdtemp(); fin7 = os.path.join(d7, "precious"); stg7 = os.path.join(d7, "s")
+    os.makedirs(fin7); open(os.path.join(fin7, "thesis.docx"), "w").write("keep")
+    os.makedirs(stg7); open(os.path.join(stg7, "b.csv"), "w").write("2")
+    try:
+        F.publish_dir(stg7, fin7)
+        ref7 = False
+    except F.StoreRefused:
+        ref7 = True
+    check("990p F8: publish_dir refuses a directory with foreign files and leaves it intact",
+          ref7 and os.listdir(fin7) == ["thesis.docx"] and os.listdir(stg7) == ["b.csv"], str(os.listdir(d7)))
+    check("990p F8: looks_like_store: marker yes; csv-only (legacy) yes; foreign file no; symlink no; plain file no",
+          (open(os.path.join(fin7, F.STORE_MARKER), "w").write("m") or F.looks_like_store(fin7))
+          and F.looks_like_store(fin5) and not F.looks_like_store(os.path.join(d7, "nope")), "")
+    os.unlink(os.path.join(fin7, F.STORE_MARKER))
+    check("990p F8: a foreign file without the marker is not a store", not F.looks_like_store(fin7))
+    lnk = os.path.join(d7, "lnk"); os.symlink(fin5, lnk)
+    check("990p F8: validate_out refuses a symlink, a file, the cwd, the home directory and an ancestor of the repository",
+          all(_refused(F.validate_out, x) for x in (lnk, os.path.join(fin5, "b.csv"), os.getcwd(), os.path.expanduser("~"),
+                                                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "")), "")
+    import contextlib as _cl, io as _io
+    with _cl.redirect_stdout(_io.StringIO()) as _b7:
+        rc7 = F.main(["--out", fin7, "--today", "2026-11-28"])
+    check("990p F8: main() refuses a non-store --out before fetching anything (exit 2) and leaves it intact",
+          rc7 == 2 and "does not look like a store" in _b7.getvalue() and os.listdir(fin7) == ["thesis.docx"], _b7.getvalue()[:200])
+    with _cl.redirect_stdout(_io.StringIO()) as _b8:
+        rc8 = F.main(["--out", lnk, "--today", "2026-11-28"])
+    check("990p F8: main() validates --out (a symlink is refused)", rc8 == 2 and "symlink" in _b8.getvalue(), _b8.getvalue()[:200])
+    check("990p F8: a published store carries the marker", F.STORE_MARKER in os.listdir(out))
+
     F.Y.fetch = o
     # 990k k-1: the registered roll rule is the implemented business-day rule
     import re
