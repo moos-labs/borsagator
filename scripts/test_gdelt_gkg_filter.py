@@ -897,45 +897,57 @@ def test_finalize_outputs_paired_atomic():
     class A:
         pass
     a = A()
-    with tempfile.TemporaryDirectory() as out:
-        _fin_rows(out)
-        a.out = out
-        old_m = os.path.join(out, _matches_name())
-        old_s = os.path.join(out, "alias_hit_summary.csv")
-        with open(old_m, "wb") as f:
-            f.write(b"OLD-MATCHES")
-        with open(old_s, "w") as f:
-            f.write("OLD-SUMMARY")
-        real = G._finalize_write_rows
-
-        def boom_after(*args, **kw):
-            real(*args, **kw)
-            raise OSError("disk full")
-        G._finalize_write_rows = boom_after
+    # Exercise both lock modes on hosts with fcntl too (INS-FIX-1051 F6).
+    modes = [True, False] if G.fcntl is not None else [False]
+    for locked in modes:
+        tag = "locked" if locked else "unlocked"
+        saved_fcntl = G.fcntl
         try:
-            raised = False
-            try:
-                G.run_finalize(a)
-            except OSError:
-                raised = True
+            with tempfile.TemporaryDirectory() as out:
+                _fin_rows(out)
+                a.out = out
+                old_m = os.path.join(out, _matches_name())
+                old_s = os.path.join(out, "alias_hit_summary.csv")
+                with open(old_m, "wb") as f:
+                    f.write(b"OLD-MATCHES")
+                with open(old_s, "w") as f:
+                    f.write("OLD-SUMMARY")
+                real = G._finalize_write_rows
+
+                def boom_after(*args, **kw):
+                    real(*args, **kw)
+                    raise OSError("disk full")
+                if not locked:
+                    G.fcntl = None
+                G._finalize_write_rows = boom_after
+                try:
+                    raised = False
+                    try:
+                        with contextlib.redirect_stderr(io.StringIO()):
+                            G.run_finalize(a)
+                    except OSError:
+                        raised = True
+                finally:
+                    G._finalize_write_rows = real
+                check("simulated write failure propagates " + tag, raised)
+                check("old matches untouched on failure " + tag,
+                      _read(old_m) == b"OLD-MATCHES")
+                check("old summary untouched on failure " + tag,
+                      _read(old_s) == b"OLD-SUMMARY")
+                # The failed run's own stages are dropped in BOTH lock modes
+                # (INS-FIX-1051 F7); retry without deleting leftovers first.
+                left = [n for n in os.listdir(out) if n.startswith(".finalize-stage-")]
+                check("no staged leftovers " + tag, left == [], str(left))
+                with contextlib.redirect_stderr(io.StringIO()):
+                    G.run_finalize(a)
+                check("successful run replaces both " + tag,
+                      _read(old_s).startswith(b"ticker,") and
+                      b"OLD" not in _read(old_m))
+                check("success run leaves exactly one matches format " + tag,
+                      sorted(n for n in os.listdir(out) if n.startswith("matches.")
+                             and n != "matches.jsonl") == [_matches_name()])
         finally:
-            G._finalize_write_rows = real
-        check("simulated write failure propagates", raised)
-        check("old matches untouched on failure", _read(old_m) == b"OLD-MATCHES")
-        check("old summary untouched on failure", _read(old_s) == b"OLD-SUMMARY")
-        left = [n for n in os.listdir(out) if n.startswith(".finalize-stage-")]
-        if G.fcntl is not None:
-            check("no staged leftovers", left == [])
-        else:  # unlocked: stages are never dropped (a peer may own them)
-            for n in left:
-                os.unlink(os.path.join(out, n))
-        G.run_finalize(a)
-        check("successful run replaces both",
-              _read(old_s).startswith(b"ticker,") and
-              b"OLD" not in _read(old_m))
-        check("success run leaves exactly one matches format",
-              sorted(n for n in os.listdir(out) if n.startswith("matches.")
-                     and n != "matches.jsonl") == [_matches_name()])
+            G.fcntl = saved_fcntl
 
 
 def test_publish_rollback_on_replace_failure():
@@ -946,46 +958,55 @@ def test_publish_rollback_on_replace_failure():
         pass
     a = A()
     real_replace = os.replace
+    modes = [True, False] if G.fcntl is not None else [False]  # INS-FIX-1051 F6
     for had_old in (True, False):
-        with tempfile.TemporaryDirectory() as out:
-            _fin_rows(out)
-            a.out = out
-            old_m = os.path.join(out, _matches_name())
-            old_s = os.path.join(out, "alias_hit_summary.csv")
-            if had_old:
-                with open(old_m, "wb") as f:
-                    f.write(b"OLD-MATCHES")
-                with open(old_s, "wb") as f:
-                    f.write(b"OLD-SUMMARY")
-
-            def flaky(src, dst, *x, **k):
-                if os.path.basename(src) == ".finalize-stage-alias_hit_summary.csv":
-                    raise OSError("replace failed")
-                return real_replace(src, dst, *x, **k)
-            os.replace = flaky
+        for locked in modes:
+            saved_fcntl = G.fcntl
             try:
-                raised = False
-                try:
-                    G.run_finalize(a)
-                except OSError as e:
-                    raised = "replace failed" in str(e)
+                if not locked:
+                    G.fcntl = None
+                with tempfile.TemporaryDirectory() as out:
+                    _fin_rows(out)
+                    a.out = out
+                    old_m = os.path.join(out, _matches_name())
+                    old_s = os.path.join(out, "alias_hit_summary.csv")
+                    if had_old:
+                        with open(old_m, "wb") as f:
+                            f.write(b"OLD-MATCHES")
+                        with open(old_s, "wb") as f:
+                            f.write(b"OLD-SUMMARY")
+
+                    def flaky(src, dst, *x, **k):
+                        if os.path.basename(src) == ".finalize-stage-alias_hit_summary.csv":
+                            raise OSError("replace failed")
+                        return real_replace(src, dst, *x, **k)
+                    os.replace = flaky
+                    try:
+                        raised = False
+                        try:
+                            with contextlib.redirect_stderr(io.StringIO()):
+                                G.run_finalize(a)
+                        except OSError as e:
+                            raised = "replace failed" in str(e)
+                    finally:
+                        os.replace = real_replace
+                    tag = ("with old pair" if had_old else "with no old pair")
+                    tag += " " + ("locked" if locked else "unlocked")
+                    check("second replace failure propagates " + tag, raised)
+                    if had_old:
+                        check("matches restored after partial publish " + tag,
+                              _read(old_m) == b"OLD-MATCHES")
+                        check("summary still old after partial publish " + tag,
+                              _read(old_s) == b"OLD-SUMMARY")
+                    else:
+                        check("new matches removed when no old pair existed " + tag,
+                              not os.path.exists(old_m) and not os.path.exists(old_s))
+                    check("no stage or backup leftovers " + tag,
+                          [n for n in os.listdir(out)
+                           if n.startswith((".finalize-stage-", ".finalize-bak-"))]
+                          == [], str(os.listdir(out)))
             finally:
-                os.replace = real_replace
-            tag = "with old pair" if had_old else "with no old pair"
-            check("second replace failure propagates " + tag, raised)
-            if had_old:
-                check("matches restored after partial publish",
-                      _read(old_m) == b"OLD-MATCHES")
-                check("summary still old after partial publish",
-                      _read(old_s) == b"OLD-SUMMARY")
-            else:
-                check("new matches removed when no old pair existed",
-                      not os.path.exists(old_m) and not os.path.exists(old_s))
-            check("no stage or backup leftovers " + tag,
-                  [n for n in os.listdir(out)
-                   if n.startswith((".finalize-stage-", ".finalize-bak-"))
-                   and (G.fcntl is not None or n.startswith(".finalize-bak-"))]
-                  == [])
+                G.fcntl = saved_fcntl
 
 
 def test_finalize_cleanup_survives_listdir_failure():
@@ -994,37 +1015,46 @@ def test_finalize_cleanup_survives_listdir_failure():
     class A:
         pass
     a = A()
-    with tempfile.TemporaryDirectory() as out:
-        _fin_rows(out)
-        a.out = out
-        real = G._finalize_write_rows
-        real_listdir = os.listdir
-
-        def boom_after(*args, **kw):
-            real(*args, **kw)
-            raise OSError("disk full")
-
-        def denied(*args, **kw):
-            raise PermissionError("denied")
-        G._finalize_write_rows = boom_after
-        os.listdir = denied
-        err = None
+    modes = [True, False] if G.fcntl is not None else [False]  # INS-FIX-1051 F6
+    for locked in modes:
+        tag = "locked" if locked else "unlocked"
+        saved_fcntl = G.fcntl
         try:
-            try:
-                G.run_finalize(a)
-            except BaseException as e:
-                err = e
+            if not locked:
+                G.fcntl = None
+            with tempfile.TemporaryDirectory() as out:
+                _fin_rows(out)
+                a.out = out
+                real = G._finalize_write_rows
+                real_listdir = os.listdir
+
+                def boom_after(*args, **kw):
+                    real(*args, **kw)
+                    raise OSError("disk full")
+
+                def denied(*args, **kw):
+                    raise PermissionError("denied")
+                G._finalize_write_rows = boom_after
+                os.listdir = denied
+                err = None
+                try:
+                    try:
+                        with contextlib.redirect_stderr(io.StringIO()):
+                            G.run_finalize(a)
+                    except BaseException as e:
+                        err = e
+                finally:
+                    G._finalize_write_rows = real
+                    os.listdir = real_listdir
+                check("original error not masked by listdir failure " + tag,
+                      isinstance(err, OSError) and not isinstance(err, PermissionError)
+                      and "disk full" in str(err), repr(err))
+                left = [n for n in os.listdir(out) if n.startswith(".finalize-")
+                        and n != ".finalize.lock"]
+                check("scratch db and stage removed despite listdir failure " + tag,
+                      left == [], str(left))
         finally:
-            G._finalize_write_rows = real
-            os.listdir = real_listdir
-        check("original error not masked by listdir failure",
-              isinstance(err, OSError) and not isinstance(err, PermissionError)
-              and "disk full" in str(err), repr(err))
-        left = [n for n in os.listdir(out) if n.startswith(".finalize-")
-                and n != ".finalize.lock"
-                and (G.fcntl is not None or not n.startswith(".finalize-stage-"))]
-        check("scratch db and stage removed despite listdir failure", left == [],
-              str(left))
+            G.fcntl = saved_fcntl
 
 
 def test_row_group_cap():
@@ -1660,6 +1690,239 @@ def test_unlocked_failed_run_cleans_own_stage_and_retries():
               and os.path.isfile(os.path.join(out, "alias_hit_summary.csv")))
 
 
+def test_preserve_access_strips_inherited_acl_when_report_has_none():
+    """INS-FIX-1051 F1/ARCH-1: when the replaced report has no access ACL,
+    inherited named entries on the new file are removed; when it has one, the
+    ACL is copied instead."""
+    if not hasattr(os, "getxattr"):
+        return
+    with tempfile.TemporaryDirectory() as out:
+        ref = os.path.join(out, "ref")
+        path = os.path.join(out, "path")
+        for p in (ref, path):
+            with open(p, "w") as f:
+                f.write("x")
+        real_get, real_rm, real_set = os.getxattr, os.removexattr, os.setxattr
+        calls = {"rm": [], "set": []}
+
+        def rm(p, name, *x, **k):
+            calls["rm"].append((p, name))
+
+        def st(p, name, value, *x, **k):
+            calls["set"].append((p, name, value))
+
+        def no_acl(p, *x, **k):
+            raise OSError(61, "no data")  # ENODATA: no access ACL on ref
+        os.getxattr, os.removexattr, os.setxattr = no_acl, rm, st
+        try:
+            G._preserve_access(path, ref)
+        finally:
+            os.getxattr, os.removexattr, os.setxattr = real_get, real_rm, real_set
+        check("inherited ACL stripped when report has none",
+              calls["rm"] == [(path, G._ACL_XATTR)], str(calls))
+        check("no ACL copied when report has none", calls["set"] == [])
+        calls["rm"].clear()
+
+        def has_acl(p, *x, **k):
+            return b"acl-bytes"
+        os.getxattr, os.removexattr, os.setxattr = has_acl, rm, st
+        try:
+            G._preserve_access(path, ref)
+        finally:
+            os.getxattr, os.removexattr, os.setxattr = real_get, real_rm, real_set
+        check("report ACL copied when present",
+              calls["set"] == [(path, G._ACL_XATTR, b"acl-bytes")], str(calls))
+        check("inherited ACL left alone when report has one", calls["rm"] == [])
+
+
+def test_backup_copy_via_temp_never_exposes_partial_backup():
+    """INS-FIX-1051 F2: with hard links unavailable the backup is copied to a
+    private temp and renamed into place only after the copy closed and its
+    metadata is set; an interrupt mid-copy leaves nothing at the recovery
+    pathname, and a stale temp never blocks the next publish."""
+    if os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o600)
+        pairs = _stage_pairs(out, paths)
+        real_link, real_copy = os.link, shutil.copyfileobj
+
+        def nolink(*x, **k):
+            raise OSError("links unsupported")
+
+        def boom(fin, fout, *x, **k):
+            fout.write(b"PARTIAL")
+            raise KeyboardInterrupt()
+        os.link, shutil.copyfileobj = nolink, boom
+        err = None
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except KeyboardInterrupt as e:
+                err = e
+        finally:
+            os.link, shutil.copyfileobj = real_link, real_copy
+        baks = [os.path.join(out, ".finalize-bak-" + os.path.basename(p)) for p in paths]
+        check("interrupt during backup copy propagates", err is not None)
+        check("no partial report at the recovery pathname",
+              all(not os.path.lexists(b) for b in baks))
+        check("copy temp removed after failure",
+              all(not os.path.lexists(b + G._COPYING_SUFFIX) for b in baks))
+        check("finals untouched by failed backup copy",
+              all(_read(p) == b"OLD" for p in paths))
+        G._RETAINED_BACKUPS.clear()
+        # a stale temp from a kill protects nothing and must not block a rerun
+        for b in baks:
+            with open(b + G._COPYING_SUFFIX, "wb") as f:
+                f.write(b"STALE")
+        G._publish_staged(out, pairs)
+        check("stale copy temp dropped, publish proceeds",
+              all(_read(p) == b"NEW" for p in paths))
+        check("no backup or temp left after clean publish",
+              all(not os.path.lexists(b)
+                  and not os.path.lexists(b + G._COPYING_SUFFIX) for b in baks))
+
+
+def test_backup_copy_preserves_group_or_guards():
+    """INS-FIX-1051 F3: the copy fallback (no hard links) keeps the report's
+    reader group just as a link would; when the group cannot be set and the
+    report is group-accessible, publish fails closed instead of widening it."""
+    if os.name == "nt" or not hasattr(os, "chown"):
+        return
+    real_chown, real_link = os.chown, os.link
+
+    def nolink(*x, **k):
+        raise OSError("links unsupported")
+    os.link = nolink
+    try:
+        for mode, expect_abort in ((0o640, True), (0o600, False)):
+            with tempfile.TemporaryDirectory() as out:
+                paths = _two_reports(out, mode)
+                gid = os.stat(paths[0]).st_gid
+                calls = []
+
+                def deny(path, uid, g, *x, **k):
+                    calls.append((str(path), g))
+                    raise PermissionError(1, "not a member")
+                os.chown = deny
+                try:
+                    try:
+                        G._publish_staged(out, _stage_pairs(out, paths))
+                        aborted = False
+                    except (RuntimeError, OSError):
+                        aborted = True
+                finally:
+                    os.chown = real_chown
+                tag = " mode=%o" % mode
+                check("copied backup keeps group or publish guarded" + tag,
+                      aborted == expect_abort, "aborted=%s" % aborted)
+                check("chown attempted with report group on copy path" + tag,
+                      any(g == gid for _, g in calls))
+                if expect_abort:
+                    check("finals untouched after copy-path group guard" + tag,
+                          all(_read(p) == b"OLD" for p in paths))
+                G._RETAINED_BACKUPS.clear()
+    finally:
+        os.link = real_link
+
+
+def test_restart_distinguishes_switched_backup():
+    """INS-FIX-1051 F4: a backup left by a kill during cleanup (its final
+    already holds the new generation) must never be offered for restore:
+    removal is the only safe choice. A backup without the switched marker
+    keeps the restore-or-remove message."""
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o644)
+        pairs = _stage_pairs(out, paths)
+        bak = os.path.join(out, ".finalize-bak-" + os.path.basename(paths[0]))
+        real_unlink = os.unlink
+
+        def keep_backups(p, *x, **k):
+            if ".finalize-bak-" in os.path.basename(str(p)):
+                return  # simulate a kill during the finally cleanup
+            return real_unlink(p, *x, **k)
+        os.unlink = keep_backups
+        try:
+            G._publish_staged(out, pairs)
+        finally:
+            os.unlink = real_unlink
+        check("both finals hold the new generation",
+              all(_read(p) == b"NEW" for p in paths))
+        check("cleanup kill left backups with switched markers",
+              os.path.exists(bak) and os.path.lexists(bak + G._SWITCHED_SUFFIX))
+        G._RETAINED_BACKUPS.clear()
+        pairs = _stage_pairs(out, paths, "NEWER")
+        try:
+            G._publish_staged(out, pairs)
+            msg = ""
+        except RuntimeError as e:
+            msg = str(e)
+        check("switched backup still refuses publish", bool(msg))
+        check("restart directs removal, never restore",
+              "do not restore" in msg and "remove" in msg, msg)
+        # operator reconciles the completed-switch leftovers by hand
+        for p in paths:
+            b = os.path.join(out, ".finalize-bak-" + os.path.basename(p))
+            for s in ("", G._RETAINED_SUFFIX, G._SWITCHED_SUFFIX):
+                if os.path.lexists(b + s):
+                    os.unlink(b + s)
+        # a backup without the switched marker still offers restore-or-remove
+        with open(bak, "wb") as f:
+            f.write(b"OLD")
+        try:
+            G._publish_staged(out, pairs)
+            msg2 = ""
+        except RuntimeError as e:
+            msg2 = str(e)
+        check("unswitched backup offers restore-or-remove",
+              "restore or remove" in msg2, msg2)
+
+
+def test_interrupt_during_rollback_keeps_backups():
+    """INS-FIX-1051 F5: the summary rename fails after matches switched, and
+    a KeyboardInterrupt lands during the restore of matches. The interrupt
+    bypasses the OSError handlers, so every switched backup must be kept and
+    named, never deleted by the cleanup pass."""
+    with tempfile.TemporaryDirectory() as out:
+        olds = {"m.csv": b"OLD-M", "s.csv": b"OLD-S"}
+        pairs = []
+        for n, c in olds.items():
+            with open(os.path.join(out, n), "wb") as f:
+                f.write(c)
+            st = os.path.join(out, ".finalize-stage-" + n)
+            with open(st, "wb") as f:
+                f.write(b"NEW")
+            pairs.append((st, n))
+        real = os.replace
+
+        def flaky(src, dst, *x, **k):
+            if os.path.basename(src) == ".finalize-stage-s.csv":
+                raise OSError("replace failed")  # summary rename fails
+            if ".finalize-bak-m.csv" in os.path.basename(src):
+                raise KeyboardInterrupt()  # interrupt during the restore
+            return real(src, dst, *x, **k)
+        os.replace = flaky
+        msg = None
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except RuntimeError as e:
+                msg = str(e)
+        finally:
+            os.replace = real
+        bak_m = os.path.join(out, ".finalize-bak-m.csv")
+        bak_s = os.path.join(out, ".finalize-bak-s.csv")
+        check("interrupted rollback raises and names the kept backup",
+              msg is not None and bak_m in msg, str(msg))
+        check("backup kept after interrupt during restore",
+              os.path.exists(bak_m) and _read(bak_m) == b"OLD-M")
+        check("kept backup is marked retained",
+              os.path.lexists(bak_m + G._RETAINED_SUFFIX))
+        check("later unrestored backup also kept",
+              os.path.exists(bak_s) and _read(bak_s) == b"OLD-S")
+        G._RETAINED_BACKUPS.clear()
+
+
 def test_help_text_memory_claim():
     """INS-FIX-1051 F1: the finalize help must not claim tens of MB."""
     check("finalize help does not claim 'tens of MB'", "tens of MB" not in (G.__doc__ or ""))
@@ -1692,6 +1955,11 @@ def main():
                test_mark_retained_failure_is_surfaced,
                test_publish_preserves_report_group_or_guards,
                test_unlocked_failed_run_cleans_own_stage_and_retries,
+               test_preserve_access_strips_inherited_acl_when_report_has_none,
+               test_backup_copy_via_temp_never_exposes_partial_backup,
+               test_backup_copy_preserves_group_or_guards,
+               test_restart_distinguishes_switched_backup,
+               test_interrupt_during_rollback_keeps_backups,
                test_summary_key_helper_catches_replaced_row,
                test_symlink_denied_is_skipped):
         fn()

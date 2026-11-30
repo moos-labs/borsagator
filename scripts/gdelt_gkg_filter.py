@@ -656,6 +656,14 @@ def _preserve_access(path, ref):
             except OSError as e:
                 raise RuntimeError(
                     "cannot copy the ACL of %s to %s: %r" % (ref, path, e)) from e
+        else:
+            # The report has no access ACL: strip any named entries the file
+            # inherited from a directory default ACL, or it keeps readers the
+            # old report never had (INS-FIX-1051 F1, ARCH-1).
+            try:
+                os.removexattr(path, _ACL_XATTR)
+            except OSError:
+                pass  # none inherited, or the filesystem has no ACL support
 
 
 def _open_stage(path, stale_ok):
@@ -700,8 +708,10 @@ def _open_stage(path, stale_ok):
 def _copy_private(src, dst):
     """Copy src to dst with dst created 0600 first, so a restricted report's
     backup is never readable by others while copying; the source's mode and
-    times are applied afterwards (INS-FIX-1051 F4). Raises FileNotFoundError
-    if src is missing, before dst exists."""
+    times are applied afterwards (INS-FIX-1051 F4), then its group and ACL
+    (a hard link would keep all three, so the copy fallback must too:
+    INS-FIX-1051 F3). Raises FileNotFoundError if src is missing, before dst
+    exists."""
     with open(src, "rb") as fin:
         fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                      | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -709,6 +719,7 @@ def _copy_private(src, dst):
             with os.fdopen(fd, "wb") as fout:
                 shutil.copyfileobj(fin, fout)
             shutil.copystat(src, dst)
+            _preserve_access(dst, src)
         except BaseException:
             _drop_staged([dst])
             raise
@@ -795,6 +806,15 @@ def _mark_retained(bak):
     _write_marker(bak)
 
 
+# A backup whose final was already replaced by the new generation: after a
+# kill during cleanup the live report holds the NEW data, so the backup must
+# never be offered for restore (INS-FIX-1051 F4).
+_SWITCHED_SUFFIX = ".switched"
+# Suffix of the private temp a backup is copied through before it is renamed
+# to the recovery pathname (INS-FIX-1051 F2).
+_COPYING_SUFFIX = ".copying"
+
+
 def _publish_staged(out, pairs):
     """Publish a (staged, final) set as one unit: matches and summary
     together, only after every file for the stream was written. Each existing
@@ -809,9 +829,16 @@ def _publish_staged(out, pairs):
     this function or the finalize sweep) and the raised error names it and
     the affected final. Every backup is marked retained before it is created,
     so a SIGKILL mid-switch leaves marked backups that no later run deletes or
-    overwrites; a later publish refuses until they are resolved by hand. The
-    staged file also takes the group and ACL of the report (owner is not
-    transferred)."""
+    overwrites; a later publish refuses until they are resolved by hand (this
+    refuse-on-leftover rule stands even when no report was replaced yet:
+    fail closed, INS-FIX-1051 ARCH-2). A copied backup is written to a private
+    temp and renamed to the recovery pathname only after the copy closed and
+    its metadata is set, so the recovery pathname never holds an incomplete
+    report beside its retained marker (F2). Each switched final's backup gets
+    a .switched marker, so a later run can tell a backup left by a kill during
+    cleanup (finals already hold the new generation: remove, never restore)
+    from one left mid-switch (F4). The staged file also takes the group and
+    ACL of the report (owner is not transferred)."""
     backups = []   # (final_path, backup_path or None)
     switched = []
     for _, final in pairs:
@@ -821,12 +848,21 @@ def _publish_staged(out, pairs):
         # never overwrite or delete it, marked or not (INS-FIX-1051 A1).
         kept = os.path.join(out, ".finalize-bak-" + final)
         if os.path.lexists(kept):
+            if os.path.lexists(kept + _SWITCHED_SUFFIX):
+                raise RuntimeError(
+                    "recovery backup %s is marked switched: its report already "
+                    "holds the new generation (an earlier publish was killed "
+                    "during cleanup), so restoring would revert it; remove the "
+                    "backup and its %s/%s markers, do not restore it"
+                    % (kept, _RETAINED_SUFFIX, _SWITCHED_SUFFIX))
             raise RuntimeError("recovery backup from an earlier unfinished "
                                "publish exists: %s; restore or remove it (and "
                                "any %s marker) before finalizing again"
                                % (kept, _RETAINED_SUFFIX))
-        if os.path.lexists(kept + _RETAINED_SUFFIX):  # orphan marker only
-            _drop_staged([kept + _RETAINED_SUFFIX])
+        # Orphan markers and a stale copy temp protect nothing (a kill before
+        # the temp was renamed leaves the live final as the only copy): drop.
+        _drop_staged([kept + _RETAINED_SUFFIX, kept + _SWITCHED_SUFFIX,
+                      kept + _COPYING_SUFFIX])
     try:
         for staged, final in pairs:
             fpath = os.path.join(out, final)
@@ -838,14 +874,17 @@ def _publish_staged(out, pairs):
                 try:
                     os.link(fpath, bak)
                 except OSError:
-                    _copy_private(fpath, bak)
+                    tmp = bak + _COPYING_SUFFIX
+                    _copy_private(fpath, tmp)
+                    os.replace(tmp, bak)
                 backups.append((fpath, bak))
             except FileNotFoundError:
                 _drop_staged([bak + _RETAINED_SUFFIX])
                 backups.append((fpath, None))
             except BaseException:
-                _drop_staged([bak + _RETAINED_SUFFIX])
+                _drop_staged([bak + _RETAINED_SUFFIX, bak + _COPYING_SUFFIX])
                 raise
+        bak_of = dict(backups)
         for staged, final in pairs:
             fpath = os.path.join(out, final)
             try:  # keep a mode-restricted report restricted
@@ -857,9 +896,13 @@ def _publish_staged(out, pairs):
                 os.chmod(staged, want)
             switched.append(fpath)  # record first: the rename may land
             os.replace(staged, fpath)  # before an interrupt is delivered
+            if bak_of.get(fpath):  # the final now holds the new generation
+                fd = os.open(bak_of[fpath] + _SWITCHED_SUFFIX,
+                             os.O_WRONLY | os.O_CREAT, 0o600)
+                os.close(fd)
     except BaseException as exc:
         failed = []
-        for fpath, bak in backups:
+        for i, (fpath, bak) in enumerate(backups):
             if fpath not in switched:
                 continue
             try:
@@ -872,6 +915,20 @@ def _publish_staged(out, pairs):
                     failed.append((fpath, bak, "backup missing"))
             except OSError as e:
                 failed.append((fpath, bak, repr(e)))
+            except BaseException as e:
+                # An interrupt mid-rollback (KeyboardInterrupt, SystemExit)
+                # bypasses the OSError handlers above; this restore may not
+                # have landed and later switched finals stay unrestored. Keep
+                # every backup that can still recover one; only a completed
+                # publish or a finished restore makes a backup deletable
+                # (INS-FIX-1051 F5).
+                if bak is not None and os.path.lexists(bak):
+                    failed.append((fpath, bak, "restore interrupted (%r)" % (e,)))
+                for f2, b2 in backups[i + 1:]:
+                    if f2 in switched and b2 is not None and os.path.lexists(b2):
+                        failed.append((f2, b2, "rollback interrupted before "
+                                               "its restore"))
+                break
         if failed:
             for _, bak, _ in failed:
                 if bak is not None:
@@ -888,7 +945,9 @@ def _publish_staged(out, pairs):
     finally:
         done = [b for _, b in backups
                 if b is not None and b not in _RETAINED_BACKUPS]
-        _drop_staged(done + [b + _RETAINED_SUFFIX for b in done])
+        _drop_staged(done + [b + s for b in done
+                             for s in (_RETAINED_SUFFIX, _SWITCHED_SUFFIX,
+                                       _COPYING_SUFFIX)])
 
 
 def _drop_staged(paths):
