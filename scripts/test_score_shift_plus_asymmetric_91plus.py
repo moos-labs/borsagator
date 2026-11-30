@@ -66,7 +66,7 @@ def main():
              M.SH.shifted_centres, M.HA.hybrid_pairs)
     M.HA.load_centres = lambda: {}
     M.SH.A.find_captures = lambda roots, lo, hi=None: []
-    M.SH.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
+    M.SH.AS.build = lambda caps: ([], [M.SH.AS.R.RebuildNote("x: realised window rebuilt (n)"), "y: no price file"], {})
     M.SH.build_mom = lambda caps, no_base=None: {}
     M.SH.shifted_centres = lambda *a, **k: ({}, None)
     M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])

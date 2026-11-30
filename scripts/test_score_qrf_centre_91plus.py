@@ -517,12 +517,28 @@ def main():
     test_boot_and_refusals()
     test_1005e_4_fit_info_current_run_only()
     test_1005f_f3_repairs_not_exclusions()
+    test_1004k_f1_repair_by_type_not_wording()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 
 
+def test_1004k_f1_repair_by_type_not_wording():
+    marker = "realised window rebuilt"
+    plain = "/cap/%s/x: capture rejected: no ensemble" % marker
+    real = S.R.RebuildNote("/cap/y: %s to 21 sessions from price.csv" % marker)
+    rep, ex = S.split_gaps([plain, real, "z: no capture"])
+    check("1004k F1: a rejection whose capture path contains the marker is NOT a repair",
+          rep == [real] and isinstance(rep[0], S.R.RebuildNote) and plain in ex and "z: no capture" in ex, str((rep, ex)))
+    rep2, ex2 = S.gap_report([plain], [])
+    check("1004k F1: gap_report lists the marker-path rejection as excluded",
+          rep2 == [] and ex2 == ["excluded: " + plain], str((rep2, ex2)))
+    # the same note after a str round trip (message text only) is no longer a repair
+    rep3, _ = S.split_gaps([str(real)])
+    check("1004k F1: wording alone never classifies a repair", rep3 == [], str(rep3))
+
+
 def test_1005f_f3_repairs_not_exclusions():
-    gaps = ["POUL 2025-01-02 day: realised window rebuilt from the bars", "NVDA 2025-01-02 day: no capture"]
+    gaps = [S.R.RebuildNote("POUL 2025-01-02 day: realised window rebuilt from the bars"), "NVDA 2025-01-02 day: no capture"]
     rep, ex = S.gap_report(gaps, ["excluded row X: missing"])
     check("1005f f-3: a rebuilt-window gap is a repair, not an exclusion", len(rep) == 1 and "rebuilt" in rep[0], str(rep))
     check("1005f f-3: only the true gap and the dropped row are exclusions",

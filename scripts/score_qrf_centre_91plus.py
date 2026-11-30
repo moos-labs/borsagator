@@ -272,9 +272,11 @@ def fingerprint(tr, n_trees, need):
 def split_gaps(gaps):
     """1005f f-3: a "realised window rebuilt" gap is a repair the row survives
     (the row is kept and scored); every other gap is an exclusion. Same rule
-    as the conformal scorer's split_gaps."""
-    rep = [g for g in gaps if "realised window rebuilt" in g]
-    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+    as the conformal scorer's split_gaps. 1004k F1: classified by the
+    R.RebuildNote type, never by message text (gap lines embed the raw capture
+    path, so a path containing the marker words must not become a repair)."""
+    rep = [g for g in gaps if isinstance(g, R.RebuildNote)]
+    return rep, [g for g in gaps if not isinstance(g, R.RebuildNote)]
 
 
 def gap_report(gaps, dropped):

@@ -129,11 +129,14 @@ def test_1005b_3_resumable_checks_fingerprint():
 
 
 def test_1005b_5_repairs_are_not_exclusions():
-    gaps = ["/c/A: realised window rebuilt to 21 sessions from price.csv", "/c/B: scoring failed: boom",
+    gaps = [C.S.R.RebuildNote("/c/A: realised window rebuilt to 21 sessions from price.csv"), "/c/B: scoring failed: boom",
             "/c/C: no usable pre-cutoff OHLC history"]
     rep, excl = C.split_gaps(gaps)
     check("1005b-5: the rebuilt-window gap is a repair, the other two are exclusions",
           rep == [gaps[0]] and excl == gaps[1:], str((rep, excl)))
+    plain = "/cap/realised window rebuilt/x: scoring failed: boom"
+    rep2, excl2 = C.split_gaps([plain])
+    check("1004k F1: a marker-text capture path is an exclusion, not a repair", rep2 == [] and excl2 == [plain], str((rep2, excl2)))
     check("1005b-5: no gaps gives no repairs and no exclusions", C.split_gaps([]) == ([], []))
 
 

@@ -156,9 +156,11 @@ def _group_resumable_now(cache, ad, h, sub, pool, store, counts, decisions, cpi)
 
 def split_gaps(gaps):
     """1005b-5: a "realised window rebuilt" gap is a repair the row survives
-    (it is still scored); every other gap is an exclusion."""
-    rep = [g for g in gaps if "realised window rebuilt" in g]
-    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+    (it is still scored); every other gap is an exclusion. 1004k F1: by the
+    RebuildNote type, never by message text."""
+    note = S.R.RebuildNote
+    rep = [g for g in gaps if isinstance(g, note)]
+    return rep, [g for g in gaps if not isinstance(g, note)]
 
 
 def f3(v):
