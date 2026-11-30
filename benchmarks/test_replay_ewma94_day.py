@@ -888,6 +888,61 @@ def test_994p_findings():
               by["OK"]["v2_sigma"] == 0.02 and abs(by["OK"]["naive_half"] - cap_half(0.02)) < 1e-12, str(by["OK"]))
 
 
+def test_994r_ledger_loader_guards():
+    import json
+    import shutil
+    with tempfile.TemporaryDirectory() as root:
+        d = os.path.join(root, "arch")
+        os.makedirs(d)
+        # F1: two case-insensitive matches are ambiguous, never "the first sorted"
+        sd = _mk_archive(d, "amb", sigma_source=SRC_994P)
+        shutil.copy(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), os.path.join(sd, "collected", "pandas-ta", "INDICATORS.CSV"))
+        _mk_archive(d, "one")
+        # F2: ensemble.json parses but is not an object
+        sd2 = _mk_archive(d, "lst")
+        json.dump([1, 2], open(os.path.join(sd2, "ensemble.json"), "w"))
+        sd3 = _mk_archive(d, "num")
+        json.dump(7, open(os.path.join(sd3, "ensemble.json"), "w"))
+        # F4: unsafe sweep values and unsafe sigma_source names
+        _mk_archive(d, "dotdot", sigma_source="pandas-ta/../indicators.csv (\u03c360=0.02)")
+        _mk_archive(d, "badtool", sigma_source="../indicators.csv (\u03c360=0.02)")
+        outside = os.path.join(root, "outside")
+        shutil.copytree(os.path.join(d, "one"), outside)
+        os.symlink(outside, os.path.join(d, "link"))
+        sd4 = _mk_archive(d, "symf")
+        _f = os.path.join(sd4, "collected", "pandas-ta", "indicators.csv")
+        shutil.copy(_f, os.path.join(root, "ext.csv"))
+        os.remove(_f)
+        os.symlink(os.path.join(root, "ext.csv"), _f)
+        sd5 = _mk_archive(d, "nolist")
+        json.dump([1], open(os.path.join(sd5, "ensemble.json"), "w"))
+        det = [_lrow("SYMF", "symf", as_of="2026-11-12"), _lrow("NOCUT", "nolist", as_of=None),
+               _lrow("AMB", "amb", as_of="2026-11-12"), _lrow("ONE", "one", as_of="2026-11-12"),
+               _lrow("LST", "lst", as_of="2026-11-12"), _lrow("NUM", "num", as_of="2026-11-12"),
+               _lrow("DOTS", "dotdot", as_of="2026-11-12"), _lrow("BADT", "badtool", as_of="2026-11-12"),
+               _lrow("ESC", "../outside", as_of="2026-11-12"), _lrow("ABS", outside, as_of="2026-11-12"),
+               _lrow("LNK", "link", as_of="2026-11-12"), _lrow("SELF", ".", as_of="2026-11-12")]
+        lp = os.path.join(root, "l.json")
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        why = {e["ticker"]: e["reason"] for e in ex}
+        check("994r F1: only the unambiguous sweep is kept", [r["ticker"] for r in rows] == ["ONE"], str((rows, why)))
+        check("994r F1: the ambiguous source is excluded, naming both files",
+              "ambiguous" in why.get("AMB", "") and "INDICATORS.CSV" in why["AMB"] and "indicators.csv" in why["AMB"], str(why.get("AMB")))
+        check("994r F2: a list or number ensemble.json does not crash and is excluded as an unreadable base date",
+              all("not an object: base date unreadable" in why.get(t, "") for t in ("LST", "NUM")), str(why))
+        check("994r F4: '..' tool or name is refused as unverifiable",
+              "not a plain tool and file name" in why.get("DOTS", "") and "not a plain tool and file name" in why.get("BADT", ""), str(why))
+        check("994r F4: an escaping, absolute, symlinked or self sweep is excluded with its identity",
+              all("not inside the archive" in why.get(t, "") for t in ("ESC", "ABS", "LNK", "SELF")), str(why))
+        check("994r F4: a source file that is a symlink leaving the sweep is excluded",
+              "resolves outside the sweep" in why.get("SYMF", ""), str(why.get("SYMF")))
+        check("994r F2: a list ensemble.json with an unreadable as_of (no cut, base_date lookup runs) does not crash",
+              "not an object" in why.get("NOCUT", "") or "no valid" in why.get("NOCUT", ""), str(why.get("NOCUT")))
+        check("994r F4: direct call with a separator name is refused",
+              E.sigma_last_input_date(os.path.join(d, "one"), {"sigma_source": "pandas-ta/a\\b.csv (x"})[0] is None)
+
+
 def test_994o_o1_v2_sigma_not_after_as_of():
     """994o o-1: a ledger row whose as_of is earlier than the ensemble base_date (the v2 / naive sigma60 would
     include closes after as_of) is excluded with its identity and reason; base_date equal to or before as_of
@@ -926,6 +981,7 @@ def _main_checked():
 
 
 def _run_all():
+    test_994r_ledger_loader_guards()
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()
     test_994h_capture_gaps_recorded()

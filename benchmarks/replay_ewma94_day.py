@@ -142,12 +142,25 @@ def sigma_last_input_date(sdir, ens):
     if not m:
         return None, "ensemble records no readable sigma_source"
     tool, name = m.group(1), m.group(2)
+    # 994r F4: the tool and file name come from the ensemble text, so a '.', '..' or separator-bearing value is
+    # refused before any path is built (the resolved path must stay inside the sweep's collected/<tool>/).
+    if tool in (".", "..") or any(c in name for c in "/\\\x00") or name in (".", ".."):
+        return None, "sigma_source %s/%s is not a plain tool and file name" % (tool, name)
     tdir = os.path.join(sdir, "collected", tool)
     try:
-        fn = next(f for f in sorted(os.listdir(tdir)) if f.lower() == name.lower())
+        # 994r F1: every case-insensitive match is collected; more than one (e.g. a.csv and A.CSV) makes the
+        # source ambiguous, so it is unverifiable rather than whichever sorts first.
+        matches = [f for f in sorted(os.listdir(tdir)) if f.lower() == name.lower()]
+        if len(matches) > 1:
+            return None, "sigma_source file %s/%s is ambiguous: %d case-insensitive matches (%s)" % (
+                tool, name, len(matches), ", ".join(matches))
+        fn = matches[0]
+        base_real = os.path.realpath(os.path.join(sdir, "collected"))
+        if os.path.commonpath([base_real, os.path.realpath(os.path.join(tdir, fn))]) != base_real:
+            return None, "sigma_source file %s/%s resolves outside the sweep" % (tool, name)
         with open(os.path.join(tdir, fn), newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
-    except (OSError, StopIteration, UnicodeDecodeError, csv.Error):
+    except (OSError, IndexError, UnicodeDecodeError, csv.Error, ValueError):
         return None, "sigma_source file %s/%s is not readable in the sweep" % (tool, name)
     if not rows:
         return None, "sigma_source file %s/%s is empty" % (tool, name)
@@ -239,6 +252,13 @@ def load_ledger_rows(ledger_path, archive, after=None):
         # the stored band and realised move are its float value, so later arithmetic cannot raise.
         lo, hi, real = R.bs.fnum(lo), R.bs.fnum(hi), R.bs.fnum(real)
         sweep = r.get("sweep") or ""
+        # 994r F4: the row's sweep must be a relative path that stays inside the archive
+        if sweep:
+            _ab = os.path.realpath(archive)
+            _sd = os.path.realpath(os.path.join(archive, sweep))
+            if ("\x00" in sweep or os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab):
+                excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % sweep))
+                continue
         sdir = os.path.join(archive, sweep)
         # 994j j-1: ONE boundary per row, its as_of. The sigma history keeps only bars dated on or
         # before the row's as_of[:10] (the date the scoring screen applies); the ensemble's base_date
@@ -251,11 +271,16 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if ckey not in cache:
             ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
                 if sweep else None
-            base = cut or str((ens or {}).get("base_date")
-                              or (ens or {}).get("date") or "")[:10]
+            # 994r F2: a parsed ensemble.json that is not an object (list, string, number) has no base_date;
+            # the lookup is guarded here and the row is excluded below with its own reason.
+            _eo = ens if isinstance(ens, dict) else {}
+            base = cut or str(_eo.get("base_date") or _eo.get("date") or "")[:10]
             cache[ckey] = (ens, R.sigmas(R.read_ohlc(sdir, base))
                            if ens is not None else {})
         ens, sig = cache[ckey]
+        if ens is not None and not isinstance(ens, dict):
+            excluded.append(dict(who, reason="sweep ensemble.json is not an object: base date unreadable: %s" % sweep))
+            continue
         if ens is None:
             excluded.append(dict(who, reason="sweep ensemble.json "
                                  "unreadable: %s" % sweep))

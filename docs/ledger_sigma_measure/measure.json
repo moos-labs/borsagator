@@ -1,79 +1,46 @@
 {
  "summary": {
   "all": {
-   "rows": 52,
-   "abs_mean": 0.010018894177171766,
-   "abs_max": 0.03587681159420289,
-   "rel_mean": 0.189936696757617,
+   "rows": 50,
+   "abs_mean": 0.00965214269788182,
+   "abs_max": 0.02540144927536231,
+   "rel_mean": 0.18577981360459606,
    "rel_median": 0.20636318572372767,
    "rel_max": 0.29344,
-   "rel_gt_10pct": 48,
+   "rel_gt_10pct": 45,
    "ratio_min": 0.9983151859582067,
    "ratio_max": 1.4153079710144927
   },
   "centre_zero": {
-   "rows": 4,
-   "abs_mean": 3.277591973244089e-05,
+   "rows": 5,
+   "abs_mean": 2.6800445930880852e-05,
    "abs_max": 5.797101449275463e-05,
-   "rel_mean": 0.0014782907947811332,
-   "rel_median": 0.0012565645644217701,
+   "rel_mean": 0.0011979700591378058,
+   "rel_median": 0.0008254716981132148,
    "rel_max": 0.003041825095057087,
    "rel_gt_10pct": 0,
    "ratio_min": 0.9983151859582067,
    "ratio_max": 1.0030511060259344
   },
   "centre_nonzero": {
-   "rows": 48,
-   "abs_mean": 0.010851070698625039,
-   "abs_max": 0.03587681159420289,
-   "rel_mean": 0.20564156392118663,
-   "rel_median": 0.21106667396496276,
+   "rows": 45,
+   "abs_mean": 0.010721625170320815,
+   "abs_max": 0.02540144927536231,
+   "rel_mean": 0.2062889073318692,
+   "rel_median": 0.21309760956175294,
    "rel_max": 0.29344,
-   "rel_gt_10pct": 48,
+   "rel_gt_10pct": 45,
    "ratio_min": 1.1209239130434783,
    "ratio_max": 1.4153079710144927
   },
   "mult_counts": {
-   "1.0": 6,
+   "1.0": 5,
    "1.2": 8,
    "1.3": 12,
-   "1.5": 26
+   "1.5": 25
   }
  },
  "rows": [
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-13",
-   "sweep": "sweeps/2026-11-13/060515__backfill-issue-17__sweep-lite-poul-ca-market-egx",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.027710144927536227,
-   "centre": -0.22999999999999998,
-   "ratio": 1.2315619967793878,
-   "rel": 0.18802301255230117
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-13",
-   "sweep": "sweeps/2026-11-13/092727__sweep-poul-ca__run43386334186",
-   "mult": 1.0,
-   "recomputed": 0.0225,
-   "implied": 0.02882608695652174,
-   "centre": -0.375,
-   "ratio": 1.2811594202898553,
-   "rel": 0.21945701357466071
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-13",
-   "sweep": "sweeps/2026-11-13/095050__sweep-lite-poul-ca-market-egx__run43402572619",
-   "mult": 1.5,
-   "recomputed": 0.0225,
-   "implied": 0.027768115942028986,
-   "centre": 1.1600000000000001,
-   "ratio": 1.2341384863123994,
-   "rel": 0.18971816283924847
-  },
   {
    "ticker": "POUL.CA",
    "as_of": "2026-11-16",
@@ -139,17 +106,6 @@
    "centre": 18.61,
    "ratio": 1.3580801918095604,
    "rel": 0.26366645649432535
-  },
-  {
-   "ticker": "POUL.CA",
-   "as_of": "2026-11-16",
-   "sweep": "sweeps/2026-11-16/195042__sweep-lite-poul-ca__run43925358446",
-   "mult": 1.5,
-   "recomputed": 0.1765,
-   "implied": 0.21237681159420288,
-   "centre": 1.9050000000000011,
-   "ratio": 1.20326805435809,
-   "rel": 0.16892998498703424
   },
   {
    "ticker": "POUL.CA",
@@ -249,6 +205,17 @@
    "centre": 10.665000000000001,
    "ratio": 1.320932099547894,
    "rel": 0.24295881647341075
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-25",
+   "sweep": "sweeps/2026-11-25/063413__sweep-lite-poul-ca-market-egx__runsched-2026-11-25",
+   "mult": 1.5,
+   "recomputed": 0.0659,
+   "implied": 0.08020289855072464,
+   "centre": 3.3950000000000005,
+   "ratio": 1.2170394317257154,
+   "rel": 0.17833393567040118
   },
   {
    "ticker": "ACGC.CA",
@@ -612,7 +579,99 @@
    "centre": 0.0,
    "ratio": 1.0030511060259344,
    "rel": 0.003041825095057087
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-25",
+   "sweep": "sweeps/2026-11-25/214314__sweep-poul-ca-market-egx__runmanual-sweep-2026-11-25-cohere65",
+   "mult": 1.5,
+   "recomputed": 0.0378,
+   "implied": 0.03779710144927536,
+   "centre": 0.0,
+   "ratio": 0.9999233187638984,
+   "rel": 7.668711656449653e-05
   }
  ],
- "excluded": []
+ "excluded": [
+  [
+   "POUL.CA",
+   "2026-11-12",
+   "v2/naive sigma not known at as_of: ensemble base_date missing is unreadable against as_of 2026-11-12"
+  ],
+  [
+   "NVDA",
+   "2026-11-12",
+   "v2/naive sigma not known at as_of: ensemble base_date missing is unreadable against as_of 2026-11-12"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-13",
+   "v2/naive sigma not known at as_of: ensemble base_date missing is unreadable against as_of 2026-11-13"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-13",
+   "v2/naive sigma not known at as_of: ensemble base_date missing is unreadable against as_of 2026-11-13"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-13",
+   "v2/naive sigma not known at as_of: ensemble base_date missing is unreadable against as_of 2026-11-13"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-15",
+   "dividend_gap"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-15",
+   "dividend_gap"
+  ],
+  [
+   "COMI.CA",
+   "2026-11-15",
+   "ledger status=invalid: base_price 10.149999618530273 deviates 92.1% from the ticker-evidenced close 128.51 at 2026-11-15 \u2014 the sweep's data does not match COMI.CA (issue #87)"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-15",
+   "dividend_gap"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-15",
+   "dividend_gap"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-16",
+   "v2/naive sigma history unverified: sigma_source file quantstats/ohlc.csv has no close or date column"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-17",
+   "ledger status=invalid: base_price 8.02 deviates 5.9% from the ticker-evidenced close 7.57 at 2026-11-17 \u2014 the sweep's data does not match POUL.CA (issue #87)"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-22",
+   "ledger status=invalid: base_price 7.58 deviates 7.8% from the ticker-evidenced close 7.03 at 2026-11-22 \u2014 the sweep's data does not match POUL.CA (issue #87)"
+  ],
+  [
+   "POUL.CA",
+   "2026-11-24",
+   "ledger status=invalid: base_price 7.1 deviates 3.5% from the ticker-evidenced close 6.86 at 2026-11-24 \u2014 the sweep's data does not match POUL.CA (issue #87)"
+  ],
+  [
+   "EFID.CA",
+   "2026-11-26",
+   "ledger status=invalid: base_price 20.399999618530273 deviates 4.2% from the ticker-evidenced close 21.3 at 2026-11-26 \u2014 the sweep's data does not match EFID.CA (issue #87)"
+  ],
+  [
+   "GOUR.CA",
+   "2026-11-25",
+   "no usable ewma94 sigma (missing or zero: no readable indicator history)"
+  ]
+ ]
 }
