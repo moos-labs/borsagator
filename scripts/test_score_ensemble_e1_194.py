@@ -658,7 +658,8 @@ def test_1009e_json_guard():
                 rc, out = run_main(base + ["--json", jf_probe])
             finally:
                 os.path.realpath = real_rp
-            check("1053 F2: --json resolved once in main (refusal and write reuse it)", rc == 0 and len(rp) == 1, str(len(rp)))
+            # 1053 (TOCTOU): main resolves once; the publish step re-resolves once more, right before the rename
+            check("1053 F2: --json resolved in main and re-resolved once before publish", rc == 0 and len(rp) == 2, str(len(rp)))
             os.unlink(jf_probe)
             # a normal report still writes, and leaves no temp file behind
             jf = os.path.join(d, "report.json")
@@ -668,11 +669,11 @@ def test_1009e_json_guard():
                   sorted(os.listdir(d)) == sorted(os.listdir(d)) and not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
             # a failed write keeps the previous report and cleans its temp file
             good = open(jf, "rb").read()
-            real_replace = os.replace
+            real_replace = os.rename
 
-            def boom(src, dst):
+            def boom(src, dst, **k):
                 raise OSError("simulated interrupted write")
-            os.replace = boom
+            os.rename = boom
             try:
                 try:
                     run_main(base + ["--json", jf])
@@ -680,7 +681,7 @@ def test_1009e_json_guard():
                 except OSError:
                     raised = True
             finally:
-                os.replace = real_replace
+                os.rename = real_replace
             check("1009e: failed write surfaces the error", raised)
             check("1009e: failed write keeps the previous report intact", open(jf, "rb").read() == good)
             check("1009e: failed write leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
@@ -713,7 +714,55 @@ def test_1009e_json_guard():
             restore(saved_reg)
 
 
+def test_1053_toctou():
+    with tempfile.TemporaryDirectory() as d:
+        a = os.path.join(d, "a"); b = os.path.join(d, "b"); os.makedirs(a)
+        tgt = os.path.join(a, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        check("1053: plain write works", json.load(open(tgt)) == {"x": 1})
+        # ancestor renamed between check and publish: recheck sees it, nothing is published anywhere
+        def swap(dfd):
+            os.rename(a, b); os.makedirs(a)
+            return E._publish_recheck(type("A", (), {"json": tgt})())(dfd)
+        try:
+            E.write_json_atomic(tgt, {"x": 2}, recheck=swap)
+            ok = False
+        except OSError:
+            ok = True
+        check("1053 F1: renamed ancestor aborts the publish", ok)
+        check("1053 F1: nothing lands in the new directory", os.listdir(a) == [], str(os.listdir(a)))
+        check("1053 F1: moved report untouched, no temp left",
+              json.load(open(os.path.join(b, "r.json"))) == {"x": 1} and not [n for n in os.listdir(b) if n.endswith(".tmp")])
+        # refusal recheck failure aborts and leaves the old report
+        try:
+            E.write_json_atomic(os.path.join(b, "r.json"), {"x": 3}, recheck=lambda dfd: "refusing: test")
+            ok = False
+        except OSError:
+            ok = True
+        check("1053 F2: recheck refusal aborts publish", ok and json.load(open(os.path.join(b, "r.json"))) == {"x": 1})
+        # F4: ownership/mode copy failure fails the publish
+        real = os.fchown
+        os.fchown = lambda *x: (_ for _ in ()).throw(PermissionError("sim"))
+        try:
+            st = os.stat(os.path.join(b, "r.json"))
+            real_fstat = os.fstat
+            class S:  # make the staged file look differently owned so fchown is attempted
+                pass
+            os.fstat = lambda fd: (lambda r: type("R", (), {"st_uid": r.st_uid + 1, "st_gid": r.st_gid,
+                                   "st_mode": r.st_mode, "st_dev": r.st_dev, "st_ino": r.st_ino})())(real_fstat(fd))
+            try:
+                E.write_json_atomic(os.path.join(b, "r.json"), {"x": 4}); ok = False
+            except (OSError, AttributeError):
+                ok = True
+        finally:
+            os.fchown = real; os.fstat = real_fstat
+        check("1053 F4: failed ownership copy fails the publish, old report kept",
+              ok and json.load(open(os.path.join(b, "r.json"))) == {"x": 1}
+              and not [n for n in os.listdir(b) if n.endswith(".tmp")])
+
+
 def main():
+    test_1053_toctou()
     test_1009e_json_guard()
     test_1009b()
     test_1009d_single_read()

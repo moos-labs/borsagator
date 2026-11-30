@@ -310,39 +310,70 @@ def json_target_refusal(a):
     return None
 
 
-def write_json_atomic(path, obj):
-    """1009e: serialise to a temp file in the target directory, then os.replace, so a failed or
+def write_json_atomic(path, obj, recheck=None):
+    """1009e: serialise to a temp file in the target directory, then rename over the target, so a failed or
     interrupted write keeps the previous report and leaves no partial file.
-    1009h F2: the previous report's mode and ownership are copied onto the temp file where the
-    platform allows, so an atomic replace does not silently reset them to the mkstemp defaults
-    (0600, current uid). Replacing a report the process could not itself open for writing remains
-    an accepted trade-off of atomic publication: the write happens through the directory, and a
-    non-atomic write would leave a partial file behind."""
-    import tempfile
-    fd, tmp = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=os.path.dirname(path))
+    1053 F1-F4 (TOCTOU): every step runs against one directory descriptor opened here, never by pathname.
+    The descriptor must name the same directory the path names right now (samestat), the temp file is created
+    O_EXCL|O_NOFOLLOW under it, mode/ownership are applied to the still-open descriptor (fchmod/fchown), and
+    immediately before the rename `recheck` (the registry/input refusal on a freshly re-resolved path) runs;
+    a renamed ancestor therefore aborts the publish instead of redirecting it. The previous report's mode and
+    ownership are copied onto the temp file; if they cannot be applied the publish FAILS (no report is replaced)."""
+    dirpath, base = os.path.split(path)
+    dirpath = dirpath or "."
+    dfd = os.open(dirpath, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    tmp = None
     try:
+        if not os.path.samestat(os.fstat(dfd), os.stat(dirpath)):
+            raise OSError("report directory changed during the write; nothing published")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        for _ in range(100):
+            name = ".report-%s.tmp" % os.urandom(6).hex()
+            try:
+                fd = os.open(name, flags, 0o600, dir_fd=dfd)
+                tmp = name
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise OSError("could not create a staging file")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(obj, fh, indent=1, allow_nan=False)
-        try:
-            st = os.stat(path)
-        except OSError:
-            st = None
-        if st is not None:
+            fh.flush()
             try:
-                os.chmod(tmp, st.st_mode & 0o7777)
+                st = os.stat(base, dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                st = None
+            if st is not None:
+                # held descriptor, not the pathname; a failure here aborts the publish
+                os.fchmod(fh.fileno(), st.st_mode & 0o7777)
+                cur = os.fstat(fh.fileno())
+                if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid):
+                    os.fchown(fh.fileno(), st.st_uid, st.st_gid)
+        if recheck is not None:
+            msg = recheck(dfd)
+            if msg:
+                raise OSError(msg)
+        os.rename(tmp, base, src_dir_fd=dfd, dst_dir_fd=dfd)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
             except OSError:
                 pass
-            try:
-                os.chown(tmp, st.st_uid, st.st_gid)
-            except (AttributeError, OSError):
-                pass
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+        os.close(dfd)
+
+
+def _publish_recheck(a):
+    """Re-resolve and re-check the target right before publication (1053 F1/F2)."""
+    def check(dfd):
+        if os.path.realpath(a.json) != a.json:
+            return "refusing: --json path changed during the write; nothing published"
+        if not os.path.samestat(os.fstat(dfd), os.stat(os.path.dirname(a.json) or ".")):
+            return "refusing: --json directory changed during the write; nothing published"
+        return json_target_refusal(a)
+    return check
 
 
 def refuse_args(a):
@@ -453,7 +484,7 @@ def main(argv=None):
     else:
         print("LOOP BAR: %s%s" % (verdict, "".join("; " + r for r in reasons)))
     if a.json:
-        write_json_atomic(a.json, {"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
+        write_json_atomic(a.json, recheck=_publish_recheck(a), obj={"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
                        "inputs": inputs, "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
                        "rows": {n: p for n, p in arms.items()}})
