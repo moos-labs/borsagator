@@ -73,6 +73,15 @@ def _is_real_date(value):
         return False
     return True
 
+def _json_asof(value):
+    """994z F2: a ledger may carry a non-finite as_of (json.load accepts NaN/Infinity). NaN and
+    Infinity are not JSON: the identity is recorded as None so excluded_rows stays valid JSON, and
+    the reason still says why the row is out."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def _read_ohlc_resolved(sdir, base_date, resolved):
     """Read only indicator paths already resolved under the sweep root."""
     for rel in ("collected/pandas-ta/indicators.csv", "collected/talib/indicators.csv"):
@@ -259,9 +268,11 @@ def select_ledger_sweeps(roots, after=None):
     needs is excluded with the missing names, never dropped silently. Latest path wins per
     (date, ticker), the loser is listed as superseded. Nothing is read from a sweep that is not
     a dated sweep directory with a root ensemble.json.
-    994v F6: with after="YYYY-MM-DD" (scoring runs pass SCREEN_END) a sweep whose MANIFEST cutoff is on
-    or before it is excluded before staging and before the supersede step, with its reason; the next
-    day stays eligible. None (descriptive mode) applies no date check."""
+    994v F6: with after="YYYY-MM-DD" (scoring runs pass SCREEN_END) a sweep whose row as_of is on or
+    before it is excluded before staging and before the supersede step, with its reason; the next
+    day stays eligible. 994z F1: the row as_of is the producer's (scripts/ledger.py:1031: the
+    ensemble date, else the sweep date), the same value the direct loader screens, not the manifest
+    cutoff that names the staged directory. None (descriptive mode) applies no date check."""
     found = []
     for root in roots:
         for dp, _dn, fn in os.walk(root):
@@ -303,10 +314,22 @@ def select_ledger_sweeps(roots, after=None):
         if date is None:
             excl.append((dp, why))
             continue
-        if after is not None and date <= after:
-            excl.append((dp, "cutoff %s on or before %s (screening window, outside the registered scope)"
-                         % (date, after)))
-            continue
+        # 994z F1: ONE screening boundary per row, its as_of, derived exactly as the producer does
+        # (scripts/ledger.py:1031: the ensemble's `date`, else the sweep date). The direct loader
+        # (load_ledger_rows) screens the same value, so a row can no longer pass one route and be
+        # excluded in the other: a sweep finished after midnight UTC has a sweep date of the next day
+        # and a manifest cutoff of the forecast day, and its row is as_of the sweep date. The manifest
+        # cutoff stays the staging identity below (score_capture requires it to match the directory).
+        if after is not None:
+            as_of = str((ens.get("date") if isinstance(ens, dict) else None)
+                        or os.path.basename(os.path.dirname(dp)))[:10]
+            if not _is_real_date(as_of):
+                excl.append((dp, "no valid as_of date: the cutoff cannot be checked against %s" % after))
+                continue
+            if as_of <= after:
+                excl.append((dp, "cutoff %s on or before %s (screening window, outside the registered scope)"
+                             % (as_of, after)))
+                continue
         why = _sweep_history_problem(dp, ens, date)
         if why:
             excl.append((dp, why))     # ineligible: never supersedes an earlier eligible sweep
@@ -519,7 +542,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
             # exclusion with its reason, whatever its date, and none is scored. Pending rows stay a
             # maturity skip below.
             why_ = r.get("invalid_reason") if r.get("status") == "invalid" else r.get("error")
-            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
+            excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
                              "reason": "ledger status=%s: %s" % (
                                  r.get("status"), why_ if why_ else "no reason recorded")})
             continue
@@ -529,22 +552,22 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if after is not None:
             d_ = str(r.get("as_of") or "")[:10]
             if not _is_real_date(d_):
-                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
+                excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
                                  "reason": "no valid as_of date: the cutoff cannot be checked against %s" % after})
                 continue
             if d_ <= after:
-                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
+                excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
                                  "reason": "cutoff %s on or before %s (screening window, outside the "
                                            "registered scope)" % (d_, after)})
                 continue
         if r.get("dividend_gap"):
             # 994d d-2: a matured dividend-gap row is a registered exclusion; keep its identity
-            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
+            excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
                              "reason": "dividend_gap"})
             continue
         lo, hi = r.get("range_low_pct"), r.get("range_high_pct")
         real = r.get("realized_move_pct")
-        who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"),
+        who = {"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"),
                "cell": None}
         if any(R.bs.fnum(v) is None for v in (lo, hi, real)):
             # 994b item 4: None and non-finite (NaN, Infinity) are both refused at load time
@@ -730,8 +753,9 @@ def score_rows(rows):
         elif not se:
             reason = "no usable ewma94 sigma (fewer than 25 returns)"
         if reason:
-            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
-                             "cell": r.get("cell"), "reason": reason})
+            # 994z F3: the scoring-stage exclusion keeps the row's sweep, as the loader's records do
+            excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
+                             "sweep": r.get("sweep"), "cell": r.get("cell"), "reason": reason})
             continue
         ch = R.half_pct(se, HORIZON, k, r["mult"])
         v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
@@ -743,8 +767,9 @@ def score_rows(rows):
         except (OverflowError, ValueError):
             sc = (float("nan"),)
         if len(sc) != 3 or not all(math.isfinite(x) for x in sc):
-            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
-                             "cell": r.get("cell"), "reason": "non-finite interval score"})
+            excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
+                             "sweep": r.get("sweep"), "cell": r.get("cell"),
+                             "reason": "non-finite interval score"})
             continue
         pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
                       "horizon": HORIZON,
@@ -767,7 +792,8 @@ def score_rows(rows):
                 pairs[-1]["is_pub"] = is_pub
                 pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
             else:
-                excluded.append({"ticker": r["ticker"], "as_of": r["as_of"], "cell": r.get("cell"),
+                excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
+                                 "sweep": r.get("sweep"), "cell": r.get("cell"),
                                  "reason": "non-finite published reference score: left out of the published "
                                            "column only (the primary pair is still scored)"})
     return pairs, excluded, other
@@ -822,8 +848,10 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond,
     for g in cap_info["gaps"]:
         L.append("  capture gap: %s" % g)
     for e in excluded:
-        L.append("  excluded row: %s %s (cell %s): %s"
-                 % (e["ticker"], e["as_of"], e["cell"], e["reason"]))
+        # 994z F3: the sweep a ledger row came from is printed with its identity when the record has one
+        L.append("  excluded row: %s %s (cell %s%s): %s"
+                 % (e["ticker"], e["as_of"], e["cell"],
+                    ", sweep %s" % e["sweep"] if e.get("sweep") else "", e["reason"]))
     if res is None:
         if counts_only:   # 994b item 3: suppression is reported apart from the threshold
             L.append("STATISTICS: not printed, --counts-only")
@@ -1003,11 +1031,12 @@ def main(argv=None):
                  cond, counts_only=a.counts_only))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
+            # 994z F2: allow_nan=False — a non-finite value is a bug, never a silently invalid file
             json.dump({"source": a.source, "descriptive": a.descriptive,
                        "counts": c, "excluded_rows": excluded,
                        "excluded_captures": info["excluded"],
                        "gaps": info["gaps"], "stats": res,
-                       "conditions": cond}, fh, indent=1)
+                       "conditions": cond}, fh, indent=1, allow_nan=False)
     return 0
 
 

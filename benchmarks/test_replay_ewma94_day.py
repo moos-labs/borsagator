@@ -831,8 +831,8 @@ def test_994n_invalid_error_rows_in_exclusion_report():
             E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d, "--counts-only", "--json", jp])
         txt = buf.getvalue()
         check("994n n-1: the text report lists the invalid row by identity and reason",
-              "excluded row: B 2026-11-10 (cell None): ledger status=invalid: base_price 9 deviates 50.0% from close" in txt, txt)
-        check("994n n-1: the text report lists the error row", "excluded row: C 2026-11-11 (cell None): ledger status=error: boom in scorer" in txt, txt)
+              "excluded row: B 2026-11-10 (cell None, sweep sw1~B): ledger status=invalid: base_price 9 deviates 50.0% from close" in txt, txt)
+        check("994n n-1: the text report lists the error row", "excluded row: C 2026-11-11 (cell None, sweep sw1~C): ledger status=error: boom in scorer" in txt, txt)
         exj = {e["ticker"]: e["reason"] for e in json.load(open(jp))["excluded_rows"]}
         check("994n n-1: the JSON excluded_rows carries both", exj.get("B", "").startswith("ledger status=invalid")
               and exj.get("C", "").startswith("ledger status=error"), str(exj))
@@ -1763,9 +1763,11 @@ def test_994v_findings():
     check("994v F5: the overflowing reference is reported and left out of the published column",
           "is_pub" not in pairs[0] and any(e["ticker"] == "BIG" and "published reference" in e["reason"] for e in ex), str(ex))
     pc = E.published_column(pairs)
-    check("994v F5: the published column survives with the valid asymmetric band, exact endpoints",
+    # 994z F4: no range_skill escape hatch — the exact Winkler score and a finite skill are asserted
+    # whatever the skill happens to be (the conditional form skipped both checks when it was None)
+    check("994v F5: the published column survives with the valid asymmetric band, exact endpoints and a finite skill",
           pc is not None and pc["rows"] == 1 and pairs[1]["is_pub"] == R.bs.winkler_is(1.0, -1.5, 4.0)
-          and math.isfinite(pc["range_skill"]) if pc and pc["range_skill"] is not None else pc is not None and pc["rows"] == 1, str(pc))
+          and pc["range_skill"] is not None and math.isfinite(pc["range_skill"]), str(pc))
     # F6: the staged-ledger path applies the screening cutoff on the manifest cutoff
     d = _td()
     _mk_sweep(d, "2023-12-28", "0001__a", "AAA")
@@ -1774,8 +1776,12 @@ def test_994v_findings():
     sw, ex = E.select_ledger_sweeps([d], E.SCREEN_END)
     check("994v F6: 2023-12-28 (and a manifest cutoff of that day) is excluded, 2023-12-29 stays eligible",
           [(x[0], x[1]) for x in sw] == [("2023-12-29", "AAA")], str(sw))
-    check("994v F6: each exclusion names the screening-window reason",
-          len(ex) == 2 and all("on or before 2023-12-28" in w for _p, w in ex), str(ex))
+    # 994z F1 moved the screening boundary to the row's as_of, so the third sweep (12-30 sweep date,
+    # 12-28 manifest cutoff) is now screened on 2023-12-30 and falls out on its own base_date/cutoff
+    # mismatch instead; the 12-28 sweep still names the screening-window reason.
+    check("994v F6: the screening exclusion names the reason, the third sweep falls out on its own base_date mismatch",
+          len(ex) == 2 and any("on or before 2023-12-28" in w for _p, w in ex)
+          and any("base_date 2023-12-30 after manifest cutoff 2023-12-28" in w for _p, w in ex), str(ex))
     sw2, ex2 = E.select_ledger_sweeps([d], None)
     check("994v F6: descriptive mode (no bound) applies no screening check: 12-28 stays, the third is out for its own base_date reason",
           [x[0] for x in sw2] == ["2023-12-28", "2023-12-29"] and len(ex2) == 1 and "screening" not in ex2[0][1], str((sw2, ex2)))
@@ -1901,6 +1907,76 @@ def test_995w_findings():
               str((seen[0]["sig"]["ewma94"], drows[0]["sig"]["ewma94"], base_cut)))
 
 
+def test_994z_findings():
+    """994z F1-F3 regression tests."""
+    import json
+
+    def strict(text):
+        return json.loads(text, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+
+    # F1: ONE screening boundary per row, its as_of (producer premise scripts/ledger.py:1031: the
+    # ensemble date, else the sweep date), in BOTH routes. A sweep finished after midnight UTC has a
+    # sweep date of the next day and a manifest cutoff of the forecast day; the direct loader keeps
+    # its row (as_of 2023-12-29) and the staged route must keep the sweep too.
+    d = _td()
+    _mk_sweep(d, "2023-12-29", "0001__a", "AAA", cutoff="2023-12-28T23:30:00",
+              ens=json.dumps({"ticker": "AAA", "base_date": "2023-12-20", "date": "2023-12-29",
+                              "sigma60_daily": 0.02, "base_price": 10.0,
+                              "sigma_source": "default (no history found)"}))
+    _mk_sweep(d, "2023-12-28", "0001__b", "BBB", cutoff="2023-12-29T00:30:00",
+              ens=json.dumps({"ticker": "BBB", "base_date": "2023-12-20", "date": "2023-12-28",
+                              "sigma60_daily": 0.02, "base_price": 10.0,
+                              "sigma_source": "default (no history found)"}))
+    sw, ex = E.select_ledger_sweeps([d], E.SCREEN_END)
+    check("994z F1: the staged route screens on the row's as_of, not on the manifest cutoff "
+          "(a 12-29 row with a 12-28 manifest cutoff is kept, a 12-28 row with a 12-29 manifest cutoff is excluded)",
+          [x[1] for x in sw] == ["AAA"] and len(ex) == 1
+          and "on or before 2023-12-28" in ex[0][1], str((sw, ex)))
+    # the direct loader, on the same two sweeps, keeps and excludes the same rows
+    det = [_lrow("AAA", "sweeps/2023-12-29/0001__a", as_of="2023-12-29"),
+           _lrow("BBB", "sweeps/2023-12-28/0001__b", as_of="2023-12-28")]
+    lp = os.path.join(d, "led.json")
+    json.dump({"forecasts_detail": det}, open(lp, "w"))
+    rows, dex, _g, _o = E.load_ledger_rows(lp, d, E.SCREEN_END)
+    check("994z F1: both routes agree on which row passes the holdout screen",
+          [r["ticker"] for r in rows] == [x[1] for x in sw] == ["AAA"]
+          and [e["ticker"] for e in dex] == ["BBB"], str((rows, dex, sw)))
+
+    # F2: a non-finite as_of never reaches the JSON report as a NaN literal
+    d = _td()
+    _mk_archive(d, "sw1", sigma_source=NOHIST_994P)
+    ep = os.path.join(d, "sw1", "ensemble.json")
+    e_ = json.load(open(ep)); e_["ticker"] = "A"; json.dump(e_, open(ep, "w"))
+    lp = os.path.join(d, "led.json")
+    json.dump({"forecasts_detail": [_lrow("A", "sw1", as_of=float("nan"))]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d, E.SCREEN_END)
+    check("994z F2: a non-finite as_of is recorded JSON-safe, with its reason",
+          rows == [] and len(ex) == 1 and ex[0]["as_of"] is None
+          and "no valid as_of" in ex[0]["reason"], str(ex))
+    out = os.path.join(d, "out.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", d,
+                     "--counts-only", "--json", out])
+    txt = open(out, encoding="utf-8").read()
+    try:
+        doc = strict(txt)
+        err = None
+    except ValueError as e:
+        doc, err = None, e
+    check("994z F2: the written report is strict JSON (no NaN literal)",
+          rc == 0 and err is None and doc["excluded_rows"][0]["as_of"] is None, txt[:300])
+
+    # F3: a scoring-stage exclusion keeps the row's sweep and the report prints it
+    r3 = row("A", "2026-11-10", 1.0, 0.01, None)
+    r3["sweep"] = "sw9"
+    pairs3, ex3, _o3 = E.score_rows([r3])
+    check("994z F3: a scoring-stage exclusion record carries the row's sweep",
+          pairs3 == [] and len(ex3) == 1 and ex3[0].get("sweep") == "sw9", str(ex3))
+    info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
+    txt3 = E.render("ledger", False, info, {"rows": 0, "clusters": 0, "tickers": 0}, ex3, 0, None, None)
+    check("994z F3: the text report prints the sweep", "sweep sw9" in txt3, txt3)
+
+
 def main():
     return _main_checked()
 
@@ -1971,6 +2047,7 @@ def test_994x_findings():
 
 
 def _run_all_tests():
+    test_994z_findings()
     test_994x_findings()
     test_995w_findings()
     test_994v_findings()
