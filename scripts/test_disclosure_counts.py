@@ -539,13 +539,43 @@ def test_1006u_f1_f2_unreadable_and_empty_fallback():
     check("1006u F2: since-only with a stamped row still falls back to the stamp end", c["POUL.CA"].end_unknown is False and c["POUL.CA"].end is not None, str(c))
 
 
+def test_1006v_f1_f2_present_empty_and_invalid_since():
+    """1006v F1: a present zero-byte state is unknown coverage, not the legacy stateless case.
+    F2: a managed state whose `since` is present but invalid is unknown, not unbounded history."""
+    def mk(state_text):
+        t = tempfile.TemporaryDirectory()
+        _TMPS.append(t)
+        dd = t.name
+        os.makedirs(os.path.join(dd, "_state"))
+        one = json.dumps({"id": "1", "headline": "h", "date": "05-Nov-2026 09:00", "text": "", "attachments": []}) + "\n"
+        open(os.path.join(dd, "POUL.jsonl"), "w").write(one)
+        if state_text is not None:
+            open(os.path.join(dd, "_state", "POUL.json"), "w").write(state_text)
+        return DC.load_counts(dd)
+    rows = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-05", "2026-11-12")]
+    c = mk("")
+    check("1006v F1: zero-byte state flags end_unknown", c["POUL.CA"].end_unknown is True, str(c))
+    check("1006v F1: zero-byte state annotates nothing",
+          DC.annotate_rows(rows, c) == 0 and all("news_count" not in r for r in rows), str(rows))
+    c = mk(None)
+    check("1006v F1: control: an absent state is still legacy stateless", c["POUL.CA"].end_unknown is False, str(c))
+    bad = json.dumps({"since": "2023-13-01", "acquired_from": "2026-11-06T00:00:00+00:00"})
+    rows = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-05", "2026-11-12")]
+    c = mk(bad)
+    check("1006v F2: invalid since + valid end flags unknown", c["POUL.CA"].end_unknown is True, str(c))
+    check("1006v F2: and annotates nothing", DC.annotate_rows(rows, c) == 0 and all("news_count" not in r for r in rows), str(rows))
+    good = json.dumps({"since": "2023-01-01", "acquired_from": "2026-11-06T00:00:00+00:00"})
+    c = mk(good)
+    check("1006v F2: control: valid since and end stay known", c["POUL.CA"].end_unknown is False, str(c))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated,
                test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated,
-               test_1006u_f1_f2_unreadable_and_empty_fallback):
+               test_1006u_f1_f2_unreadable_and_empty_fallback, test_1006v_f1_f2_present_empty_and_invalid_since):
         fn()
     for t in _TMPS:
         t.cleanup()

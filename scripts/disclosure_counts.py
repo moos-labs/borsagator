@@ -207,14 +207,17 @@ def state_is_incomplete(directory, stem):
 
 def _read_state_raw(directory, name):
     """State bytes; b"" when the state file is ABSENT (the legacy stateless case and the comparison value);
-    None when it exists but cannot be read (1006u F1: unknown coverage, never legacy stateless)."""
+    None when it exists but cannot be read or is zero-byte (1006u F1, 1006v F1: unknown coverage, never legacy stateless)."""
     try:
         with open(os.path.join(directory, "_state", name + ".json"), "rb") as f:
-            return f.read()
+            data = f.read()
     except FileNotFoundError:
         return b""
     except OSError:
         return None
+    # 1006v F1: a PRESENT zero-byte state is not an absent one (b"" is the legacy stateless case):
+    # a truncated or interrupted write has no readable coverage, so it is unknown, never unbounded.
+    return data if data else None
 
 
 def _marker_present(directory, stem):
