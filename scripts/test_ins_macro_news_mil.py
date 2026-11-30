@@ -189,14 +189,19 @@ for bad in (float("nan"), float("inf"), float("-inf")):
     except ValueError:
         check("embed_rows rejects non-finite component %r" % bad, True)
 _seen = {}
+_nan_tickers = mil.alias_tickers(os.path.join(ROOT, "evaluation",
+                                              "gdelt_alias_table.csv"))
+_nan_msg = ""
 try:
-    mil.build_daily_instances([row("20240501000000", url="u-nan")], [],
+    mil.build_daily_instances([row("20240501000000", url="u-nan")], _nan_tickers,
                               embedder=lambda texts: [[float("nan")] * 384],
                               text_fn=lambda r: "t", url_seen=_seen)
     check("non-finite embedding aborts build before history commit", False)
-except ValueError:
+except ValueError as exc:
+    _nan_msg = str(exc)
     check("non-finite embedding aborts build before history commit",
-          "u-nan" not in _seen and not _seen, _seen)
+          "non-finite" in _nan_msg and "u-nan" not in _seen and not _seen,
+          (_nan_msg, _seen))
 check("finite embedding still normalizes after non-finite guard",
       abs(mil._l2(mil.embed_rows([row("20240501000000")], lambda r: "t",
           lambda texts: [[0.25] * 384])[0]["vector"]) - 1.0) < 1e-9)
