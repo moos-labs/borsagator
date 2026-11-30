@@ -1,0 +1,37 @@
+COUNTS regime pre: rows 2657, date clusters 743, tickers 35, total contribution 482.5186
+top 20 dates by contribution (share of total 0.762); EGX30 series 2019-01-02..2026-11-26
+date        contrib  share  rows tick top_row_sh top_ticker  xs_mean|r|%% (n)  egx30_move%%  egx30_vol20
+2015-03-03   30.194  0.063   25   25      0.11  ORHD_CA        0.59 (27)        n/a        n/a
+2018-06-10   27.302  0.057   17   17      0.87  MCQE_CA        0.98 (32)        n/a        n/a
+2017-04-09   23.046  0.048   17   17      0.35  EGAS_CA        1.06 (29)        n/a        n/a
+2015-08-03   22.837  0.047   24   24      0.13  ETEL_CA        1.14 (28)        n/a        n/a
+2014-08-28   20.688  0.043   24   24      0.11  MPCO_CA        0.51 (26)        n/a        n/a
+2016-03-07   18.307  0.038   24   24      0.12  HRHO_CA        1.31 (28)        n/a        n/a
+2017-02-07   18.192  0.038   24   24      0.24  JUFO_CA        2.37 (29)        n/a        n/a
+2018-01-14   18.085  0.037   17   17      0.81  MCQE_CA        1.25 (32)        n/a        n/a
+2017-05-14   17.841  0.037   17   17      0.18  EGAL_CA        1.03 (30)        n/a        n/a
+2018-09-05   17.813  0.037   17   17      0.81  ACGC_CA        0.85 (33)        n/a        n/a
+2016-09-05   17.617  0.037   24   24      0.19  OCDI_CA        1.21 (28)        n/a        n/a
+2018-08-07   16.466  0.034   17   17      0.58  ACGC_CA        1.44 (32)        n/a        n/a
+2020-06-03   16.314  0.034    9    9      0.23  IFAP_CA        1.99 (34)       1.89     0.0136
+2021-04-08   16.220  0.034    9    9      0.47  EGAS_CA        2.32 (34)       0.87     0.0109
+2018-02-12   16.019  0.033   17   17      0.66  IFAP_CA        1.88 (32)        n/a        n/a
+2014-06-25   15.211  0.032   24   24      0.19  MASR_CA        1.48 (26)        n/a        n/a
+2018-10-15   14.528  0.030    1    1      1.00  ATQA_CA        2.28 (33)        n/a        n/a
+2016-05-08   13.796  0.029   23   23      0.15  HRHO_CA        0.62 (28)        n/a        n/a
+2018-07-17   13.687  0.028    1    1      1.00  ATQA_CA        0.84 (32)        n/a        n/a
+2020-03-31   13.661  0.028    3    3      0.94  EFID_CA        2.16 (34)      -1.76     0.0400
+MEDIANS (top 20 dates vs the other 723 dates of the regime)
+  n_rows          top 17.0000  other 1.0000
+  xs_mean_abs     top 1.2296  other 1.4010
+  egx30_abs_move  top 1.7620  other 0.5901
+  egx30_vol20     top 0.0136  other 0.0087
+  top_row_share   top 0.2930  other 1.0000
+  egx30 up-share  top 0.67 (3 with index)  other 0.54 (392 with index)
+  contribution per row  top 1.049  other 0.383
+  dates with >= 5 rows: top 17 of 20, other 122 of 723; positive-contribution dates: top 20 of 20, other 492 of 723
+percentile rank of each top date within all 743 dates (xs_mean|r|, egx30_vol20):
+  2015-03-03 0.06/n/a; 2018-06-10 0.18/n/a; 2017-04-09 0.23/n/a; 2015-08-03 0.27/n/a; 2014-08-28 0.05/n/a; 2016-03-07 0.41/n/a; 2017-02-07 0.92/n/a; 2018-01-14 0.35/n/a; 2017-05-14 0.21/n/a; 2018-09-05 0.12/n/a; 2016-09-05 0.31/n/a; 2018-08-07 0.53/n/a; 2020-06-03 0.83/0.85; 2021-04-08 0.91/0.68; 2018-02-12 0.80/n/a; 2014-06-25 0.56/n/a; 2018-10-15 0.90/n/a; 2016-05-08 0.07/n/a; 2018-07-17 0.12/n/a; 2020-03-31 0.88/0.99
+top dates by month: 2014-06 x1, 2014-08 x1, 2015-03 x1, 2015-08 x1, 2016-03 x1, 2016-05 x1, 2016-09 x1, 2017-02 x1, 2017-04 x1, 2017-05 x1, 2018-01 x1, 2018-02 x1, 2018-06 x1, 2018-07 x1, 2018-08 x1, 2018-09 x1, 2018-10 x1, 2020-03 x1, 2020-06 x1, 2021-04 x1
+largest-contributing ticker on each top date: MCQE_CA x2, EGAS_CA x2, HRHO_CA x2, ACGC_CA x2, IFAP_CA x2, ATQA_CA x2, ORHD_CA x1, ETEL_CA x1, MPCO_CA x1, JUFO_CA x1, EGAL_CA x1, OCDI_CA x1, MASR_CA x1, EFID_CA x1
+Not joined: disclosure counts (no per-ticker disclosure history for these dates in the repository).

@@ -161,6 +161,86 @@ def test_refuses_seen_cells():
     check("refuses cells below 73", rc == 2)
 
 
+def test_1005n_base_date_validation():
+    """1005n n-2/n-4: ensemble_base_date, the score_capture gate and R.build_rows reject a
+    capture whose ensemble has no usable base_date or is not an object."""
+    import json
+    import tempfile
+    f = R.bs.ensemble_base_date
+    check("n-2: valid date and timestamp",
+          f({"base_date": "2025-08-15"}) == "2025-08-15" and f({"base_date": "2025-08-15T10:00:00"}) == "2025-08-15")
+    for name, e in (("missing", {}), ("empty", {"base_date": ""}), ("blank", {"base_date": "  "}), ("null", {"base_date": None}),
+                    ("number", {"base_date": 20250815}), ("garbage", {"base_date": "not-a-date"}),
+                    ("list ensemble", [1]), ("string ensemble", "x"), ("none ensemble", None)):
+        check("n-2/n-4: %s -> None" % name, f(e) is None, str(f(e)))
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    json.dump({"ticker": "AAA", "cutoff": "2025-08-15"}, open(os.path.join(cap, "manifest.json"), "w"))
+    json.dump({"ticker": "AAA", "date": "2025-08-15", "base_price": 10.0}, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+    rows, gaps = R.bs.score_capture(cap)
+    check("n-2: score_capture gate rejects a missing base_date", rows == [] and any("no valid base_date" in g for g in gaps), str(gaps))
+    json.dump({"ticker": "AAA", "date": "2025-08-15", "base_price": 10.0, "base_date": "2025-08-15"},
+              open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+    rows, gaps = R.bs.score_capture(cap)
+    check("n-2: with a base_date the gate no longer names it", not any("no valid base_date" in g for g in gaps), str(gaps))
+    saved = (R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised)
+    seen = []
+    R.A._stage = lambda cap, v, tmp: cap
+    R.price_reference = lambda refs: {}
+    R._extend_realised = lambda s, p: False
+    R.bs.score_capture = lambda s: ([{"entrant": "naive-range", "status": "matured", "ticker": "AAA", "as_of": "2025-08-15",
+                                      "horizon": "day", "realized_move_pct": 1.0, "range_high_pct": 2.0, "range_low_pct": -2.0}], [])
+    R.read_ohlc = lambda cap, base: seen.append(base) or [(10.0, 11.0, 9.0, 10.0)] * 70
+    try:
+        for name, ens in (("missing", {"sigma60_daily": 0.02}), ("empty", {"sigma60_daily": 0.02, "base_date": ""}), ("list", [1])):
+            json.dump(ens, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+            del seen[:]
+            rows, gaps = R.build_rows([cap], [cap])
+            check("n-2/n-4: build_rows rejects %s base_date, no uncut OHLC read" % name,
+                  rows == [] and seen == [] and any("base_date" in g for g in gaps), str((rows, seen, gaps)))
+        json.dump({"sigma60_daily": 0.02, "base_date": "2025-08-15"}, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+        rows, gaps = R.build_rows([cap], [cap])
+        check("n-2: a valid base_date still scores, read cut at it", len(rows) == 1 and seen[-1] == "2025-08-15", str((rows, seen, gaps)))
+    finally:
+        R.A._stage, R.bs.score_capture, R.price_reference, R.read_ohlc, R._extend_realised = saved
+
+
+def test_1005o_compact_base_date_is_canonical():
+    """1005o o-1: ensemble_base_date returns the parsed date in canonical YYYY-MM-DD. A compact
+    "20250815" (accepted by date.fromisoformat on Python 3.11+, rejected before) must yield
+    "2025-08-15", so the OHLC read cut excludes post-cutoff bars such as 2025-08-18."""
+    import datetime
+    import tempfile
+    f = R.bs.ensemble_base_date
+    check("o-1: canonical inputs unchanged", f({"base_date": "2025-08-15"}) == "2025-08-15"
+          and f({"base_date": "2025-08-15T10:00:00"}) == "2025-08-15" and f({"base_date": " 2025-08-15 "}) == "2025-08-15")
+    try:
+        datetime.date.fromisoformat("20250815")
+        compact_ok = True
+    except ValueError:
+        compact_ok = False
+    got = f({"base_date": "20250815"})
+    # the premise differs by interpreter: 3.11+ parses the compact form, older ones refuse it
+    check("o-1: a compact base_date is the canonical cutoff (or refused where the interpreter cannot parse it)",
+          got == "2025-08-15" if compact_ok else got is None, str((got, compact_ok, sys.version_info[:2])))
+    check("o-1: a compact date with a time suffix is canonical too (or refused)",
+          f({"base_date": "20250815T10:00:00"}) in ("2025-08-15", None))
+    d = tempfile.mkdtemp()
+    cap = os.path.join(d, "cap")
+    os.makedirs(os.path.join(cap, "collected", "pandas-ta"))
+    with open(os.path.join(cap, "collected", "pandas-ta", "indicators.csv"), "w") as fh:
+        fh.write("Date,Open,High,Low,Close\n")
+        for dt in ("2025-08-14", "2025-08-15", "2025-08-18", "2025-08-19"):
+            fh.write("%s,10,11,9,10\n" % dt)
+    cut = f({"base_date": "20250815" if compact_ok else "2025-08-15"})
+    bars = R.read_ohlc(cap, cut)
+    check("o-1: the cut taken from the ensemble keeps 2 bars (<= 2025-08-15) and drops 2025-08-18 and later", len(bars) == 2, str((cut, len(bars))))
+    # the old behaviour (raw prefix) would have kept every bar
+    check("o-1 premise: the raw compact prefix as the cut keeps all 4 bars, so the canonical form is what matters",
+          len(R.read_ohlc(cap, "20250815")) == 4)
+
+
 def _stubbed(score, fn):
     saved = (R.bs.score_capture, R.A._stage, R.price_reference, R._extend_realised,
              R.read_ohlc, R.sigmas, R.bs.load_json)
@@ -285,8 +365,34 @@ def test_1004f_cutoff_date_and_build_rows():
     check("1004f f-3: a valid cutoff keeps scoring and reads the bounded history", len(rows) == 1 and calls == ["2024-01-01"] and gaps == [], str((rows, calls, gaps)))
 
 
+def test_995m_f2_overflow_draw_keeps_its_coverage():
+    """995m F2: range_skill is None on an aggregate overflow with all-finite rows; the draw's
+    coverage is still recorded (skill list unchanged: the undefined draw is dropped)."""
+    big = 1e308
+    pairs = [{"as_of": "c1", "ticker": "A", "in_ch": 1, "is_naive": big, "is_ch": 1.0},
+             {"as_of": "c1", "ticker": "B", "in_ch": 0, "is_naive": big, "is_ch": 1.0},
+             {"as_of": "c2", "ticker": "C", "in_ch": 1, "is_naive": big, "is_ch": 1.0}]
+    check("995m F2 premise: the aggregate overflows and the skill is undefined", R.A.range_skill(pairs, "ch") is None)
+    sk, cv = R._boot(pairs, "as_of", 20, 7)
+    check("995m F2: every draw contributes a coverage and none a skill", len(cv) == 20 and sk == [], str((len(cv), sk)))
+    check("995m F2: coverage values are the draw's real in-band share", all(0.0 <= c <= 1.0 for c in cv) and any(0.0 < c < 1.0 for c in cv), str(cv))
+    # an all-coverage-0 overflow draw reports coverage 0, not [None, None]
+    z = [dict(p, in_ch=0) for p in pairs]
+    sk, cv = R._boot(z, "as_of", 20, 7)
+    ci = R.A.percentile_ci(cv)
+    check("995m F2: an all-coverage-0 overflowing sample reports coverage CI [0.0, 0.0]", tuple(ci) == (0.0, 0.0), str(ci))
+    # unchanged: a defined-skill draw contributes to both
+    ok = [{"as_of": "c1", "ticker": "A", "in_ch": 1, "is_naive": 2.0, "is_ch": 1.0},
+          {"as_of": "c2", "ticker": "B", "in_ch": 0, "is_naive": 2.0, "is_ch": 1.0}]
+    sk, cv = R._boot(ok, "as_of", 10, 7)
+    check("995m F2: defined draws still contribute skill (0.5) and coverage", len(sk) == 10 and all(abs(x - 0.5) < 1e-12 for x in sk) and len(cv) == 10, str((sk, cv)))
+
+
 if __name__ == "__main__":
+    test_1005n_base_date_validation()
+    test_1005o_compact_base_date_is_canonical()
     test_1004f_cutoff_date_and_build_rows()
+    test_995m_f2_overflow_draw_keeps_its_coverage()
     test_986_1_identity_skip_gaps_kept()
     test_986h_h1_capture_level_gaps()
     test_estimators()

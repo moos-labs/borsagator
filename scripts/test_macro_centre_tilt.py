@@ -204,6 +204,7 @@ def test_build_rows_gaps_and_repairs():
     R._extend_realised = lambda staged, px: staged.endswith("fixed")
     R.read_ohlc = lambda cap, d: []
     R.sigmas = lambda ohlc: {"s60": None}
+    R.bs.load_json = lambda p: {"base_date": "2026-01-01"}   # 1005n n-2: build_rows now rejects an ensemble with no base_date (merge-forward: fixture seam)
     try:
         reps = []
         rows, gaps = R.build_rows(["/x/cell60/2026-01-01/AAA.CA", "/x/cell61/2026-01-01/BBB.CA.fixed"], None, reps)

@@ -232,11 +232,48 @@ def test_1004d_build_rows_guards():
         H.R.build_rows = real
 
 
+def test_1005m_m1_rejected_capture_not_enriched():
+    """1005m m-1: a capture R.build_rows rejected (its ensemble.json is a list) is not
+    reloaded; the valid sibling still gets its row."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    def fake_build(caps, refs):
+        if caps[0].endswith("BAD"):
+            return [], ["%s: scoring failed: x" % caps[0]]
+        return [{"horizon": "day", "sig": {"s60": 0.01}}], []
+    H.R.build_rows = fake_build
+    H.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    H.R.read_ohlc = lambda cap, base: bars(200, wobble=0.3)
+    try:
+        rows, gaps = H.build_rows(["/r/c/BAD", "/r/c/GOOD"], ["/r/c/BAD", "/r/c/GOOD"])
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+    check("1005m m-1: the valid capture keeps its row, the rejected one adds none", len(rows) == 1, str(rows))
+    check("1005m m-1: the rejection is recorded once", sum("BAD" in g for g in gaps) == 1, str(gaps))
+
+
+def test_1005n_n2_valid_base_date_cuts_the_read():
+    """1005n n-2 (kept part): a valid base_date keeps the row and cuts the OHLC read at that date. The
+    missing/empty base_date and list cases of the main test are NOT kept: 1004d/1004e decided them the other
+    way (a dict ensemble without a usable base_date keeps the row with a None HAR sigma and reads no bars)."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    seen = []
+    H.R.build_rows = lambda caps, refs: ([{"horizon": "day", "sig": {"s60": 0.01}}], [])
+    H.R.read_ohlc = lambda cap, base: seen.append(base) or bars(200, wobble=0.3)
+    try:
+        H.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+        rows, gaps = H.build_rows(["/r/c/AAA"], ["/r/c/AAA"])
+        check("1005n n-2: a valid base_date keeps the row and cuts the read", len(rows) == 1 and seen[-1] == "2025-08-15")
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+
+
 def main():
     test_1004d_build_rows_guards()
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json):
+               test_unnumbered_and_json,
+               test_1005m_m1_rejected_capture_not_enriched,
+               test_1005n_n2_valid_base_date_cuts_the_read):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

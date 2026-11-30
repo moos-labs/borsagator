@@ -1,0 +1,31 @@
+COUNTS (printed before any statistic), cells 91-102
+captures=12 rows_built=36 rows_scored=30 of 30 in the 179 set; exclusions=6
+day: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+week: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+month: rows=10 cutoff clusters=2 tickers=5 (the loop bar needs 10 clusters per horizon: not met)
+EXCLUSIONS (every one listed, before any statistic)
+outside the 179 row set: NVDA 2025-08-15 day
+outside the 179 row set: NVDA 2025-08-15 week
+outside the 179 row set: NVDA 2025-08-15 month
+outside the 179 row set: NVDA 2025-11-14 day
+outside the 179 row set: NVDA 2025-11-14 week
+outside the 179 row set: NVDA 2025-11-14 month
+SHIFT (lambda 0.25 cap 0.25 lookback 20) + ASYMMETRIC width, k = frozen v2 k {"day": 1.15, "week": 1.28, "month": 1.2}, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers
+  arm: RangeSkill -0.039 CI cutoff [-0.235, -0.006]
+  arm: coverage 0.400 CI cutoff [0.200, 0.600]
+  arm: upper-edge coverage 0.500 (share above the upper edge 0.500), lower-edge coverage 0.900 (share below 0.100)
+  frozen v2: RangeSkill -0.008 coverage 0.700, upper-edge coverage 0.800, lower-edge coverage 0.900
+  arm minus v2 RangeSkill: -0.031 CI cutoff [-0.339, 0.021]
+week: n=10, 2 cutoffs, 5 tickers
+  arm: RangeSkill 0.017 CI cutoff [-0.165, 0.100]
+  arm: coverage 0.700 CI cutoff [0.600, 0.800]
+  arm: upper-edge coverage 0.800 (share above the upper edge 0.200), lower-edge coverage 0.900 (share below 0.100)
+  frozen v2: RangeSkill -0.001 coverage 0.600, upper-edge coverage 0.900, lower-edge coverage 0.700
+  arm minus v2 RangeSkill: 0.017 CI cutoff [-0.164, 0.101]
+month: n=10, 2 cutoffs, 5 tickers
+  arm: RangeSkill 0.107 CI cutoff [0.066, 0.162]
+  arm: coverage 0.800 CI cutoff [0.600, 1.000]
+  arm: upper-edge coverage 0.900 (share above the upper edge 0.100), lower-edge coverage 0.900 (share below 0.100)
+  frozen v2: RangeSkill 0.013 coverage 0.800, upper-edge coverage 0.900, lower-edge coverage 0.900
+  arm minus v2 RangeSkill: 0.094 CI cutoff [0.073, 0.122]

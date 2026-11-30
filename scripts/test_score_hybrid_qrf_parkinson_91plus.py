@@ -146,6 +146,36 @@ def main():
     check("refuses other reps", M.main(["--captures", "x", "--reps", "10"]) == 2)
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
+    # 1005k k-3 (ported in the 1004 merge-forward): the stale status of the stored centres is carried into the output and the JSON.
+    import contextlib, io, json as _json, tempfile
+    _items = [(M.A,"find_captures"),(M.R,"build_rows"),(M,"load_centres"),(M,"hybrid_pairs")]
+    _saved = [(o, getattr(o, a)) for o, a in _items]
+    M.A.find_captures = lambda *a, **k: []
+    M.R.build_rows = lambda caps, c2: ([], [])
+    M.load_centres = lambda *a, **k: {}
+    M.hybrid_pairs = lambda rows, want, centres: ([], [])
+    try:
+        with tempfile.TemporaryDirectory() as _d:
+            _jp = os.path.join(_d, "o.json")
+            _buf = io.StringIO()
+            with contextlib.redirect_stdout(_buf):
+                M.main(["--captures", "x", "--json", _jp])
+            _out, _js = _buf.getvalue(), _json.load(open(_jp))
+    finally:
+        for (_o, _a), _v in zip(_items, _saved):
+            setattr(_o, _a, _v[1])
+    check("1005k k-3 (qrf_parkinson): a STALE INPUT line naming the centres follows the counts",
+          "STALE INPUT: the q50 centres" in _out and _out.index("COUNTS") < _out.index("STALE INPUT") < _out.index("EXCLUSIONS"), _out[:400])
+    check("1005k k-3 (qrf_parkinson): the JSON carries stale_centres", isinstance(_js.get("stale_centres"), str) and "STALE" in _js["stale_centres"])
+    with tempfile.TemporaryDirectory() as _d2:
+        _rm = os.path.join(_d2, "README.md")
+        open(_rm, "w").write("# x\n\n## STALE after something\n\ntext\n")
+        _marked = M.centres_stale_note(_rm)
+        open(_rm, "w").write("# x\n\nregenerated, current\n")
+        _clean = M.centres_stale_note(_rm)
+        _gone = M.centres_stale_note(os.path.join(_d2, "missing.md"))
+    check("1005k k-3 (qrf_parkinson): a STALE heading gives the note, none without it, an unreadable README counts as stale",
+          isinstance(_marked, str) and _clean is None and isinstance(_gone, str) and "unreadable" in _gone, str((_marked, _clean, _gone)))
     print("test_score_hybrid_qrf_parkinson_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

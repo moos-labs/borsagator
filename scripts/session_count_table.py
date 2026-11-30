@@ -43,6 +43,8 @@ def summarise(directory):
                     rec = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(rec, dict):   # 1005m m-2: null, [], a string
+                    continue
                 items += 1
                 if isinstance(rec, dict) and rec.get("id"):
                     all_ids.add(str(rec["id"]))   # 986b F6: distinct ids over every record, dated or not
@@ -53,7 +55,8 @@ def summarise(directory):
                 rid = str(rec.get("id") or "")
                 if rid and rid in ids:
                     continue
-                ids.add(rid)
+                if rid:
+                    ids.add(rid)   # 1005b-11: an ID-less record is not an id
                 per[sd] = per.get(sd, 0) + 1
         ss = sorted(per)
         summary.append({"ticker": t, "items": items, "parsed": parsed,

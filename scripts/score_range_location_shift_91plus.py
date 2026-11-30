@@ -66,7 +66,10 @@ def shifted_centres(rows, centres, sig, mom, lam):
     return out, info
 
 
-def build_mom(caps):
+def build_mom(caps, no_base=None):
+    """{capture key: location mean}. 1004f f-4: never read without a cutoff. `no_base` (optional, the main-branch
+    1005k k-4 interface used by score_shift_plus_asymmetric_91plus) collects (key, cap) of captures with no usable
+    cutoff; this script's own main() does not pass it (such captures are rejected upstream)."""
     mom = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
@@ -74,14 +77,37 @@ def build_mom(caps):
             # 1004b b-2: a non-object ensemble.json (a list, null, a string) has no base_date to
             # read. AS.build skipped this capture and R.build_rows recorded the rejection in gaps,
             # so no row of it exists; it gets no location mean and must not abort the other captures.
+            if no_base is not None:      # main-branch interface (1005k k-4): an explicit None entry plus the list
+                mom[AS.cap_key(cap)] = None
+                no_base.append((AS.cap_key(cap), cap))
             continue
         cut = R.cutoff_date(ens)
         if cut is None:
             # 1004f f-4: no usable cutoff, no momentum: the capture is rejected upstream (R.build_rows, AS.build
             # list it) and read_ohlc never gets an empty cutoff, so no post-cutoff bar can enter the location mean
+            if no_base is not None:      # main-branch interface (1005k k-4): an explicit None entry plus the list
+                mom[AS.cap_key(cap)] = None
+                no_base.append((AS.cap_key(cap), cap))
             continue
         mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, cut))
     return mom
+
+
+def drop_no_base(rows, gaps, no_base):
+    """1005k k-4: the rows of captures without a base_date leave every arm, and each capture is
+    listed once in the gap lines (counted as an exclusion by S.gap_report)."""
+    gone = {k for k, _c in no_base}
+    kept = [r for r in rows if AS.row_key(r) not in gone]
+    # 1005p p-3: a capture an earlier stage already rejected for its base_date (AS.build or
+    # R.build_rows left a line naming it) keeps that single record; no second message is added.
+    gaps = list(gaps)
+    out = list(gaps)
+    for _k, c in no_base:
+        if any(str(g).startswith(str(c) + ":") and "base_date" in str(g) for g in gaps):
+            continue
+        out.append("%s: ensemble has no base_date, capture excluded (an uncut location "
+                   "mean would use bars after the as-of date)" % c)
+    return kept, out
 
 
 def same_rows(p, q):
@@ -108,6 +134,7 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
+    stale = HA.HQ.centres_stale_note()   # 1005x F1: computed once after the centres load, as the hybrid scorers do
     rejects = []   # 1004e: incomplete captures (no manifest.json, ...) are listed, never silently skipped
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
@@ -123,6 +150,8 @@ def main(argv=None):
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
+    if stale:
+        print("STALE INPUT: " + stale)
     if not same_rows(base, zero):
         print("STOP: A with lambda 0 does not reproduce the 186 rows")
         return 3
@@ -132,6 +161,9 @@ def main(argv=None):
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
+    unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    for u in unscored:
+        print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
@@ -161,11 +193,11 @@ def main(argv=None):
             f3(c["cov_v2"]), f3(c["rs_v2"]), f3(c["above_v2"]), f3(c["below_v2"])))
         print("  A minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
-        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(c["rs_qrf"] - c0r["rs_qrf"]))
+        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(None if c["rs_qrf"] is None or c0r["rs_qrf"] is None else c["rs_qrf"] - c0r["rs_qrf"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs], "results": res,
+            json.dump({"descriptive": True, "stale_centres": stale, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs], "not_scored": [list(u) for u in unscored], "results": res,
                        "results_186": res0, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 

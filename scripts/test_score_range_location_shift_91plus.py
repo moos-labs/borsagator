@@ -228,6 +228,73 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     check("refuses cell below 91", M.main(["--captures", "x", "--min-cell", "90"]) == 2)
+    # 1005x F1 and 1005i i-6 (ported in the 1004 merge-forward): stale centres and the unscored target keys are printed and serialised.
+    import contextlib, io, json as _json, tempfile
+    _items = [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]
+    def _run(note):
+        _saved = [(o, getattr(o, a)) for o, a in _items]
+        _o_note = M.HA.HQ.centres_stale_note
+        if note is not None:
+            M.HA.HQ.centres_stale_note = note
+        M.HA.load_centres = lambda: {}
+        M.A.find_captures = lambda *a, **k: []
+        M.AS.build = lambda caps: ([], [], {})
+        M.build_mom = lambda caps, no_base=None: {}
+        M.shifted_centres = lambda *a, **k: ({}, {})
+        M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
+        try:
+            with tempfile.TemporaryDirectory() as _d:
+                _jp = os.path.join(_d, "o.json")
+                _buf = io.StringIO()
+                with contextlib.redirect_stdout(_buf):
+                    M.main(["--captures", "x", "--json", _jp])
+                return _buf.getvalue(), _json.load(open(_jp))
+        finally:
+            M.HA.HQ.centres_stale_note = _o_note
+            for (_o, _a), _v in zip(_items, _saved):
+                setattr(_o, _a, _v[1])
+    _out, _js = _run(None)
+    check("1005x F1 (range_location_shift): the output carries a STALE INPUT line naming the centres", "STALE INPUT: the q50 centres" in _out, _out[:400])
+    check("1005x F1 (range_location_shift): the JSON carries stale_centres", isinstance(_js.get("stale_centres"), str) and "STALE" in _js["stale_centres"])
+    _nt = len({(r["ticker"], r["as_of"], r["horizon"]) for r in _json.load(open(M.HA.ROWS_JSON))["rows"]})
+    check("1005i i-6 (range_location_shift): every unscored target key is printed and serialised (%d)" % _nt,
+          _nt > 0 and _out.count("not scored from the 179 set:") == _nt and len(_js["not_scored"]) == _nt, str(len(_js.get("not_scored", []))))
+    _out2, _js2 = _run(lambda *a, **k: None)
+    check("1005x F1 (range_location_shift): with current centres the key is present as null and no STALE line prints",
+          "stale_centres" in _js2 and _js2["stale_centres"] is None and "STALE INPUT" not in _out2)
+    # main-branch interface kept for score_shift_plus_asymmetric_91plus: build_mom(caps, no_base) and drop_no_base
+    import tempfile as _tf, json as _j3, shutil
+    with _tf.TemporaryDirectory() as _d3:
+        def _cap(name, ens):
+            c = os.path.join(_d3, "cell91-x", "2025-08-15", name)
+            os.makedirs(os.path.join(c, "digest"))
+            open(os.path.join(c, "digest", "ensemble.json"), "w").write(_j3.dumps(ens))
+            return c
+        ca, cb = _cap("AAA", {}), _cap("BBB", [1])
+        nb = []
+        mom = M.build_mom([ca, cb], nb)
+        ka, kb = M.AS.cap_key(ca), M.AS.cap_key(cb)
+        check("main-interface: captures with no usable cutoff or a non-object ensemble are reported in no_base with a None entry",
+              mom == {ka: None, kb: None} and [k for k, _c in nb] == [ka, kb], str((mom, nb)))
+        check("main-interface: without no_base the entries stay absent (branch behaviour unchanged)", M.build_mom([ca, cb]) == {})
+        rows = [{"ticker": "AAA", "as_of": "2025-08-15", "horizon": "day", "cell": 91, "capture": ca},
+                {"ticker": "ZZZ", "as_of": "2025-08-15", "horizon": "day", "cell": 91, "capture": "other"}]
+        _rk = M.AS.row_key
+        _orig = M.AS.row_key
+        M.AS.row_key = lambda r: ka if r["ticker"] == "AAA" else (91, "k", "ZZZ")
+        try:
+            kept, gaps = M.drop_no_base(rows, ["old gap"], [(ka, ca)])
+        finally:
+            M.AS.row_key = _orig
+        check("main-interface: drop_no_base removes only that capture's rows and lists the capture once",
+              [r["ticker"] for r in kept] == ["ZZZ"] and gaps[0] == "old gap" and len(gaps) == 2 and ca in gaps[1], str((kept, gaps)))
+        M.AS.row_key = lambda r: ka if r["ticker"] == "AAA" else (91, "k", "ZZZ")
+        try:
+            _k2, gaps2 = M.drop_no_base(rows, ["%s: no valid base_date" % ca], [(ka, ca)])
+        finally:
+            M.AS.row_key = _orig
+        check("main-interface (1005p p-3): a capture an earlier stage already rejected for its base_date keeps that single record",
+              gaps2 == ["%s: no valid base_date" % ca], str(gaps2))
     print("test_score_range_location_shift_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 
