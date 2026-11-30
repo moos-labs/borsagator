@@ -62,6 +62,11 @@ Finalize mode:
          paired per ticker so multi-issuer rows never cross-pair)
       with macro rows present also -> out/macro_matches.parquet (or .csv)
          and out/macro_theme_summary.csv (theme, family, rows, distinct_days)
+  Streams input and output with bounded memory (INS-FIX-1049, issue #1049):
+  dedupe, sort and the summary aggregates run in a temporary SQLite db
+  (page cache capped, temp b-trees on disk) instead of in-memory lists,
+  so multi-GiB shards finalize in tens of MB of RSS; parquet is written
+  in row-group batches, never from a whole-table list.
 
 Macro channel (INS-MACRO-NEWS-001, opt-in via --themes
   evaluation/gdelt_macro_themes.csv): a second, independent capture
@@ -97,7 +102,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, csv, hashlib, io, json, os, re, sys, time, zipfile
+import argparse, csv, hashlib, io, json, os, re, sqlite3, sys, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -554,114 +559,160 @@ def run_fetch(a):
             mdone_f.close()
     print(f"chunk done: processed={n_done} remaining={len(files)-n_done} rows={n_rows} macro_rows={n_mrows}", flush=True)
 
-def run_finalize(a):
-    rows, seen, n_corrupt = [], set(), 0
-    with open(os.path.join(a.out, "matches.jsonl"), "rb") as f:
-        for raw_line in f:
-            try:
-                # decode per line: a split multi-byte char in an
-                # interrupted append must not stop the whole export
-                r = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                n_corrupt += 1  # interrupted append; skip, do not block
-                continue
-            k = (r["gkg_record_id"], r["url"])
-            if k in seen:
-                continue
-            seen.add(k)
-            rows.append(r)
-    rows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
-    flat = [{
-        "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
-        "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
-        "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
-        "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
-        "word_count": r["word_count"], "themes": r["themes"],
-    } for r in rows]
-    cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
-            "matched_org_entries", "reason", "tone", "positive", "negative",
-            "word_count", "themes"]
+def _finalize_db(out):
+    """Temp SQLite db for streaming finalize: dedupe, sort and aggregates
+    live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049)."""
+    fd, dbpath = tempfile.mkstemp(prefix=".finalize-", suffix=".db", dir=out)
+    os.close(fd)
+    db = sqlite3.connect(dbpath, isolation_level=None)  # explicit BEGIN
+    db.execute("PRAGMA journal_mode=OFF")
+    db.execute("PRAGMA synchronous=OFF")
+    db.execute("PRAGMA temp_store=FILE")     # sort b-trees spill to disk
+    db.execute("PRAGMA cache_size=-16000")   # cap page cache at ~16 MB
+    return db, dbpath
+
+
+def _finalize_write_rows(db, table, out, base, cols, flatten):
+    """Stream deduped rows ordered by (date, gkg_record_id, url) into
+    <base>.parquet (batched row groups) or, without pyarrow, <base>.csv."""
+    cur = db.execute(f"SELECT payload FROM {table} ORDER BY date, rid, url")
     try:
         import pyarrow as pa
         import pyarrow.parquet as pq
-        pq.write_table(pa.Table.from_pylist(flat, schema=pa.schema([(c, pa.string()) for c in cols])),
-                       os.path.join(a.out, "matches.parquet"))
-        wrote = "matches.parquet"
+        wrote = base + ".parquet"
+        schema = pa.schema([(c, pa.string()) for c in cols])
+        with pq.ParquetWriter(os.path.join(out, wrote), schema) as writer:
+            batch = []
+            for (payload,) in cur:
+                batch.append(flatten(json.loads(payload)))
+                if len(batch) >= 10000:  # one row group, never the table
+                    writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+                    batch.clear()
+            if batch:
+                writer.write_table(pa.Table.from_pylist(batch, schema=schema))
     except ImportError:
-        wrote = "matches.csv"
-        with open(os.path.join(a.out, wrote), "w", newline="", encoding="utf-8") as f:
+        wrote = base + ".csv"
+        with open(os.path.join(out, wrote), "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
-            w.writerows(flat)
-    # Per ticker x matched org entry, paired per ticker (no cross-pairing).
-    counts, days = {}, {}
-    for r in rows:
-        d = r["date"][:8]
-        for t in r["tickers"]:
-            days.setdefault(t, set()).add(d)
-            entries = r.get("matched_by_ticker", {}).get(t) or r["matched_org_entries"]
-            for e in entries:
-                counts[(t, e)] = counts.get((t, e), 0) + 1
-    with open(os.path.join(a.out, "alias_hit_summary.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
-        for (t, e), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
-            w.writerow([t, e, n, len(days[t])])
-    eg_only = sum(1 for r in rows if r["reason"] == "eg_domain")
-    print(f"rows={len(rows)} alias_rows={len(rows)-eg_only} eg_domain_only={eg_only} "
-          f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
-    mpath = os.path.join(a.out, "macro_matches.jsonl")
-    if os.path.exists(mpath):
-        mrows, mseen, m_corrupt = [], set(), 0
-        with open(mpath, "rb") as f:
+            for (payload,) in cur:
+                w.writerow(flatten(json.loads(payload)))
+    return wrote
+
+
+def run_finalize(a):
+    db, dbpath = _finalize_db(a.out)
+    try:
+        db.execute("BEGIN")
+        db.execute("CREATE TABLE rows (rid TEXT NOT NULL, url TEXT NOT NULL, "
+                   "date TEXT NOT NULL, payload TEXT NOT NULL, "
+                   "PRIMARY KEY (rid, url)) WITHOUT ROWID")
+        db.execute("CREATE TABLE alias (t TEXT NOT NULL, e TEXT NOT NULL, "
+                   "d TEXT NOT NULL)")
+        n_rows = n_corrupt = eg_only = 0
+        alias_batch = []
+        with open(os.path.join(a.out, "matches.jsonl"), "rb") as f:
             for raw_line in f:
                 try:
-                    r = json.loads(raw_line.decode("utf-8"))
+                    # decode per line: a split multi-byte char in an
+                    # interrupted append must not stop the whole export
+                    line = raw_line.decode("utf-8")
+                    r = json.loads(line)
                 except (UnicodeDecodeError, json.JSONDecodeError):
-                    m_corrupt += 1  # interrupted append; skip, do not block
+                    n_corrupt += 1  # interrupted append; skip, do not block
                     continue
-                k = (r["gkg_record_id"], r["url"])
-                if k in mseen:
-                    continue
-                mseen.add(k)
-                mrows.append(r)
-        mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
-        mflat = [{
+                cur = db.execute("INSERT OR IGNORE INTO rows VALUES (?,?,?,?)",
+                                 (r["gkg_record_id"], r["url"], r["date"], line))
+                if cur.rowcount == 0:
+                    continue  # duplicate (gkg_record_id, url)
+                n_rows += 1
+                if r["reason"] == "eg_domain":
+                    eg_only += 1
+                d = r["date"][:8]
+                for t in r["tickers"]:
+                    entries = r.get("matched_by_ticker", {}).get(t) or r["matched_org_entries"]
+                    for e in entries:
+                        alias_batch.append((t, e, d))
+                if len(alias_batch) >= 10000:
+                    db.executemany("INSERT INTO alias VALUES (?,?,?)", alias_batch)
+                    alias_batch.clear()
+        if alias_batch:
+            db.executemany("INSERT INTO alias VALUES (?,?,?)", alias_batch)
+        db.execute("COMMIT")
+        cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
+                "matched_org_entries", "reason", "tone", "positive", "negative",
+                "word_count", "themes"]
+        wrote = _finalize_write_rows(db, "rows", a.out, "matches", cols, lambda r: {
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
-            "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
-            "families": ";".join(r["families"]), "features": ";".join(r["features"]),
-            "geo": ";".join(r["geo"]),
+            "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
+            "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
-            "word_count": r["word_count"],
-        } for r in mrows]
-        mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
-                 "families", "features", "geo", "tone", "positive", "negative", "word_count"]
-        try:
-            import pyarrow as pa
-            import pyarrow.parquet as pq
-            pq.write_table(pa.Table.from_pylist(mflat, schema=pa.schema([(c, pa.string()) for c in mcols])),
-                           os.path.join(a.out, "macro_matches.parquet"))
-            mwrote = "macro_matches.parquet"
-        except ImportError:
-            mwrote = "macro_matches.csv"
-            with open(os.path.join(a.out, mwrote), "w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=mcols)
-                w.writeheader()
-                w.writerows(mflat)
-        tcounts, tdays, tfam = {}, {}, {}
-        for r in mrows:
-            d = r["date"][:8]
-            for t, f2 in r["theme_families"].items():
-                tdays.setdefault(t, set()).add(d)
-                tcounts[t] = tcounts.get(t, 0) + 1
-                tfam[t] = f2
-        with open(os.path.join(a.out, "macro_theme_summary.csv"), "w", newline="", encoding="utf-8") as f:
+            "word_count": r["word_count"], "themes": r["themes"],
+        })
+        # Per ticker x matched org entry, paired per ticker (no cross-pairing).
+        with open(os.path.join(a.out, "alias_hit_summary.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(["theme", "family", "rows", "distinct_days"])
-            for t, n in sorted(tcounts.items(), key=lambda kv: (-kv[1], kv[0])):
-                w.writerow([t, tfam[t], n, len(tdays[t])])
-        print(f"macro_rows={len(mrows)} corrupt_lines_skipped={m_corrupt} -> "
-              f"{mwrote} + macro_theme_summary.csv")
+            w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
+            for t, e, n, nd in db.execute(
+                    "SELECT t, e, COUNT(*), COUNT(DISTINCT d) FROM alias "
+                    "GROUP BY t, e ORDER BY COUNT(*) DESC, t, e"):
+                w.writerow([t, e, n, nd])
+        print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
+              f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
+        mpath = os.path.join(a.out, "macro_matches.jsonl")
+        if os.path.exists(mpath):
+            db.execute("BEGIN")
+            db.execute("CREATE TABLE mrows (rid TEXT NOT NULL, url TEXT NOT NULL, "
+                       "date TEXT NOT NULL, payload TEXT NOT NULL, "
+                       "PRIMARY KEY (rid, url)) WITHOUT ROWID")
+            db.execute("CREATE TABLE mtheme (t TEXT NOT NULL, fam TEXT NOT NULL, "
+                       "d TEXT NOT NULL)")
+            n_mrows = m_corrupt = 0
+            mbatch = []
+            with open(mpath, "rb") as f:
+                for raw_line in f:
+                    try:
+                        line = raw_line.decode("utf-8")
+                        r = json.loads(line)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        m_corrupt += 1  # interrupted append; skip, do not block
+                        continue
+                    cur = db.execute("INSERT OR IGNORE INTO mrows VALUES (?,?,?,?)",
+                                     (r["gkg_record_id"], r["url"], r["date"], line))
+                    if cur.rowcount == 0:
+                        continue
+                    n_mrows += 1
+                    d = r["date"][:8]
+                    for t, f2 in r["theme_families"].items():
+                        mbatch.append((t, f2, d))
+                    if len(mbatch) >= 10000:
+                        db.executemany("INSERT INTO mtheme VALUES (?,?,?)", mbatch)
+                        mbatch.clear()
+            if mbatch:
+                db.executemany("INSERT INTO mtheme VALUES (?,?,?)", mbatch)
+            db.execute("COMMIT")
+            mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
+                     "families", "features", "geo", "tone", "positive", "negative", "word_count"]
+            mwrote = _finalize_write_rows(db, "mrows", a.out, "macro_matches", mcols, lambda r: {
+                "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
+                "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
+                "families": ";".join(r["families"]), "features": ";".join(r["features"]),
+                "geo": ";".join(r["geo"]),
+                "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
+                "word_count": r["word_count"],
+            })
+            with open(os.path.join(a.out, "macro_theme_summary.csv"), "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["theme", "family", "rows", "distinct_days"])
+                for t, fam, n, nd in db.execute(
+                        "SELECT t, MIN(fam), COUNT(*), COUNT(DISTINCT d) FROM mtheme "
+                        "GROUP BY t ORDER BY COUNT(*) DESC, t"):
+                    w.writerow([t, fam, n, nd])
+            print(f"macro_rows={n_mrows} corrupt_lines_skipped={m_corrupt} -> "
+                  f"{mwrote} + macro_theme_summary.csv")
+    finally:
+        db.close()
+        os.unlink(dbpath)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
