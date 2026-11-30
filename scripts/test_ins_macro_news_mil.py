@@ -181,6 +181,25 @@ try:
     check("embed_rows rejects wrong dim", False)
 except ValueError:
     check("embed_rows rejects wrong dim", True)
+for bad in (float("nan"), float("inf"), float("-inf")):
+    try:
+        mil.embed_rows([row("20240501000000")], lambda r: "t",
+                       lambda texts, b=bad: [[0.5] * 383 + [b]])
+        check("embed_rows rejects non-finite component %r" % bad, False)
+    except ValueError:
+        check("embed_rows rejects non-finite component %r" % bad, True)
+_seen = {}
+try:
+    mil.build_daily_instances([row("20240501000000", url="u-nan")], [],
+                              embedder=lambda texts: [[float("nan")] * 384],
+                              text_fn=lambda r: "t", url_seen=_seen)
+    check("non-finite embedding aborts build before history commit", False)
+except ValueError:
+    check("non-finite embedding aborts build before history commit",
+          "u-nan" not in _seen and not _seen, _seen)
+check("finite embedding still normalizes after non-finite guard",
+      abs(mil._l2(mil.embed_rows([row("20240501000000")], lambda r: "t",
+          lambda texts: [[0.25] * 384])[0]["vector"]) - 1.0) < 1e-9)
 try:
     mil.embed_text(row("20240501000000"))
     check("embed_text refuses to guess the text field", False)
@@ -760,11 +779,14 @@ nan_inst = [{"centroid": [float("nan")] * mil.EMBED_DIM,
 check("1045e F1: check_shapes flags a NaN centroid",
       any("centroid not unit" in p for p in yc.check_shapes(nan_inst)),
       yc.check_shapes(nan_inst))
-nan_out = yc.run(synthetic, tickers,
-                 lambda texts: [[float("nan")] * mil.EMBED_DIM for _ in texts],
-                 yc.text_for_row("themes+geo+source"))
-check("1045e F1: a NaN-producing embedder never reports ok",
-      nan_out.get("ok") is not True, {k: nan_out.get(k) for k in ("ok", "shape_problems", "blocked")})
+try:
+    nan_out = yc.run(synthetic, tickers,
+                     lambda texts: [[float("nan")] * mil.EMBED_DIM for _ in texts],
+                     yc.text_for_row("themes+geo+source"))
+    nan_ok = nan_out.get("ok") is not True
+except ValueError:
+    nan_ok = True  # 1045f F1: non-finite embeddings now raise before build
+check("1045e F1: a NaN-producing embedder never reports ok", nan_ok)
 
 # 1045e F2: a build stages only its new URL entries, not a copy of the history.
 big_hist = {"h%d" % i: i for i in range(1000)}

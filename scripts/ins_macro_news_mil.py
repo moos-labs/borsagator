@@ -434,7 +434,11 @@ def embed_rows(rows, text_fn, embedder):
             raise ValueError("embedding has %d dims, frozen model is %d"
                              % (len(vec), EMBED_DIM))
         new = dict(row)
-        new["vector"] = unit([float(v) for v in vec])
+        comps = [float(v) for v in vec]
+        for c in comps:
+            if not math.isfinite(c):
+                raise ValueError("embedding has a non-finite component")
+        new["vector"] = unit(comps)
         out.append(new)
     return out
 
