@@ -37,6 +37,11 @@ def main():
         print(("PASS " if ok else "FAIL ") + path, flush=True)
         if not ok:
             failed.append(path)
+            # Surface the failing file as a check-run annotation so a
+            # gate failure is diagnosable from the API alone, without
+            # downloading job logs.
+            print(f"::error file={path}::test-gate shard {shard} failure",
+                  flush=True)
             if r is not None:
                 tail = (r.stdout + r.stderr).strip().splitlines()[-5:]
                 for ln in tail:
