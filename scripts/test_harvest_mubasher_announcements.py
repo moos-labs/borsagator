@@ -420,7 +420,110 @@ def test_1006f_f7_incomplete_read():
         H._opener = saved
 
 
+def test_1006n_g5_unverified_empty_page():
+    import contextlib
+    import io
+
+    def getter(first, second):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            p = int(url.rsplit("page=", 1)[1])
+            return {"data": (first, second)[min(p, 1)]}
+        return get
+
+    def hv(first, second):
+        return H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), getter(first, second), sleep=lambda s: None)
+    one = {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 5, "isLast": False}
+    cases = (
+        ("A: no content key on the second page", one, {}, H.UNVERIFIED_EMPTY),
+        ("B: empty list, totalElements 5 but only 1 item read, not isLast", one,
+         {"content": [], "totalElements": 5, "isLast": False}, H.UNVERIFIED_EMPTY),
+        ("C: content null with isLast true", one, {"content": None, "isLast": True}, H.UNVERIFIED_EMPTY),
+        ("D: empty list, totalElements 1 met by the 1 item read", dict(one, totalElements=1),
+         {"content": [], "totalElements": 1, "isLast": False}, "empty page"),
+        ("E: empty list with isLast true and no totalElements", {"content": [item(1, "01-Jan-2023 09:00")]},
+         {"content": [], "isLast": True}, "empty page"),
+        ("F: first page empty, totalElements 0", {"content": [], "totalElements": 0}, {}, "empty page"),
+        ("G: first page empty, totalElements missing, not isLast", {"content": []}, {}, H.UNVERIFIED_EMPTY),
+        ("I: isLast is the string 'false' (truthy, not true)", one, {"content": [], "isLast": "false"}, H.UNVERIFIED_EMPTY),
+        ("H: totalElements is a bool, not a count", {"content": [], "totalElements": False}, {}, H.UNVERIFIED_EMPTY))
+    for name, a, b, want in cases:
+        _, m = hv(a, b)
+        check("1006n G5 %s -> stopped %r" % (name, want), m["stopped"] == want, str(m["stopped"]))
+    # main(): an unverified stop is incomplete: exit 3, nothing stored, no state; a stored unverified state is not skipped
+    d = tempfile.mkdtemp()
+    o_get, o_hv = H.http_get, H.harvest_ticker
+    H.harvest_ticker = lambda sym, base, since, get, **k: ({}, {"symbol": sym, "cid": 62, "pages_read": 2, "total_elements": 5,
+                                                              "order_ok": True, "stopped": H.UNVERIFIED_EMPTY, "undated": 0})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("1006n G5: main treats an unverified empty page as incomplete (exit 3, no state, no JSONL)",
+              rc == 3 and not os.path.exists(os.path.join(d, "_state", "POUL.json")) and not os.path.exists(os.path.join(d, "POUL.jsonl"))
+              and "INCOMPLETE" in buf.getvalue() and H.UNVERIFIED_EMPTY in buf.getvalue(), buf.getvalue())
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        json.dump({"since": "2022-01-01", "stopped": H.UNVERIFIED_EMPTY}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        with contextlib.redirect_stdout(io.StringIO()) as buf2:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("1006n G5: a stored state that stopped on an unverified empty page is never skipped", "skipped" not in buf2.getvalue(), buf2.getvalue())
+    finally:
+        H.http_get, H.harvest_ticker = o_get, o_hv
+
+
+def test_1006n_g6_claim_and_per_run_temp():
+    import contextlib
+    import io
+    d = tempfile.mkdtemp()
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True, "stopped": "isLast", "undated": 0}
+    rows = {"1": H.to_row(item(1, "15-Jun-2022 09:00"))}
+    os.makedirs(os.path.join(d, "_state"))
+    fd = H._claim(d, "POUL")
+    try:
+        try:
+            H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1)); busy = False
+        except H.StoreBusy:
+            busy = True
+        check("1006n G6: a second writer of the same ticker is refused while the claim is held", busy)
+        check("1006n G6: the refused writer touched nothing (no JSONL, no state, no marker)",
+              not os.path.exists(os.path.join(d, "POUL.jsonl")) and not os.path.exists(os.path.join(d, "_state", "POUL.json"))
+              and not os.path.exists(os.path.join(d, "_state", "POUL.inprogress")), str(os.listdir(os.path.join(d, "_state"))))
+        H.store(d, "AAAA", rows, dict(meta, symbol="AAAA"), dt.datetime(2022, 1, 1))
+        check("1006n G6: the claim is per ticker (another ticker is stored)", os.path.exists(os.path.join(d, "AAAA.jsonl")))
+        # main(): the busy ticker is reported incomplete, exit 3, others unaffected
+        o_hv = H.harvest_ticker
+        H.harvest_ticker = lambda sym, base, since, get, **k: (rows, dict(meta, symbol=sym))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.harvest_ticker = o_hv
+        check("1006n G6: main reports a busy ticker as incomplete (exit 3) and stores nothing for it",
+              rc == 3 and "another writer holds the claim" in buf.getvalue() and not os.path.exists(os.path.join(d, "POUL.jsonl")), buf.getvalue())
+    finally:
+        os.close(fd)
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    check("1006n G6: once released, the same ticker stores again (twice in a row)", os.path.exists(os.path.join(d, "POUL.jsonl")))
+    # per-run temp names: two writes of the same path never share a temp file, and none is the old shared name
+    seen = []
+    real_replace = H.os.replace
+    H.os.replace = lambda a, b: (seen.append(a), real_replace(a, b))[1]
+    try:
+        H.write_atomic(os.path.join(d, "x.txt"), "1")
+        H.write_atomic(os.path.join(d, "x.txt"), "2")
+    finally:
+        H.os.replace = real_replace
+    check("1006n G6: temp paths are per run and distinct, never the shared '<path>.tmp'",
+          len(seen) == 2 and seen[0] != seen[1] and all(t != os.path.join(d, "x.txt.tmp") for t in seen)
+          and all(("%d" % os.getpid()) in os.path.basename(t) for t in seen), str(seen))
+    check("1006n G6: no temp file is left behind", not [n for n in os.listdir(d) if n.endswith(".tmp")] and
+          not [n for n in os.listdir(os.path.join(d, "_state")) if n.endswith(".tmp")])
+
+
 def main():
+    test_1006n_g6_claim_and_per_run_temp()
+    test_1006n_g5_unverified_empty_page()
     test_1006f_f7_incomplete_read()
     test_1006d_d5_pause_between_all_requests()
     test_1006b_redirect_and_unordered_stop()

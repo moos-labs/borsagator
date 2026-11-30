@@ -166,6 +166,64 @@ def test_1006m_m1_m2():
     check("1006m m-2 control: with no marker the pair is accepted", "POUL.CA" in DC.load_counts(d))
 
 
+def test_1006n_g1_state_reread_after_final_marker_check():
+    def publish(d, since, items):
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        with open(os.path.join(d, "POUL.jsonl.tmp"), "w") as f:
+            for r in items:
+                f.write(json.dumps(r) + "\n")
+        os.replace(os.path.join(d, "POUL.jsonl.tmp"), os.path.join(d, "POUL.jsonl"))
+        with open(os.path.join(d, "_state", "POUL.json.tmp"), "w") as f:
+            json.dump({"since": since}, f)
+        os.replace(os.path.join(d, "_state", "POUL.json.tmp"), os.path.join(d, "_state", "POUL.json"))
+    orig = DC._read_state_raw
+    # a stateless pair (both reads empty, the legacy shape); a whole publication (JSONL replaced, state written,
+    # marker already removed) completes right after the second read and the final marker check
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    n = {"i": 0}
+    orig_m = DC._marker_present
+    def racing_m(directory, stem):
+        res = orig_m(directory, stem)
+        n["i"] += 1
+        if n["i"] == 3:      # the second marker check inside _snapshot has just passed: a whole publication runs now
+            publish(d, "2023-06-01", [rec(2, "11-Nov-2026 09:00"), rec(3, "12-Nov-2026 09:00")])
+        return res
+    DC._marker_present = racing_m
+    try:
+        out = DC.load_counts(d)
+    finally:
+        DC._marker_present = orig_m
+    per = out.get("POUL.CA")
+    check("1006n G1: a publication finishing after the second state read is caught by the third read, retried, and the pair is the new one",
+          per is not None and per.start == "2023-06-01" and sum(per.values()) == 2 and n["i"] >= 6, str(per and (per.start, dict(per), n)))
+    # a marker that appears at the third (post-check) read is refused: the ticker stays unmeasured
+    d2 = tempfile.mkdtemp()
+    with open(os.path.join(d2, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    os.makedirs(os.path.join(d2, "_state"), exist_ok=True)
+    m = {"i": 0}
+    def racing3(directory, name):
+        m["i"] += 1
+        out = orig(directory, name)
+        if m["i"] % 3 == 0:
+            open(os.path.join(d2, "_state", "POUL.inprogress"), "w").close()
+        return out
+    DC._read_state_raw = racing3
+    try:
+        out2 = DC.load_counts(d2)
+    finally:
+        DC._read_state_raw = orig
+    check("1006n G1: a marker appearing at the third state read leaves the ticker unmeasured", "POUL.CA" not in out2, str(out2))
+    # control: a stable stateless pair is still measured with no stored bounds (986i)
+    d3 = tempfile.mkdtemp()
+    with open(os.path.join(d3, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    o3 = DC.load_counts(d3).get("POUL.CA")
+    check("1006n G1 control: a stable stateless pair is measured with start None and end None", o3 is not None and o3.start is None and o3.end is None, str(o3))
+
+
 def test_986l_snapshot_pair():
     def write(d, since, items):
         os.makedirs(os.path.join(d, "_state"), exist_ok=True)
@@ -369,7 +427,7 @@ def test_1006j_j1_rows_after_end_unannotated():
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_1006m_m1_m2, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
+               test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"

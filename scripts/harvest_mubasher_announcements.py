@@ -42,6 +42,7 @@ import json
 import os
 import sys
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -156,6 +157,10 @@ class Pacer:
         return self._get(url)
 
 
+UNVERIFIED_EMPTY = "unverified empty page"
+INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY)    # 1006n G5: no completion state, never stored
+
+
 def lookup_cid(sym, base, get):
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
@@ -183,6 +188,7 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         meta["stopped"] = "no CASE company id"
         return {}, meta
     rows, prev_min = {}, None
+    items_read = 0      # every item the API returned so far (dated or not, before or after --since)
     for p in range(max_pages):
         d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                  % (base, cid, size, p)) or {}).get("data") or {}
@@ -190,8 +196,18 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:
-            meta["stopped"] = "empty page"
+            # 1006n G5: an empty page is a genuine end only when the response carried a content list AND
+            # says it is the end (isLast true) or its totalElements is a count already met by the items
+            # read. A response with no content key (an error body, a truncated reply) or one that
+            # contradicts totalElements is not proof of a terminal page: "unverified empty page", which
+            # main() treats like max_pages (nothing stored, no coverage window published).
+            _te = meta["total_elements"]
+            verified = isinstance(d.get("content"), list) and (
+                d.get("isLast") is True
+                or (isinstance(_te, int) and not isinstance(_te, bool) and items_read >= _te))
+            meta["stopped"] = "empty page" if verified else UNVERIFIED_EMPTY
             break
+        items_read += len(content)
         old_seen, stamps = False, []
         for it in content:
             r = to_row(it)
@@ -237,8 +253,27 @@ def _fsync_dir(path):
         os.close(fd)
 
 
+class StoreBusy(OSError):
+    """1006n G6: another writer holds this ticker's claim."""
+
+
+def _claim(out_dir, sym):
+    """1006n G6: an exclusive, non-blocking advisory lock on DIR/_state/<sym>.lock, held by the open file
+    descriptor (released by the OS if the process dies, so it can never go stale). Two writers of the same
+    ticker cannot interleave their merge, state and marker; the second gets StoreBusy and nothing is touched."""
+    import fcntl
+    fd = os.open(os.path.join(out_dir, "_state", sym + ".lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise StoreBusy("another writer holds the claim on %s" % sym)
+    return fd
+
+
 def write_atomic(path, text):
-    tmp = path + ".tmp"
+    # 1006n G6: a per-run temp name, so two writers never share (or clobber) one .tmp file
+    tmp = "%s.%d.%s.tmp" % (path, os.getpid(), uuid.uuid4().hex[:8])
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
         f.flush()
@@ -263,6 +298,14 @@ def load_existing(path):
 
 def store(out_dir, sym, new_rows, meta, since):
     os.makedirs(os.path.join(out_dir, "_state"), exist_ok=True)
+    fd = _claim(out_dir, sym)     # 1006n G6: held until the publication is complete
+    try:
+        return _store_claimed(out_dir, sym, new_rows, meta, since)
+    finally:
+        os.close(fd)
+
+
+def _store_claimed(out_dir, sym, new_rows, meta, since):
     path = os.path.join(out_dir, sym + ".jsonl")
     merged = load_existing(path)
     merged.update(new_rows)
@@ -396,7 +439,7 @@ def main(argv=None):
                 _st = json.load(open(sp))
                 # 981 F2: a state that stopped at max_pages is incomplete
                 # history and never counts as done.
-                if _st.get("since") == a.since and _st.get("stopped") != "max_pages":
+                if _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS:
                     print("  %s: skipped (state exists for this --since)" % sym)
                     continue
             except ValueError:
@@ -414,15 +457,21 @@ def main(argv=None):
         if meta["cid"] is None:
             print("  %s: no CASE company id (not stored)" % sym)
             continue
-        if meta["stopped"] == "max_pages":
+        if meta["stopped"] in INCOMPLETE_STOPS:
             # 981 F2: the remaining history was never fetched. Fail visibly,
             # write no completion state, so a re-run fetches this ticker.
-            print("  %s: INCOMPLETE, max_pages reached after %d pages; "
+            # 1006n G5: an unverified empty page is the same case.
+            print("  %s: INCOMPLETE, %s after %d pages; "
                   "not stored, no completion state written"
-                  % (sym, meta["pages_read"]))
+                  % (sym, meta["stopped"], meta["pages_read"]))
             incomplete.append(sym)
             continue
-        ordered, st = store(a.out, sym, rows, meta, since)
+        try:
+            ordered, st = store(a.out, sym, rows, meta, since)
+        except StoreBusy as e:
+            print("  %s: %s; not stored by this run (re-run resumes)" % (sym, e))
+            incomplete.append(sym)
+            continue
         yc = year_counts(ordered)
         print("  %s: cid %s rows %d (api total %s) pages %d stop '%s' "
               "order_ok %s undated %d by-year %s"
