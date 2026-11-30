@@ -42,7 +42,7 @@ def measure(rows, excluded=None):
         rec = r.get("v2_sigma")
         if not rec or not (r.get("sig") or {}).get("ewma94"):
             continue
-        half = (r["pub_hi"] - r["pub_lo"]) / 2.0
+        half = r["pub_hi"] / 2.0 - r["pub_lo"] / 2.0   # 991j F1: halve first, so 1.5e308 - (-1.5e308) cannot overflow
         imp = half / (K * r["mult"] * 100.0)
         why = None
         if not (math.isfinite(imp) and math.isfinite(rec)):
@@ -55,10 +55,13 @@ def measure(rows, excluded=None):
             if excluded is not None:
                 excluded.append((r["ticker"], r["as_of"], why))
             continue
+        centre = r["pub_hi"] / 2.0 + r["pub_lo"] / 2.0   # 991j F1: halve first, no overflow at 1e308
+        # (finite by construction here: each half is at most 0.9e308 in magnitude, and a non-finite band
+        # was excluded above through its non-finite half-width)
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
                     "sweep": r["sweep"], "mult": r["mult"],
                     "recomputed": rec, "implied": imp,
-                    "centre": (r["pub_hi"] + r["pub_lo"]) / 2.0,
+                    "centre": centre,
                     "ratio": imp / rec, "rel": abs(rec - imp) / imp})
     return out
 

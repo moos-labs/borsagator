@@ -131,7 +131,26 @@ def test_991c_loader_exclusions():
           ex[0] == ["POUL.CA", "2026-11-12", "loader: sweep has no positive finite sigma"] and len(ex) == 2 and ex[1][0] == "TINY", str(ex))
 
 
+def test_991j_f1_extreme_band():
+    import math
+    big = 1.5e308
+    rec = big / (K * 1.0 * 100.0)
+    ms = M.measure([row("X", -big, big, rec)])
+    check("991j F1: a finite 1.5e308 band is kept (half-width and centre computed halving first)",
+          len(ms) == 1 and ms[0]["centre"] == 0.0 and math.isfinite(ms[0]["implied"]), str(ms))
+    ex = []
+    ms2 = M.measure([row("Y", 1e308, 1.5e308, 1.0), row("Z", -1e308, 1.5e308, 1.0)], ex)
+    off = [m for m in ms2 if m["ticker"] == "Z"]
+    check("991j F1: the centre of 1e308 and 1.5e308 is finite (no overflow to inf)",
+          all(math.isfinite(m["centre"]) for m in ms2) and (not off or abs(off[0]["centre"] - 0.25e308) < 1e293), str((ms2, ex)))
+    ex3 = []
+    ms3 = M.measure([row("N", float("-inf"), float("inf"), 1.0), row("M", float("nan"), 1.0, 1.0)], ex3)
+    check("991j F1: infinite or NaN bands are still excluded with a reason, none reaches the centre",
+          ms3 == [] and len(ex3) == 2, str((ms3, ex3)))
+
+
 def main():
+    test_991j_f1_extreme_band()
     for t in (test_measure, test_stats, test_991i_i1_overflow_safe_stats, test_991a, test_991b, test_991c_loader_exclusions):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))

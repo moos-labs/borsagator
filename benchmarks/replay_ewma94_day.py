@@ -61,6 +61,7 @@ MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
 CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
+SEEN_MIN_CELL = 0     # 991j F2: descriptive lower bound when --min-cell is not given (every numbered seen cell)
 CLEAN_AFTER = "2023-12-28"   # 991b: the pre-registered 91+ evaluation scores cutoffs AFTER this date
 
 
@@ -396,13 +397,19 @@ def main(argv=None):
     s.add_argument("--counts-only", action="store_true",
                    help="print counts and exclusions, no statistics")
     s.add_argument("--source", choices=("cells", "ledger"), default="cells")
-    s.add_argument("--min-cell", type=int, default=CLEAN_MIN_CELL)
+    s.add_argument("--min-cell", type=int, default=None,
+                   help="default: %d for scoring, %d for --descriptive" % (CLEAN_MIN_CELL, SEEN_MIN_CELL))
     s.add_argument("--max-cell", type=int, default=None)
     s.add_argument("--descriptive", action="store_true")
     s.add_argument("--reps", type=int, default=A.DEFAULT_REPS)
     s.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     s.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    # 991j F2: the default lower bound depends on the mode, so it is resolved only after the mode is known
+    # (a fixed default of 91 with a descriptive max of 90 excluded every numbered capture). An explicit
+    # --min-cell is kept as given in both modes; scoring still refuses one below 91.
+    if a.min_cell is None:
+        a.min_cell = SEEN_MIN_CELL if a.descriptive else CLEAN_MIN_CELL
     if a.descriptive:
         if a.source != "cells":
             print("refusing: --descriptive is for seen cells only")
