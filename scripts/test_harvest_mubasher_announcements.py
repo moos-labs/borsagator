@@ -1233,6 +1233,20 @@ def test_1006u_findings():
           and json.loads(texts[-1])["since"] == "2022-01-01", str(texts))
 
 
+def test_1006v_f3_total_elements_null_keeps_last_usable():
+    """1006v F3: a later page whose totalElements is null must not erase the earlier usable total."""
+    def get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        p = int(url.rsplit("page=", 1)[1])
+        if p == 0:
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 99, "isLast": False}}
+        return {"data": {"content": [], "totalElements": None, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None)
+    check("1006v F3: null totalElements keeps 99 and the contradicted empty page is unverified",
+          m["total_elements"] == 99 and m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+
+
 def main():
     test_1006u_findings()
     test_1006t_findings()
@@ -1254,6 +1268,7 @@ def main():
     test_table()
     test_http_guard()
     test_981_fixes()
+    test_1006v_f3_total_elements_null_keeps_last_usable()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

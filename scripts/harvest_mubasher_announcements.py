@@ -225,6 +225,16 @@ class FetchedRows(dict):
         self.fetched_at = {}
 
 
+def _keep_total(prior, d):
+    """1006v F3: the page's totalElements when it is a usable count (a non-negative int, not a bool),
+    else the earlier value: a later null or garbage total must not erase an earlier usable one, or
+    the contradiction check goes vacuous and isLast alone verifies a partial archive."""
+    new = d.get("totalElements", prior)
+    usable = isinstance(new, int) and not isinstance(new, bool) and new >= 0
+    prior_usable = isinstance(prior, int) and not isinstance(prior, bool) and prior >= 0
+    return prior if (prior_usable and not usable) else new
+
+
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
                    size=100, max_pages=400):
     if not isinstance(get, Pacer):     # a shared Pacer (main) also paces the ticker transitions
@@ -259,10 +269,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             # 1006s A1: a page holding any non-object item is not a verified page: the omitted
             # disclosures would otherwise become measured zeroes under a valid terminal signal.
             # Stop unverified (nothing stored, no completion state), never discard and continue.
-            meta["total_elements"] = d.get("totalElements", meta["total_elements"])
+            meta["total_elements"] = _keep_total(meta["total_elements"], d)
             meta["stopped"] = UNVERIFIED_EMPTY
             break
-        meta["total_elements"] = d.get("totalElements", meta["total_elements"])
+        meta["total_elements"] = _keep_total(meta["total_elements"], d)
         if not content and isinstance(_raw, list) and _raw:
             # 1006r 4735943530: a page of non-object entries only ([null]) is not a verified empty page,
             # whatever isLast says: never publish an empty archive from it.
