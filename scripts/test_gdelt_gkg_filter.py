@@ -7,6 +7,7 @@ import io
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import zipfile
@@ -494,6 +495,22 @@ def test_crash_recovery_tail():
               and data.count(b"R1") >= 1)
 
 
+def _maxrss_kb(raw, platform):
+    """ru_maxrss is bytes on macOS and KiB on Linux/BSD."""
+    return raw // 1024 if platform == "darwin" else raw
+
+
+def test_maxrss_units_normalized():
+    """INS-FIX-1049f F4: a compliant ~129 MiB child passes on both OSes."""
+    kib = 129 * 1024
+    check("linux ru_maxrss stays KiB", _maxrss_kb(kib, "linux") == kib)
+    check("macOS ru_maxrss bytes become KiB",
+          _maxrss_kb(kib * 1024, "darwin") == kib)
+    check("compliant macOS child is under the 250 MiB ceiling",
+          _maxrss_kb(kib * 1024, "darwin") <= 250 * 1024
+          and kib * 1024 > 250 * 1024)  # raw bytes would have failed
+
+
 def test_finalize_bounded_memory():
     """INS-FIX-1049: --finalize streams input and output with bounded memory.
 
@@ -502,7 +519,6 @@ def test_finalize_bounded_memory():
     under MAX_KB. The pre-fix in-memory finalizer holds every parsed row
     plus a flat copy and blows far past it on this shard. Output is
     checked against streaming-computed expected values."""
-    import resource  # noqa: F401  (used inside the child)
     import subprocess
     N = 300000
     MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
@@ -561,25 +577,40 @@ def test_finalize_bounded_memory():
                     mseen.add(rid)
                     exp_tcounts[th] = exp_tcounts.get(th, 0) + 1
                     exp_tdays.setdefault(th, set()).add(date[:8])
+        # The child reports the RAW ru_maxrss plus its platform; units are
+        # normalized in the parent (INS-FIX-1049f F4). resource is POSIX
+        # only, so a missing module reports "unavailable" instead of
+        # crashing the child.
         prog = (
-            "import os, resource, runpy, sys;"
-            "out, root = sys.argv[1], sys.argv[2];"
-            "sys.argv = ['gdelt_gkg_filter.py', '--finalize', '--out', out];"
+            "import os, runpy, sys\n"
+            "out, root = sys.argv[1], sys.argv[2]\n"
+            "sys.argv = ['gdelt_gkg_filter.py', '--finalize', '--out', out]\n"
             "runpy.run_path(os.path.join(root, 'scripts',"
-            " 'gdelt_gkg_filter.py'), run_name='__main__');"
-            "print('PEAK_RSS_KB=%d' % resource.getrusage("
-            "resource.RUSAGE_SELF).ru_maxrss, file=sys.stderr)")
+            " 'gdelt_gkg_filter.py'), run_name='__main__')\n"
+            "try:\n"
+            "    import resource\n"
+            "    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+            "    print('PEAK_RSS_RAW=%d PLATFORM=%s' % (raw, sys.platform),"
+            " file=sys.stderr)\n"
+            "except ImportError:\n"
+            "    print('PEAK_RSS_RAW=unavailable', file=sys.stderr)\n")
         child = subprocess.run([sys.executable, "-c", prog, out, ROOT],
                                capture_output=True, text=True, timeout=600)
         check("finalize child exits clean", child.returncode == 0,
               child.stderr[-500:])
         peak = 0
+        rss_seen = False
         for ln in child.stderr.splitlines():
-            if ln.startswith("PEAK_RSS_KB="):
-                peak = int(ln.split("=", 1)[1])
-        check("finalize peak RSS bounded on large shard",
-              0 < peak <= MAX_KB,
-              "peak=%d KB limit=%d KB" % (peak, MAX_KB))
+            if ln.startswith("PEAK_RSS_RAW="):
+                rss_seen = True
+                m = re.match(r"PEAK_RSS_RAW=(\d+) PLATFORM=(\S+)", ln)
+                if m:
+                    peak = _maxrss_kb(int(m.group(1)), m.group(2))
+        check("finalize child reported peak RSS or marked it unavailable", rss_seen)
+        if peak:  # no resource module (non-POSIX): skip the ceiling check
+            check("finalize peak RSS bounded on large shard",
+                  0 < peak <= MAX_KB,
+                  "peak=%d KB limit=%d KB" % (peak, MAX_KB))
         # correctness: dedupe, sorted order, corrupt tail skipped. --finalize
         # writes Parquet when optional pyarrow is installed, otherwise CSV.
         columns = ["gkg_record_id", "date", "stream", "source", "url",
@@ -605,14 +636,20 @@ def test_finalize_bounded_memory():
             def output_key(row):
                 return (row[1], row[0])
         prev, n_out, sorted_ok = None, 0, True
+        out_ids = set()
         for row in output_rows:
             k = output_key(row)
             if prev is not None and prev > k:
                 sorted_ok = False
             prev, n_out = k, n_out + 1
+            out_ids.add(k[1])
         check("sorted by (date, gkg_record_id)", sorted_ok)
         check("dedupe row count", n_out == len(seen),
               "%d != %d" % (n_out, len(seen)))
+        # count + sortedness cannot see an omitted key replaced by a repeat
+        # (INS-FIX-1049f F5): the exported key set must equal the expected
+        check("exported key set equals expected set", out_ids == seen,
+              "missing=%d extra=%d" % (len(seen - out_ids), len(out_ids - seen)))
         summ = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
         check("alias summary size", len(summ) - 1 == len(exp_counts),
               "%d != %d" % (len(summ) - 1, len(exp_counts)))
@@ -775,6 +812,22 @@ def test_finalize_lock_and_unlink_guard():
               os.path.exists(os.path.join(out, "alias_hit_summary.csv")))
 
 
+def _matches_name():
+    """The matches file the finalizer really writes: parquet with pyarrow,
+    else csv (INS-FIX-1049f F6)."""
+    try:
+        import pyarrow  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+        return "matches.parquet"
+    except ImportError:
+        return "matches.csv"
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def test_finalize_outputs_paired_atomic():
     """INS-FIX-1049e D2: matches output is only replaced together with its
     summary. A failure after matches is staged but before the summary is
@@ -785,10 +838,10 @@ def test_finalize_outputs_paired_atomic():
     with tempfile.TemporaryDirectory() as out:
         _fin_rows(out)
         a.out = out
-        old_m = os.path.join(out, "matches.csv")
+        old_m = os.path.join(out, _matches_name())
         old_s = os.path.join(out, "alias_hit_summary.csv")
-        with open(old_m, "w") as f:
-            f.write("OLD-MATCHES")
+        with open(old_m, "wb") as f:
+            f.write(b"OLD-MATCHES")
         with open(old_s, "w") as f:
             f.write("OLD-SUMMARY")
         real = G._finalize_write_rows
@@ -806,14 +859,215 @@ def test_finalize_outputs_paired_atomic():
         finally:
             G._finalize_write_rows = real
         check("simulated write failure propagates", raised)
-        check("old matches untouched on failure", open(old_m).read() == "OLD-MATCHES")
-        check("old summary untouched on failure", open(old_s).read() == "OLD-SUMMARY")
+        check("old matches untouched on failure", _read(old_m) == b"OLD-MATCHES")
+        check("old summary untouched on failure", _read(old_s) == b"OLD-SUMMARY")
         check("no staged leftovers",
               [n for n in os.listdir(out) if n.startswith(".finalize-stage-")] == [])
         G.run_finalize(a)
         check("successful run replaces both",
-              open(old_s).read().startswith("ticker,") and
-              "OLD" not in open(old_m).read())
+              _read(old_s).startswith(b"ticker,") and
+              b"OLD" not in _read(old_m))
+        check("success run leaves exactly one matches format",
+              sorted(n for n in os.listdir(out) if n.startswith("matches.")
+                     and n != "matches.jsonl") == [_matches_name()])
+
+
+def test_publish_rollback_on_replace_failure():
+    """INS-FIX-1049f F2/A3: the pair switches as one unit. The second
+    os.replace fails AFTER the first already landed; the first final must be
+    restored, and a final that did not exist before must be removed."""
+    class A:
+        pass
+    a = A()
+    real_replace = os.replace
+    for had_old in (True, False):
+        with tempfile.TemporaryDirectory() as out:
+            _fin_rows(out)
+            a.out = out
+            old_m = os.path.join(out, _matches_name())
+            old_s = os.path.join(out, "alias_hit_summary.csv")
+            if had_old:
+                with open(old_m, "wb") as f:
+                    f.write(b"OLD-MATCHES")
+                with open(old_s, "wb") as f:
+                    f.write(b"OLD-SUMMARY")
+
+            def flaky(src, dst, *x, **k):
+                if os.path.basename(src) == ".finalize-stage-alias_hit_summary.csv":
+                    raise OSError("replace failed")
+                return real_replace(src, dst, *x, **k)
+            os.replace = flaky
+            try:
+                raised = False
+                try:
+                    G.run_finalize(a)
+                except OSError as e:
+                    raised = "replace failed" in str(e)
+            finally:
+                os.replace = real_replace
+            tag = "with old pair" if had_old else "with no old pair"
+            check("second replace failure propagates " + tag, raised)
+            if had_old:
+                check("matches restored after partial publish",
+                      _read(old_m) == b"OLD-MATCHES")
+                check("summary still old after partial publish",
+                      _read(old_s) == b"OLD-SUMMARY")
+            else:
+                check("new matches removed when no old pair existed",
+                      not os.path.exists(old_m) and not os.path.exists(old_s))
+            check("no stage or backup leftovers " + tag,
+                  [n for n in os.listdir(out)
+                   if n.startswith((".finalize-stage-", ".finalize-bak-"))] == [])
+
+
+def test_finalize_cleanup_survives_listdir_failure():
+    """INS-FIX-1049f F3: an unreadable output dir at cleanup time must not
+    skip scratch cleanup or mask the original error."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        real = G._finalize_write_rows
+        real_listdir = os.listdir
+
+        def boom_after(*args, **kw):
+            real(*args, **kw)
+            raise OSError("disk full")
+
+        def denied(*args, **kw):
+            raise PermissionError("denied")
+        G._finalize_write_rows = boom_after
+        os.listdir = denied
+        err = None
+        try:
+            try:
+                G.run_finalize(a)
+            except BaseException as e:
+                err = e
+        finally:
+            G._finalize_write_rows = real
+            os.listdir = real_listdir
+        check("original error not masked by listdir failure",
+              isinstance(err, OSError) and not isinstance(err, PermissionError)
+              and "disk full" in str(err), repr(err))
+        left = [n for n in os.listdir(out) if n.startswith(".finalize-")
+                and n != ".finalize.lock"]
+        check("scratch db and stage removed despite listdir failure", left == [],
+              str(left))
+
+
+def test_row_group_cap():
+    """INS-FIX-1049f F1: row groups are capped so retained parquet metadata
+    does not grow with shard size."""
+    check("small shard uses the minimum group size",
+          G._row_group_rows(0) == G.MIN_GROUP_ROWS
+          and G._row_group_rows(50000) == G.MIN_GROUP_ROWS)
+    check("group size grows to hold group count at the cap",
+          30_000_000 // G._row_group_rows(30_000_000) <= G.MAX_ROW_GROUPS)
+    check("group size never exceeds the batch ceiling",
+          G._row_group_rows(10**12) == G.MAX_GROUP_ROWS)
+    if _matches_name() != "matches.parquet":
+        return
+    import pyarrow.parquet as pq
+    saved = (G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS)
+    G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = 1, 100, 3
+    try:
+        class A:
+            pass
+        a = A()
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "matches.jsonl"), "w") as f:
+                for i in range(10):
+                    f.write(json.dumps({
+                        "gkg_record_id": "R%d" % i, "url": "u%d" % i,
+                        "date": "20240515000000", "stream": "english",
+                        "source": "s", "tickers": ["AAA"],
+                        "matched_org_entries": ["Alpha"], "reason": "alias",
+                        "tone": "0", "positive": "0", "negative": "0",
+                        "word_count": "1", "themes": "T"}) + "\n")
+            a.out = out
+            G.run_finalize(a)
+            pf = pq.ParquetFile(os.path.join(out, "matches.parquet"))
+            check("parquet row groups within the cap",
+                  pf.metadata.num_rows == 10 and pf.num_row_groups <= 3,
+                  "groups=%d" % pf.num_row_groups)
+    finally:
+        G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = saved
+
+
+def test_staged_writes_refuse_symlinks():
+    """INS-FIX-1049f A1: a symlink planted at a predictable staging path is
+    never followed; the victim file stays intact."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as vdir:
+        _fin_rows(out)
+        a.out = out
+        victim = os.path.join(vdir, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("VICTIM")
+        for name in (".finalize-stage-" + _matches_name(),
+                     ".finalize-stage-alias_hit_summary.csv"):
+            os.symlink(victim, os.path.join(out, name))
+        G.run_finalize(a)
+        check("symlink target not written through", open(victim).read() == "VICTIM")
+        check("outputs written despite planted symlinks",
+              os.path.isfile(os.path.join(out, "alias_hit_summary.csv"))
+              and not os.path.islink(os.path.join(out, "alias_hit_summary.csv")))
+        # unlocked: an existing staging path may be a live peer's -> refuse
+        os.symlink(victim, os.path.join(out, ".finalize-stage-" + _matches_name()))
+        raised = False
+        try:
+            G._open_stage(os.path.join(out, ".finalize-stage-" + _matches_name()), False)
+        except RuntimeError:
+            raised = True
+        check("exclusive create refuses an existing path when unlocked", raised)
+        check("victim still intact", open(victim).read() == "VICTIM")
+
+
+def test_finalize_without_fcntl_does_not_sweep_peers():
+    """INS-FIX-1049f A2: with no advisory lock, warn, skip the scratch/stage
+    sweep and never delete a live peer's DB or stage file."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        live_db = os.path.join(out, ".finalize-peer.db")
+        with open(live_db, "wb") as f:
+            f.write(b"x")
+        saved = G.fcntl
+        G.fcntl = None
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        finally:
+            G.fcntl = saved
+        check("no-fcntl finalize warns", "no mutual exclusion" in err.getvalue())
+        check("peer scratch db survives no-fcntl finalize", os.path.exists(live_db))
+        check("no-fcntl finalize still publishes",
+              os.path.isfile(os.path.join(out, "alias_hit_summary.csv")))
+        # a peer's staging file makes the unlocked finalizer abort, intact
+        peer_stage = os.path.join(out, ".finalize-stage-alias_hit_summary.csv")
+        with open(peer_stage, "w") as f:
+            f.write("PEER")
+        G.fcntl = None
+        try:
+            raised = False
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    G.run_finalize(a)
+                except RuntimeError:
+                    raised = True
+        finally:
+            G.fcntl = saved
+        check("unlocked finalizer aborts on a peer staging file", raised)
+        check("peer staging file left intact", open(peer_stage).read() == "PEER")
 
 
 def main():
@@ -825,7 +1079,12 @@ def main():
                test_finalize_bounded_memory,
                test_finalize_db_scratch_cleanup,
                test_finalize_lock_and_unlink_guard,
-               test_finalize_outputs_paired_atomic):
+               test_finalize_outputs_paired_atomic,
+               test_maxrss_units_normalized,
+               test_publish_rollback_on_replace_failure,
+               test_finalize_cleanup_survives_listdir_failure,
+               test_row_group_cap, test_staged_writes_refuse_symlinks,
+               test_finalize_without_fcntl_does_not_sweep_peers):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

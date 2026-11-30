@@ -104,7 +104,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, csv, hashlib, io, json, os, re, sqlite3, sys, tempfile, time, zipfile
+import argparse, csv, hashlib, io, json, os, re, shutil, sqlite3, sys, tempfile, time, zipfile
 try:
     import fcntl
 except ImportError:  # non-POSIX: no advisory lock available
@@ -565,19 +565,24 @@ def run_fetch(a):
             mdone_f.close()
     print(f"chunk done: processed={n_done} remaining={len(files)-n_done} rows={n_rows} macro_rows={n_mrows}", flush=True)
 
-def _finalize_db(out):
+def _finalize_db(out, sweep=True):
     """Temp SQLite db for streaming finalize: dedupe, sort and aggregates
-    live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049)."""
-    # Sweep scratch DBs left behind by an earlier SIGKILLed finalize.
-    try:
-        for name in os.listdir(out):
-            if name.startswith(".finalize-") and name.endswith(".db"):
-                try:
-                    os.unlink(os.path.join(out, name))
-                except OSError:
-                    pass
-    except OSError:
-        pass
+    live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049).
+
+    sweep=True deletes every scratch DB in out left by an earlier SIGKILLed
+    finalize. That is only safe while the caller holds the finalize lock;
+    without mutual exclusion a scratch DB may belong to a live peer, so the
+    caller passes sweep=False (INS-FIX-1049f A2)."""
+    if sweep:
+        try:
+            for name in os.listdir(out):
+                if name.startswith(".finalize-") and name.endswith(".db"):
+                    try:
+                        os.unlink(os.path.join(out, name))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
     fd, dbpath = tempfile.mkstemp(prefix=".finalize-", suffix=".db", dir=out)
     os.close(fd)
     db = None
@@ -602,32 +607,87 @@ def _finalize_db(out):
     return db, dbpath
 
 
-def _finalize_write_rows(db, table, out, base, cols, flatten):
+# Row-group sizing for the Parquet output (INS-FIX-1049f F1). ParquetWriter
+# keeps the metadata of every row group in memory until close, so the number
+# of row groups is what grows with shard size. Each group is built from one
+# in-memory batch, so group size is also capped to keep the batch bounded.
+MIN_GROUP_ROWS = 10000
+MAX_GROUP_ROWS = 100000
+MAX_ROW_GROUPS = 2000
+
+
+def _row_group_rows(total):
+    """Rows per row group: at least MIN_GROUP_ROWS, grown so that `total`
+    rows need at most MAX_ROW_GROUPS groups, never above MAX_GROUP_ROWS."""
+    want = -(-total // MAX_ROW_GROUPS) if total > 0 else 1
+    return min(MAX_GROUP_ROWS, max(MIN_GROUP_ROWS, want))
+
+
+def _open_stage(path, stale_ok):
+    """Create a staging file exclusively and without following symlinks
+    (INS-FIX-1049f A1). stale_ok (finalize lock held, so any existing file is
+    debris from a crashed run): unlink it first; unlinking a planted symlink
+    removes the link, never its target. Without the lock the file may belong
+    to a live peer, so an existing path is an error."""
+    if stale_ok:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        return os.open(path, flags, 0o644)
+    except FileExistsError:
+        raise RuntimeError("staging path already exists: " + path)
+
+
+def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, track=None):
     """Stream deduped rows ordered by (date, gkg_record_id, url) into
-    <base>.parquet (batched row groups) or, without pyarrow, <base>.csv.
-    Writes a STAGED temp file (.finalize-stage-<name>); the caller publishes
-    it with os.replace after the paired summary is staged too (INS-FIX-1049f).
-    Returns (final_name, staged_path)."""
+    <base>.parquet or, without pyarrow, <base>.csv.
+    Parquet row groups are capped by _row_group_rows(), so the metadata
+    ParquetWriter retains until close stays near MAX_ROW_GROUPS entries (it
+    grows by one entry per MAX_GROUP_ROWS rows beyond MAX_ROW_GROUPS *
+    MAX_GROUP_ROWS rows); RSS is otherwise independent of shard size.
+    Writes a STAGED temp file (.finalize-stage-<name>), created O_EXCL and
+    O_NOFOLLOW; the caller publishes it with _publish_staged after the paired
+    summary is staged too (INS-FIX-1049f). The staged path is appended to
+    `track` as soon as it exists so the caller can clean it up after a
+    failure. Returns (final_name, staged_path)."""
+    total = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     cur = db.execute(f"SELECT payload FROM {table} ORDER BY date, rid, url")
     try:
         import pyarrow as pa
         import pyarrow.parquet as pq
+        have_pa = True
+    except ImportError:
+        have_pa = False
+    if have_pa:
+        group_rows = _row_group_rows(total)
         wrote = base + ".parquet"
         staged = os.path.join(out, ".finalize-stage-" + wrote)
         schema = pa.schema([(c, pa.string()) for c in cols])
-        with pq.ParquetWriter(staged, schema) as writer:
+        fd = _open_stage(staged, stale_ok)
+        if track is not None:
+            track.append(staged)
+        with os.fdopen(fd, "wb") as sink, \
+                pq.ParquetWriter(sink, schema) as writer:
             batch = []
             for (payload,) in cur:
                 batch.append(flatten(json.loads(payload)))
-                if len(batch) >= 10000:  # one row group, never the table
-                    writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+                if len(batch) >= group_rows:  # one row group, never the table
+                    writer.write_table(pa.Table.from_pylist(batch, schema=schema),
+                                       row_group_size=group_rows)
                     batch.clear()
             if batch:
-                writer.write_table(pa.Table.from_pylist(batch, schema=schema))
-    except ImportError:
+                writer.write_table(pa.Table.from_pylist(batch, schema=schema),
+                                   row_group_size=group_rows)
+    else:
         wrote = base + ".csv"
         staged = os.path.join(out, ".finalize-stage-" + wrote)
-        with open(staged, "w", newline="", encoding="utf-8") as f:
+        fd = _open_stage(staged, stale_ok)
+        if track is not None:
+            track.append(staged)
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for (payload,) in cur:
@@ -636,10 +696,46 @@ def _finalize_write_rows(db, table, out, base, cols, flatten):
 
 
 def _publish_staged(out, pairs):
-    """Replace final outputs with their staged files, matches and summary
-    together, only after every file for the stream was written."""
-    for staged, final in pairs:
-        os.replace(staged, os.path.join(out, final))
+    """Publish a (staged, final) set as one unit: matches and summary
+    together, only after every file for the stream was written. Each existing
+    final is first hard-linked (copied if links fail) to a backup; if any
+    replace fails, every final already switched is restored from its backup
+    (or removed if it did not exist before), so a failure never leaves new
+    matches beside an old summary (INS-FIX-1049f F2). An interruption that
+    kills the process mid-switch (SIGKILL) is not covered."""
+    backups = []   # (final_path, backup_path or None)
+    switched = []
+    try:
+        for staged, final in pairs:
+            fpath = os.path.join(out, final)
+            bak = os.path.join(out, ".finalize-bak-" + final)
+            _drop_staged([bak])
+            try:
+                try:
+                    os.link(fpath, bak)
+                except OSError:
+                    shutil.copy2(fpath, bak)
+                backups.append((fpath, bak))
+            except FileNotFoundError:
+                backups.append((fpath, None))
+        for staged, final in pairs:
+            fpath = os.path.join(out, final)
+            os.replace(staged, fpath)
+            switched.append(fpath)
+    except BaseException:
+        for fpath, bak in backups:
+            if fpath not in switched:
+                continue
+            try:
+                if bak is not None:
+                    os.replace(bak, fpath)
+                else:
+                    os.unlink(fpath)
+            except OSError:
+                pass
+        raise
+    finally:
+        _drop_staged([b for _, b in backups if b is not None])
 
 
 def _drop_staged(paths):
@@ -654,7 +750,7 @@ def _finalize_lock(out):
     """Exclusive non-blocking advisory lock on the output dir, held by the
     returned fd until closed (INS-FIX-1049e). A second finalizer fails fast
     instead of sweeping the first one's scratch db."""
-    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
     if fcntl is not None:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -666,14 +762,19 @@ def _finalize_lock(out):
 
 def run_finalize(a):
     lock_fd = _finalize_lock(a.out)
+    locked = fcntl is not None
+    if not locked:
+        print("warning: fcntl unavailable, --finalize has no mutual exclusion on "
+              + a.out + "; scratch and stage sweeps are skipped and an existing "
+              "staging file aborts the run", file=sys.stderr, flush=True)
     try:
-        _run_finalize_locked(a)
+        _run_finalize_locked(a, locked)
     finally:
         os.close(lock_fd)  # releases the flock
 
 
-def _run_finalize_locked(a):
-    db, dbpath = _finalize_db(a.out)
+def _run_finalize_locked(a, locked=True):
+    db, dbpath = _finalize_db(a.out, sweep=locked)
     staged_all = []
     try:
         db.execute("BEGIN")
@@ -721,8 +822,7 @@ def _run_finalize_locked(a):
             "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
             "word_count": r["word_count"], "themes": r["themes"],
-        })
-        staged_all.append(m_staged)
+        }, stale_ok=locked, track=staged_all)
         # Per ticker x matched org entry, paired per ticker (no cross-pairing).
         # Column 4 is the TICKER's distinct day count -- len(days[t]) before
         # the streaming rewrite -- repeated on every entry row of that ticker,
@@ -730,8 +830,8 @@ def _run_finalize_locked(a):
         db.execute("CREATE TABLE alias_ticker AS "
                    "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
         a_staged = os.path.join(a.out, ".finalize-stage-alias_hit_summary.csv")
-        staged_all.append(a_staged)
-        with open(a_staged, "w", newline="", encoding="utf-8") as f:
+        with os.fdopen(_open_stage(a_staged, locked), "w", newline="", encoding="utf-8") as f:
+            staged_all.append(a_staged)
             w = csv.writer(f)
             w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
             for t, e, n, nd in db.execute(
@@ -783,11 +883,10 @@ def _run_finalize_locked(a):
                 "geo": ";".join(r["geo"]),
                 "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
                 "word_count": r["word_count"],
-            })
-            staged_all.append(mm_staged)
+            }, stale_ok=locked, track=staged_all)
             t_staged = os.path.join(a.out, ".finalize-stage-macro_theme_summary.csv")
-            staged_all.append(t_staged)
-            with open(t_staged, "w", newline="", encoding="utf-8") as f:
+            with os.fdopen(_open_stage(t_staged, locked), "w", newline="", encoding="utf-8") as f:
+                staged_all.append(t_staged)
                 w = csv.writer(f)
                 w.writerow(["theme", "family", "rows", "distinct_days"])
                 for t, fam, n, nd in db.execute(
@@ -801,11 +900,20 @@ def _run_finalize_locked(a):
         db.close()
         # leftovers only (published files were replaced away); also catches a
         # stage whose write failed mid-way. Safe: we hold the finalize lock.
-        _drop_staged(staged_all + [os.path.join(a.out, n) for n in os.listdir(a.out)
-                                   if n.startswith(".finalize-stage-")])
+        # Each step is guarded so a failure in one never skips the next or
+        # masks the error that got us here (INS-FIX-1049f F3).
+        _drop_staged(staged_all)
+        if locked:
+            try:
+                names = os.listdir(a.out)
+            except OSError:
+                names = []
+            _drop_staged([os.path.join(a.out, n) for n in names
+                          if n.startswith(".finalize-stage-")
+                          or n.startswith(".finalize-bak-")])
         try:
             os.unlink(dbpath)
-        except FileNotFoundError:
+        except OSError:
             pass
 
 def main():
