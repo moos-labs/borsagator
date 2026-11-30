@@ -180,6 +180,25 @@ try:
 except mil.SpecOpen:
     check("embed_text refuses to guess the text field", True)
 
+# theme-family map: the dominant family wins when a row matches several
+tmap = mil.theme_family_map(os.path.join(ROOT, "evaluation",
+                                         "gdelt_macro_themes.csv"))
+check("theme map loads the verified families", tmap.get("ENV_OIL") == "energy"
+      and tmap.get("ECON_INFLATION") == "monetary_fx", len(tmap))
+multi_row = {"families": ["energy", "monetary_fx"],
+             "themes": ["ENV_OIL", "ECON_OILPRICE", "ECON_INFLATION"],
+             "_theme_to_family": tmap}
+check("dominant family is the one with the most matched themes",
+      mil.row_family(multi_row) == "energy", mil.row_family(multi_row))
+check("without a map the first family in order is used",
+      mil.row_family({"families": ["monetary_fx", "energy"],
+                      "themes": ["ENV_OIL"]}) == "energy",
+      mil.row_family({"families": ["monetary_fx", "energy"], "themes": ["ENV_OIL"]}))
+check("a row with no family is dropped by grouping",
+      mil.row_family({"families": [], "themes": []}) is None)
+check("attach_theme_map leaves the row usable",
+      mil.attach_theme_map([multi_row], tmap)[0]["_theme_to_family"] is tmap)
+
 # --------------------------------------------------------------------------
 # Stage 3: grouping and unit-norm group averages
 # --------------------------------------------------------------------------

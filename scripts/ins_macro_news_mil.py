@@ -382,6 +382,32 @@ def row_families(row):
     return fams
 
 
+def theme_family_map(path):
+    """theme token -> family, from evaluation/gdelt_macro_themes.csv (the same
+    lookup the filter uses). Rows can carry it as '_theme_to_family'."""
+    out = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if (r.get("kind") or "").strip() != "theme":
+                continue
+            tok = (r.get("value") or "").strip()
+            fam = (r.get("family") or "").strip()
+            if tok and fam:
+                out[tok] = fam
+    return out
+
+
+def attach_theme_map(rows, theme_map):
+    """Copy rows with '_theme_to_family' set, so row_family can count how many
+    of a row's theme tokens belong to each of its families."""
+    out = []
+    for row in rows:
+        new = dict(row)
+        new["_theme_to_family"] = theme_map
+        out.append(new)
+    return out
+
+
 def row_family(row):
     """SPEC-OPEN 3: which theme family a row joins for grouping.
 
@@ -389,16 +415,20 @@ def row_family(row):
     `families` list). The pre-registration says grouping happens "within
     (theme-family, tone-bucket) pairs" and that signals use "the dominant
     theme family", but never says whether a multi-family row joins one
-    dominant family or every matched family's group. This build assigns the
-    dominant family: most matched theme tokens, ties by family name. It is
-    one function so a ruling replaces it.
+    dominant family or every matched family's group.
+
+    This build assigns one family: with a theme->family map attached
+    (`attach_theme_map`), the family with the most matched theme tokens, ties
+    by family name; without a map, the alphabetically first of the row's
+    families. It is one function so a ruling replaces it.
     """
     fams = row_families(row)
     if not fams:
         return None
+    theme_map = row.get("_theme_to_family") or {}
     counts = {}
     for tok in _as_list(row.get("themes")):
-        fam = row.get("_theme_to_family", {}).get(tok)
+        fam = theme_map.get(tok)
         if fam in fams:
             counts[fam] = counts.get(fam, 0) + 1
     if not counts:
@@ -882,9 +912,12 @@ def instance_signals(inst, ctx):
 # --------------------------------------------------------------------------
 # Daily bag construction and walk-forward scaffolding
 # --------------------------------------------------------------------------
-def build_daily_instances(rows, tickers, embedder=None, text_fn=None):
+def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
+                          theme_map=None):
     """One day of the feed: dedup -> embed -> dedup -> group -> cluster ->
     instances. `rows` must already be that day's (plus the 24h dedup tail)."""
+    if theme_map:
+        rows = attach_theme_map(rows, theme_map)
     kept, stats_url = dedup_by_url(rows)
     if embedder is None:
         raise SpecOpen("build_daily_instances needs an embedder; see embed_text")

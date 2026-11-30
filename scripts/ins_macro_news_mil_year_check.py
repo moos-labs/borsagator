@@ -138,7 +138,8 @@ def check_shapes(instances):
     return problems
 
 
-def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key):
+def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
+        theme_map=None):
     by_day = day_windows(rows, day_fn)
     keys = sorted(by_day)
     if days:
@@ -153,7 +154,8 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key):
             continue
         try:
             instances, stats = mil.build_daily_instances(
-                window, tickers, embedder=embedder, text_fn=text_fn)
+                window, tickers, embedder=embedder, text_fn=text_fn,
+                theme_map=theme_map)
         except mil.SpecOpen as exc:
             return {"blocked": str(exc), "days_run": len(report),
                     "per_day": report}
@@ -201,7 +203,11 @@ def self_test():
     tickers = mil.alias_tickers(os.path.join(os.path.dirname(HERE),
                                              "evaluation",
                                              "gdelt_alias_table.csv"))
-    out = run(rows, tickers, stub_embedder(), text_for_row("themes+geo+source"))
+    theme_map = mil.theme_family_map(os.path.join(os.path.dirname(HERE),
+                                                  "evaluation",
+                                                  "gdelt_macro_themes.csv"))
+    out = run(rows, tickers, stub_embedder(), text_for_row("themes+geo+source"),
+              theme_map=theme_map)
     assert out["days_run"] > 0, out
     assert out["shape_problems"] == 0, out
     print(json.dumps({k: v for k, v in out.items() if k != "per_day"},
@@ -220,6 +226,8 @@ def main(argv=None):
     ap.add_argument("--embedder", default="stub", choices=("stub", "fastembed"))
     ap.add_argument("--days", type=int, default=30)
     ap.add_argument("--date-prefix")
+    ap.add_argument("--themes", default=os.path.join(
+        os.path.dirname(HERE), "evaluation", "gdelt_macro_themes.csv"))
     ap.add_argument("--out")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
@@ -230,7 +238,9 @@ def main(argv=None):
     tickers = mil.alias_tickers(args.tickers)
     rows = load_rows(args.macro, args.company, args.date_prefix)
     embedder = stub_embedder() if args.embedder == "stub" else fastembed_embedder()
-    out = run(rows, tickers, embedder, text_for_row(args.text), days=args.days)
+    theme_map = mil.theme_family_map(args.themes) if os.path.exists(args.themes) else None
+    out = run(rows, tickers, embedder, text_for_row(args.text), days=args.days,
+              theme_map=theme_map)
     out["provisional_text_preset"] = args.text
     out["note"] = ("provisional: the embedding text field is an open point of "
                    "the pre-registration; this run is a shape check, not a "
