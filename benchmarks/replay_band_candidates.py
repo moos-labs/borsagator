@@ -188,12 +188,7 @@ def sigmas(ohlc):
 
 def read_ohlc(capture, base_date):
     """OHLC bars dated <= base_date from the capture's indicator CSV
-    (pandas-ta, then talib). Empty list when unreadable.
-    1006m m-6: an empty or missing cutoff returns NO bars (it used to disable the date filter and keep
-    every bar, so sigmas would use post-cutoff data). A capture with no cutoff has no pre-cutoff history
-    and the callers record it as a gap."""
-    if not base_date:
-        return []
+    (pandas-ta, then talib). Empty list when unreadable."""
     for rel in ("collected/pandas-ta/indicators.csv",
                 "collected/talib/indicators.csv"):
         path = os.path.join(capture, rel)
@@ -264,13 +259,71 @@ def _extend_realised(staged, ref, need=21):
     return True
 
 
-def build_rows(capture_dirs, ref_dirs=None):
+class RebuildNote(str):
+    """986a G1: a build_rows gap note that records a realised-window rebuild.
+    The capture is still scored and still used; it is NOT removed. A str
+    subclass, so every existing consumer sees the same text; callers that
+    must tell it apart from a removal test the type, never the wording."""
+
+
+def _realised_endpoints(staged):
+    """Sorted session dates of the staged realised.json (after any
+    extension): the list realised_move_pct is measured from."""
+    try:
+        with open(os.path.join(staged, "realised.json"), encoding="utf-8") as f:
+            rl = json.load(f)
+    except FileNotFoundError:
+        # no staged realised.json: no endpoints, rows carry real_end None and
+        # the freeze gate falls back to the OHLCV date (score_shrinkage_challenger)
+        return []
+    return sorted(str(s.get("date"))[:10] for s in (rl.get("sessions") or []))
+
+
+def endpoint_date(session_dates, as_of, horizon):
+    """Date of the close that realised_move_pct is measured to: the Nth
+    session dated after the cutoff (as_of), N = ledger sessions, the rule
+    backtest_score.score_capture uses. None when the list is too short."""
+    after = [d for d in session_dates if d > str(as_of)[:10]]
+    n = A.SESSIONS[horizon]
+    return after[n - 1] if len(after) >= n else None
+
+
+def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
+               pending=None, dropped=None):
     """One row per matured, non-gap (capture, horizon) with realised
-    move, naive band, v2 sigma, and each candidate's daily sigma."""
+    move, naive band, v2 sigma, and each candidate's daily sigma.
+    gaps carries every real exclusion, including the rejection reasons
+    score_capture returns. A successful repair (realised window rebuilt
+    from price.csv) is not an exclusion: when `repairs` is a list the
+    notice goes there; when it is None the notice goes to gaps for
+    callers that do not separate them, but only when the capture is
+    retained (scored and past the OHLC check). A rejected capture carries
+    exactly its rejection reason(s) in gaps and never the repair notice. score_capture's lines
+    are split by outcome: when it returns NO rows the capture was
+    rejected and its reasons are real exclusions (gaps); when it returns
+    rows the capture is scored and its lines are informational
+    (per-entrant skips and the like), which go to `info` when a list is
+    passed; when it is None they are dropped, and ONE count line
+    ("note: N informational score_capture lines dropped ...") is printed
+    to stdout so the drop is visible, never listed as an exclusion.
+    When `pending` is a list, one record per captured (ticker, cutoff,
+    horizon) that is NOT matured (status pending etc.) is appended to it
+    as (ticker, as_of, horizon, status); those rows never enter `rows`.
+    995k k-2: when `dropped` is a list, every naive-range row that is NOT
+    turned into a row (not matured, or a dividend gap) is also appended to it
+    as {"cell", "ticker", "as_of", "horizon", "reason"}, so a caller can account
+    for it structurally. With None (the default) nothing changes. (Merged with
+    main's build_rows: `dropped` is the last parameter, so main's positional
+    order is kept; callers pass it by keyword.)"""
     rows, gaps = [], []
+    n_info_dropped = 0
     prices = price_reference(ref_dirs if ref_dirs is not None
                              else capture_dirs)
     for cap in capture_dirs:
+        # Notices are held per capture and emitted only once the capture
+        # is finally retained (past score_capture and the OHLC check), so
+        # a rejected capture is never listed as scored (958p).
+        held_repair, held_info = None, []
         # Stage with the ledger session counts (1/5/21): older
         # captures carry the Kronos-bar month session estimate, so
         # their month rows would stay "pending". This is the same
@@ -280,24 +333,90 @@ def build_rows(capture_dirs, ref_dirs=None):
             staged = A._stage(cap, "v2", tmp)
             if _extend_realised(staged, prices.get(
                     os.path.basename(cap).upper())):
-                gaps.append("%s: realised window rebuilt to 21 sessions "
-                            "from price.csv" % cap)
-            scored, _g = bs.score_capture(staged)
+                held_repair = RebuildNote(
+                    "%s: realised window rebuilt to 21 sessions "
+                    "from price.csv" % cap)
+            scored, scored_gaps = bs.score_capture(staged)
+            # 986-1 / 986h H1: when nothing scored, EVERY capture-level
+            # rejection from score_capture (unreadable or missing manifest,
+            # no ensemble, no realised, identity mismatches) stays in the
+            # exclusion list, so the capture is never dropped silently.
+            # When rows did score, its lines are informational (held, and
+            # released to `info` only once the capture is retained).
+            if scored:
+                held_info = list(scored_gaps)
+            else:
+                gaps.extend(scored_gaps)
+            real_end = _realised_endpoints(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+        if not scored:
+            # Rejected by score_capture: its reasons are already in gaps,
+            # so the OHLC check must not add a second exclusion for the
+            # same capture (958q). Its held notices are not released.
+            continue
+        # 986k k-2 (merged with #958u/#969): every naive-range row a split
+        # invalidated is listed with its reason, whether or not other rows of
+        # the capture scored. The per-row loop below already lists each
+        # non-matured naive-range row with score_capture's invalid_reason
+        # ("no matured row (status invalid: split inside the horizon ...)"),
+        # so no second line is added for the same row.
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        if not isinstance(ens, dict):     # 1006e e-1: a non-object ensemble.json counts as missing
-            ens = None
-        sig = sigmas(read_ohlc(cap, str((ens or {}).get("base_date")
-                                        or "")[:10]))
+        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        if bdate is None:
+            gaps.append("%s: ensemble.json is not an object or has no valid "
+                        "base_date, capture rejected" % cap)
+            continue
+        sig = sigmas(read_ohlc(cap, bdate))
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
             continue
+        # Retained = rows returned AND the OHLC check passed: release the
+        # held notices. A no-rows capture is already in gaps; its notices
+        # are not released.
+        if scored:
+            if held_repair is not None:
+                if repairs is not None:
+                    repairs.append(held_repair)
+                else:
+                    gaps.append(held_repair)
+            if info is not None:
+                info.extend(held_info)
+            else:
+                n_info_dropped += len(held_info)
         for r in scored:
+            if (pending is not None and r.get("entrant") == "naive-range"
+                    and r.get("status") != "matured"
+                    and not r.get("dividend_gap")):
+                pending.append((r["ticker"], r["as_of"], r["horizon"],
+                                r.get("status")))
+            if r.get("entrant") == "naive-range" and (
+                    r.get("status") != "matured" or r.get("dividend_gap")):
+                # every dropped naive-range horizon gets its own reason
+                if r.get("status") != "matured":
+                    why = "pending, %s sessions available" % r.get(
+                        "sessions_available", 0) if r.get(
+                        "status") == "pending" else "status %s" % r.get("status")
+                    if r.get("status") == "invalid" and r.get("invalid_reason"):
+                        # 958u: keep the specific cause score_capture gives
+                        why += ": %s" % r.get("invalid_reason")
+                else:
+                    why = "dividend_gap %s" % r.get("dividend_gap")
+                gaps.append("%s %s %s: no matured row (%s)" % (
+                    r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
+            if r.get("entrant") == "naive-range" and dropped is not None and (
+                    r.get("status") != "matured" or r.get("dividend_gap")):
+                if r.get("status") != "matured":
+                    dwhy = "not matured (status %s%s)" % (
+                        r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
+                else:
+                    dwhy = "dividend gap inside the horizon"
+                dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"),
+                                "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": dwhy})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):
@@ -310,7 +429,15 @@ def build_rows(capture_dirs, ref_dirs=None):
                 / 2.0,
                 "mult": ens_mod.RISK_MULT.get(
                     ((ens or {}).get("risk") or {}).get("level"), 1.0),
-                "v2_sigma": v2sig, "sig": sig})
+                "v2_sigma": v2sig, "sig": sig,
+                # date of the close that produced `real` (the capture's
+                # own staged realised sessions), see _realised_endpoints
+                "real_end": endpoint_date(real_end, r["as_of"],
+                                          r["horizon"])})
+    if n_info_dropped:
+        print("note: %d informational score_capture lines dropped "
+              "(scored captures, no info list passed; not exclusions)"
+              % n_info_dropped, flush=True)
     return rows, gaps
 
 
@@ -421,11 +548,14 @@ def _boot(pairs, by, reps, seed):
         draw = []
         for _ in keys:
             draw.extend(groups[rng.choice(keys)])
+        # 995m F2: the draw's coverage is recorded whether or not its skill is defined
+        # (range_skill is None on an aggregate overflow with all-finite rows too); skill semantics
+        # are unchanged: an undefined skill is still dropped from the skill list.
+        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
         s = A.range_skill(draw, "ch")
         if s is None:
             continue
         skill.append(s)
-        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
     return skill, cov
 
 
@@ -519,6 +649,13 @@ def render_score(res, frozen, descriptive):
     return "\n".join(L)
 
 
+def dropped_lines(dropped):
+    """995l l-1: one report line per dropped row (never a count alone), same fields as the day scorer's
+    excluded rows: cell, ticker, as_of, horizon and the reason."""
+    return ["dropped: cell %s %s %s %s: %s" % (d.get("cell"), d.get("ticker"), d.get("as_of"),
+                                              d.get("horizon"), d.get("reason")) for d in dropped]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.
@@ -540,15 +677,18 @@ def main(argv=None):
     if a.mode == "fit":
         caps = [c for c in A.find_captures(a.captures, None)
                 if (A.cell_number(c) or 0) <= a.max_cell]
-        rows, gaps = build_rows(caps, A.find_captures(a.captures, None))
+        dropped = []    # 995l l-1: every naive-range row build_rows drops after scoring, with its reason
+        rows, gaps = build_rows(caps, A.find_captures(a.captures, None), dropped=dropped)
         frozen, table = select(rows)
         print(render_fit(frozen, table))
         for g in gaps:
             print("gap: " + g)
+        for line in dropped_lines(dropped):
+            print(line)
         if frozen is None:
             return 1
         with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump({"frozen": frozen, "table": table}, fh, indent=1)
+            json.dump({"frozen": frozen, "table": table, "dropped": dropped}, fh, indent=1)
         return 0
     if a.min_cell < 73 and not a.descriptive:
         print("refusing: cells below 73 were seen; pass --descriptive")
@@ -556,14 +696,17 @@ def main(argv=None):
     with open(a.frozen, encoding="utf-8") as fh:
         frozen = json.load(fh)["frozen"]
     caps = A.find_captures(a.captures, a.min_cell)
-    rows, gaps = build_rows(caps, A.find_captures(a.captures, None))
+    dropped = []        # 995l l-1
+    rows, gaps = build_rows(caps, A.find_captures(a.captures, None), dropped=dropped)
     res = evaluate(score_rows(rows, frozen), a.reps, a.seed)
     print(render_score(res, frozen, a.descriptive))
     for g in gaps:
         print("gap: " + g)
+    for line in dropped_lines(dropped):
+        print(line)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"frozen": frozen, "results": res,
+            json.dump({"frozen": frozen, "results": res, "dropped": dropped,
                        "verdict": keep_verdict(res)[0],
                        "descriptive": a.descriptive}, fh, indent=1)
     return 0
