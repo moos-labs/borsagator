@@ -371,7 +371,7 @@ def test_959i_dirs_lookup_predecessor():
     o_pub, o_md, o_run = worker.publish, worker._mark_done, worker.run_gdelt_fetch
     pubs = []
     worker.publish = lambda job, wd, m: pubs.append(1) or "sha"
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "archive-check-failed"}
     try:
         r = worker._execute({"id": "i-look2", "job": FIXJOB})
@@ -874,7 +874,7 @@ def test_budget_run_not_queue_done_and_complete_is_done():
     done_calls, pub_calls, rets = [], [], {}
     o_pub, o_md, o_run = worker.publish, worker._mark_done, worker.run_gdelt_fetch
     worker.publish = lambda job, wd, m: pub_calls.append(job["id"]) or "sha123"
-    worker._mark_done = lambda job, sha, extra=None: done_calls.append(job["id"]) or True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: done_calls.append(job["id"]) or True
     try:
         for status, jid in (("budget-exhausted", "q-budget"), ("timeout", "q-timeout"), ("ok", "q-ok"), ("refused", "q-exit"),
                             ("unfinished", "q-unf"), ("master-download-failed", "q-mdf")):
@@ -1567,7 +1567,7 @@ def _progress_run(jid, files_done, status="budget-exhausted", absent=None, trans
     worker.publish = lambda job, wd, m: (pubs.append(jid) if pubs is not None else None) or _sha
     # A caller-owned spy stays ACTIVE during the run (a wrong _mark_done call
     # must be visible to it); the default stays a no-op.
-    worker._mark_done = mark_done if mark_done is not None else (lambda job, sha, extra=None: True)
+    worker._mark_done = mark_done if mark_done is not None else (lambda job, sha, extra=None, attempt=None: True)
     worker.run_gdelt_fetch = fake_run
     try:
         job = {"id": jid, "job": "gdelt-fetch --start 20200101000000 --end 20200131235959 --mode fixtures"}
@@ -1748,7 +1748,7 @@ def test_959au_6_landed_cleanup_keeps_a_recovery_record():
     ran = []
     worker.publish = lambda job, wd, m: None
     worker.run_gdelt_fetch = lambda job, wd: ran.append(1) or {"gdelt-fetch": "ok"}
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     try:
         cp = worker._gdelt_candidate_path(jid); cp.parent.mkdir(parents=True, exist_ok=True)
         cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "unfinished",
@@ -1883,7 +1883,7 @@ def test_959au_7_failed_publication_counts_one_stall():
         return {"gdelt-fetch": "ok"}
     worker.publish = lambda job, wd, m: None        # the push fails
     worker.run_gdelt_fetch = run_stub
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     try:
         # A: the obligation write fails, so the intent is kept; admission later verifies absence.
         jid = "au7a"; worker._gdelt_progress_clear(jid); worker._gdelt_note_incomplete(jid, 0)   # one prior stall
@@ -1999,7 +1999,7 @@ def test_959ax_worker_durability_and_probe():
         return {"gdelt-fetch": "ok"}
     worker.publish = lambda job, wd, m: None
     worker.run_gdelt_fetch = run_stub
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     try:
         for branch, probe in (("verified-absent", ("absent",)),
                               ("landed-incomplete", ("landed", "unfinished", "t" * 40, 124, "pid-ax12"))):
@@ -2295,7 +2295,7 @@ def test_959j_durability_and_failures():
     # 2: a failing explicit --resume-from lookup after the own-ID lookup bound picked stops the run
     calls = []
     o_pick = worker._gdelt_pick_published
-    def pick(arch, src, mode, strict=False, window=None):
+    def pick(arch, src, mode, strict=False, window=None, digests=None):
         # 959n F5: production passes window=(start, end); without the kwarg
         # the stub raised TypeError first and the check passed vacuously.
         calls.append((src, window))
@@ -2446,7 +2446,7 @@ def test_959j_more_asks():
     # (c) a retryable checkpoint failure is never marked done and keeps progress
     j = "j-ckprog"; worker._gdelt_progress_clear(j)
     done = []
-    r = _progress_run(j, 4, status="checkpoint-io-incomplete", mark_done=lambda job, sha, extra=None: done.append(sha))
+    r = _progress_run(j, 4, status="checkpoint-io-incomplete", mark_done=lambda job, sha, extra=None, attempt=None: done.append(sha))
     rec = worker._gdelt_progress_read(j)
     check("checkpoint-io-incomplete: not marked done, claim released for retry, progress total kept",
           not done and r == "incomplete" and rec["total"] == 4)
@@ -3013,7 +3013,7 @@ def test_959m_f6_f9_f10_f12():
         return {"gdelt-fetch": "budget-exhausted"}
     failed = []
     worker.publish = lambda job, wd, m: None
-    worker._mark_done = lambda job, sha, extra=None: failed.append("done")
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: failed.append("done")
     worker.run_gdelt_fetch = fake_run
     worker._record_publish_failure = lambda job: failed.append("recorded")
     try:
@@ -3249,7 +3249,7 @@ def test_959o_worker_findings():
     pubs, dones, quar = [], [], []
     o_pub, o_md, o_run, o_q = worker.publish, worker._mark_done, worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint
     worker.publish = lambda job, wd, m: pubs.append(job["id"]) or "sha"
-    worker._mark_done = lambda job, sha, extra=None: dones.append(job["id"]) or True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: dones.append(job["id"]) or True
     worker._gdelt_quarantine_checkpoint = lambda jid, wd, *_a: quar.append(jid) or True
     rets = {}
     try:
@@ -4175,15 +4175,46 @@ def test_959ar_2_bus_checkouts_are_disposable():
             q = q.parent
         return out or None
 
+    # 959dd F7: ROOT had no enclosing repository, so _enclosing_status() was None before and after and
+    # before==after passed vacuously. Make ROOT itself a disposable enclosing repository holding a tracked
+    # file with an UNSTAGED edit; the parent index must be unchanged by the real bus staging path. Inherited
+    # repository-location variables are stripped from the fixture commands (parent discovery is kept: no
+    # GIT_CEILING_DIRECTORIES or similar is set).
+    _loc = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
+    _genv = {k: v for k, v in os.environ.items() if k not in _loc}
+
+    def _fx(*args):
+        return _sp.run(["git", "-C", str(worker.ROOT), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false"] + list(args),
+                       capture_output=True, text=True, env=_genv)
+    _root_git = Path(worker.ROOT) / ".git"
+    _pre_existing = _root_git.exists()
+    if not _pre_existing:
+        _fx("init", "-q")
+        (Path(worker.ROOT) / "enclosing-tracked.txt").write_text("v1\n")
+        _fx("add", "enclosing-tracked.txt")
+        _fx("commit", "-q", "-m", "enclosing fixture")
+        (Path(worker.ROOT) / "enclosing-tracked.txt").write_text("v2 unstaged edit\n")
+    idx_before = _fx("diff", "--cached", "--name-only").stdout
     before = _enclosing_status()
+    check("959dd F7: premise: the enclosing fixture repository exists with an unstaged edit and an empty index",
+          before is not None and any(" M enclosing-tracked.txt" in b_ for b_ in before) and idx_before == "",
+          str((before, idx_before)))
     try:
         worker.push_bus("ar-2 probe")
         after = _enclosing_status()
+        idx_after = _fx("diff", "--cached", "--name-only").stdout
         top_after = _sp.run(["git", "-C", str(worker.BUS), "rev-parse", "--show-toplevel"],
                             capture_output=True, text=True).stdout.strip()
-        staged = [ln for blob in (after or []) for ln in blob.splitlines() if "ar-2-probe" in ln]
+        staged = [ln for blob in (after or []) for ln in blob.splitlines() if "ar-2-probe" in ln and not ln.startswith("??")]   # 959dd F7: untracked ("??") is not staged
     finally:
         _sh.rmtree(outside, ignore_errors=True)
+        if not _pre_existing:
+            _sh.rmtree(_root_git, ignore_errors=True)
+            (Path(worker.ROOT) / "enclosing-tracked.txt").unlink(missing_ok=True)
+    check("959dd F7: the enclosing repository's index is unchanged after the real push_bus staging path",
+          idx_after == idx_before == "", str((idx_before, idx_after)))
     check("959ar ar-2: push_bus stages nothing into an enclosing repository",
           before == after, "%r %r" % (before, after))
     check("959ar ar-2: ... and never stages the probe directory", staged == [], str(staged))
@@ -5580,7 +5611,7 @@ def test_959ad_worker_findings():
         return {"gdelt-fetch": "ok"}
     worker.publish = lambda job, wd, m: (pubs.append(dict(m)), None)[1]
     worker.run_gdelt_fetch = run_stub
-    worker._mark_done = lambda job, sha, extra=None: marked.append(sha) or True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: marked.append(sha) or True
     try:
         r = worker._execute({"id": "ad-11", "job": fix})
         check("959ad-11: an unreadable gdelt_fetch.json publishes nothing and keeps the job retryable",
@@ -5643,19 +5674,29 @@ def test_959ae_worker_findings():
     host = os.uname().nodename
     rel = "queue/claims/ae10.json"
     def fake_bus(claim_seq, push_results, sticky=False):
-        """claim_seq: the claim visible on origin at fetch #1, #2, ... (None = gone)."""
-        st = {"fetch": 0, "pushes": 0, "cmds": [], "gone": False, "log": []}
-        class R_:
-            pass
+        """claim_seq: the claim visible on origin at fetch #1, #2, ... (None = gone).
+        959dd F8: every fetch resolves to a DISTINCT SHA (a*40, b*40, ...) and the claim contents
+        belong to that SHA; ls-tree, show and reset read the revision they are GIVEN (an unknown
+        revision fails), so an implementation that keeps using the first SHA is detected."""
+        st = {"fetch": 0, "pushes": 0, "cmds": [], "gone": False, "log": [], "shas": [], "content": {}, "ops": []}
         def gb(cmd, timeout=120):
             st["cmds"].append(cmd)
             if cmd.startswith("fetch"):
                 st["log"].append("fetch")
                 st["fetch"] += 1
+                sha = chr(ord("a") + st["fetch"] - 1) * 40
+                st["shas"].append(sha)
+                st["content"][sha] = None if st["gone"] else claim_seq[min(st["fetch"] - 1, len(claim_seq) - 1)]
                 return _Res(0, "")
-            cur = None if st["gone"] else claim_seq[min(max(st["fetch"] - 1, 0), len(claim_seq) - 1)]
             if cmd.startswith("rev-parse"):     # 959az2 F10 (existing test changed): the queue commit is resolved to a SHA
-                return _Res(0, "c" * 40 + "\n")
+                return _Res(0, st["shas"][-1] + "\n")
+            if cmd.startswith(("ls-tree", "show", "reset --hard ")):
+                m_ = re.search(r"\b([0-9a-f]{40})\b", cmd)
+                rev = m_.group(1) if m_ else None
+                st["ops"].append((cmd.split()[0], rev, st["shas"][-1] if st["shas"] else None))
+                if rev not in st["content"]:
+                    return _Res(1, "")          # an operation on a revision this fetch never produced
+                cur = st["content"][rev]
             if cmd.startswith("reset --hard "):
                 st["log"].append("reset")
                 # 959ao-4: a reset restores the claim file in the checkout (as the real
@@ -5689,12 +5730,19 @@ def test_959ae_worker_findings():
               ok is True and st["pushes"] == 2, str((ok, st["pushes"], st["cmds"])))
         check("959ao-4: the claim file is absent from the checkout at each of the two pushes (deletion rebuilt after every reset)",
               st.get("file_at_push") == [False, False], str(st.get("file_at_push")))
-        resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard " + "c" * 40)]
+        resets = [i for i, c in enumerate(st["cmds"]) if c.startswith("reset --hard " + "a" * 40)
+                  or c.startswith("reset --hard " + "b" * 40)]
         check("959ae-10: each deletion is built on the fetched origin/queue revision", len(resets) == 2 and resets[0] > 0, str(st["cmds"]))
+        check("959dd F8: each fetch produced its own SHA (three distinct) and every ls-tree/show/reset used the SHA of ITS fetch",
+              len(set(st["shas"])) == 3 == len(st["shas"])
+              and st["ops"] and all(rev == latest for _op, rev, latest in st["ops"]),
+              str((st["shas"], st["ops"])))
+        check("959dd F8: the third (post-push) commit no longer carries the claim while the first two did",
+              [st["content"][x] is not None for x in st["shas"]] == [True, True, False], str(st["content"]))
         _nonfetch = [c for c in st["cmds"] if not c.startswith("fetch")]
         check("959az2 F10: after the fetch every read and the reset name the resolved SHA, never the short ref origin/queue",
               _nonfetch and not any("origin/queue" in c.replace("refs/remotes/origin/queue", "") for c in _nonfetch)
-              and all(("c" * 40 in c) for c in _nonfetch if c.startswith(("ls-tree", "show", "reset"))), str(st["cmds"]))
+              and all(any(x in c for x in st["shas"]) for c in _nonfetch if c.startswith(("ls-tree", "show", "reset"))), str(st["cmds"]))
         # 959af-5: per attempt, fetch precedes reset and reset precedes push (one ordered log)
         lg = st["log"]
         attempts, cur_ = [], []
@@ -5736,7 +5784,7 @@ def test_959ae_worker_findings():
     ran = []
     worker.publish = lambda job, wd, m: None
     worker.run_gdelt_fetch = lambda job, wd: ran.append(1) or {"gdelt-fetch": "ok"}
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     try:
         cp = worker._gdelt_candidate_path(jid); cp.parent.mkdir(parents=True, exist_ok=True)
         cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "unfinished",
@@ -5876,7 +5924,7 @@ def test_959ac_worker_findings():
         return {"gdelt-fetch": "ok"}
     worker.publish = lambda job, wd, m: None
     worker.run_gdelt_fetch = run_stub
-    worker._mark_done = lambda job, sha, extra=None: marked.append(sha) or True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: marked.append(sha) or True
     try:
         r1 = worker._execute({"id": jid, "job": fix})
         cand = worker._gdelt_candidate_path(jid)
@@ -6056,7 +6104,7 @@ def test_959ag_publication_recovery_and_restore_point():
         (Path(wd) / "gdelt").mkdir(parents=True, exist_ok=True)
         return {"gdelt-fetch": "ok"}
     marked = []
-    def mark_stub(job, sha, extra=None):
+    def mark_stub(job, sha, extra=None, attempt=None):
         marked.append((job["id"], sha))
         return True
     seen_rec = []
@@ -6318,7 +6366,7 @@ def test_959ai_worker_findings():
         return o_wr(path, text)
     worker.publish = lambda job, wd, m: pushed.append(1) or "deadbeef"
     worker.run_gdelt_fetch = run_stub
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     worker._write_receipt = failing_receipt
     try:
         r13 = worker._execute({"id": "ai13", "job": fix})
@@ -6363,7 +6411,7 @@ def test_959ai_worker_findings():
         worker.run_gdelt_fetch = run_stub
         worker._receipt_paths = lambda jid: []
         marks = []
-        worker._mark_done = lambda job, sha, extra=None: marks.append(sha) or False   # no durable completion
+        worker._mark_done = lambda job, sha, extra=None, attempt=None: marks.append(sha) or False   # no durable completion
         try:
             r16m = worker._execute({"id": "ai16m", "job": fix})
             kept_m = worker._gdelt_candidate_path("ai16m").exists()
@@ -6467,7 +6515,7 @@ def test_959ai_worker_findings():
     _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
     intent("ai16")
     cand("ai16", intent=worker._gdelt_intent_identity("ai16"))
-    worker._mark_done = lambda job, sha, extra=None: False
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: False
     o_rp = worker._receipt_paths
     worker._receipt_paths = lambda jid: []
     try:
@@ -6479,7 +6527,7 @@ def test_959ai_worker_findings():
     check("959ai-16: with no durable completion the landed candidate is retained and the job is not treated as done",
           r16 == ("unknown",) and kept, str((r16, kept)))
     marked = []
-    worker._mark_done = lambda job, sha, extra=None: marked.append(sha) or True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: marked.append(sha) or True
     try:
         r16b = worker._gdelt_reconcile_at_admission("ai16")
     finally:
@@ -6893,7 +6941,7 @@ def test_959an_policy_report_and_prune():
     pubs, quar = [], []
     o_pub, o_md, o_run, o_q = worker.publish, worker._mark_done, worker.run_gdelt_fetch, worker._gdelt_quarantine_checkpoint
     worker.publish = lambda job, wd, m: pubs.append(job["id"]) or "sha"
-    worker._mark_done = lambda job, sha, extra=None: True
+    worker._mark_done = lambda job, sha, extra=None, attempt=None: True
     worker._gdelt_quarantine_checkpoint = lambda jid, wd, *_a: quar.append(jid) or True
     rets = {}
     try:
@@ -7480,7 +7528,7 @@ def test_959ap_10_prepublication_stop_is_recoverable():
         o_au8, o_ec8 = worker._archive_url, worker._gdelt_ensure_archive_checkout
         worker._archive_url = lambda: "file:///nonexistent-archive-for-test"
         worker._gdelt_ensure_archive_checkout = lambda: True
-        worker.run_gdelt_fetch, worker.publish, worker._mark_done = run_stub, pub_stub, (lambda job, sha, extra=None: True)
+        worker.run_gdelt_fetch, worker.publish, worker._mark_done = run_stub, pub_stub, (lambda job, sha, extra=None, attempt=None: True)
         try:
             worker._execute({"id": "ap10e", "job": fix})
         finally:
@@ -7828,10 +7876,17 @@ def test_959cc_remote_claim_fencing():
           "_claim_admitted_on_fetched_queue(job_id)" in src_pd
           and "reset --hard origin/queue" in src_pd, "publish_done source")
     src_pr = inspect.getsource(worker._publish_run)
-    check("959cc F7/F9/F17: the archive push is fenced against a superseded attempt",
-          "_claim_still_owned_remote" in src_pr
-          and src_pr.index("_claim_still_owned_remote") < src_pr.index("push_archive(arch)"),
+    # 959dd F9: the substring-order assertion could not see a retry loop that re-pushes without rechecking
+    # ownership. The guarantee is behavioural now: the initial check precedes the push, _publish_run hands
+    # push_archive a claim-check callable bound to this job's remote claim, and push_archive itself rechecks
+    # after each rebase and before every retry push (exercised in test_959dd_worker_findings).
+    check("959cc F7/F9/F17: the archive push is fenced against a superseded attempt (initial check + callable)",
+          "_claim_still_owned_remote" in src_pr and "still_owned=" in src_pr
+          and src_pr.index("_claim_still_owned_remote") < src_pr.index("push_archive(arch,"),
           "publish_run source")
+    check("959dd F9: push_archive accepts the claim-check callable and rechecks it twice per retry (after rebase, before push)",
+          "still_owned" in inspect.signature(worker.push_archive).parameters
+          and inspect.getsource(worker.push_archive).count("still_owned()") == 2, "push_archive source")
 
 
 @_git_isolated
@@ -7872,6 +7927,11 @@ def test_959cc_worker_findings():
         c10.parent.mkdir(parents=True, exist_ok=True)
         c10.write_text(json.dumps({"publication_id": "pc1", "done_sha256": "c" * 64}))
         worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip", 7, "pc1")
+        # 959dd F16 (existing test changed): "no progress" means the verified total (7) does not exceed the
+        # PRIOR saved total, so the saved high-water mark is seeded at 7 first; a verified total above the
+        # saved one is progress (stalls reset, no deferral) and is covered in test_959dd_worker_findings.
+        worker._gdelt_progress_path(jid10).parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(worker._gdelt_progress_path(jid10), json.dumps({"total": 7, "stalls": 0, "deferred_until": 0}))
         inc = [worker._gdelt_note_incomplete(jid10, 0) for _ in range(worker.GDELT_STALL_LIMIT)][-1]
         worker._gdelt_progress_clear(jid10)
         worker._gdelt_candidate_probe = lambda j: ("landed", "ok", "tip", 7, "pc1")
@@ -7897,6 +7957,40 @@ def test_959cc_worker_findings():
           res14 == {"gdelt-fetch": "group-unreaped"}, str(res14))
     check("959cc F14: group-unreaped is a no-publish outcome (no resume point, no staged rows)",
           worker._gdelt_no_publish("group-unreaped"), str(worker.GDELT_NO_PUBLISH))
+    # 959dd F10: the same timeout over a BOUND checkpoint holding a completed row. group_empty=False must
+    # stage NOTHING (zero staging calls); the identical run with group_empty=True must reach staging (the spy
+    # sees the valid timeout), so the zero in the first case is not a vacuous result.
+    def seeded_runner(group_empty):
+        def r_(cmd):
+            st_ = Path(_tok(cmd, "--state")); out_ = Path(_tok(cmd, "--out"))
+            st_.mkdir(parents=True, exist_ok=True); out_.mkdir(parents=True, exist_ok=True)
+            dg_ = worker._gdelt_input_digests()
+            (st_ / "config.json").write_text(json.dumps({
+                dg_["config.json"][0]: dg_["config.json"][1], "start": "20240501000000",
+                "end": "20240501000000", "out": os.path.realpath(str(out_))}))
+            (st_ / "done.txt").write_text("f1\n")
+            (out_ / "matches.jsonl").write_text(json.dumps({"file": "f1", "stream": "english"}) + "\n")
+            e = _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+            e.group_empty = group_empty
+            raise e
+        return r_
+    staged_calls = []
+    o_rs = worker._gdelt_reconcile_staged
+    def spy_rs(*a_, **k_):
+        staged_calls.append(1)
+        return o_rs(*a_, **k_)
+    worker._gdelt_reconcile_staged = spy_rs
+    try:
+        res10a, _ = _run_capture({"id": "dd10a", "job": job}, worker.OUT / "t959dd-10a", seeded_runner(False))
+        n_unreaped = len(staged_calls)
+        res10b, _ = _run_capture({"id": "dd10b", "job": job}, worker.OUT / "t959dd-10b", seeded_runner(True))
+        n_empty = len(staged_calls) - n_unreaped
+    finally:
+        worker._gdelt_reconcile_staged = o_rs
+    check("959dd F10: group_empty=False with a bound checkpoint stages nothing and stays group-unreaped",
+          n_unreaped == 0 and res10a == {"gdelt-fetch": "group-unreaped"}, str((n_unreaped, res10a)))
+    check("959dd F10: the same checkpoint with group_empty=True reaches staging (the spy sees the valid timeout)",
+          n_empty >= 1 and res10b.get("gdelt-fetch") == "timeout", str((n_empty, res10b)))
 
     # ---- F15: per-candidate mode/window compatibility before progress ranking ----
     _ensure_remote()
@@ -7931,7 +8025,7 @@ def test_959cc_worker_findings():
         cand16.parent.mkdir(parents=True, exist_ok=True)
         prec16 = worker._gdelt_progress_path(jid16)
         calls = {}
-        worker._mark_done = lambda job_, sha, extra=None: calls.setdefault("done", (job_["id"], sha)) or True
+        worker._mark_done = lambda job_, sha, extra=None, attempt=None: calls.setdefault("done", (job_["id"], sha)) or True
 
         # landed final: done now, candidate and progress cleared
         cand16.write_text(json.dumps({"publication_id": "pp1", "done_sha256": "b" * 64}))
@@ -7965,6 +8059,281 @@ def test_959cc_worker_findings():
           out16["incomplete"] == ("landed", False, True), str(out16))
     check("959cc F16: a verified-absent candidate leaves the fetch deferral untouched",
           out16["absent"] == ("absent", False, True), str(out16))
+
+
+@_git_isolated
+def test_959dd_worker_findings():
+    """959dd: F9/F14 push_archive claim recheck, F11 stale-digest candidates, F12 deferred verdict records,
+    F13 unverifiable-queue receipt, F15 retry-ledger UTF-8, F16 probe progress, F17 deferred reconcile job match,
+    F18 group-unreaped retention, F19 producing-claim binding."""
+    _fixtures_env()
+    fixw = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+
+    # ---- F9/F14: push_archive rechecks ownership after each rebase and before every retry push ----
+    arch14 = Path(_test_tmp.mkdtemp())
+    def run_pa(owned_seq, with_cb=True, push_rc=(1, 0)):
+        st = {"pushes": 0, "rebases": 0, "owned_calls": 0}
+        def fake_sh(cmd, *a, **k):
+            if "rev-parse --show-toplevel" in cmd:
+                return _Res(0, str(arch14) + "\n")
+            if " push origin archive" in cmd:
+                rc = push_rc[min(st["pushes"], len(push_rc) - 1)]
+                st["pushes"] += 1
+                return _Res(rc)
+            if " rebase refs/remotes/origin/archive" in cmd:
+                st["rebases"] += 1
+                return _Res(0)
+            return _Res(0)
+        def owned():
+            v = owned_seq[min(st["owned_calls"], len(owned_seq) - 1)]
+            st["owned_calls"] += 1
+            return v
+        o_sh = worker.sh
+        worker.sh = fake_sh
+        try:
+            r = worker.push_archive(arch14, still_owned=owned) if with_cb else worker.push_archive(arch14)
+        finally:
+            worker.sh = o_sh
+        return r, st
+    r_lost, st_lost = run_pa([False])
+    check("959dd F14: ownership lost after the rebase: no retry push, False, the rebased commit stays local",
+          r_lost is False and st_lost["pushes"] == 1 and st_lost["rebases"] == 1, str((r_lost, st_lost)))
+    r_ok, st_ok = run_pa([True])
+    check("959dd F14: ownership held: the retry push runs, and it was rechecked after the rebase and before the push",
+          r_ok is True and st_ok["pushes"] == 2 and st_ok["owned_calls"] == 2, str((r_ok, st_ok)))
+    r_late, st_late = run_pa([True, False])
+    check("959dd F14: ownership lost between the rebase check and the retry push still blocks that push",
+          r_late is False and st_late["pushes"] == 1, str((r_late, st_late)))
+    r_leg, st_leg = run_pa([], with_cb=False)
+    check("959dd F14: without a callable the legacy retry behaviour is unchanged",
+          r_leg is True and st_leg["pushes"] == 2, str((r_leg, st_leg)))
+
+    # ---- F13: an unreadable queue stages a receipt (with its attempt) instead of losing the result ----
+    jid13 = "dd13-job"
+    d13, js13 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
+    o = (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._ensure_pub_clone, worker._pub_ok, worker._pub_remote_record, dict(worker._ADMITTED_ATTEMPT))
+    pubs = []
+    state13 = {"remote": (None, False)}
+    try:
+        worker._completion_dirs = lambda: [d13]
+        worker.JOB_STATE = js13
+        worker._remote_claim_attempt = lambda j: state13["remote"]
+        worker._publish_done = lambda j, rec, attempts=None: pubs.append(rec) or True
+        worker._ensure_pub_clone = lambda: True
+        worker._pub_ok = lambda *a, **k: True
+        worker._pub_remote_record = lambda rel: (True, None)
+        worker._ADMITTED_ATTEMPT[jid13] = "A1"
+        ok13 = worker._mark_done({"id": jid13, "job": fixw}, "sha13")
+        rec13 = json.loads((d13 / (jid13 + ".json")).read_text()) if (d13 / (jid13 + ".json")).exists() else None
+        check("959dd F13: an unreadable queue stages the receipt with its producing attempt and publishes nothing yet",
+              ok13 is False and pubs == [] and rec13 is not None and rec13.get("attempt") == "A1"
+              and rec13.get("archive") == "sha13", str((ok13, pubs, rec13)))
+        worker.flush_pending_done()
+        check("959dd F13: replay while the queue is still unreadable keeps the receipt and publishes nothing",
+              pubs == [] and (d13 / (jid13 + ".json")).exists(), str(pubs))
+        state13["remote"] = ("B1", True)    # a peer reclaimed the job
+        worker.flush_pending_done()
+        check("959dd F13: replay after a verified peer reclaim never publishes (a peer's record is never overwritten)",
+              pubs == [] and jid13 not in worker._VERIFIED_DONE, str((pubs, jid13 in worker._VERIFIED_DONE)))
+        # a fresh receipt for the replay-after-access-returns case
+        worker._ADMITTED_ATTEMPT[jid13] = "A1"
+        state13["remote"] = (None, False)
+        worker._mark_done({"id": jid13, "job": fixw}, "sha13")
+        worker._ADMITTED_ATTEMPT.clear()          # a restart: nothing admitted in memory
+        state13["remote"] = ("A1", True)
+        worker.flush_pending_done()
+        check("959dd F13: once queue access returns and the attempt still owns the claim, the receipt is delivered",
+              len(pubs) == 1 and json.loads(pubs[0]).get("attempt") == "A1"
+              and not (d13 / (jid13 + ".json")).exists(), str((pubs, list(d13.iterdir()))))
+    finally:
+        (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._ensure_pub_clone, worker._pub_ok, worker._pub_remote_record) = o[:7]
+        worker._ADMITTED_ATTEMPT.clear(); worker._ADMITTED_ATTEMPT.update(o[7])
+        worker._VERIFIED_DONE.discard(jid13)
+        _sh.rmtree(d13, ignore_errors=True); _sh.rmtree(js13, ignore_errors=True)
+
+    # ---- F19: completion bound to the PRODUCING claim after a restart (nothing admitted in memory) ----
+    jid19 = "dd19-job"
+    d19, js19 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
+    o = (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._local_claim_attempt, dict(worker._ADMITTED_ATTEMPT))
+    pubs19 = []
+    try:
+        worker._completion_dirs = lambda: [d19]
+        worker.JOB_STATE = js19
+        worker._publish_done = lambda j, rec, attempts=None: pubs19.append(rec) or True
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._local_claim_attempt = lambda j: "B1"          # the peer's claim is now on the bus
+        worker._remote_claim_attempt = lambda j: ("B1", True)
+        blocked = worker._mark_done({"id": jid19, "job": fixw}, "sha19", attempt="A1")
+        legacy = None
+        check("959dd F19: after a restart a reclaimed claim blocks the completion named by the PRODUCING attempt",
+              blocked is False and pubs19 == [] and not list(d19.glob("*.json")), str((blocked, pubs19)))
+        worker._local_claim_attempt = lambda j: "A1"
+        worker._remote_claim_attempt = lambda j: ("A1", True)
+        owned = worker._mark_done({"id": jid19, "job": fixw}, "sha19", attempt="A1")
+        check("959dd F19: ... and the producing attempt, still owning the claim, completes normally",
+              owned is True and len(pubs19) == 1, str((owned, pubs19)))
+        src_adm = inspect.getsource(worker._gdelt_reconcile_at_admission)
+        check("959dd F19: admission recovery passes the retained claim attempt into the completion check",
+              "attempt=rec_claim" in src_adm, "admission source")
+    finally:
+        (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._local_claim_attempt) = o[:5]
+        worker._ADMITTED_ATTEMPT.clear(); worker._ADMITTED_ATTEMPT.update(o[5])
+        worker._VERIFIED_DONE.discard(jid19)
+        _sh.rmtree(d19, ignore_errors=True); _sh.rmtree(js19, ignore_errors=True)
+
+    # ---- F11: stale-digest candidates are excluded before progress ranking ----
+    _ensure_remote()
+    win = ("20240501000000", "20240501000000")
+    dg = worker._gdelt_input_digests()
+    stale_cfg = {"config.json": {"start": win[0], "end": win[1], dg["config.json"][0]: "0" * 64}}
+    cur_cfg = {"config.json": {"start": win[0], "end": win[1]}}
+    _make_archive_run("2026-11-26", "100000", "a", "dd11", "f1\nf2\nf3\n", window=win, config=stale_cfg)
+    _make_archive_run("2026-11-27", "100000", "b", "dd11", "f1\n", window=win, config=cur_cfg)
+    arch11 = worker.ROOT / "archive-push"
+    pk = worker._gdelt_pick_published(arch11, "dd11", "fixtures", window=win, digests=dg)
+    check("959dd F11: the compatible lower-progress current-digest run wins over the higher-progress stale-digest run",
+          pk is not None and pk[0].endswith("100000__b__dd11"), str(pk and pk[0]))
+    pk_old = worker._gdelt_pick_published(arch11, "dd11", "fixtures", window=win)
+    check("959dd F11: control: without digests the higher-progress run still ranks first (mode/window filtering unchanged)",
+          pk_old is not None and pk_old[0].endswith("100000__a__dd11"), str(pk_old and pk_old[0]))
+    _make_archive_run("2026-11-26", "100000", "a", "dd11s", "f1\nf2\n", window=win, config=stale_cfg)
+    mm11 = None
+    try:
+        worker._gdelt_pick_published(arch11, "dd11s", "fixtures", window=win, digests=dg)
+    except worker.GdeltRestoreMismatch as e:
+        mm11 = str(e)
+    check("959dd F11: when every candidate is stale-digest the restore is refused as a mismatch",
+          mm11 is not None and "digest" in mm11, str(mm11))
+
+    # ---- F12 / F17: deferred reconciliation records ----
+    jid16 = "dd12-job"
+    d12 = Path(_test_tmp.mkdtemp())
+    o_js, o_probe, o_md = worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done
+    done_calls = []
+    try:
+        worker.JOB_STATE = d12
+        worker._mark_done = lambda job_, sha, extra=None, attempt=None: done_calls.append((job_["id"], job_.get("job"), sha)) or True
+        cand = worker._gdelt_candidate_path(jid16)
+        cand.parent.mkdir(parents=True, exist_ok=True)
+        prog = worker._gdelt_progress_path(jid16)
+        prog.parent.mkdir(parents=True, exist_ok=True)
+        def seed(rec):
+            cand.write_text(json.dumps({"publication_id": "pp1", "done_sha256": "b" * 64}))
+            worker._write_receipt(prog, json.dumps(rec))
+        # incomplete verdict: the verified total (5) is written, the job is not done
+        seed({"total": 2, "stalls": 1, "deferred_until": 0})
+        worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip", 5, "pp1")
+        worker._gdelt_reconcile_deferred({"id": jid16, "job": fixw})
+        rec_i = worker._gdelt_progress_read(jid16)
+        check("959dd F12: the incomplete verdict writes the verified total (5) and does not mark the job done",
+              rec_i and rec_i.get("total") == 5 and done_calls == [], str((rec_i, done_calls)))
+        # absent verdict: the progress record including deferred_until is preserved
+        fut = worker.time.time() + 3600
+        seed({"total": 3, "stalls": 3, "deferred_until": fut})
+        worker._gdelt_candidate_probe = lambda j: ("absent",)
+        worker._gdelt_reconcile_deferred({"id": jid16, "job": fixw})
+        rec_a = worker._gdelt_progress_read(jid16)
+        check("959dd F12: the absent verdict preserves the progress record and its deferral, and keeps the candidate",
+              rec_a == {"total": 3, "stalls": 3, "deferred_until": fut} and cand.exists() and done_calls == [], str(rec_a))
+        # F17: a landed FINAL publication of a DIFFERENT command must not complete the current entry
+        def probe_with_job(pj):
+            def p(j):
+                worker._GDELT_PROBE_JOB[j] = pj
+                return ("landed", "ok", "tipX", 9, "pp1")
+            return p
+        seed({"total": 3, "stalls": 3, "deferred_until": fut})
+        worker._gdelt_candidate_probe = probe_with_job({"id": jid16, "job": fixw.replace("20240501000000 --end 20240501000000", "20240101000000 --end 20240101000000")})
+        r17 = worker._gdelt_reconcile_deferred({"id": jid16, "job": fixw})
+        check("959dd F17: an archived publication for another command is not marked done for the current entry",
+              done_calls == [] and r17 == ("mismatch",), str((done_calls, r17)))
+        check("959dd F17: ... the stale candidate and the deferral are dropped so the changed entry is eligible to run",
+              not cand.exists() and worker._gdelt_progress_read(jid16) is None
+              and not worker._gdelt_deferred(jid16), "state")
+        seed({"total": 3, "stalls": 3, "deferred_until": fut})
+        worker._gdelt_candidate_probe = probe_with_job({"id": jid16, "job": fixw})
+        worker._gdelt_reconcile_deferred({"id": jid16, "job": fixw})
+        check("959dd F17: a matching publication still reconciles claimless and clears the candidate",
+              done_calls == [(jid16, fixw, "tipX")] and not cand.exists(), str(done_calls))
+        # F16: the verified total decides progress BEFORE the high-water mark moves
+        seed({"total": 100, "stalls": 2, "deferred_until": 0})
+        worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip", 124, "pp-new")
+        r16 = worker._gdelt_note_incomplete(jid16, 0)
+        check("959dd F16: a verified total (124) above the prior saved total (100) resets the stall count and writes no deferral",
+              r16 and r16.get("total") == 124 and r16.get("stalls") == 0 and r16.get("deferred_until") == 0, str(r16))
+        seed({"total": 100, "stalls": 2, "deferred_until": 0})
+        worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip", 100, "pp-same")
+        r16b = worker._gdelt_note_incomplete(jid16, 0)
+        check("959dd F16: a verified total that stays at 100 keeps the stall and the deferral unchanged",
+              r16b and r16b.get("total") == 100 and r16b.get("stalls") == 3 and r16b.get("deferred_until", 0) > 0, str(r16b))
+    finally:
+        worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done = o_js, o_probe, o_md
+        _sh.rmtree(d12, ignore_errors=True)
+
+    # ---- F15: retry ledgers follow the filter's complete-record UTF-8 policy ----
+    d15 = Path(_test_tmp.mkdtemp())
+    check("959dd F15: missing ledgers are accepted", worker._gdelt_retry_ledgers_ok(d15) is True, "missing")
+    for name in ("transient.txt", "absent.txt", "absent_urls.txt"):
+        (d15 / name).write_bytes(b"ok\nbad\xff\n")
+        bad = worker._gdelt_retry_ledgers_ok(d15)
+        (d15 / name).write_bytes(b"ok\nunterminated\xff")
+        tail = worker._gdelt_retry_ledgers_ok(d15)
+        (d15 / name).unlink()
+        check("959dd F15: %s: a complete non-UTF-8 record is rejected, an unterminated tail ignored" % name,
+              bad is False and tail is True, str((bad, tail)))
+    # publish side: a run that wrote a corrupt ledger is not publishable as a resume point
+    def corrupt_runner(c):
+        sd = Path(_tok(c, "--state")); sd.mkdir(parents=True, exist_ok=True)
+        (sd / "transient.txt").write_bytes(b"n1.gkg.csv.zip\n\xff\xfe\n")
+        return _Res(0, "")
+    res15, _ = _run_capture({"id": "dd15", "job": fixw}, worker.OUT / "t959dd-15", corrupt_runner)
+    check("959dd F15: a corrupt retry ledger makes the run checkpoint-io-failed (nothing published)",
+          res15 == {"gdelt-fetch": "checkpoint-io-failed"}, str(res15))
+    # restore side: a published checkpoint with a corrupt ledger is rejected before install
+    _make_archive_run("2026-11-28", "100000", "c", "dd15r", "f1\n", window=win, config=cur_cfg,
+                      extra_state={"absent_urls.txt": "x\n"})
+    run15 = worker._gdelt_pick_published(arch11, "dd15r", "fixtures", window=win)
+    # rewrite the published ledger bytes with invalid UTF-8 and republish
+    rp = worker.ROOT / "archive-push" / run15[0] / "gdelt-state" / "absent_urls.txt"
+    rp.write_bytes(b"x y\n\xff\n")
+    _git("add", "-A", str(worker.ROOT / "archive-push" / run15[0]), cwd=arch11)
+    _git("commit", "-m", "corrupt ledger", cwd=arch11)
+    _git("push", "origin", "HEAD:archive", cwd=arch11)
+    worker._git_out(arch11, "fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive")
+    mm15 = None
+    st15, out15 = Path(_test_tmp.mkdtemp()) / "st", Path(_test_tmp.mkdtemp()) / "out"
+    try:
+        worker._gdelt_restore_remote(arch11, "dd15r", st15, out15, mode="fixtures", window=win, digests=dg)
+    except worker.GdeltRestoreMismatch as e:
+        mm15 = str(e)
+    except Exception as e:  # noqa: BLE001
+        mm15 = "other %s: %s" % (type(e).__name__, e)
+    check("959dd F15: restoring a checkpoint with a corrupt retry ledger is rejected before install",
+          mm15 is not None and "ledger" in mm15 and not st15.exists(), str(mm15))
+
+    # ---- F18: group-unreaped keeps the intent, the writer record and the claim ----
+    published18 = []
+    jid18 = "dd18-job"
+    def run_exec(status):
+        o_pub, o_run = worker.publish, worker.run_gdelt_fetch
+        worker.publish = lambda job, wd, m: published18.append(job["id"]) or "sha-dd18"
+        worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": status}
+        try:
+            return worker._execute({"id": jid18 + status, "job": fixw}), jid18 + status
+        finally:
+            worker.publish, worker.run_gdelt_fetch = o_pub, o_run
+    r18, id18 = run_exec("group-unreaped")
+    check("959dd F18: group-unreaped returns no 'incomplete' outcome (execute() keeps the claim)",
+          r18 is None, str(r18))
+    check("959dd F18: ... the intent and the pre-publication writer record are retained",
+          worker._intent_path(id18).exists() and worker._gdelt_prepub_path(id18).exists(), "intent/prepub")
+    check("959dd F18: ... nothing was published", published18 == [], str(published18))
+    r18b, id18b = run_exec("setup-io-failed")
+    check("959dd F18: control: another no-publish outcome keeps the retry path (incomplete, intent released)",
+          r18b == "incomplete" and not worker._intent_path(id18b).exists(), str((r18b,)))
 
 
 def test_959bb_worker_findings():
@@ -8195,6 +8564,7 @@ def _main_tests():
     test_959az2_f5_direct_git_tests_are_isolated()
     test_959cc_remote_claim_fencing()
     test_959cc_worker_findings()
+    test_959dd_worker_findings()
     test_959bb_worker_findings()
     test_959bc_worker_findings()
     test_959v_quarantine_record_identity()

@@ -822,6 +822,22 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
             except OSError:
                 pass
             continue
+        # 959dd F13: a receipt staged while the queue was unreadable names its producing attempt;
+        # replay verifies that attempt still owns the claim. Verified supersede: the peer owns the job,
+        # the receipt is dropped without publishing. Unreadable queue: kept for the next cycle.
+        try:
+            _r_att = json.loads(record).get("attempt")
+        except ValueError:
+            _r_att = None
+        if isinstance(_r_att, str) and _r_att and job_id not in _VERIFIED_DONE:
+            if not _claim_still_owned_remote(job_id, want=_r_att):
+                if _REMOTE_CLAIM_VERDICT.get(job_id) == "superseded":
+                    print(f"flush_pending_done {job_id}: claim superseded; receipt dropped "
+                          "without publishing", file=sys.stderr, flush=True)
+                    _UNDELIVERED.discard(job_id)
+                    _forget_completion(f, job_id)
+                    _VERIFIED_DONE.discard(job_id)
+                continue
         try:
             if not (_ensure_pub_clone()
                     and _pub_ok("fetch origin queue", timeout=120)):
@@ -982,7 +998,7 @@ def _done_or_pending(job_id):
             or bool(_receipt_paths(job_id)))
 
 
-def _mark_done(job, archive_sha, extra=None):
+def _mark_done(job, archive_sha, extra=None, attempt=None):
     """#149/#216/#231: mark completion only AFTER a successful effect.
     First stage exact completion bytes in the primary outbox. If that
     write fails, try JOB_STATE with the same crash-durable write, then
@@ -1003,26 +1019,46 @@ def _mark_done(job, archive_sha, extra=None):
     Issue #610 item 4c: `extra` carries optional additional record
     fields (e.g. the superseded markers from _mark_superseded). The
     five RECEIPT_KEYS stay strings; _valid_receipt allows extra
-    keys, so a superseded record still validates as a receipt."""
-    if not _claim_still_owned(job["id"]):
+    keys, so a superseded record still validates as a receipt.
+
+    959dd F19: `attempt` is the PRODUCING claim attempt read from a retained publication
+    (admission recovery after a restart, when _ADMITTED_ATTEMPT is empty). When given, both
+    claim checks bind to it, so a peer's reclaim blocks the done marker after a restart."""
+    _ck = {"want": attempt} if isinstance(attempt, str) and attempt else {}
+    if not _claim_still_owned(job["id"], **_ck):
         # 959bc A2: a done marker is authoritative for every worker; a worker whose claim a peer
         # reclaimed must not publish one. Nothing is written, so the new owner's run decides.
         print(f"_mark_done: claim-lost for {job['id']} (a peer reclaimed the claim); "
               "no completion marker written", file=sys.stderr, flush=True)
         return False
-    if not _claim_still_owned_remote(job["id"]):
+    _REMOTE_CLAIM_VERDICT.pop(job["id"], None)
+    _defer_publish = False
+    if not _claim_still_owned_remote(job["id"], **_ck):
         # 959cc F7/F9: the same binding against a FRESH fetch of origin/queue: the
         # local claim file can lag a peer's reclaim while this worker's refresh
         # pushes fail, and a done marker is authoritative for every worker.
-        print(f"_mark_done: remote claim check failed for {job['id']} (superseded on "
-              "origin/queue or unverifiable); no completion marker written",
+        if _REMOTE_CLAIM_VERDICT.pop(job["id"], "superseded") != "unverifiable":
+            print(f"_mark_done: remote claim check failed for {job['id']} (superseded on "
+                  "origin/queue); no completion marker written",
+                  file=sys.stderr, flush=True)
+            return False
+        # 959dd F13: the queue could not be read (not a verified supersede). The confirmed archive
+        # result is staged as a receipt together with its producing attempt and NOT published now;
+        # flush_pending_done replays it after queue access returns, verifying that attempt still
+        # owns the claim first, so a peer's claim or done record is never overwritten.
+        print(f"_mark_done: remote claim for {job['id']} unverifiable; staging the receipt with "
+              "its producing attempt, delivery deferred to flush_pending_done",
               file=sys.stderr, flush=True)
-        return False
+        _defer_publish = True
     record_dict = {"worker": os.uname().nodename, "at": now(),
                    "job": job["job"], "archive": archive_sha,
                    "id": job["id"]}
     if extra:
         record_dict.update(extra)
+    if _defer_publish:
+        _att = _ck.get("want") or _ADMITTED_ATTEMPT.get(job["id"])
+        if isinstance(_att, str) and _att:
+            record_dict["attempt"] = _att
     record = json.dumps(record_dict)
     receipt = None
     for directory in _completion_dirs():
@@ -1036,6 +1072,14 @@ def _mark_done(job, archive_sha, extra=None):
             print(f"_mark_done: RECEIPT WRITE FAILED in {directory} "
                   f"for {job['id']} ({type(e).__name__}: {e})",
                   file=sys.stderr, flush=True)
+    if _defer_publish:
+        if receipt is None:
+            _UNDELIVERED.add(job["id"])
+        print(f"_mark_done: delivery deferred for {job['id']}; "
+              + (f"receipt retained at {receipt}; replayed each cycle"
+                 if receipt is not None else "NO durable receipt; intent retained"),
+              file=sys.stderr, flush=True)
+        return False
     if _publish_done(job["id"], record):
         _VERIFIED_DONE.add(job["id"])
         _UNDELIVERED.discard(job["id"])
@@ -3230,14 +3274,23 @@ def run_tool(tool, ticker, template, ref=None, repo_name=None):
     return status, (r.stdout + r.stderr)[-4000:]
 
 
-def push_archive(arch, attempts=3):
+def push_archive(arch, attempts=3, still_owned=None):
     """Push the archive clone with bounded fetch+rebase retry
     (issue #67, R5: a dropped merge push is a sweep with no digest
     and no ensemble, invisible until the watch). The local commit
     is a single fleet+merge commit, so a rebase replay is safe; a
     conflicting rebase aborts and the push fails loudly. Returns
-    True on success."""
+    True on success.
+
+    959dd F14: still_owned is an optional claim-check callable. It is re-evaluated after
+    each successful rebase and before every retry push; a False result returns False with
+    the rebased commit left local, so a superseded attempt cannot publish while a peer
+    holds the job. The caller keeps its own check before the initial push."""
     for attempt in range(1, attempts + 1):
+        if attempt > 1 and still_owned is not None and not still_owned():
+            print("push_archive: claim lost or unverifiable before the retry push; "
+                  "the rebased commit stays local", flush=True)
+            return False
         if sh(f"git -C {arch} push origin archive",
               timeout=300).returncode == 0:
             return True
@@ -3263,6 +3316,10 @@ def push_archive(arch, attempts=3):
                 sh(f"git -C {arch} rebase --abort", timeout=60)
             except subprocess.TimeoutExpired:
                 pass
+            return False
+        if still_owned is not None and not still_owned():
+            print("push_archive: claim lost or unverifiable after the rebase; "
+                  "the rebased commit stays local", flush=True)
             return False
     return False
 
@@ -3926,7 +3983,7 @@ def _publish_run(job, results_dir, manifest):
         print(f"publish: remote claim check failed for {job['id']} before the archive "
               "push (superseded or unverifiable); the commit stays local", flush=True)
         return False
-    if not push_archive(arch):
+    if not push_archive(arch, still_owned=lambda: _claim_still_owned_remote(job["id"])):   # 959dd F14
         return False
     # Issue #257: resolve the candidate SHA AFTER the push (a rebase
     # retry replays the commit under a new SHA), confirm it reached
@@ -4889,6 +4946,29 @@ def _gdelt_terminated_markers(raw):
     return [l.strip() for l in raw[:cut + 1].decode("utf-8", "replace").split("\n") if l.strip()]
 
 
+_GDELT_RETRY_LEDGERS = ("absent.txt", "absent_urls.txt", "transient.txt")
+
+
+def _gdelt_retry_ledgers_ok(state_dir):
+    """959dd F15: the filter's complete-record UTF-8 policy (read_retry_ledger) applied to the three
+    retry ledgers of a state directory: every LF-terminated record must decode as strict UTF-8
+    (an unterminated tail is ignored, a missing ledger is accepted). False means the filter would
+    reject this state with safe=0, so it must be neither published as a resume point nor restored."""
+    for n in _GDELT_RETRY_LEDGERS:
+        try:
+            raw = (Path(state_dir) / n).read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False   # unreadable: not publishable as a resume point
+        raw = raw[:raw.rfind(b"\n") + 1]
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+    return True
+
+
 def _gdelt_distinct_terminated(path):
     """959au au-5: the number of DISTINCT complete records in an append ledger such as
     transient.txt: _gdelt_terminated_markers() first (an unterminated final line is an
@@ -5143,7 +5223,7 @@ def _gdelt_run_progress(arch, run_path):
     return n
 
 
-def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
+def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests=None):
     """The latest PUBLISHED run for src_id on the fetched origin/archive tree
     (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as
     (run_path, names), or None when there is none. The run's recorded mode
@@ -5208,6 +5288,24 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
                 (recorded is None and strict):
             _incompat = (run_path, "mode", recorded)
             continue
+        if digests:
+            # 959dd F11: a candidate whose recorded aliases/themes digest differs from the current
+            # inputs is excluded BEFORE progress ranking, the same test _gdelt_restore_remote applies
+            # (GdeltRestoreMismatch), so a stale-digest top run cannot block a compatible lower-progress
+            # run. A config that is absent or unreadable here is left to the restore's own checks.
+            _stale = None
+            for _cfg, (_dkey, _dwant) in digests.items():
+                _cp = "%s/gdelt-state/%s" % (run_path, _cfg)
+                if not _git_out(arch, "ls-tree", "--name-only", GDELT_RESTORE_REF, _cp
+                                ).decode("utf-8", "replace").strip():
+                    continue
+                _c = json.loads(_git_out(arch, "show", "%s:%s" % (GDELT_RESTORE_REF, _cp)).decode("utf-8"))
+                if isinstance(_c, dict) and _c.get(_dkey) != _dwant:
+                    _stale = (_cfg, _dkey)
+                    break
+            if _stale is not None:
+                _incompat = (run_path, "digest", _stale)
+                continue
         _cands.append((_gdelt_run_progress(arch, run_path), run_path, names))
     if not _cands:
         # 959cc F15: GdeltRestoreMismatch is raised only when state-bearing runs
@@ -5219,6 +5317,10 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None):
                 raise GdeltRestoreMismatch(
                     "predecessor %s recorded window %s..%s, job window %s..%s"
                     % (_rp, _val[0], _val[1], window[0], window[1]))
+            if _kind == "digest":
+                raise GdeltRestoreMismatch(
+                    "predecessor %s %s (%s) differs from the current filter input digest"
+                    % (_rp, _val[0], _val[1]))
             raise GdeltRestoreMismatch(
                 "predecessor %s recorded mode %r, job mode %r"
                 % (_rp, _val, mode))
@@ -5574,6 +5676,12 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                                 json.loads(_txt)
                             except ValueError:
                                 pass   # a complete malformed line is kept
+        if not _gdelt_retry_ledgers_ok(st_stage):
+            # 959dd F15: a complete retry-ledger record that is not UTF-8 would be rejected by the
+            # filter (safe=0) after installing; reject before the swap.
+            raise GdeltRestoreMismatch(
+                "restored checkpoint %s has a retry ledger with a non-UTF-8 complete record"
+                % run_path)
         (st_stage / GDELT_BINDING).write_text(
             json.dumps({"run": run_path, "mode": mode}))
         # Durability BEFORE the swap: fsync every restored match file, the
@@ -6047,13 +6155,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             # when the job has no published run yet, and its recorded
             # mode must be present and equal to this job's.
             try:
+                try:
+                    _pk_dg = _gdelt_input_digests()   # 959dd F11: stale-digest runs are not candidates
+                except OSError:
+                    _pk_dg = None   # unreadable inputs: the existing digest handling below reports it
                 src, picked = job["id"], _gdelt_pick_published(
-                    arch, job["id"], mode, window=(start, end))
+                    arch, job["id"], mode, window=(start, end), digests=_pk_dg)
                 if picked is None and plan["resume_from"]:
                     src = plan["resume_from"]
                     picked = _gdelt_pick_published(arch, src, mode,
                                                    strict=True,
-                                                   window=(start, end))
+                                                   window=(start, end), digests=_pk_dg)
                     if picked is None:
                         missing_pred = True
             except GdeltRestoreMismatch as e:
@@ -6266,6 +6378,8 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 except OSError:
                     pass
                 return {"gdelt-fetch": "master-download-unbound"}
+            if not _gdelt_retry_ledgers_ok(state_dir):
+                return {"gdelt-fetch": "checkpoint-io-failed"}   # 959dd F15
             # 959ad-4: the restore-side completed-file-to-matches rule, applied
             # BEFORE anything is written for publication.
             try:
@@ -6624,6 +6738,10 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         status = "unfinished"
     else:
         status = "ok"
+    if not _gdelt_no_publish(status) and not _gdelt_retry_ledgers_ok(state_dir):
+        # 959dd F15: a retry ledger with a complete non-UTF-8 record is never published as a resume
+        # point (a fresh worker restoring it would hit the filter's safe=0 rejection)
+        status = "checkpoint-io-failed"
     if status != "ok":
         log_line += "status=%s\n" % status
         # bounded tail of the filter's stdout+stderr for diagnosis
@@ -7698,14 +7816,15 @@ def _local_claim_attempt(job_id):
 _ADMITTED_ATTEMPT = {}
 
 
-def _claim_still_owned(job_id):
+def _claim_still_owned(job_id, want=None):
     """959bc A2: True when this worker still owns the claim it was admitted with.
 
     Fail-open by design: with no admitted attempt recorded (a path that never went through
     execute(), a legacy claim) or an unreadable/absent local claim, this returns True and the
     caller behaves exactly as before. Only a claim that is present and names a DIFFERENT
     attempt - a peer reclaimed the job - returns False."""
-    want = _ADMITTED_ATTEMPT.get(job_id)
+    if want is None:
+        want = _ADMITTED_ATTEMPT.get(job_id)
     if not isinstance(want, str) or not want:
         return True
     have = _local_claim_attempt(job_id)
@@ -7738,18 +7857,26 @@ def _remote_claim_attempt(job_id):
     return (att, True) if isinstance(att, str) else (None, False)
 
 
-def _claim_still_owned_remote(job_id):
+_REMOTE_CLAIM_VERDICT = {}   # 959dd F13: job id -> "owned" | "superseded" | "unverifiable" (last remote check)
+
+
+def _claim_still_owned_remote(job_id, want=None):
     """959cc F7/F9: claim ownership validated against a FRESH fetch of origin/queue
     instead of the potentially stale local claim file (a peer reclaiming on
     origin/queue while this worker's refresh pushes fail leaves the local file naming
     this worker's attempt). Fail-open only in the legacy case, when no attempt was
     admitted on this host; a remote read failure, an absent claim, or a claim naming
     another attempt is NOT ownership."""
-    want = _ADMITTED_ATTEMPT.get(job_id)
+    if want is None:
+        want = _ADMITTED_ATTEMPT.get(job_id)
     if not isinstance(want, str) or not want:
+        _REMOTE_CLAIM_VERDICT[job_id] = "owned"
         return True
     have, ok = _remote_claim_attempt(job_id)
-    return ok and have == want
+    # 959dd F13: a failed queue read is "unverifiable", distinct from a verified supersede
+    verdict = "unverifiable" if not ok else ("owned" if have == want else "superseded")
+    _REMOTE_CLAIM_VERDICT[job_id] = verdict
+    return verdict == "owned"
 
 
 def _release_claim(job_id, only_own=False, expect_attempt=False):
@@ -8624,6 +8751,7 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
             # the remote, record its progress without deferring, and let the next poll
             # reconcile the completion instead of holding the job for GDELT_DEFER_SECONDS.
             _landed = False
+            _probe_progress = False
             if _gdelt_candidate_path(job_id).exists():
                 try:
                     _pr = _gdelt_candidate_probe(job_id)
@@ -8635,6 +8763,13 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
                     except (IndexError, TypeError, ValueError):
                         _lt = 0
                     if _lt > 0:
+                        # 959dd F16: the verified total decides whether progress occurred BEFORE the
+                        # saved high-water mark is raised. A verified total above the prior saved one
+                        # is progress: the stall count resets and no deferral is written. At or below
+                        # it the stall count and the deferral stay unchanged.
+                        if _lt > int(prev_total or 0):
+                            rec["stalls"] = 0
+                            _probe_progress = True
                         rec["total"] = max(rec["total"], _lt)
                     # 959cc F10: only a FINAL landed publication is exempt from the
                     # deferral (it needs completion reconciliation, not a 6 h hold).
@@ -8642,7 +8777,7 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
                     # deferred_until: without it the fail/publish/note loop repeats
                     # every poll and blocks the lane.
                     _landed = _pr[1] not in GDELT_INCOMPLETE
-            if not _landed:
+            if not _landed and not _probe_progress:
                 rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
         path = _gdelt_progress_path(job_id)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -9103,6 +9238,9 @@ def _gdelt_candidate_clear(job_id):
         pass
 
 
+_GDELT_PROBE_JOB = {}   # 959dd F17: job id -> the manifest's job record of the last probed publication
+
+
 def _gdelt_candidate_probe(job_id):
     """959ag-8: reconcile a recorded candidate against the REMOTE archive.
     Returns one of
@@ -9164,6 +9302,7 @@ def _gdelt_candidate_probe(job_id):
             # Verified missing only when every listed manifest was readable.
             return ("unknown",) if unreadable else ("absent",)
         run_path, pm = mine
+        _GDELT_PROBE_JOB[job_id] = pm.get("job") if isinstance(pm, dict) else None   # 959dd F17
         try:
             raw = _git_out(arch, "show",
                            "%s:%s/gdelt-state/done.txt" % (GDELT_RESTORE_REF, run_path))
@@ -9520,7 +9659,9 @@ def _gdelt_reconcile_at_admission(job_id):
             # durable completion receipt exists: clear it only after that.
             if not _gdelt_persist_claim_obligation(job_id, rec_claim):
                 return ("unknown",)
-            _ok = _mark_done({"id": job_id, "job": jobtext}, tip)
+            # 959dd F19: bind the completion to the PRODUCING claim read from the retained candidate
+            _ok = _mark_done({"id": job_id, "job": jobtext}, tip,
+                             attempt=rec_claim if isinstance(rec_claim, str) and rec_claim else None)
             # 959bb F-959-3: a visible receipt is not durable evidence; see
             # _gdelt_durable_completion. Without durable evidence the candidate stays.
             if not (_ok or _gdelt_durable_completion(job_id)):
@@ -9570,6 +9711,7 @@ def _gdelt_reconcile_deferred(job):
         return None   # an intent on disk is the admission path's reconciliation
     if not _gdelt_candidate_path(job_id).exists():
         return None
+    _GDELT_PROBE_JOB.pop(job_id, None)
     r = _gdelt_candidate_probe(job_id)
     if r[0] != "landed":
         return r   # absent (verified) or unknown: the fetch deferral stands
@@ -9577,6 +9719,20 @@ def _gdelt_reconcile_deferred(job):
     if _st in GDELT_INCOMPLETE:
         _gdelt_note_incomplete(job_id, total, pub_id=r[4])
         return r
+    # 959dd F17: the archived publication must be for THIS queue entry. Its manifest records the job
+    # (id and command); a changed command (the entry was replaced) must not be marked done with the
+    # old publication's archive, which would skip the live job. A changed entry is left eligible to
+    # run: the stale candidate and its deferral are dropped. A matching publication reconciles
+    # claimless, as before. A probe without a recorded job (a stub) keeps the legacy behaviour.
+    _pj = _GDELT_PROBE_JOB.pop(job_id, _UNSET)
+    if _pj is not _UNSET and not (isinstance(_pj, dict) and _pj.get("id") == job_id
+                                  and _pj.get("job") == job.get("job")):
+        print(f"_gdelt_reconcile_deferred {job_id}: archived publication is for a different job "
+              "command; not marked done, the entry stays eligible to run",
+              file=sys.stderr, flush=True)
+        _gdelt_candidate_clear(job_id)
+        _gdelt_progress_clear(job_id)
+        return ("mismatch",)
     if (_mark_done({"id": job_id, "job": job.get("job")}, tip)
             or _gdelt_durable_completion(job_id)):
         _gdelt_candidate_clear(job_id)
@@ -10009,6 +10165,16 @@ def _execute_body(job):
             # Record a stall (total 0: the stored progress never goes down,
             # the first retry stays eligible) so a PERSISTENT failure is
             # deferred instead of re-selected at the head of the bulk lane.
+            if manifest["tools"].get("gdelt-fetch") == "group-unreaped":
+                # 959dd F18: the filter's process group may still be alive and writing into
+                # gdelt-state / gdelt-out. Retain the intent and the pre-publication writer record
+                # and let execute() KEEP the claim (no "incomplete" outcome): admission's
+                # pre-publication recovery (_gdelt_recover_prepub) hands the claim off only after
+                # it confirms the filter is gone (_gdelt_filter_alive) and the directory is quiet.
+                print(f"gdelt-fetch {job['id']}: filter group not reaped; intent, writer record "
+                      "and claim retained for pre-publication recovery",
+                      file=sys.stderr, flush=True)
+                return None
             _gdelt_note_incomplete(job["id"], 0)
             # 959ap-11: a CONFIRMED missing match file (local-pair-incomplete) with no
             # published snapshot to restore would reject every retry the same way, so

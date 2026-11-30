@@ -1231,7 +1231,7 @@ def run_fetch(a):
                             # 959av av-4: the file identity must be a string before the set lookup
                             if (isinstance(_rec, dict) and isinstance(_rec.get("file"), str)
                                     and _rec["file"] in _want and _rec["file"] in _ledger
-                                    and isinstance(_rec.get("stream"), str)):
+                                    and _rec.get("stream") in ("english", "translation")):   # 959dd F1: only recognised streams are evidence ('' or other strings are not)
                                 _est.setdefault(_rec["file"], set()).add(_rec["stream"])
                 except FileNotFoundError:
                     pass
@@ -1523,8 +1523,19 @@ class _JoinedJsonl:
         # missing) before either channel is written, instead of _precheck_finalize_macro
         # returning early and run_finalize leaving a stale macro export silently in place.
         # No file and no manifest stays the company-only case.
-        return (os.path.exists(self.path) or bool(self.parts)
-                or os.path.exists(self.path + ".parts.json"))
+        # 959dd F2: only FileNotFoundError is absence. Any other access error (EIO on the manifest
+        # stat, ...) is refused here, before any company artifact is written, instead of reading
+        # as "no macro input" and leaving a stale macro export beside replaced company exports.
+        def _present(q):
+            try:
+                os.stat(q)
+                return True
+            except FileNotFoundError:
+                return False
+            except OSError as e:
+                sys.exit(f"cannot determine whether macro input {q} exists ({e}); refusing")
+        return (_present(self.path) or bool(self.parts)
+                or _present(self.path + ".parts.json"))
 
     def validate(self):
         """959ay F5: the layout checks alone (whole file and parts, part contiguity), so --finalize can
@@ -1660,6 +1671,22 @@ _MACRO_STR = ("gkg_record_id", "url", "date", "stream", "source",
 _MACRO_LIST = ("themes", "families", "features", "geo")
 
 
+def _utf8_ok(v):
+    """959dd F3: every string (also inside lists and map keys/values) must encode as strict UTF-8;
+    an escaped unpaired surrogate would otherwise stop the CSV writer instead of counting corrupt."""
+    if isinstance(v, str):
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(v, (list, tuple)):
+        return all(_utf8_ok(x) for x in v)
+    if isinstance(v, dict):
+        return all(_utf8_ok(k) and _utf8_ok(x) for k, x in v.items())
+    return True
+
+
 def _record_ok(r, keys):
     """959aq-4: a complete line can be valid JSON that is not a record (null, a list):
     it counts as corrupt like an interrupted append, so one such line cannot stop the export.
@@ -1674,6 +1701,8 @@ def _record_ok(r, keys):
     else:
         strs, lists = _MACRO_STR, _MACRO_LIST
     if not all(isinstance(r[k], str) for k in strs):
+        return False
+    if not _utf8_ok(r):   # 959dd F3
         return False
     if not all(_is_str_list(r[k]) for k in lists):
         return False

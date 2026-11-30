@@ -4062,11 +4062,17 @@ def test_959bb_filter_findings():
           "InvalidUtf8Record" in text and "done_streams.txt" in text and "safe=0" in text,
           text[-300:])
     # the valid records in the same ledger are still read (the reader is per record, not per file)
+    # 959dd F4: the control must bind the archive resume() actually lists (n1.gkg.csv.zip) and keep its
+    # done mark, so the binding is consulted: no fetch, and a discarded binding would demand migration.
     st, out = setup()
     with open(os.path.join(st, "done_streams.txt"), "wb") as f:
-        f.write(b"a.gkg.csv.zip english\n")
+        f.write(b"n1.gkg.csv.zip english\n")
+    with open(os.path.join(st, "done.txt"), "w") as f:
+        f.write("n1.gkg.csv.zip\n")
     code, calls, text = resume(st, out)
     check("959bb F-959-1: a valid binding ledger still resumes normally", code is None, str((code, text[-200:])))
+    check("959dd F4: ... the saved n1 binding is consulted: the resume fetches nothing and needs no migration",
+          calls == [] and "gkg-filter-migration-refusal" not in text, str((calls, text[-200:])))
 
     # ---- F-959-2: a macro part altered after validate() is refused before any company write ----
     with tempfile.TemporaryDirectory() as d:
@@ -4171,9 +4177,26 @@ def test_959cc_filter_findings():
 
     # F3: the member-budget reservation covers process_blob parsing
     src_rf = _i.getsource(G.run_fetch)
-    check("959cc F3: process_blob runs inside the member_budget reservation and the blob is cleared in it",
-          src_rf.index("with member_budget(") < src_rf.index("rows, mrows, bad = process_blob(")
-          < src_rf.index("blob = None"), "run_fetch source")
+    # 959dd F5: behavioural check; a process_blob stub records whether the reservation is held during the call
+    zb2 = io.BytesIO()
+    with zipfile.ZipFile(zb2, "w") as z:
+        z.writestr("a.gkg.csv", b"x" * 4096)
+    seen = []
+    orig_pb = G.process_blob
+
+    def pb_stub(*aa, **kk):
+        seen.append(G._MEMBER_HELD[0])
+        return [], [], 0
+    G.process_blob = pb_stub
+    try:
+        d5 = os.path.realpath(_mkd())
+        _run_fetch_with(os.path.join(d5, "st"), os.path.join(d5, "out"), ["n1"],
+                        lambda u: zb2.getvalue(), stream="english")
+    finally:
+        G.process_blob = orig_pb
+    check("959dd F5: process_blob ran and observed the member_budget reservation held (4096 bytes)",
+          seen == [4096], str(seen))
+    check("959dd F5: ... and the reservation is released afterwards", G._MEMBER_HELD[0] == 0, str(G._MEMBER_HELD))
 
     # F4: a present macro parts manifest with no parts/whole file is expected input: refused before writes
     with tempfile.TemporaryDirectory() as d:
@@ -4217,31 +4240,182 @@ def test_959cc_filter_findings():
           "is None" not in src_mb and "global _MEMBER_BUDGET" not in src_mb, "member_budget source")
 
 
+def test_959dd_filter_findings():
+    """959dd F1: a committed row with stream '' is not stream evidence (migration, not a mismatch refusal).
+    F2: an EIO on the macro parts manifest is refused before any company write, not read as absent.
+    F3: a record with an unpaired surrogate is counted corrupt instead of stopping the CSV export."""
+    import errno
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    name = "n1.gkg.csv.zip"
+
+    def legacy(rows):
+        d = os.path.realpath(_mkd())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        os.remove(os.path.join(st, "done_streams.txt"))
+        with open(os.path.join(out, "matches.jsonl"), "w") as f:
+            for sm in rows:
+                f.write(json.dumps({"file": name, "stream": sm, "gkg_record_id": "x"}) + "\n")
+        return st, out
+
+    def run(st, out, stream):
+        try:
+            _run_fetch_with(st, out, ["n1"], lambda u: good, stream=stream)
+            return None, ""
+        except SystemExit as e:
+            return e.code, getattr(e, "stdout", "")
+
+    # 959dd F20: a zero-row completion records its stream when it is marked done, so only pre-binding (legacy)
+    # state can land in legacy_unbound; a fresh zero-row run resumes without migration.
+    d20 = os.path.realpath(_mkd())
+    st20, out20 = os.path.join(d20, "st"), os.path.join(d20, "out")
+    os.makedirs(out20)
+    _run_fetch_with(st20, out20, ["n1"], lambda u: good, stream="translation")
+    with open(os.path.join(st20, "done_streams.txt")) as f:
+        bound20 = f.read().split()
+    code, so = run(st20, out20, "translation")
+    check("959dd F20: a zero-row archive's stream is recorded at completion and resumes with no migration",
+          bound20 == [name, "translation"] and code is None and os.path.getsize(os.path.join(out20, "matches.jsonl")) == 0,
+          str((bound20, code, so)))
+
+    st, out = legacy([""])
+    code, so = run(st, out, "english")
+    check("959dd F1: a committed row with stream '' establishes nothing: migration refusal marker and text",
+          isinstance(code, str) and "explicit migration" in code and "different stream" not in code
+          and "gkg-filter-migration-refusal" in so, str((code, so)))
+    st, out = legacy(["translation"])
+    code, so = run(st, out, "english")
+    check("959dd F1: a recognised saved stream differing from the listing keeps the mismatch refusal",
+          isinstance(code, str) and "stream translation from committed rows" in code
+          and "gkg-filter-migration-refusal" not in so, str((code, so)))
+    st, out = legacy(["", "english"])
+    code, so = run(st, out, "english")
+    check("959dd F1: '' beside a recognised stream is ignored and the recognised stream binds",
+          code is None, str((code, so)))
+
+    row = {"gkg_record_id": "R1", "url": "http://x", "date": "20240515000000",
+           "stream": "english", "source": "s", "tickers": [], "matched_org_entries": [],
+           "reason": "eg_domain", "tone": "0.0", "positive": "1", "negative": "2",
+           "word_count": "10", "themes": ""}
+
+    class A:
+        pass
+    # F2: EIO stat on the macro parts manifest
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "matches.jsonl"), "w") as f:
+            f.write(json.dumps(row) + "\n")
+        pth = os.path.join(d, "macro_matches.jsonl")
+        with open(pth + ".parts.json", "w") as f:
+            f.write("{}")
+        real_stat = os.stat
+
+        def eio_stat(q, *aa, **kk):
+            if str(q).endswith(".parts.json"):
+                raise OSError(errno.EIO, "Input/output error")
+            return real_stat(q, *aa, **kk)
+        a = A()
+        a.out = d
+        code = None
+        os.stat = eio_stat
+        try:
+            G.run_finalize(a)
+        except SystemExit as e:
+            code = e.code
+        finally:
+            os.stat = real_stat
+        check("959dd F2: an EIO stat on the macro manifest is refused, not read as absent",
+              isinstance(code, str) and "refusing" in code, str(code))
+        check("959dd F2: ... before any company artifact is written",
+              not os.path.exists(os.path.join(d, "matches.csv"))
+              and not os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
+        os.unlink(pth + ".parts.json")
+        G.run_finalize(a)
+        check("959dd F2: genuinely absent macro input stays a valid company-only finalization",
+              os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
+
+    # F3: unpaired surrogates are corrupt rows
+    bad_url = dict(row, url="http://x/\ud800")
+    bad_list = dict(row, tickers=["T\udfff"])
+    bad_map = dict(row, matched_by_ticker={"T": ["\ud800"]})
+    bad_key = dict(row, matched_by_ticker={"\ud800": ["T"]})
+    check("959dd F3: _record_ok rejects surrogates in strings, lists and map keys/values",
+          not any(G._record_ok(r, G._COMPANY_KEYS) for r in (bad_url, bad_list, bad_map, bad_key))
+          and G._record_ok(dict(row, url="http://x/\u00e9\U0001f600"), G._COMPANY_KEYS),
+          "record_ok")
+    mrow = {"gkg_record_id": "M1", "url": "u", "date": "d", "stream": "english", "source": "s",
+            "themes": ["T"], "families": ["F"], "features": ["f"], "geo": ["g"], "tone": "0",
+            "positive": "1", "negative": "2", "word_count": "3", "theme_families": {"T": "F"}}
+    check("959dd F3: the macro channel rejects a surrogate too and accepts the clean record",
+          G._record_ok(mrow, G._MACRO_KEYS)
+          and not G._record_ok(dict(mrow, theme_families={"T": "\ud800"}), G._MACRO_KEYS)
+          and not G._record_ok(dict(mrow, geo=["\ud800"]), G._MACRO_KEYS), "macro")
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "matches.jsonl"), "w") as f:
+            f.write(json.dumps(row) + "\n")
+            f.write(json.dumps(dict(row, gkg_record_id="R2", url="http://x/\ud800")) + "\n")
+        a = A()
+        a.out = d
+        buf = io.StringIO()
+        exc = None
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.run_finalize(a)
+        except Exception as e:
+            exc = e
+        check("959dd F3: finalize counts the surrogate row corrupt and completes the export",
+              exc is None and "rows=1" in buf.getvalue() and "corrupt_lines_skipped=1" in buf.getvalue(),
+              str((exc, buf.getvalue())))
+
+
 def test_959bc_filter_findings():
     """959bc A3: the aggregate decompressed-bytes budget bounds the pool's total member memory,
     not just each member."""
     import threading
 
-    held = []
-    lock = threading.Lock()
-    over = []
+    # 959dd F6: deterministic. Two half-budget reservations are held until a third admission attempt
+    # has started; the third must stay blocked, then proceed once the first two release.
+    half = G.MEMBER_BUDGET_BYTES // 2
+    release_first = threading.Event()
+    first_in = [threading.Event(), threading.Event()]
+    third_started = threading.Event()
+    third_in = threading.Event()
+    third_done = threading.Event()
 
-    def worker_thread():
-        with G.member_budget(G.MEMBER_BUDGET_BYTES // 2):
-            with lock:
-                held.append(1)
-                if len(held) > 2:
-                    over.append(len(held))
-            time.sleep(0.05)
-            with lock:
-                held.pop()
+    def holder(i):
+        with G.member_budget(half):
+            first_in[i].set()
+            release_first.wait(30)
 
-    ts = [threading.Thread(target=worker_thread) for _ in range(4)]
-    t0 = time.time()
-    for t in ts:
+    def third():
+        third_started.set()
+        with G.member_budget(half):
+            third_in.set()
+        third_done.set()
+
+    h = [threading.Thread(target=holder, args=(i,), daemon=True) for i in range(2)]
+    for t in h:
         t.start()
-    for t in ts:
-        t.join(30)
+    both_held = all(e.wait(10) for e in first_in)
+    t3 = threading.Thread(target=third, daemon=True)
+    t3.start()
+    started = third_started.wait(10)
+    third_in.wait(0.3)   # give an (incorrectly) ungated third reservation the chance to be admitted
+    blocked = (not third_in.is_set()) and G._MEMBER_HELD[0] == 2 * half
+    check("959dd F6: two half-budget reservations are held together", both_held and G._MEMBER_HELD[0] >= 2 * half,
+          str(G._MEMBER_HELD))
+    check("959dd F6: a third reservation that has started stays blocked while two are held",
+          started and blocked, str((started, third_in.is_set(), G._MEMBER_HELD)))
+    release_first.set()
+    for t in h:
+        t.join(10)
+    check("959dd F6: once the first two release, the third proceeds", third_done.wait(10), "third")
+    t3.join(10)
+    over = [] if blocked else [1]
+    t0 = time.time()
     check("959bc A3: no more than the budget's worth of members is held at once",
           over == [], str(over))
     check("959bc A3: the budget still lets the pool run (it serialises, it does not block)",
@@ -4290,6 +4464,7 @@ def _main_tests():
                test_state_dir_fsynced_after_checkpoint_files_open,
                test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper,
                test_959bc_filter_findings,
+               test_959dd_filter_findings,
                test_959cc_filter_findings,
                test_959bb_filter_findings):
         fn()
