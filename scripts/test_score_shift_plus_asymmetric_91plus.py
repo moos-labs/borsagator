@@ -17,6 +17,47 @@ def check(name, ok, detail=""):
         print("FAIL", name, detail)
 
 
+def test_1006o_rejects_list():
+    """1006o follow-up: SPA passes a rejects list to find_captures (the 1004e pattern) and the
+    refused captures are listed in the exclusion report."""
+    import contextlib, io
+    class _Stop(Exception):
+        pass
+    seen = {}
+
+    def fc(roots, mc=None, xc=None, rejects=None):
+        seen["rejects"] = rejects
+        if rejects is not None:
+            rejects.append("incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json")
+        return []
+
+    saved = (M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom, M.SH.shifted_centres,
+             M.HA.hybrid_pairs, M.S.evaluate)
+    M.SH.A.find_captures = fc
+    M.SH.AS.build = lambda caps: ([], [], {})
+    M.SH.build_mom = lambda caps: {}
+    M.SH.shifted_centres = lambda *a, **k: ({}, {})
+
+    def stop(*a, **k):
+        raise _Stop()
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                M.main(["--captures", "x"])
+            except _Stop:
+                pass
+    finally:
+        (M.SH.A.find_captures, M.SH.AS.build, M.SH.build_mom, M.SH.shifted_centres,
+         M.HA.hybrid_pairs, M.S.evaluate) = saved
+    out = buf.getvalue()
+    check("1006o: SPA passes a rejects list and lists the refused capture",
+          seen.get("rejects") is not None
+          and "excluded: incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json" in out,
+          out[-500:])
+
+
 def main():
     hp = [{"above": True, "below": False}, {"above": False, "below": False},
           {"above": False, "below": True}, {"above": False, "below": False}]
@@ -33,6 +74,7 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     check("refuses cell below 91", M.main(["--captures", "x", "--min-cell", "90"]) == 2)
+    test_1006o_rejects_list()
     print("test_score_shift_plus_asymmetric_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 

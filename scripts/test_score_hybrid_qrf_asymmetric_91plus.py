@@ -83,7 +83,15 @@ def test_1006c_c2_repairs_apart():
     gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
             "/r/cell91/2025-08-15/BBB: scoring failed: x"]
     saved = (M.A.find_captures, M.AS.build, M.S.evaluate)
-    M.A.find_captures = lambda roots, mc=None, xc=None: ["/r/cell91/2025-08-15/AAA"]   # 1006o: max_cell is passed too
+    _seen = {}
+
+    def _fc(roots, mc=None, xc=None, rejects=None):
+        # 1006o follow-up: the 1004e pattern - find_captures receives a rejects list
+        _seen["rejects"] = rejects
+        if rejects is not None:
+            rejects.append("incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json")
+        return ["/r/cell91/2025-08-15/AAA"]
+    M.A.find_captures = _fc
     M.AS.build = lambda caps: ([], gaps, {})
     def stop(*a, **k):
         raise _Stop()
@@ -98,8 +106,10 @@ def test_1006c_c2_repairs_apart():
     finally:
         M.A.find_captures, M.AS.build, M.S.evaluate = saved
     out = buf.getvalue()
-    ok = ("exclusions=1" in out and "REPAIRS (rows still scored, listed separately from exclusions): 1" in out
-          and "repaired: " + gaps[0] in out and "excluded: " + gaps[1] in out and "excluded: " + gaps[0] not in out)
+    ok = ("exclusions=2" in out and "REPAIRS (rows still scored, listed separately from exclusions): 1" in out
+          and "repaired: " + gaps[0] in out and "excluded: " + gaps[1] in out and "excluded: " + gaps[0] not in out
+          and _seen.get("rejects") is not None
+          and "excluded: incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json" in out)
     print(("ok" if ok else "FAIL") + ": 1006c c-2: a rebuilt window is a repair, not an exclusion", "" if ok else out[-700:])
     assert ok
 

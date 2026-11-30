@@ -56,13 +56,16 @@ def main(argv=None):
     centres = HA.load_centres()
     # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
     # min-cell-only dedup let a later cell's rerun win and then be filtered away.
-    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell)
+    # 1006o follow-up (Moos): the 1004e pattern - a rejects list collects the incomplete captures
+    # find_captures refuses, and the exclusion report lists them (max_cell was added by 1006o).
+    rejects = []
+    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell, rejects=rejects)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
     mom = SH.build_mom(caps)
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    ex = ["excluded: %s" % g for g in list(gaps) + list(rejects)] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (o.min_cell, o.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))

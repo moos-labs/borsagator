@@ -111,12 +111,17 @@ def main(argv=None):
     centres = load_centres()
     # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
     # min-cell-only dedup let a later cell's rerun win and then be filtered away (6 live failures).
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away (6 live failures).
+    # 1006o follow-up (Moos): the 1004e pattern - a rejects list collects the incomplete captures
+    # find_captures refuses, and the exclusion report lists them.
+    rejects = []
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects=rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want, centres)
     repairs, excl = split_gaps(gaps)   # 1006c c-3: a rebuilt window is a repair the row survives
-    ex = ["excluded: %s" % g for g in excl] + dropped
+    ex = ["excluded: %s" % g for g in list(excl) + list(rejects)] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; stored centres=%d; exclusions=%d"
