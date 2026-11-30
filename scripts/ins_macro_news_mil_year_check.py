@@ -118,7 +118,7 @@ def day_windows(rows, day_fn=mil.day_key):
     return by_day
 
 
-def check_shapes(instances):
+def check_shapes(instances, lag_days=0):
     """The frozen shapes, checked on real output."""
     problems = []
     for inst in instances:
@@ -135,12 +135,14 @@ def check_shapes(instances):
             problems.append(str(exc))
         if inst["cluster"] == -1 and not inst["singleton"]:
             problems.append("noise point not preserved as a singleton")
-        # row-day membership: a dedup tail row must never reach a feature
+        # row-day membership: a row belongs to the instance day its
+        # availability cutoff assigns it to, never to another day's instance
         if inst.get("day") is not None:
             for r in inst["rows"]:
-                if mil.day_key(r) != inst["day"]:
-                    problems.append("row from day %s in a day %s instance"
-                                    % (mil.day_key(r), inst["day"]))
+                if mil.availability_day(r, lag_days) != inst["day"]:
+                    problems.append("row available on day %s in a day %s instance"
+                                    % (mil.availability_day(r, lag_days),
+                                       inst["day"]))
                     break
     return problems
 
@@ -155,20 +157,29 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
             step = len(keys) / float(days)
             keys = [keys[int(i * step)] for i in range(days)]
     report = []
+    # one URL dedup history for the whole run, so first-seen survives every
+    # daily build instead of restarting at each batch (F-1045-4)
+    url_seen = {}
     for d in keys:
-        window = list(by_day.get(d - 1, [])) + list(by_day.get(d, []))
+        # the window reaches back far enough that a lagged run still sees the
+        # rows whose availability day is d (a row can be up to lag+1 days old)
+        window = []
+        for back in range(lag_days + 1, -1, -1):
+            window.extend(by_day.get(d - back, []))
         if not window:
             continue
         try:
-            # the previous day is a dedup tail only: instances come from this
-            # day's surviving rows and carry this day's label
+            # the previous day is in the window because a late row on day d-1
+            # belongs to day d's instance; the assignment is by availability
+            # day, so no row is duplicated across days
             instances, stats = mil.build_daily_instances(
                 window, tickers, embedder=embedder, text_fn=text_fn,
-                theme_map=theme_map, instance_day=d, lag_days=lag_days)
+                theme_map=theme_map, instance_day=d, lag_days=lag_days,
+                url_seen=url_seen)
         except mil.SpecOpen as exc:
             return {"blocked": str(exc), "days_run": len(report),
                     "per_day": report}
-        problems = check_shapes(instances)
+        problems = check_shapes(instances, lag_days=lag_days)
         report.append({
             "day": d,
             "instances": len(instances),
@@ -181,7 +192,9 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
     counts = [r["instances"] for r in report]
     summary = {
         "days_run": len(report),
+        "days_scored": sum(1 for c in counts if c > 0),
         "instances_total": sum(counts),
+        "instances_scored": sum(counts),
         "instances_per_day_min": min(counts) if counts else 0,
         "instances_per_day_max": max(counts) if counts else 0,
         "instances_per_day_mean": (sum(counts) / float(len(counts))) if counts else 0,
@@ -191,7 +204,13 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         "lag_days": lag_days,
         "per_day": report,
     }
-    summary["ok"] = summary["days_run"] >= 1 and summary["shape_problems"] == 0
+    # an empty run is never a pass: at least one instance must actually have
+    # been built and shape-checked, or check_shapes([]) == [] reads as clean
+    # while nothing was scored at all (F-1045-1)
+    summary["ok"] = (summary["days_run"] >= 1
+                     and summary["days_scored"] >= 1
+                     and summary["instances_scored"] >= 1
+                     and summary["shape_problems"] == 0)
     return summary
 
 
@@ -205,10 +224,15 @@ def lag_sensitivity(rows, tickers, embedder, text_fn, days=None,
                   theme_map=theme_map, lag_days=lag)
         out[str(lag)] = {
             "days_run": res.get("days_run", 0),
+            "days_scored": res.get("days_scored", 0),
             "instances_per_day_mean": res.get("instances_per_day_mean", 0),
             "instances_total": res.get("instances_total", 0),
+            "instances_scored": res.get("instances_scored", 0),
             "shape_problems": res.get("shape_problems", 0),
-            "ok": res.get("ok", False),
+            # a lag that built no instance at all has not been validated, so
+            # its run cannot report ok (F-1045-6)
+            "ok": bool(res.get("ok", False))
+                  and res.get("instances_scored", 0) >= 1,
         }
     return out
 
@@ -274,7 +298,10 @@ def main(argv=None):
         out = {"lag_sensitivity": lag_sensitivity(
             rows, tickers, embedder, text_for_row(args.text), days=args.days,
             theme_map=theme_map)}
-        out["ok"] = all(v["ok"] for v in out["lag_sensitivity"].values())
+        # every lag must have built and shape-checked at least one instance
+        out["ok"] = (bool(out["lag_sensitivity"])
+                     and all(v["ok"] and v["instances_scored"] >= 1
+                             for v in out["lag_sensitivity"].values()))
     else:
         out = run(rows, tickers, embedder, text_for_row(args.text),
                   days=args.days, theme_map=theme_map, lag_days=args.lag)

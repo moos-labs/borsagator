@@ -272,8 +272,9 @@ def canonical_url(url):
     out = "%s://%s%s" % (scheme, host, path)
     if params:
         out += "?" + "&".join(params)
-    if frag:
-        out += "#" + frag
+    # the fragment is stripped above and never re-appended (F-1045-2): an
+    # anchor is a position inside the page, not a different page, so
+    # ex.com/a#one and ex.com/a#two are one document with one canonical hash.
     return out
 
 
@@ -281,19 +282,27 @@ def url_hash(url):
     return hashlib.sha256(canonical_url(url).encode("utf-8")).hexdigest()
 
 
-def dedup_by_url(rows):
+def dedup_by_url(rows, seen=None):
     """Keep the first-seen row per canonical URL hash, across both GKG
     streams. Returns (kept_rows, stats). Input rows must carry 'date',
-    'stream' and 'url'."""
+    'stream' and 'url'.
+
+    `seen` is the URL dedup history that outlives one daily build: a dict of
+    canonical hash -> first-seen timestamp, used and updated in place. Pass
+    the same dict to every daily build so the first-seen rule is global
+    instead of restarting at each batch (F-1045-4). Only the rows this call
+    keeps enter the history, so a row it drops can never suppress a later
+    row that the chronological policy keeps (F-1045-5).
+    """
     order = sorted(range(len(rows)),
                    key=lambda i: (_ts_seconds(rows[i]["date"]), i))
-    seen = {}
+    history = {} if seen is None else seen
     kept = []
     for i in order:
         h = url_hash(rows[i].get("url", ""))
-        if h in seen:
+        if h in history:
             continue
-        seen[h] = i
+        history[h] = _ts_seconds(rows[i]["date"])
         kept.append(rows[i])
     stats = {"input": len(rows), "kept": len(kept),
              "dropped_duplicate_url": len(rows) - len(kept)}
@@ -949,27 +958,30 @@ def instance_signals(inst, ctx):
 # Daily bag construction and walk-forward scaffolding
 # --------------------------------------------------------------------------
 def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
-                          theme_map=None, instance_day=None, lag_days=0):
-    """One day of the feed: dedup -> embed -> dedup -> group -> cluster ->
-    instances.
+                          theme_map=None, instance_day=None, lag_days=0,
+                          url_seen=None):
+    """One day of the feed: assign day -> dedup -> embed -> dedup -> group ->
+    cluster -> instances.
 
-    `rows` may include the previous day as a dedup tail. With `instance_day`
-    set, only the rows that survive dedup AND belong to that day are grouped,
-    clustered and turned into instances; the tail contributes nothing but
-    duplicate suppression. `lag_days` applies the 15:00 EET availability
-    cutoff before anything else.
+    With `instance_day` set, a row enters the instance for the first day
+    whose 15:00 EET availability cutoff it clears (see `availability_day`),
+    shifted back by `lag_days`. The cutoff decides availability and the day
+    decides the instance; they are not the same test (F-1045-3), so a row
+    ingested after the cutoff on day D lands in day D+1's instance instead of
+    being discarded, and a lagged run still produces instances.
+
+    `url_seen` is the URL dedup history carried across daily builds; pass the
+    same dict for every day of one run (F-1045-4).
     """
     if instance_day is not None:
-        rows = available_for_day(rows, instance_day, lag_days=lag_days)
+        rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
-    kept, stats_url = dedup_by_url(rows)
+    kept, stats_url = dedup_by_url(rows, seen=url_seen)
     if embedder is None:
         raise SpecOpen("build_daily_instances needs an embedder; see embed_text")
     embedded = embed_rows(kept, text_fn or embed_text, embedder)
     kept2, stats_emb = dedup_by_embedding(embedded)
-    if instance_day is not None:
-        kept2 = [r for r in kept2 if day_key(r) == instance_day]
     groups, stats_group = group_rows(kept2)
     gvecs = group_vectors(groups)
     keys = list(gvecs.keys())
@@ -1004,6 +1016,32 @@ def available_for_day(rows, day, lag_days=0,
         if _ts_seconds(row["date"]) + 2 * 3600 <= limit:
             out.append(row)
     return out
+
+
+def availability_day(row, lag_days=0,
+                     cutoff_hour=AVAILABILITY_CUTOFF_HOUR_EET):
+    """The instance day a row belongs to: the first day whose 15:00 EET
+    availability cutoff it clears, shifted back by `lag_days`.
+
+    A row ingested at 10:00 UTC on day D is known at day D's cutoff and
+    belongs to day D. A row ingested at 20:00 UTC on day D is not, and
+    belongs to day D+1. Every row belongs to exactly one instance day, so no
+    row is lost for missing its own day's cutoff and no lagged run is emptied
+    by a cutoff that excludes a whole day (F-1045-3).
+    """
+    secs = _ts_seconds(row["date"])
+    eet = secs + 2 * 3600  # GDELT timestamps are UTC; EET is UTC+2
+    day = eet // 86400
+    if eet % 86400 > cutoff_hour * 3600:
+        day += 1
+    return day + lag_days
+
+
+def rows_for_instance_day(rows, day, lag_days=0,
+                          cutoff_hour=AVAILABILITY_CUTOFF_HOUR_EET):
+    """The rows whose availability day is `day`, in input order."""
+    return [r for r in rows
+            if availability_day(r, lag_days, cutoff_hour) == day]
 
 
 def lookback_days(t, window=EVENT_WINDOW):

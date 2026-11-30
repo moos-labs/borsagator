@@ -123,8 +123,15 @@ except ValueError:
 # --------------------------------------------------------------------------
 check("canonical strips tracking and folds http into https",
       mil.canonical_url("HTTP://Ex.com/Path/?utm_source=x&b=2&a=1#frag")
-      == "https://ex.com/Path?a=1&b=2#frag",
+      == "https://ex.com/Path?a=1&b=2",
       mil.canonical_url("HTTP://Ex.com/Path/?utm_source=x&b=2&a=1#frag"))
+check("canonical drops the fragment so anchors are one document",
+      mil.canonical_url("https://ex.com/a#one")
+      == mil.canonical_url("https://ex.com/a#two") == "https://ex.com/a",
+      (mil.canonical_url("https://ex.com/a#one"),
+       mil.canonical_url("https://ex.com/a#two")))
+check("two anchors on one page hash as one document",
+      mil.url_hash("https://ex.com/a#one") == mil.url_hash("https://ex.com/a#two"))
 check("canonical drops trailing slash",
       mil.canonical_url("https://ex.com/a/") == "https://ex.com/a")
 check("canonical same across streams",
@@ -430,6 +437,54 @@ check("a one-day lag shifts the cutoff back",
 check("the cutoff is inclusive at exactly 15:00 EET",
       inside in mil.available_for_day([inside], day_20000))
 
+# the availability cutoff and the instance day are separate tests: a row the
+# cutoff excludes from its own day is not lost, it belongs to the next day
+late = row("20240501200000")    # 20:00 UTC = 22:00 EET, after the cutoff
+check("a row before the cutoff belongs to its own instance day",
+      mil.availability_day(inside) == mil.day_key(inside),
+      mil.availability_day(inside))
+check("a row after the cutoff belongs to the next instance day",
+      mil.availability_day(after) == mil.day_key(after) + 1,
+      mil.availability_day(after))
+check("a late evening row belongs to the next instance day",
+      mil.availability_day(late) == mil.day_key(late) + 1,
+      mil.availability_day(late))
+check("a lag shifts the instance day back by the lag",
+      mil.availability_day(inside, lag_days=2) == mil.day_key(inside) + 2,
+      mil.availability_day(inside, lag_days=2))
+check("the instance-day assignment keeps every row exactly once",
+      mil.rows_for_instance_day([inside, after, early], day_20000)
+      == [inside, early]
+      and mil.rows_for_instance_day([inside, after, early], day_20000 + 1)
+      == [after],
+      (mil.rows_for_instance_day([inside, after, early], day_20000),
+       mil.rows_for_instance_day([inside, after, early], day_20000 + 1)))
+
+# the URL dedup history outlives one daily build, and only kept rows enter it
+hist = {}
+kept1, _ = mil.dedup_by_url([row("20240501100000", url="https://ex.com/x")],
+                            seen=hist)
+kept2b, _ = mil.dedup_by_url([row("20240502100000", url="https://ex.com/x/")],
+                             seen=hist)
+check("url dedup history survives across daily builds",
+      len(kept1) == 1 and kept2b == [], (len(kept1), kept2b))
+hist2 = {}
+mil.dedup_by_url([row("20240501100000", url="https://ex.com/z"),
+                  row("20240501110000", url="https://ex.com/z")], seen=hist2)
+check("a dropped row does not reserve its hash",
+      len(hist2) == 1, hist2)
+hist3 = {}
+mil.build_daily_instances(
+    [row("20240501200000", url="https://ex.com/v")], tickers,
+    embedder=lambda texts: [vec(1) for _ in texts],
+    text_fn=lambda r: "t",
+    instance_day=mil.day_key(row("20240501200000")), url_seen=hist3)
+check("a row assigned to another day never enters the dedup history",
+      hist3 == {}, hist3)
+kept_late, _ = mil.dedup_by_url([row("20240501200000", url="https://ex.com/v")],
+                                seen=hist3)
+check("the row a later day keeps was not suppressed", len(kept_late) == 1)
+
 check("a non-default port stays in the canonical URL",
       mil.canonical_url("http://ex.com:8080/a")
       == "https://ex.com:8080/a", mil.canonical_url("http://ex.com:8080/a"))
@@ -462,7 +517,7 @@ check("the dominant family is aggregated over all rows, not rows[0]",
 # --------------------------------------------------------------------------
 by_day = {d: [{"day": d, "cluster": 0, "singleton": False, "groups": [],
                "count": 1, "mean_tone": 0.0, "alias_onehot": [0] * 38,
-               "centroid": vec(1), "rows": []}]
+               "centroid": vec(1), "rows": [row("20240501000000")]}]
           for d in range(100, 140)}
 bag = mil.bag_for_cutoff(by_day, 110)
 check("bag covers [t-5, t-1]", len(bag) == 5, len(bag))
@@ -470,12 +525,18 @@ check("bag excludes the cutoff day itself",
       all(i["day"] != 110 for i in bag))
 check("lookback days are the frozen window",
       mil.lookback_days(110) == [105, 106, 107, 108, 109], mil.lookback_days(110))
-ctx_by_day = {d: {"sector_exposure": {}, "theme_family_z": {},
-                  "group_count_z": {}} for d in range(100, 140)}
+ctx_by_day = {d: {"sector_exposure": {"energy": 0.9 if d % 2 else 0.0},
+                  "theme_family_z": {"energy": 3.0 if d % 2 else 0.0},
+                  "group_count_z": {}}
+              for d in range(100, 140)}
 folds = mil.walk_forward([110, 111], by_day, signal_ctx_by_day=ctx_by_day)
 check("walk-forward takes each instance's own day context",
       all(f["instances"][0]["day"] != f["cutoff"] for f in folds),
       [f["instances"][0]["day"] for f in folds])
+check("walk-forward signals follow the instance day, not the cutoff day",
+      [f["instances"][0]["signals"][mil.SIGNAL_COLUMNS.index("sector_flag")]
+       for f in folds] == [1, 0],
+      [f["instances"][0]["signals"] for f in folds])
 check("walk-forward emits one fold per cutoff", len(folds) == 2)
 check("walk-forward folds carry 424-dim instance vectors",
       all(len(f["instances"][0]["vector"]) == 424 for f in folds))
@@ -524,10 +585,29 @@ bad = [{"centroid": [0.0] * 10, "alias_onehot": [0] * 38, "cluster": -1,
 check("year-check shape checker catches a bad instance",
       len(yc.check_shapes(bad)) >= 3, yc.check_shapes(bad))
 mixed_day = dict(instances[0])
-mixed_day["day"] = mil.day_key(instances[0]["rows"][0]) + 1
+mixed_day["day"] = mil.availability_day(instances[0]["rows"][0]) + 1
 check("year-check flags a row from another day inside an instance",
-      any("row from day" in p for p in yc.check_shapes([mixed_day])),
+      any("row available on day" in p for p in yc.check_shapes([mixed_day])),
       yc.check_shapes([mixed_day]))
+
+# an empty run must never report success (F-1045-1, F-1045-6)
+empty = yc.run([], tickers, yc.stub_embedder(), yc.text_for_row("url"))
+check("an empty year-check run is not ok",
+      empty["ok"] is False and empty["instances_scored"] == 0, empty)
+sens_empty = yc.lag_sensitivity([], tickers, yc.stub_embedder(),
+                                yc.text_for_row("url"), lags=(0, 1))
+check("lag sensitivity with no instances is not ok",
+      all(v["ok"] is False and v["instances_scored"] == 0
+          for v in sens_empty.values()), sens_empty)
+
+# every lag must actually build instances, not pass vacuously (F-1045-3)
+sens = yc.lag_sensitivity(synthetic, tickers, yc.stub_embedder(),
+                          yc.text_for_row("themes+geo+source"), lags=(0, 1, 2))
+check("every lag builds and scores instances",
+      all(v["instances_scored"] >= 1 and v["ok"] for v in sens.values()),
+      sens)
+check("a lagged run keeps the per-day counts non-empty",
+      all(v["instances_per_day_mean"] > 0 for v in sens.values()), sens)
 for preset in yc.PROVISIONAL_TEXT_PRESETS:
     fn = yc.text_for_row(preset)
     check("text preset %s produces text" % preset,
