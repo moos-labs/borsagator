@@ -427,6 +427,72 @@ def run():
     rows, skipped = F._bars_keep_close(payload, lambda r, t: "d%d" % t)
     check("990m m-1: the parser keeps a positive close with a null high or low and skips only the null close",
           skipped == 1 and len(rows) == 2 and rows[0][1] == "" and rows[0][3] == 1.0 and rows[1][2] == "" and rows[1][3] == 2.0, str(rows))
+    # 990r A3: a publish KILLED between its two renames strands the previous generation; the next start restores it.
+    import subprocess
+    d11 = tempfile.mkdtemp(); fin11 = os.path.join(d11, "store"); stg11 = os.path.join(d11, "stage")
+    os.makedirs(fin11); open(os.path.join(fin11, "USDEGP.csv"), "w").write("old"); open(os.path.join(fin11, F.STORE_MARKER), "w").write("m")
+    os.makedirs(stg11); open(os.path.join(stg11, "USDEGP.csv"), "w").write("new"); open(os.path.join(stg11, F.STORE_MARKER), "w").write("m")
+    child = ("import os, sys\nsys.path.insert(0, %r)\nimport fetch_fx_metals_store as F\n"
+             "F._exchange = lambda a, b: False\nreal = os.rename\nn = [0]\n"
+             "def rn(a, b):\n    n[0] += 1\n    real(a, b)\n    if n[0] == 1:\n        os._exit(9)\n"
+             "os.rename = rn\nF.publish_dir(%r, %r)\n") % (os.path.dirname(os.path.abspath(__file__)), stg11, fin11)
+    rc11 = subprocess.run([sys.executable, "-c", child]).returncode
+    strand = [n for n in os.listdir(d11) if n.startswith("store.old-")]
+    check("990r A3 setup: the killed publish leaves final absent and the previous generation stranded",
+          rc11 == 9 and not os.path.lexists(fin11) and len(strand) == 1 and os.path.isdir(stg11), str((rc11, os.listdir(d11))))
+    lines = F.sweep_stranded(fin11)
+    check("990r A3: the sweep restores the previous generation as final and reports it",
+          open(os.path.join(fin11, "USDEGP.csv")).read() == "old" and not [n for n in os.listdir(d11) if n.startswith("store.old-")]
+          and len(lines) == 1 and lines[0].startswith("restored "), str((lines, os.listdir(d11))))
+    check("990r A3: a second sweep finds nothing to do", F.sweep_stranded(fin11) == [])
+    # final present: leftovers are listed and never deleted; a non-store .old-* is never restored
+    d12 = tempfile.mkdtemp(); fin12 = os.path.join(d12, "store")
+    os.makedirs(fin12); open(os.path.join(fin12, F.STORE_MARKER), "w").write("m")
+    o12 = fin12 + ".old-1-aaaa"; os.makedirs(o12); open(os.path.join(o12, "USDEGP.csv"), "w").write("prev")
+    l12 = F.sweep_stranded(fin12)
+    check("990r A3: with final present a leftover is listed, not deleted and not swapped in",
+          os.path.isdir(o12) and os.path.exists(os.path.join(fin12, F.STORE_MARKER)) and len(l12) == 1 and o12 in l12[0], str(l12))
+    d13 = tempfile.mkdtemp(); fin13 = os.path.join(d13, "store")
+    o13 = fin13 + ".old-1-bbbb"; os.makedirs(o13); open(os.path.join(o13, "thesis.docx"), "w").write("x")
+    l13 = F.sweep_stranded(fin13)
+    check("990r A3: an .old-* directory that does not look like a store is never restored",
+          not os.path.lexists(fin13) and os.path.isdir(o13) and len(l13) == 1 and "left in place" in l13[0], str(l13))
+    d14 = tempfile.mkdtemp(); fin14 = os.path.join(d14, "store")
+    oa, ob = fin14 + ".old-1-aaaa", fin14 + ".old-2-bbbb"
+    for p_, v_ in ((oa, "older"), (ob, "newer")):
+        os.makedirs(p_); open(os.path.join(p_, "USDEGP.csv"), "w").write(v_)
+    os.utime(oa, (1000, 1000)); os.utime(ob, (2000, 2000))
+    l14 = F.sweep_stranded(fin14)
+    check("990r A3: with two stranded generations the newest is restored and the other is listed, not deleted",
+          open(os.path.join(fin14, "USDEGP.csv")).read() == "newer" and os.path.isdir(oa) and len(l14) == 2, str(l14))
+    # a live publisher's lock blocks the sweep
+    import fcntl
+    d15 = tempfile.mkdtemp(); fin15 = os.path.join(d15, "store"); o15 = fin15 + ".old-1-cccc"
+    os.makedirs(o15); open(os.path.join(o15, "USDEGP.csv"), "w").write("x")
+    held = open(fin15 + ".publish.lock", "a+"); fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        l15 = F.sweep_stranded(fin15)
+    finally:
+        held.close()
+    check("990r A3: the sweep does nothing while another publisher holds the lock",
+          not os.path.lexists(fin15) and os.path.isdir(o15) and len(l15) == 1 and "skipped" in l15[0], str(l15))
+    # the startup sweep runs from main() before anything reads --out (fetch failure keeps the run from publishing)
+    d16 = tempfile.mkdtemp(); fin16 = os.path.join(d16, "store"); o16 = fin16 + ".old-7-dddd"
+    os.makedirs(o16); open(os.path.join(o16, "USDEGP.csv"), "w").write("old16")
+    _real_fetch = F.Y.fetch
+    def _boom(*a, **k):
+        raise RuntimeError("no network in the test")
+    F.Y.fetch = _boom
+    try:
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()) as _bo:
+            rc16 = F.main(["--out", fin16, "--today", "2026-11-27"])
+    finally:
+        F.Y.fetch = _real_fetch
+    check("990r A3: main() sweeps a stranded generation at startup, before the run fetches or publishes",
+          rc16 == 1 and open(os.path.join(fin16, "USDEGP.csv")).read() == "old16" and "restored" in _bo.getvalue(), str((rc16, _bo.getvalue()[:200])))
+    check("990r A3: the publish_dir docstring no longer claims recovery from every interruption",
+          "does NOT cover the process being killed" in F.publish_dir.__doc__ and "sweep_stranded" in F.publish_dir.__doc__)
     return 0 if FAIL == 0 else 1
 
 

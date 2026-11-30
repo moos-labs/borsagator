@@ -404,7 +404,11 @@ def publish_dir(stage, final):
     multi-file snapshot - a reader that opens several files by path across a publish can see one file from the
     previous generation and the next from the new one (scripts/score_fx_holdout.py cross_counts does exactly
     that). A consumer that needs one generation must hold <final>.publish.lock while it reads, or read a single
-    file. An existing `final` that does not look like a store is refused (990p F8)."""
+    file. An existing `final` that does not look like a store is refused (990p F8).
+    990r: "put back on ANY interruption" covers an exception raised in this process (the except branch below
+    renames the old directory back). It does NOT cover the process being killed (SIGKILL, power loss) between
+    the two renames: then `final` stays absent and <final>.old-<pid>-<id> holds the previous generation.
+    sweep_stranded() below puts it back at the next start; until then readers see no store."""
     import fcntl
     final = os.path.abspath(final)
     lockp = final + ".publish.lock"
@@ -502,6 +506,42 @@ def egp_regime(date):
     return "float" if date >= EGP_FLOAT_FIRST_CLOSE else "pre-float"
 
 
+def sweep_stranded(final):
+    """990r A3: startup recovery for a publish killed between its two renames (see publish_dir). Runs under the
+    same publish lock, so it never races a live publisher (when the lock is held it does nothing and says so).
+    Returns a list of report lines. With `final` absent, the NEWEST <final>.old-* directory that looks like a
+    store is renamed back to `final`; any other .old-* directory is left and listed, never deleted. With `final`
+    present, leftovers are only listed (a publisher that finished its renames but was killed before rmtree), never
+    deleted by this sweep: deleting a previous generation is the publisher's job, and an operator can remove it."""
+    import fcntl
+    import glob
+    final = os.path.abspath(final)
+    out = []
+    if not os.path.isdir(os.path.dirname(final)):
+        return out
+    lf = open(final + ".publish.lock", "a+")
+    try:
+        try:
+            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return ["sweep skipped: another publisher holds %s.publish.lock" % final]
+        olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
+        olds.sort(key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
+        if not olds:
+            return out
+        if not os.path.lexists(final):
+            pick = next((p for p in olds if looks_like_store(p)), None)
+            if pick is not None:
+                os.rename(pick, final)
+                out.append("restored %s from stranded %s (a publish was killed between its renames)" % (final, pick))
+                olds.remove(pick)
+        for p in olds:
+            out.append("stranded previous generation left in place: %s" % p)
+        return out
+    finally:
+        lf.close()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
@@ -520,6 +560,8 @@ def main(argv=None):
     except StoreRefused as e:
         print("refusing: %s" % e)
         return 2
+    for _line in sweep_stranded(final_out):      # 990r A3: before anything else looks at final_out
+        print(_line)
     if os.path.lexists(final_out) and not looks_like_store(final_out):
         print("refusing: %s exists and does not look like a store (no %s marker, other files present); not replacing it"
               % (final_out, STORE_MARKER))
