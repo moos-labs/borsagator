@@ -61,8 +61,11 @@ BAR_START = "2021-12-01"
 
 
 def load_bars(store, ticker):
-    """[(date, adjclose)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START;
-    bars with a missing or non-positive adjclose are skipped."""
+    """[(date, adjclose or None)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START.
+    1006p #5: a bar with a missing, invalid, non-finite or non-positive adjclose is KEPT with adjclose
+    None (the base behaviour), never dropped: dropping it compressed the list, and training_pool indexes
+    bars[i + k] by position, so a dropped Monday made a day target starting Sunday span two sessions.
+    Windows touching a None endpoint are skipped by training_pool."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
@@ -70,12 +73,16 @@ def load_bars(store, ticker):
     out = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
+            d = r.get("date")
+            if not d or d < BAR_START:
+                continue
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
-                continue
-            if r["date"] >= BAR_START and math.isfinite(v) and v > 0:
-                out.append((r["date"], v))
+                v = None
+            if v is not None and not (math.isfinite(v) and v > 0):
+                v = None
+            out.append((d, v))
     return out
 
 
@@ -177,7 +184,8 @@ def training_pool(store, counts, decisions, cpi):
                 continue
             n_used += 1
             for h, k in SESSIONS.items():
-                if i + k < len(bars):
+                # 1006p #5: skip a window with a None endpoint (the base unmeasurable_adjustment rule)
+                if i + k < len(bars) and bars[i][1] is not None and bars[i + k][1] is not None:
                     y = (bars[i + k][1] / bars[i][1] - 1.0) * 100.0
                     pool[h].append((dates[i + k], v, y))
         info[t] = n_used
@@ -208,26 +216,12 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
 
 
 def caps_in(roots, lo, hi, rejects=None):
-    """1006g g-1/g-2: captures of cells lo..hi, with BOTH cell bounds applied before
-    A.find_captures keeps one path per (cutoff, ticker). find_captures has no upper bound, so a
-    lexically later cell (say cell 103) could win the dedup and then be filtered out, hiding the
-    eligible cell 102 capture. Only run directories whose own cell number is in range are searched.
-    Same rule as score_asymmetric_band_91plus.caps_in (ported here: that module imports this one)."""
-    runs = []
-    for root in roots:
-        if A.cell_number(root) is not None:
-            runs.append(root)
-            continue
-        for d1 in sorted(os.listdir(root)):
-            p1 = os.path.join(root, d1)
-            if not os.path.isdir(p1):
-                continue
-            for d2 in sorted(os.listdir(p1)):
-                p2 = os.path.join(p1, d2)
-                if os.path.isdir(p2):
-                    runs.append(p2)
-    sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
-    return [c for c in A.find_captures(sel, None, None, rejects)
+    """1006g g-1/g-2, 1006p #6/B15: captures of cells lo..hi, found RECURSIVELY under every root
+    (A.find_captures walks each root with os.walk, so a worker-runs/<date>/run-cell91/backtest/<cutoff>/<T>
+    layout is found, not only root/<d1>/<d2>). Both cell bounds are applied inside find_captures BEFORE it
+    keeps one path per (cutoff, ticker), so a lexically later cell (say cell 103) cannot win the dedup and
+    hide the eligible cell 102 capture. A rejects list collects incomplete in-range captures with a reason."""
+    return [c for c in A.find_captures(list(roots), lo, hi, rejects)
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 

@@ -166,7 +166,24 @@ def test_1006g_g2_width_upper_bound_before_dedup():
     check("1006g g-2: width passes the cell-102 capture, not the lexically later cell-103 one", seen == [[c102]], str(seen))
 
 
+def _mk_nested(root, cell=91):
+    """worker-runs/<date>/run-cell<N>/backtest/<cutoff>/<TICKER>: a third directory level."""
+    cap = os.path.join(root, "worker-runs", "2026-02-13", "run-cell%d" % cell, "backtest", "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    for n in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(cap, n), "w").write("{}")
+    return cap
+
+
+def test_1006p_caps_in_recursive():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        cap = _mk_nested(root)
+        got = W.S.caps_in([root], 91, 102)
+        check("1006p #6: the width scorer's caps_in finds a nested worker-runs capture", got == [cap], str(got))
+
 if __name__ == "__main__":
+    test_1006p_caps_in_recursive()
     test_1006g_g2_width_upper_bound_before_dedup()
     test_quantiles()
     test_band_arithmetic()

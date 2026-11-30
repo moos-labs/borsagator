@@ -124,27 +124,13 @@ def score_pairs(rows, want, sig, m):
     return pairs, dropped
 
 
-def caps_in(roots, lo, hi):
-    """Captures of cells lo..hi. This branch's find_captures has no upper cell
-    bound, and without one a later cell's rerun of the same (cutoff, ticker)
-    could win the dedup and hide an in-range capture (the 969b G1 defect). So
-    only run directories whose own cell number is in range are searched; the
-    dedup then runs inside the range."""
-    runs = []
-    for root in roots:
-        if A.cell_number(root) is not None:
-            runs.append(root)
-            continue
-        for d1 in sorted(os.listdir(root)):
-            p1 = os.path.join(root, d1)
-            if not os.path.isdir(p1):
-                continue
-            for d2 in sorted(os.listdir(p1)):
-                p2 = os.path.join(p1, d2)
-                if os.path.isdir(p2):
-                    runs.append(p2)
-    sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
-    return [c for c in A.find_captures(sel, None)
+def caps_in(roots, lo, hi, rejects=None):
+    """1006g g-1/g-2, 1006p #6/B15: captures of cells lo..hi, found RECURSIVELY under every root
+    (A.find_captures walks each root with os.walk, so a worker-runs/<date>/run-cell91/backtest/<cutoff>/<T>
+    layout is found, not only root/<d1>/<d2>). Both cell bounds are applied inside find_captures BEFORE it
+    keeps one path per (cutoff, ticker), so a lexically later cell (say cell 103) cannot win the dedup and
+    hide the eligible cell 102 capture. A rejects list collects incomplete in-range captures with a reason."""
+    return [c for c in A.find_captures(list(roots), lo, hi, rejects)
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 

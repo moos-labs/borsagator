@@ -291,7 +291,28 @@ def test_1006f_f6_outside_rows_listed():
         check("f-6: it is not counted as an exclusion", "exclusions=0" in out, out[-500:])
 
 
+def _mk_nested(root, cell=91):
+    """worker-runs/<date>/run-cell<N>/backtest/<cutoff>/<TICKER>: a third directory level."""
+    cap = os.path.join(root, "worker-runs", "2026-02-13", "run-cell%d" % cell, "backtest", "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    for n in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(cap, n), "w").write("{}")
+    return cap
+
+
+def test_1006p_caps_in_recursive_and_rejects():
+    with tempfile.TemporaryDirectory() as root:
+        cap = _mk_nested(root)
+        got = M.caps_in([root], 91, 102)
+        check("1006p B15: the day-k caps_in finds a nested worker-runs capture", got == [cap], str(got))
+        os.remove(os.path.join(cap, "digest", "ensemble.json"))
+        rej = []
+        got = M.caps_in([root], 91, 102, rej)
+        check("1006p B16: caps_in takes a rejects list and names the incomplete capture and its reason",
+              got == [] and len(rej) == 1 and "digest/ensemble.json" in rej[0], str(rej))
+
 def main():
+    test_1006p_caps_in_recursive_and_rejects()
     test_1006f_f6_outside_rows_listed()
     test_1006a_f8_empty_fit_writes_artifact()
     for fn in (test_grid_and_halves, test_fit_rule, test_fit_rows_exclusions, test_1006m_m4_nonfinite_real, test_score_pairs,

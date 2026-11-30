@@ -369,7 +369,65 @@ def test_1006i_i1_dense_coverage_end():
     check("i-1: counts_by_bar keeps the coverage end", cb2.end == cb.end)
 
 
+def _mk_nested(root, cell=91):
+    """worker-runs/<date>/run-cell<N>/backtest/<cutoff>/<TICKER>: a third directory level."""
+    cap = os.path.join(root, "worker-runs", "2026-02-13", "run-cell%d" % cell, "backtest", "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    for n in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(cap, n), "w").write("{}")
+    return cap
+
+
+def test_1006p_caps_in_recursive():
+    with tempfile.TemporaryDirectory() as root:
+        cap = _mk_nested(root)
+        got = S.caps_in([root], 91, 102)
+        check("1006p #6: caps_in finds a capture under worker-runs/<date>/run-cell91/backtest/<cutoff>/<T>", got == [cap], str(got))
+        rej = []
+        _mk_nested(root, 103)
+        got = S.caps_in([root], 91, 102, rej)
+        check("1006p #6: a later cell-103 rerun still does not hide the in-range capture", got == [cap], str(got))
+
+
+def test_1006p_load_bars_keeps_missing_adjclose():
+    dates = bar_dates()
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        counts = {"AAA.CA": {dates[i]: 1 for i in range(260, 700, 3)}}
+        base, _ = S.training_pool(d, counts, DEC, CPI)
+        p = os.path.join(d, "AAA_CA.csv")
+        lines = open(p).read().split("\n")
+        bad = 300
+        for k, (idx, junk) in enumerate(((bad, ""),)):
+            parts = lines[1 + idx].split(",")
+            parts[-1] = junk
+            lines[1 + idx] = ",".join(parts)
+        open(p, "w").write("\n".join(lines))
+        bars = S.load_bars(d, "AAA.CA")
+        check("1006p #5: load_bars keeps the row with a missing adjclose (None), positions are not compressed",
+              len(bars) == len(dates) and bars[bad][1] is None and bars[bad][0] == dates[bad], str((len(bars), len(dates))))
+        pool, _ = S.training_pool(d, counts, DEC, CPI)
+        ok = True
+        for h, k in S.SESSIONS.items():
+            drop = {dates[bad], dates[bad + k]}
+            want = [(m, y) for (m, v, y) in base[h] if m not in drop]
+            got = [(m, y) for (m, v, y) in pool[h]]
+            if want != got:
+                ok = False
+                print(h, len(want), len(got))
+        check("1006p #5: only windows touching the missing endpoint are skipped; every other target is unchanged", ok)
+        for junk in ("nan", "-1", "0", "abc"):
+            parts = lines[1 + bad].split(",")
+            parts[-1] = junk
+            lines[1 + bad] = ",".join(parts)
+            open(p, "w").write("\n".join(lines))
+            b2 = S.load_bars(d, "AAA.CA")
+            check("1006p #5: adjclose %r is kept as None" % junk, len(b2) == len(dates) and b2[bad][1] is None)
+
+
 def main():
+    test_1006p_caps_in_recursive()
+    test_1006p_load_bars_keeps_missing_adjclose()
     test_1006g_g1_upper_bound_before_dedup()
     test_1006i_i1_dense_coverage_end()
     test_1006g_g5_dense_since_dec_non_session_decision()

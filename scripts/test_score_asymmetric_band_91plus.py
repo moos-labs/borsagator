@@ -38,7 +38,27 @@ def sig(r):
     return math.sqrt(r * r / LN4)
 
 
+def _mk_nested(root, cell=91):
+    """worker-runs/<date>/run-cell<N>/backtest/<cutoff>/<TICKER>: a third directory level."""
+    cap = os.path.join(root, "worker-runs", "2026-02-13", "run-cell%d" % cell, "backtest", "2025-08-15", "AAA")
+    os.makedirs(os.path.join(cap, "digest"))
+    for n in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        open(os.path.join(cap, n), "w").write("{}")
+    return cap
+
+
+def test_1006p_caps_in_recursive():
+    with tempfile.TemporaryDirectory() as root:
+        cap = _mk_nested(root)
+        got = M.caps_in([root], 91, 102, [])
+        check("1006p B15: AS.caps_in finds a nested worker-runs capture", got == [cap], str(got))
+        os.remove(os.path.join(cap, "realised.json"))
+        rej = []
+        got = M.caps_in([root], 91, 102, rej)
+        check("1006p B15: an incomplete nested capture is listed in rejects", got == [] and len(rej) == 1 and "realised.json" in rej[0], str(rej))
+
 def main():
+    test_1006p_caps_in_recursive()
     rep, exc = M.split_gaps(["a: realised window rebuilt (x)", "b: no price file"])
     check("1006b-4: rebuilt-window notices are repairs and kept out of exclusions",
           rep == ["a: realised window rebuilt (x)"] and exc == ["b: no price file"], str((rep, exc)))
