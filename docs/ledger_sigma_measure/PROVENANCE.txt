@@ -5,4 +5,7 @@ Archive: a read-only local checkout of the runner archive, git HEAD 2c96d0377016
 Generator revision: benchmarks/measure_ledger_sigma.py and benchmarks/replay_ewma94_day.py load_ledger_rows as in the commit that adds this file (parent 399f8d0f97e966c275daaaeed5f51ef6f646079b).
 The previous snapshot showed 0 exclusions and 52 rows; the final loader lists 16 exclusions (including the invalid COMI.CA 2026-11-15 row) and compares 50 rows.
 
-994x F3 note: the loader and measure_ledger_sigma.py now carry the sweep in each exclusion, and measure.txt lists it as ' [sweep ...]'. measure.txt and measure.json in this directory were NOT regenerated in that commit: the runner archive checkout they were built from is not available where the fix was made, so they keep the older format (no sweep per exclusion). Re-run the Command above against the archive to refresh them.
+994y F3: measure.txt and measure.json were regenerated with the Command above against the runner archive
+branch (origin/archive of moos-labs/borsagator) checked out at git HEAD 2c96d037701638056fb935b7604f007054327119.
+Ledger sha256 unchanged (0d54c484...). The summary numbers are unchanged (16 exclusions, 50 rows compared);
+only the exclusion lines changed, and each now carries its ' [sweep ...]'.

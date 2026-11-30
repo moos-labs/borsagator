@@ -1935,6 +1935,13 @@ def test_994x_findings():
     why = {e["ticker"]: e["reason"] for e in ex}
     check("994x F4: relative sweep kept, absolute sweep inside the archive rejected",
           [r["ticker"] for r in rows] == ["REL"] and "not inside the archive" in why.get("ABSIN", ""), str((rows, why)))
+    # 994y: a Windows drive-letter sweep (C:/..., C:\\...) is refused on any OS
+    lp = os.path.join(root, "l2.json")
+    json.dump({"forecasts_detail": [_lrow("REL", "rel"), _lrow("WIN1", "C:/x/sweep"), _lrow("WIN2", "d:\\x\\sweep"), _lrow("WIN3", "C:rel")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("994y F4: drive-letter sweep references are excluded as not inside the archive",
+          [r["ticker"] for r in rows] == ["REL"] and all("not inside the archive" in why.get(t, "") for t in ("WIN1", "WIN2", "WIN3")), str((rows, why)))
     # F5: a non-string risk.level (unhashable list) excludes that row, the rest still load
     dd = _td()
     for name, lvl in (("BADL", ["x"]), ("BADD", {"a": 1}), ("OK", "shock")):

@@ -477,7 +477,9 @@ def sigma_last_input_date(sdir, ens):
 
 def _risk_mult(ens):
     """RISK_MULT for an ensemble. 995w R245-03: a non-dict risk has no level: 1.0.
-    994x F5: a non-string level (unhashable list or dict) also gives 1.0, never a TypeError."""
+    A missing or None level also gives 1.0. 994y: on the live ledger path load_ledger_rows already
+    excludes a row whose risk.level is present and not a string (994x F5) before this is called,
+    so the non-string guard below is defensive only; direct callers still get 1.0, never a TypeError."""
     risk = ens.get("risk")
     level = risk.get("level") if isinstance(risk, dict) else None
     return ens_mod.RISK_MULT.get(level, 1.0) if isinstance(level, str) else 1.0
@@ -562,8 +564,9 @@ def load_ledger_rows(ledger_path, archive, after=None):
             _ab = os.path.realpath(archive)
             try:
                 # 994x F4: an absolute reference is refused before the join (join would discard the
-                # archive); a stored reference must stay relative so it survives moving the archive
-                if os.path.isabs(sweep) or "\x00" in sweep:
+                # archive); a stored reference must stay relative so it survives moving the archive.
+                # 994y: a Windows drive-letter reference (C:/x, C:\\x, C:x) is refused on every OS
+                if os.path.isabs(sweep) or "\x00" in sweep or (len(sweep) > 1 and sweep[1] == ":"):
                     unsafe = True
                 else:
                     _sd = os.path.realpath(os.path.join(archive, sweep))
