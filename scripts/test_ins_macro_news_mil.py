@@ -523,6 +523,11 @@ bad = [{"centroid": [0.0] * 10, "alias_onehot": [0] * 38, "cluster": -1,
         "rows": []}]
 check("year-check shape checker catches a bad instance",
       len(yc.check_shapes(bad)) >= 3, yc.check_shapes(bad))
+mixed_day = dict(instances[0])
+mixed_day["day"] = mil.day_key(instances[0]["rows"][0]) + 1
+check("year-check flags a row from another day inside an instance",
+      any("row from day" in p for p in yc.check_shapes([mixed_day])),
+      yc.check_shapes([mixed_day]))
 for preset in yc.PROVISIONAL_TEXT_PRESETS:
     fn = yc.text_for_row(preset)
     check("text preset %s produces text" % preset,

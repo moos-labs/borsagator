@@ -135,6 +135,13 @@ def check_shapes(instances):
             problems.append(str(exc))
         if inst["cluster"] == -1 and not inst["singleton"]:
             problems.append("noise point not preserved as a singleton")
+        # row-day membership: a dedup tail row must never reach a feature
+        if inst.get("day") is not None:
+            for r in inst["rows"]:
+                if mil.day_key(r) != inst["day"]:
+                    problems.append("row from day %s in a day %s instance"
+                                    % (mil.day_key(r), inst["day"]))
+                    break
     return problems
 
 
