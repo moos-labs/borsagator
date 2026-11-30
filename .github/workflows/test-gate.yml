@@ -24,6 +24,11 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: scripts/test_report_model_v2_280.py reads a
+          # pinned old file version from git history and fails on a
+          # shallow checkout (proven 2026-11-30).
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
