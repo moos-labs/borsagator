@@ -163,8 +163,11 @@ def build_rows(capture_dirs, ref_dirs):
             gaps.append("%s: ensemble.json is not an object, log-HAR enrichment skipped, "
                         "capture excluded" % cap)
             continue
-        bars = R.read_ohlc(cap, str((ens or {}).get("base_date")
-                                    or "")[:10])
+        base_date = bs.ensemble_base_date(ens)
+        if base_date is None:
+            gaps.append("%s: invalid ensemble base_date, log-HAR enrichment skipped, capture excluded" % cap)
+            continue
+        bars = R.read_ohlc(cap, base_date)
         cache = {}
         for r in rows:
             h = r["horizon"]

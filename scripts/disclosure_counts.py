@@ -238,6 +238,15 @@ def _snapshot(directory, stem, filename=None):
             continue
         key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
         if raw0 == raw1 == raw2 and key(s0) == key(s1):
+            if raw0:
+                try:
+                    state = json.loads(raw0.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    state = None
+                if isinstance(state, dict) and state.get("stopped") == "store-pending":
+                    # 1006q F3: this state is explicitly an unfinished publication,
+                    # not a stable measured pair, even if the marker is absent.
+                    return None
             _e = _end_from(raw0) if raw0 else None
             if _e is None and raw0 and not _state_has_end_key(raw0):
                 # 1006k i-1 (Moos): acquired_from, then finished_at (legacy), then the max item stamp as a

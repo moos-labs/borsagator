@@ -139,7 +139,7 @@ publication marker decides whether a ticker is mid-publication. What ignores `_s
 session-table file listing (`session_count_table.py` walks `DIR/*.jsonl` only). A copy carrying
 the JSONL files without `_state/` is therefore read with the legacy no-state treatment (measured
 with no stored bounds, not unmeasured); that was measured on this run, not assumed. Tickers map
-to `<T>.CA` (FAIT.CA, FAITA.CA). **Copying a managed harvest: preserve `_state/` with the JSONL files.**
+to `<T>.CA` (FAIT.CA, FAITA.CA). **Copying a managed harvest: stop publication for the entire copy, or use a filesystem snapshot. Preserving `_state/` with the JSONL files alone does not guarantee a consistent copy. Read a harvest directory only with a matching-or-newer `disclosure_counts` version.**
 The session tables and `load_counts()` skip a ticker only when its `_state/<T>.inprogress` marker is
 present, so a copy that carries the JSONL files without `_state/` counts an interrupted archive in the
 copy's tables while the source's tables exclude it. `attachments` is a

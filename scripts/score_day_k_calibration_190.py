@@ -164,8 +164,12 @@ def main(argv=None):
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         if not isinstance(ens, dict):     # 1006d d-2: a non-object ensemble counts as missing
             ens = None
+        base_date = bs.ensemble_base_date(ens)
+        if base_date is None:
+            gaps.append("%s: invalid ensemble base_date, capture excluded" % cap)
+            continue
         sig[AS.cap_key(cap)] = AS.side_sigmas(     # 1006d d-1: keyed by capture identity
-            R.read_ohlc(cap, str((ens or {}).get("base_date") or "")[:10]))
+            R.read_ohlc(cap, base_date))
     if o.mode == "fit":
         fr, ex = fit_rows(rows, sig)
         m, table = fit_m(fr)

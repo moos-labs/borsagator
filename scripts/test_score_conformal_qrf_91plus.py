@@ -257,8 +257,38 @@ def test_1006p_b9_b10_b11():
           "history rows not fitted" in out and "): 1" in out.split("history rows not fitted")[1].split("\n")[0] or "history rows not fitted (no target cutoff can use them, 35-day maturity): 1" in out, out[:1500])
 
 
+def test_main_lists_incomplete_capture_rejects():
+    import json, os, tempfile, io, contextlib
+    with tempfile.TemporaryDirectory() as d:
+        cap=os.path.join(d,"run-cell91","2025-08-15","A")
+        os.makedirs(os.path.join(cap,"digest"))
+        open(os.path.join(cap,"realised.json"),"w").write("{}")
+        open(os.path.join(cap,"digest","ensemble.json"),"w").write("{}")
+        hist=os.path.join(d,"history-cell40","2025-01-15","H")
+        os.makedirs(os.path.join(hist,"digest"))
+        open(os.path.join(hist,"realised.json"),"w").write("{}")
+        open(os.path.join(hist,"digest","ensemble.json"),"w").write("{}")
+        rows_path=os.path.join(d,"rows.json")
+        json.dump({"rows": []},open(rows_path,"w"))
+        saved=(C.ROWS_JSON,C.S.RM.load_decisions,C.Q.load_cpi,C.S.DC.load_counts,C.S.training_pool,C.R.build_rows)
+        C.ROWS_JSON=rows_path
+        C.S.RM.load_decisions=lambda p:([],[])
+        C.Q.load_cpi=lambda p:[]
+        C.S.DC.load_counts=lambda p:{}
+        C.S.training_pool=lambda *a,**k:({}, {})
+        C.R.build_rows=lambda *a,**k:([],[])
+        out=io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out): C.main(["--captures",d,"--hist-captures",d,"--store",d,"--harvest",d,"--decisions",d,"--cpi",d])
+        finally:
+            C.ROWS_JSON,C.S.RM.load_decisions,C.Q.load_cpi,C.S.DC.load_counts,C.S.training_pool,C.R.build_rows=saved
+        check("1006q F9: conformal reports incomplete target capture reason", "incomplete capture" in out.getvalue(), out.getvalue())
+        check("1006q F9: conformal reports incomplete history capture reason", "history: incomplete capture" in out.getvalue(), out.getvalue())
+
+
 if __name__ == "__main__":
     test_1006p_b9_b10_b11()
+    test_main_lists_incomplete_capture_rejects()
 
     test_1006o_o11_group_without_training_rows_is_complete()
     test_1006f_f5_bounds_before_dedup()

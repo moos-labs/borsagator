@@ -200,8 +200,9 @@ def main(argv=None):
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
     # 1006o caps_in: the call sites return to caps_in (the 05:11 decision).
-    tcaps = AS.caps_in(a.captures, a.min_cell, a.max_cell)
-    hcaps = AS.caps_in(a.hist_captures, 1, HIST_MAX_CELL)
+    cap_rejects, hist_rejects = [], []
+    tcaps = AS.caps_in(a.captures, a.min_cell, a.max_cell, cap_rejects)
+    hcaps = AS.caps_in(a.hist_captures, 1, HIST_MAX_CELL, hist_rejects)
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
     targets, hist = select_rows(trows_all, hrows, want)
@@ -236,7 +237,8 @@ def main(argv=None):
     pa, pr, qinfo = band_pairs(targets, centre, hist, hres)
     repairs, excl = split_gaps(tgaps + hgaps)
     not_scored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
-    ex = ["excluded: %s" % g for g in excl] + drops
+    ex = (["excluded: %s" % g for g in cap_rejects] + ["history: %s" % g for g in hist_rejects] +
+          ["excluded: %s" % g for g in excl] + drops)
     print("COUNTS (printed before any statistic), scored cells %d-%d, history cells 1-%d"
           % (a.min_cell, a.max_cell, HIST_MAX_CELL))
     print("target rows=%d scored=%d of %d in the 179 set; history rows built=%d with a centre=%d; "

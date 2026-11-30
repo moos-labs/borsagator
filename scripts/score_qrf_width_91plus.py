@@ -132,6 +132,25 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def test_main_reports_incomplete_capture_rejects():
+    import contextlib, io, tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d:
+        cap=os.path.join(d,"2026-01-01","run-cell91","2025-08-15","A")
+        os.makedirs(os.path.join(cap,"digest"))
+        open(os.path.join(cap,"realised.json"),"w").write("{}")
+        open(os.path.join(cap,"digest","ensemble.json"),"w").write("{}")
+        args=["--captures",d,"--store",d,"--harvest",d,"--decisions",d,"--cpi",d]
+        with mock.patch.object(W.S.RM,"load_decisions",return_value=([],[])), mock.patch.object(W.Q,"load_cpi",return_value=[]), mock.patch.object(W.S.DC,"load_counts",return_value={}), mock.patch.object(W, "ROWS_JSON", os.path.join(d,"rows.json")):
+            json.dump({"rows": []},open(W.ROWS_JSON,"w"))
+            out=io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out): W.main(args)
+            except Exception:
+                pass
+        check("1006q F9: width lists incomplete capture reason", "incomplete capture" in out.getvalue(), out.getvalue())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -157,7 +176,8 @@ def main(argv=None):
     decisions, rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    caps = S.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006o caps_in: the 05:11 decision
+    cap_rejects = []
+    caps = S.caps_in(a.captures, a.min_cell, a.max_cell, cap_rejects)   # 1006q F9
     repairs = []     # 1006p B12: a rebuilt-window notice is a repair (its row still enters the statistics), not an exclusion
     rows, gaps = R.build_rows(caps, caps, repairs)
     pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)
@@ -173,7 +193,7 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
-    ex = ["excluded: %s" % g for g in gaps] + dropped
+    ex = ["excluded: %s" % g for g in cap_rejects] + ["excluded: %s" % g for g in gaps] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"

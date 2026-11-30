@@ -175,10 +175,32 @@ def test_1006i_i2_non_object_ensemble():
           any(bad in g and "not an object" in g for g in gaps) and not any(good in g and "not an object" in g for g in gaps), str(gaps))
 
 
+def test_1006q_invalid_base_date_excluded():
+    old_build, old_read = H.R.build_rows, H.R.read_ohlc
+    H.R.build_rows = lambda caps, refs: ([{"horizon":"day", "sig":{"s60":1.0}}], [])
+    H.R.read_ohlc = lambda cap, base: (_ for _ in ()).throw(AssertionError("must reject before read"))
+    try:
+        rows, gaps = H.build_rows(["/capture"], ["/capture"])
+    finally:
+        H.R.build_rows, H.R.read_ohlc = old_build, old_read
+    check("1006q F1: invalid base date excludes log-HAR enrichment", rows == [] and any("base_date" in g for g in gaps), str((rows, gaps)))
+    old_build, old_read = H.R.build_rows, H.R.read_ohlc
+    H.R.build_rows = lambda caps, refs: ([{"horizon":"day", "sig":{"s60":1.0}}], [])
+    seen = []
+    H.R.read_ohlc = lambda cap, base: seen.append(base) or bars(130)
+    old_load = H.bs.load_json
+    H.bs.load_json = lambda path: {"base_date": " 2025-08-15 "}
+    try:
+        H.build_rows(["/capture"], ["/capture"])
+    finally:
+        H.R.build_rows, H.R.read_ohlc, H.bs.load_json = old_build, old_read, old_load
+    check("1006q F1: valid padded base date is canonicalized before OHLC load", seen == ["2025-08-15"], str(seen))
+
+
 def main():
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json, test_1006i_i2_non_object_ensemble):
+               test_unnumbered_and_json, test_1006i_i2_non_object_ensemble, test_1006q_invalid_base_date_excluded):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

@@ -83,6 +83,10 @@ class _Text(html.parser.HTMLParser):
                 if k == "href" and v and v not in self.links:
                     self.links.append(v)
 
+    def handle_endtag(self, tag):
+        if tag in ("p", "div", "tr", "li"):
+            self.parts.append("\n")
+
     def handle_data(self, data):
         self.parts.append(data)
 
@@ -185,8 +189,9 @@ def lookup_cid(sym, base, get):
     # main() marks the ticker incomplete and goes on (never a KeyError escaping the batch, never a
     # silent None that lets the run exit 0 with the ticker unstored).
     cid = hits[0].get("id")
-    if cid is None or str(cid) == "":
-        raise OSError("company lookup for %s returned a CASE hit with no id" % sym)
+    if isinstance(cid, bool) or not (isinstance(cid, int) and cid >= 1 or
+                                     isinstance(cid, str) and cid.isascii() and cid.isdigit() and cid):
+        raise OSError("company lookup for %s returned a CASE hit with an invalid id" % sym)
     return cid
 
 
@@ -209,8 +214,11 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
     rows, prev_min = {}, None
     items_read = 0      # every item the API returned so far (dated or not, before or after --since)
     for p in range(max_pages):
-        d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
-                 % (base, cid, size, p)) or {}).get("data") or {}
+        response = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
+                       % (base, cid, size, p))
+        if not isinstance(response, dict) or not isinstance(response.get("data"), dict):
+            raise OSError("announcement page %d returned a malformed response" % p)
+        d = response["data"]
         # 1006p #2: [None] (or any list of non-objects) is truthy but holds no item: drop non-dict
         # entries so it reads as an empty page instead of crashing in to_row.
         _raw = d.get("content")
@@ -371,12 +379,38 @@ def read_state(sp):
 def _store_claimed(out_dir, sym, new_rows, meta, since):
     path = os.path.join(out_dir, sym + ".jsonl")
     merged = load_existing(path)
-    merged.update(new_rows)
+    state_path = os.path.join(out_dir, "_state", sym + ".json")
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            old_state = json.load(f)
+    except (OSError, ValueError):
+        old_state = {}
+    old_acquired = old_state.get("acquired_from") if isinstance(old_state, dict) else None
+    new_acquired = meta.get("acquired_from")
+    try:
+        stale_run = bool(old_acquired and new_acquired and
+                         dt.datetime.fromisoformat(new_acquired) < dt.datetime.fromisoformat(old_acquired))
+    except (TypeError, ValueError):
+        stale_run = False
+    effective_since = since
+    if stale_run:
+        # An older, slower harvest may add missing IDs but cannot overwrite rows
+        # or move any coverage metadata backward from a newer acquisition.
+        for iid, row in new_rows.items():
+            merged.setdefault(iid, row)
+        old_since = old_state.get("since") if isinstance(old_state, dict) else None
+        if old_since:
+            try:
+                effective_since = dt.datetime.combine(dt.date.fromisoformat(str(old_since)[:10]), dt.time())
+            except ValueError:
+                effective_since = since
+    else:
+        merged.update(new_rows)
     # 981 F3: state records `since`, so the stored rows must honour it: rows
     # dated before it are dropped, rows exactly on it stay. A row with no
     # parseable date cannot be placed and is kept.
     merged = {k: r for k, r in merged.items()
-              if (parse_date(r.get("date")) or since) >= since}
+              if (parse_date(r.get("date")) or effective_since) >= effective_since}
     ordered = sorted(merged.values(), key=lambda r: _id_sort_key(r["id"]), reverse=True)
     body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered)
     body.encode("utf-8")
@@ -385,21 +419,49 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     # claiming a --since the archive no longer holds, so the next run with the
     # old --since refetches the ticker instead of skipping it.
     state_path = os.path.join(out_dir, "_state", sym + ".json")
+    # 1006q A2: a widened coverage archive is published before a pending state is written,
+    # so an older reader cannot mistake the wider claims for completed coverage.
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            prior_state = json.load(f)
+    except (OSError, ValueError):
+        prior_state = {}
+    try:
+        prior_since = dt.date.fromisoformat(str(prior_state.get("since"))) if isinstance(prior_state, dict) and prior_state.get("since") else None
+    except ValueError:
+        prior_since = None
+    since_date = effective_since.date() if isinstance(effective_since, dt.datetime) else effective_since
+    widened = prior_since is not None and since_date < prior_since and not stale_run
     # 1006k M-minor: an in-progress marker is written (durably) BEFORE the old state is removed and
     # cleared only AFTER the new state is written. An interruption in between leaves the marker, so a
     # reader knows the JSONL/state pair is mid-publication (unmeasured) rather than a stateless file
     # that would read as measured with no bounds (zero counts).
     marker_path = os.path.join(out_dir, "_state", sym + ".inprogress")
     write_atomic(marker_path, json.dumps({"symbol": sym, "started": dt.datetime.now(dt.timezone.utc).isoformat()}))
+    if widened:
+        # 1006q A2: archive first, then pending state. During the gap, old readers
+        # see the prior (narrower) coverage bound rather than claiming widened history.
+        write_atomic(path, body)
     # 1006p A1: the old state is REPLACED by a store-pending state (the base format, never a completion
     # marker), not removed. A stop after this point leaves a state that the base reader treats as unfinished
     # (a removed state read as a stateless archive, i.e. measured with no bounds, on rollback), and that
     # this head also never skips (store-pending is in INCOMPLETE_STOPS).
-    write_atomic(state_path, json.dumps(dict(meta, since=since.strftime("%Y-%m-%d"), stopped="store-pending",
-                                             finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
-    write_atomic(path, body)
-    st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
-              finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+    if not widened:
+        write_atomic(state_path, json.dumps(dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
+                                                 finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
+    else:
+        # 1006q A2: matching-or-newer disclosure_counts is required for a managed harvest copy.
+        write_atomic(state_path, json.dumps(dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
+                                                 finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
+    if stale_run and isinstance(old_state, dict):
+        st = dict(old_state)
+        st["rows"] = len(ordered)
+        st["finished_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    else:
+        st = dict(meta, rows=len(ordered), since=effective_since.strftime("%Y-%m-%d"),
+                  finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+    if not widened:
+        write_atomic(path, body)
     write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
                  json.dumps(st, indent=1))
     try:
@@ -490,6 +552,8 @@ def count_row(out_dir, sym):
         st = json.loads(raw0.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return _reason_row(sym, "unavailable (unreadable state)")
+    if not isinstance(st, dict):
+        return _reason_row(sym, "unavailable (state is not an object)")
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows

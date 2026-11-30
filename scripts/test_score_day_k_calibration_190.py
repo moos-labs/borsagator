@@ -168,7 +168,7 @@ def test_caps_in_ranges_before_dedup():
             os.makedirs(os.path.join(d, "digest"))
             for f in ("manifest.json", "realised.json"):
                 open(os.path.join(d, f), "w").write("{}")
-            open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+            open(os.path.join(d, "digest", "ensemble.json"), "w").write(json.dumps({"base_date": "2025-01-01"}))
             return d
         c40 = cap("x-cell40", "2025-01-01", "A")
         cap("x-cell95", "2025-01-01", "A")      # lexically later rerun, other range
@@ -238,7 +238,7 @@ def test_1006d_d1_main_wires_the_capture_keys():
         os.makedirs(os.path.join(d, "digest"))
         for f in ("manifest.json", "realised.json"):
             open(os.path.join(d, f), "w").write("{}")
-        open(os.path.join(d, "digest", "ensemble.json"), "w").write("{}")
+        open(os.path.join(d, "digest", "ensemble.json"), "w").write(json.dumps({"base_date": "2025-01-01"}))
         cell = M.A.cell_number(d)
         row = {"horizon": "day", "ticker": "A", "as_of": "2025-01-01", "cell": cell, "real": 0.1, "mult": 1.0,
                "v2_sigma": 0.01, "naive_half": 2.0}
@@ -256,6 +256,30 @@ def test_1006d_d1_main_wires_the_capture_keys():
         check("d-1: the fit finds the capture's sigmas through main's keys (1 row, no exclusion)", rc == 0 and art.get("rows") == 1, str((rc, art.get("rows"))))
 
 
+def test_1006q_f7_canonical_base_date():
+    with tempfile.TemporaryDirectory() as root:
+        cap = os.path.join(root, "2026-01-01", "x-cell40", "2025-01-01", "A")
+        os.makedirs(os.path.join(cap, "digest"))
+        for f in ("manifest.json", "realised.json"):
+            open(os.path.join(cap, f), "w").write("{}")
+        json.dump({"base_date": " 2025-08-15 "}, open(os.path.join(cap, "digest", "ensemble.json"), "w"))
+        mf = os.path.join(root, "m.json")
+        json.dump({"m_day": 1.0}, open(mf, "w"))
+        seen = []
+        saved = (M.AS.side_sigmas, M.R.read_ohlc, M.R.build_rows, M.S.evaluate)
+        M.AS.side_sigmas = lambda bars: S0
+        M.R.read_ohlc = lambda c, base: seen.append(base) or []
+        row = {"horizon":"day", "ticker":"A", "as_of":"2025-01-01", "real":0.1, "mult":1.0, "v2_sigma":0.01, "naive_half":2.0}
+        M.R.build_rows = lambda a,b: ([row], [])
+        M.S.evaluate = lambda *a, **k: {}
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = M.main(["score", "--captures", root, "--m-file", mf])
+        finally:
+            M.AS.side_sigmas, M.R.read_ohlc, M.R.build_rows, M.S.evaluate = saved
+        check("1006q F7: padded date is canonicalised before OHLC load", rc == 0 and seen == ["2025-08-15"], str((rc, seen)))
+
+
 def test_1006f_f6_outside_rows_listed():
     class Stop(Exception):
         pass
@@ -264,8 +288,9 @@ def test_1006f_f6_outside_rows_listed():
     with tempfile.TemporaryDirectory() as root:
         d = os.path.join(root, "2026-01-01", "x-cell91", "2025-01-01", "ZZZ")
         os.makedirs(os.path.join(d, "digest"))
-        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+        for f in ("manifest.json", "realised.json"):
             open(os.path.join(d, f), "w").write("{}")
+        json.dump({"base_date": "2025-01-01"}, open(os.path.join(d, "digest", "ensemble.json"), "w"))
         cell = M.A.cell_number(d)
         row = {"horizon": "day", "ticker": "ZZZ", "as_of": "2025-01-01", "cell": cell, "real": 0.1, "mult": 1.0,
                "v2_sigma": 0.01, "naive_half": 2.0}

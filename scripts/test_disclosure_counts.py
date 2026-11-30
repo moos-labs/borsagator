@@ -227,6 +227,19 @@ def test_1006n_g1_state_reread_after_final_marker_check():
     check("1006n G1 control: a stable stateless pair is measured with start None and end None", o3 is not None and o3.start is None and o3.end is None, str(o3))
 
 
+def test_1006q_store_pending_is_unmeasured():
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    with open(os.path.join(d, "_state", "POUL.json"), "w") as f:
+        json.dump({"since": "2022-01-01", "stopped": "store-pending"}, f)
+    check("1006q F3: markerless store-pending state is unmeasured", "POUL.CA" not in DC.load_counts(d))
+    with open(os.path.join(d, "_state", "POUL.json"), "w") as f:
+        json.dump({"since": "2022-01-01", "stopped": "isLast"}, f)
+    check("1006q F3: completed state remains measured", "POUL.CA" in DC.load_counts(d))
+
+
 def test_986l_snapshot_pair():
     def write(d, since, items):
         os.makedirs(os.path.join(d, "_state"), exist_ok=True)
@@ -430,7 +443,7 @@ def test_1006j_j1_rows_after_end_unannotated():
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
-               test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
+               test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
         fn()
     print("test_disclosure_counts: %d passed, %d failed"

@@ -234,6 +234,14 @@ def test_1006a_f9_cache_fingerprint():
     check("1006a F9: unchanged inputs reuse the cache (one fit for two runs)", same == 1, str(fits))
     check("1006a F9: same training count but changed labels refits", changed == 2, str(fits))
     check("1006a F9: a different n_trees refits", trees == 3, str(fits))
+    f0 = S.fingerprint([([1.0], 1.0)], 3, {"A": [1.0]})
+    old_seed = S.SEED
+    S.SEED = old_seed + 1
+    try:
+        f_seed = S.fingerprint([([1.0], 1.0)], 3, {"A": [1.0]})
+    finally:
+        S.SEED = old_seed
+    check("1006q A3: seed change invalidates cache fingerprint", f0 != f_seed)
 
 
 def test_boot_and_refusals():
@@ -425,6 +433,30 @@ def test_1006p_load_bars_keeps_missing_adjclose():
             check("1006p #5: adjclose %r is kept as None" % junk, len(b2) == len(dates) and b2[bad][1] is None)
 
 
+def test_1006q_a3_model_source_fingerprint():
+    original = S._model_code_id
+    S._model_code_id = lambda: "different-code"
+    try:
+        altered = S.fingerprint([([1.0], 1.0)], 3, {"A": [1.0]})
+    finally:
+        S._model_code_id = original
+    base = S.fingerprint([([1.0], 1.0)], 3, {"A": [1.0]})
+    check("1006q A3: model source digest invalidates cache fingerprint", altered != base)
+
+
+def test_1006q_f8_missing_repair_session():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "COMI_CA.csv")
+        with open(p, "w") as f:
+            f.write("date,adjclose\n2024-04-30,10\n2024-05-02,11\n")
+        try:
+            S.load_bars(d, "COMI.CA")
+            ok = False
+        except S.MissingSession:
+            ok = True
+        check("1006q F8: missing date known to repair table is refused", ok)
+
+
 def _capture_main(mod, argv, patches):
     saved = [(o, k, getattr(o, k)) for o, k, _ in patches]
     for o, k, v in patches:
@@ -467,6 +499,8 @@ def test_1006p_b6_b7_repairs_and_rejects():
 def main():
     test_1006p_b6_b7_repairs_and_rejects()
 
+    test_1006q_a3_model_source_fingerprint()
+    test_1006q_f8_missing_repair_session()
     test_1006p_caps_in_recursive()
     test_1006p_load_bars_keeps_missing_adjclose()
     test_1006g_g1_upper_bound_before_dedup()

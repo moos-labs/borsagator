@@ -50,6 +50,7 @@ import regime_macro_tilt_shadow as RM  # noqa: E402
 import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
+import backtest as BT  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
 
 MIN_CELL, MAX_CELL = 91, 102
@@ -58,6 +59,10 @@ SESSIONS = Q.HORIZONS            # day 1, week 5, month 21
 SEED = A.DEFAULT_SEED
 REPS = A.DEFAULT_REPS
 BAR_START = "2021-12-01"
+
+
+class MissingSession(ValueError):
+    """A known EGX price-feed repair date is absent from the store."""
 
 
 def load_bars(store, ticker):
@@ -71,8 +76,11 @@ def load_bars(store, ticker):
     if not os.path.exists(path):
         return None
     out = []
+    seen = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
+            if r.get("date"):
+                seen.append(r["date"])
             d = r.get("date")
             if not d or d < BAR_START:
                 continue
@@ -83,6 +91,13 @@ def load_bars(store, ticker):
             if v is not None and not (math.isfinite(v) and v > 0):
                 v = None
             out.append((d, v))
+    have = {d for d, _ in out}
+    key = ticker.upper()
+    for d in sorted(BT.EGX_CLOSE_REPAIRS):
+        if (key in BT.EGX_CLOSE_REPAIRS[d] and d >= BAR_START and d not in have
+                and seen and min(seen) < d < max(seen)):
+            raise MissingSession("%s has no row for %s, a known price repair session; refusing positional labels"
+                                 % (ticker, d))
     return out
 
 
@@ -225,14 +240,19 @@ def caps_in(roots, lo, hi, rejects=None):
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
+def _model_code_id():
+    """Stable digest of the code that controls cached predictions."""
+    import hashlib
+    with open(Q.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def fingerprint(tr, n_trees, need):
-    """1006a F9: digest of everything a cached centre depends on: the training
-    rows (which carry the price store, harvest, decisions and CPI through their
-    features and targets), the tree count and the scored feature vectors."""
+    """Digest of model inputs, including registered seed and source code."""
     import hashlib
     h = hashlib.sha256()
-    h.update(json.dumps([tr, n_trees, sorted(need.items()), Q.LEAF_RULE], sort_keys=True,   # 1006m m-3: leaf rule
-                        allow_nan=False, default=repr).encode("utf-8"))
+    h.update(json.dumps([tr, n_trees, SEED, _model_code_id(), sorted(need.items()), Q.LEAF_RULE],
+                        sort_keys=True, allow_nan=False, default=repr).encode("utf-8"))
     return h.hexdigest()
 
 

@@ -210,9 +210,29 @@ def test_1006p_b12_repairs_apart():
           "excluded: /x/c: realised window rebuilt" not in out and "exclusions=1" in out and "REPAIRS" in out, out[:600])
 
 
+def test_main_reports_incomplete_capture_rejects():
+    import json, tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d:
+        cap=os.path.join(d,"run-cell91","2025-08-15","A")
+        os.makedirs(os.path.join(cap,"digest"))
+        open(os.path.join(cap,"realised.json"),"w").write("{}")
+        open(os.path.join(cap,"digest","ensemble.json"),"w").write("{}")
+        rows_path=os.path.join(d,"rows.json")
+        json.dump({"rows": []},open(rows_path,"w"))
+        args=["--captures",d,"--store",d,"--harvest",d,"--decisions",d,"--cpi",d]
+        with mock.patch.object(W.S.RM,"load_decisions",return_value=([],[])), mock.patch.object(W.Q,"load_cpi",return_value=[]), mock.patch.object(W.S.DC,"load_counts",return_value={}), mock.patch.object(W,"ROWS_JSON",rows_path):
+            out=io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out): W.main(args)
+            except Exception:
+                pass
+        check("1006q F9: width lists incomplete capture reason", "incomplete capture" in out.getvalue(), out.getvalue())
+
+
 if __name__ == "__main__":
     test_1006p_b12_repairs_apart()
-
+    test_main_reports_incomplete_capture_rejects()
     test_1006p_caps_in_recursive()
     test_1006g_g2_width_upper_bound_before_dedup()
     test_quantiles()
