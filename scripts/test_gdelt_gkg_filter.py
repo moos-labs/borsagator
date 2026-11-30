@@ -507,14 +507,20 @@ def test_finalize_bounded_memory():
     N = 300000
     MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
     with tempfile.TemporaryDirectory() as out:
-        exp_counts, exp_days = {}, {}
+        exp_counts, exp_days, exp_pair_days = {}, {}, {}
         seen, n_lines = set(), 0
         with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
             for i in range(N):
                 rid = "R%d" % (i % (N * 9 // 10))  # ~10% duplicate keys
                 t = "T%02d" % (i % 7)
                 e = "Org Entry %d" % (i % 53)
-                date = "2022%02d%02d%02d0000" % (i % 12 + 1, i % 28 + 1, i % 24)
+                # day-of-month rides the org-entry residue (i % 53), so the
+                # entries of one ticker cover different day sets: ticker-wide
+                # distinct days (column 4) must then differ from per-pair
+                # days, which is what makes this fixture discriminating
+                # (INS-FIX-1049b).
+                date = "2022%02d%02d%02d0000" % (i % 12 + 1,
+                                                 (i % 53) % 28 + 1, i % 24)
                 r = {"file": "20220101000000.gkg.csv", "stream": "english",
                      "gkg_record_id": rid,
                      "date": date, "source": "src%d.example.org" % (i % 11),
@@ -529,6 +535,7 @@ def test_finalize_bounded_memory():
                     seen.add(rid)
                     exp_counts[(t, e)] = exp_counts.get((t, e), 0) + 1
                     exp_days.setdefault(t, set()).add(date[:8])
+                    exp_pair_days.setdefault((t, e), set()).add(date[:8])
             f.write('{"gkg_record_id": "BROKEN", "u')  # truncated tail
         # macro channel streams too (smaller fixture)
         exp_tcounts, exp_tdays = {}, {}
@@ -592,6 +599,16 @@ def test_finalize_bounded_memory():
         ok = all(row[0] and exp_counts.get((row[0], row[1])) == int(row[2])
                  and len(exp_days[row[0]]) == int(row[3]) for row in summ[1:])
         check("alias summary counts and days", ok, str(summ[1:4]))
+        # the fixture must be able to tell the two semantics apart, or this
+        # passes under either one by coincidence (INS-FIX-1049b)
+        check("fixture distinguishes ticker-wide from per-pair days",
+              all(len(exp_days[t]) > len(d) for (t, _), d in exp_pair_days.items()),
+              "ticker=%s pair=%s" % (sorted(len(v) for v in exp_days.values())[:1],
+                                     sorted(len(v) for v in exp_pair_days.values())[:1]))
+        check("alias summary column 4 is ticker-wide, not per-pair",
+              all(int(row[3]) == len(exp_days[row[0]]) for row in summ[1:])
+              and any(int(row[3]) != len(exp_pair_days[(row[0], row[1])])
+                      for row in summ[1:]), str(summ[1:4]))
         msumm = list(csv.reader(open(os.path.join(out, "macro_theme_summary.csv"))))
         mok = all(exp_tcounts.get(row[0]) == int(row[2])
                   and row[1] == "ECON"
@@ -601,8 +618,50 @@ def test_finalize_bounded_memory():
               str(msumm[1:4]))
 
 
+def test_alias_summary_ticker_wide_days():
+    """INS-FIX-1049b: alias_hit_summary.csv column 4 is the TICKER's distinct
+    day count (len(days[t]) in the pre-streaming code), repeated on every
+    entry row of that ticker -- not the per-(ticker, entry) count the first
+    streaming rewrite wrote while keeping the old header.
+
+    Fixture: one ticker with two entries on disjoint day pairs (ticker-wide
+    4, per-pair 2) plus a single-entry ticker (1)."""
+    def rec(rid, ticker, entry, date):
+        return {"gkg_record_id": rid, "url": "https://u.example.org/%s" % rid,
+                "date": date, "stream": "english", "source": "s",
+                "tickers": [ticker], "matched_org_entries": [entry],
+                "reason": "alias", "tone": "0", "positive": "0",
+                "negative": "0", "word_count": "1", "themes": "T"}
+    rows = [rec("A1", "AAA", "Alpha", "20240515000000"),
+            rec("A2", "AAA", "Alpha", "20240516000000"),
+            rec("A3", "AAA", "Beta", "20240517000000"),
+            rec("A4", "AAA", "Beta", "20240518000000"),
+            rec("B1", "BBB", "Gamma", "20240515000000")]
+    with tempfile.TemporaryDirectory() as out:
+        with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+        class A:
+            pass
+        a = A()
+        a.out = out
+        G.run_finalize(a)
+        summ = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
+        check("ticker-wide days header", summ[0] == ["ticker", "org_entry",
+                                                     "rows", "ticker_distinct_days"])
+        body = {(r[0], r[1]): (int(r[2]), int(r[3])) for r in summ[1:]}
+        check("ticker-wide days on every entry of a ticker",
+              body.get(("AAA", "Alpha")) == (2, 4)
+              and body.get(("AAA", "Beta")) == (2, 4), str(body))
+        check("ticker-wide days on a single-entry ticker",
+              body.get(("BBB", "Gamma")) == (1, 1), str(body))
+        check("column 4 is not the per-pair day count",
+              body.get(("AAA", "Alpha"), (0, 0))[1] != 2, str(body))
+
+
 def main():
-    for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
