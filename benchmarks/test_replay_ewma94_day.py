@@ -1409,6 +1409,7 @@ def test_991q_refusal_only_for_ledger_validation():
         shutil.rmtree(td, ignore_errors=True)
 
 
+@_cleans_roots
 def test_991r_findings():
     import json
     d = _tmp()
@@ -1420,8 +1421,8 @@ def test_991r_findings():
     json.dump(ens, open(ej, "w"))
     # F1: ensemble declared ticker != row ticker -> excluded; same ticker (any case) scored
     rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("BBB", "sw1"), _lrow("aaa", "sw1")]), d)
-    check("991r F1: ticker mismatch excluded, match kept",
-          [r["ticker"] for r in rows] == ["aaa"] and any("ticker" in e["reason"] and e["ticker"] == "BBB" for e in ex), str((rows, ex)))
+    check("991r F1: ticker mismatch excluded, match kept (991s F8: the kept row carries the normalised ticker)",
+          [r["ticker"] for r in rows] == ["AAA"] and any("ticker" in e["reason"] and e["ticker"] == "BBB" for e in ex), str((rows, ex)))
     # F2/F9: garbage as_of excluded before OHLC read, never clusters; ISO-with-time normalised and deduped
     rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw1", as_of="garbage-%d" % i) for i in range(12)]), d)
     check("991r F2: unparseable as_of rows excluded", rows == [] and len(ex) == 12 and "as_of" in ex[0]["reason"], str((rows, ex)))
@@ -1461,6 +1462,127 @@ def test_991r_findings():
     check("991r F8: shared interval scores", pairs[0]["is_ch"] == sc["is_ch"] and pairs[0]["is_v2"] == sc["is_v2"] and pairs[0]["is_naive"] == sc["is_naive"])
 
 
+@_cleans_roots
+def test_991s_findings():
+    """991s F6 point-in-time sigma60, F7 ewma94 rejection reason, F8 ticker normalisation, F9 empty input values."""
+    import csv
+    import json
+    d = _tmp()
+    lp = os.path.join(d, "ledger.json")
+    # F6: a row dated BEFORE the sweep cutoff must not use the sweep's whole-history sigma60
+    sd = _mk_archive(d, "sw_late", sigma60=0.5)
+    stored = json.load(open(os.path.join(sd, "ensemble.json")))["sigma60_daily"]
+    capped = R.sigmas(R.read_ohlc(sd, "2026-11-03"))["s60"]
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_late", as_of="2026-11-03")]), d)
+    check("991s F6: a row before the sweep cutoff uses the 60-day sigma recomputed up to as_of",
+          len(rows) == 1 and rows[0]["v2_sigma"] == capped and rows[0]["v2_sigma"] != stored,
+          str((rows, ex, capped, stored)))
+    check("991s F6: the naive baseline is built on that same bounded sigma60",
+          len(rows) == 1 and rows[0]["naive_half"] == round(
+              E.ens_mod.V2_NAIVE_K * capped * math.sqrt(E.ens_mod.V2_SESSIONS[E.HORIZON]) * 100.0, 2),
+          str(rows and rows[0]["naive_half"]))
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_late")]), d)
+    check("991s F6: a row on the sweep cutoff still uses the stored sigma60 (nothing to bound)",
+          len(rows) == 1 and rows[0]["v2_sigma"] == stored, str((rows, ex)))
+    # F7: a long history whose ewma94 estimate came out unusable is not reported as a short history
+    flat = os.path.join(d, "sw_flat")
+    os.makedirs(os.path.join(flat, "collected", "pandas-ta"))
+    json.dump({"base_date": "2026-11-10", "sigma60_daily": 0.02, "risk": {"level": "shock"}},
+              open(os.path.join(flat, "ensemble.json"), "w"))
+    with open(os.path.join(flat, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Date", "Open", "High", "Low", "Close", "Volume"])
+        for i in range(40):
+            w.writerow(["2026-10-%02d" % (i + 1) if i < 31 else "2026-11-%02d" % (i - 30), 10, 10, 10, 10, 1])
+    _mk_archive(d, "sw_short", nbars=10)
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("FLAT", "sw_flat")]), d)
+    why = [e["reason"] for e in ex if e["ticker"] == "FLAT"]
+    check("991s F7: a long flat history (ewma94 = 0) is not reported as fewer than 25 returns",
+          rows == [] and why and "ewma94" in why[0] and "fewer than" not in why[0], str((rows, why)))
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("SHORT", "sw_short")]), d)
+    why = [e["reason"] for e in ex if e["ticker"] == "SHORT"]
+    check("991s F7: a genuinely short history still says fewer than 25 returns",
+          rows == [] and why and "fewer than 25 returns" in why[0], str((rows, why)))
+    base = {"ticker": "X", "as_of": "2026-11-10", "cell": None, "horizon": "day", "real": 1.0,
+            "naive_half": 2.0, "mult": 1.0, "v2_sigma": 0.02, "sig": {"ewma94": None},
+            "pub_lo": -1.0, "pub_hi": 1.0}
+    _p, sx, _o3 = E.score_rows([dict(base, sig_n=5), dict(base, ticker="Y", sig_n=200)])
+    why = {e["ticker"]: e["reason"] for e in sx}
+    check("991s F7: score_rows names a short history as short and a failed estimate as failed",
+          "fewer than 25 returns" in why.get("X", "") and why.get("Y") == "no usable ewma94 sigma", str(why))
+    # F8: AAA and aaa on one cutoff are one identity
+    _mk_archive(d, "sw_t1")
+    _mk_archive(d, "sw_t2")
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_t2"), _lrow("aaa", "sw_t1")]), d)
+    check("991s F8: AAA and aaa on one cutoff give one normalised row, the loser a duplicate",
+          len(rows) == 1 and rows[0]["ticker"] == "AAA" and any("duplicate" in e["reason"] for e in ex),
+          str((rows, ex)))
+    check("991s F8: one cutoff/ticker contributes one ticker to the counts",
+          E.counts(E.score_rows(rows)[0])["tickers"] == 1, str(rows))
+    check("991s F8: the dedup loser keeps the ledger's original spelling in its exclusion",
+          any(e["ticker"] == "aaa" and "duplicate" in e["reason"] for e in ex), str(ex))
+    # F9: an explicitly empty --ledger or --archive is refused before the source is chosen
+    for argv in (["--ledger", "", "--archive", d], ["--ledger", lp, "--archive", "  "]):
+        buf = io.StringIO()
+        reached = []
+        orig = E.run
+        E.run = lambda *a_, **k_: reached.append(1)
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = E.main(["score", "--source", "ledger", "--captures", d] + argv)
+        finally:
+            E.run = orig
+        check("991s F9: an empty %s value is refused with exit 2, run() never reached" % argv[0],
+              rc == 2 and "empty value" in buf.getvalue() and not reached, buf.getvalue())
+    buf = io.StringIO()
+    orig = E.run
+    E.run = lambda *a_, **k_: None
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = E.main(["score", "--captures", d, "--ledger", ""])
+    finally:
+        E.run = orig
+    check("991s F9: an empty --ledger with --captures is refused instead of silently reporting on captures",
+          rc == 2 and "empty value" in buf.getvalue(), buf.getvalue())
+
+
+@_cleans_roots
+def test_991s_band_candidates_findings():
+    """991s F4: a failing range estimator costs only its own candidate. 991s F5: a capture the scorer rejects
+    keeps its rejection reason, and endpoint extraction runs only for a capture that scored."""
+    bars = [(1.0, 1.2, 0.9, 1.0 + 0.01 * (i % 5)) for i in range(70)]
+    saved_gk = R._gk
+    def boom(ohlc):
+        raise ValueError("gk boom")
+    R._gk = boom
+    try:
+        out = R.sigmas(bars)
+    finally:
+        R._gk = saved_gk
+    check("991s F4: a raising range estimator costs only gk60, the close-based estimates survive",
+          out["gk60"] is None and out["s60"] is not None and out["s20"] is not None
+          and out["ewma94"] is not None and out["park60"] is not None, str(out))
+    # F5: no rows from score_capture -> its reason is recorded and _realised_endpoints is never called
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R._realised_endpoints)
+    R.A._stage = lambda cap, mode, tmp: cap
+    R._extend_realised = lambda staged, px: False
+    def boom_endpoints(staged):
+        raise ValueError("realised unreadable")
+    R._realised_endpoints = boom_endpoints
+    try:
+        R.bs.score_capture = lambda staged: ([], ["rejected: no matured row"])
+        rows, gaps = R.build_rows([os.path.join(_tmp(), "2025-01-02", "AAA")], [])
+        R.bs.score_capture = lambda staged: ([], [])
+        rows2, gaps2 = R.build_rows([os.path.join(_tmp(), "2025-01-03", "BBB")], [])
+    finally:
+        (R.bs.score_capture, R.A._stage, R._extend_realised, R._realised_endpoints) = saved
+    check("991s F5: a rejected capture keeps score_capture's reason (no 'scoring failed' masking)",
+          rows == [] and gaps == ["rejected: no matured row"], str(gaps))
+    check("991s F5: a rejection with no reason still gets the fallback line",
+          rows2 == [] and len(gaps2) == 1 and gaps2[0].endswith(": score_capture returned no rows and no reason"),
+          str(gaps2))
+
+
 def _wl(path, det):
     import json
     json.dump({"forecasts_detail": det}, open(path, "w"))
@@ -1474,7 +1596,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings, test_991s_findings, test_991s_band_candidates_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

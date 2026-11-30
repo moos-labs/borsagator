@@ -151,41 +151,59 @@ def main(argv=None):
         if r.get("horizon") != "day" or r.get("status") != "matured" \
                 or r.get("dividend_gap"):
             continue
+        # 991s F1: the row identity is validated before anything else is read or recorded. A row missing ticker or
+        # as_of used to raise KeyError on the exclusion path itself, which stopped every later row; the pair used in
+        # an exclusion is now always this validated one (None for a value that is not usable text).
+        _tk, _as = r.get("ticker"), r.get("as_of")
+        ident = (_tk if isinstance(_tk, str) and _tk else None,
+                 _as if isinstance(_as, str) and _as else None)
+        if ident[0] is None or ident[1] is None:
+            excl.append(ident + ("ledger row identity invalid: ticker and as_of must be non-empty text",))
+            continue
         sw = r.get("sweep")
         # 991c F2: a row with no sweep identity is excluded before any ensemble path is built, so a stray
         # <archive>/ensemble.json can never be attributed to it
         if sw is None or sw == "":
-            excl.append((r["ticker"], r["as_of"], "ledger row has no sweep"))
+            excl.append(ident + ("ledger row has no sweep",))
             continue
         # 991k F5: the sweep must be a text path strictly inside the resolved archive root
         if not isinstance(sw, str) or "\x00" in sw:
-            excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % (sw,)))
+            excl.append(ident + ("ledger sweep %r is not inside the archive" % (sw,),))
             continue
         _ab = os.path.realpath(a.archive)
         _sd = os.path.realpath(os.path.join(a.archive, sw))
         if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab:
-            excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % sw))
+            excl.append(ident + ("ledger sweep %r is not inside the archive" % sw,))
             continue
         p = os.path.join(a.archive, sw, "ensemble.json")
         if not os.path.lexists(p):
-            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
+            excl.append(ident + ("sweep ensemble.json missing",))
             continue
         # 991c F4: resolve the file actually opened, not only its directory; a symlink out of the root is excluded
         _pr = os.path.realpath(p)
         if os.path.commonpath([_ab, _pr]) != _ab:
-            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json for %r is not inside the archive" % sw))
+            excl.append(ident + ("sweep ensemble.json for %r is not inside the archive" % sw,))
             continue
         if not os.path.exists(p):       # a dangling symlink that stays inside the root
-            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
+            excl.append(ident + ("sweep ensemble.json missing",))
             continue
         _ens = json.load(open(p, encoding="utf-8"))
         if not isinstance(_ens, dict):
             # 991 (F3 reason, same text as replay_ewma94_day): a parsed ensemble.json that is not an object has no fields
-            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json is not an object: %s" % sw))
+            excl.append(ident + ("sweep ensemble.json is not an object: %s" % sw,))
             continue
+        # 991s F2: the ensemble's declared ticker must be the row's ticker, the check load_ledger_rows applies
+        # before it uses a sweep. Without it a sweep of one ticker was classified under another's sigma and
+        # reported as the ledger row's. An ensemble that declares no ticker is not a mismatch.
+        if "ticker" in _ens:
+            _et = _ens.get("ticker")
+            if not isinstance(_et, str) or _et.strip().upper() != ident[0].strip().upper():
+                excl.append(ident + ("sweep ensemble ticker %r != ledger row ticker %r: %s"
+                                     % (_et, ident[0], sw),))
+                continue
         c, why = classify(r, _ens)
         if c is None:
-            excl.append((r["ticker"], r["as_of"], why))
+            excl.append(ident + (why,))
         else:
             rs.append(c)
     print("COUNTS\n  matured day rows with a usable sigma %d, excluded %d"

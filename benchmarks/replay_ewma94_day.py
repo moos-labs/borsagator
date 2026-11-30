@@ -203,6 +203,10 @@ def load_ledger_rows(ledger_path, archive):
         if not all(isinstance(who[k], str) and who[k] for k in ("ticker", "as_of")):
             excluded.append(dict(who, reason="ledger row identity invalid: ticker and as_of must be non-empty text"))
             continue
+        # 991s F8: the ticker is normalised ONCE here and that form is used for the ensemble-ticker check, the
+        # (ticker, as_of) dedup key and the scoring row, so "AAA" and "aaa" on one cutoff are one identity. The
+        # original spelling stays in `who`, so exclusion messages quote the ledger as it was written.
+        _tk = who["ticker"].strip().upper()
         # 991d d-3: a day row is a one-session forecast; a ledger row whose `sessions` is not 1 is not
         # comparable and is excluded with a reason (missing counts as not 1)
         sess = r.get("sessions")
@@ -268,14 +272,19 @@ def load_ledger_rows(ledger_path, archive):
         base = R.bs.ensemble_base_date({"base_date": _raw}) if _raw else None
         # 991p Major: the row clusters under as_of, so no bar after as_of may feed its EWMA94 sigma; a sweep
         # whose base_date is later than the row's as_of is read only up to as_of (min(base_date, as_of)).
+        # 991s F6: the sweep's own cutoff is kept, so a stored sigma60_daily computed up to it is known to cover
+        # bars after this row's as_of.
+        _sweep_cut = base
         if base and _asof < base:
             base = _asof
         if isinstance(ens, dict) and base:
             if (sweep, base) not in cache:
-                cache[(sweep, base)] = R.sigmas(R.read_ohlc(sdir, base))
-            sig = cache[(sweep, base)]
+                _ohlc = R.read_ohlc(sdir, base)
+                cache[(sweep, base)] = (R.sigmas(_ohlc),
+                                        R._returns_count(R._closes(_ohlc)))
+            sig, _nret = cache[(sweep, base)]
         else:
-            sig = {}
+            sig, _nret = {}, 0
         if ens is not None and not isinstance(ens, dict):
             excluded.append(dict(who, reason="sweep ensemble.json is not an object: %s" % sweep))
             continue
@@ -292,40 +301,46 @@ def load_ledger_rows(ledger_path, archive):
         # excludes the row; an ensemble that declares none is not a mismatch.
         if "ticker" in ens:
             _et = ens.get("ticker")
-            if not isinstance(_et, str) or _et.strip().upper() != r["ticker"].strip().upper():
+            if not isinstance(_et, str) or _et.strip().upper() != _tk:
                 excluded.append(dict(who, reason="sweep ensemble ticker %r != ledger row ticker %r: %s"
                                      % (_et, r["ticker"], sweep)))
                 continue
         sig60 = A._sigma60(ens)
+        # 991s F6 (Major, point-in-time): the sweep's stored sigma60_daily is computed from bars up to the sweep
+        # cutoff, which can be AFTER this row's as_of (a 2026-11-03 row on a 2026-11-10 sweep), so using it leaks
+        # post-cutoff bars into both comparison bands. When the cutoff is later than as_of the 60-day sigma is
+        # recomputed from the same bars <= as_of the ewma94 sigma is bounded to.
+        if _sweep_cut and _asof < _sweep_cut:
+            sig60 = sig.get("s60")
         if not (_finite(sig60) and sig60 > 0):
-            excluded.append(dict(who, reason="no positive finite sigma60 in "
-                                 "the sweep ensemble: naive baseline cannot "
-                                 "be built"))
+            excluded.append(dict(who, reason="no positive finite sigma60 in %s: naive baseline cannot be built"
+                                 % ("the sweep history up to as_of" if _sweep_cut and _asof < _sweep_cut
+                                    else "the sweep ensemble")))
             continue
         # 991o F3: the EWMA94 sigma check score_rows applies later runs BEFORE the (ticker, as_of) dedup, so an
         # unscorable rerun (fewer than 25 returns) is excluded here and cannot displace a scorable sweep.
         if not sig.get("ewma94"):
-            excluded.append(dict(who, reason="no usable ewma94 sigma (fewer than 25 returns)"))
+            excluded.append(dict(who, reason=R.ewma94_reason(_nret)))
             continue
         # 991i i-2: the scorer's two-decimal endpoint rounding (backtest_score._horizon_block rounds the
         # naive range endpoints to 2 decimals), so this baseline is the one the scorer publishes.
         naive_half = round(ens_mod.V2_NAIVE_K * sig60
                            * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0, 2)
         _new = {
-            "cell": None, "ticker": r["ticker"], "as_of": _asof,
+            "cell": None, "ticker": _tk, "as_of": _asof,
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
             # 991n F3: the level is read only from an object risk; any other shape gives the default 1.0
             "mult": ens_mod.RISK_MULT.get(
                 ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
-            "v2_sigma": A._sigma60(ens), "sig": sig,
+            "v2_sigma": sig60, "sig": sig, "sig_n": _nret,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi}
         # 991p Minor 3: the non-finite interval-score exclusion runs BEFORE the (ticker, as_of) dedup (same
         # position as the ewma94 check), so an unscorable later sweep cannot displace a scorable earlier one.
         if not _scores_finite(_new, sig["ewma94"]):
             excluded.append(dict(who, reason="non-finite interval score"))
             continue
-        _key = (r["ticker"], _asof)
+        _key = (_tk, _asof)
         if _key in seen:
             _i = seen[_key]
             _old = rows[_i]
@@ -501,7 +516,8 @@ def score_rows(rows):
             # 991i i-5: finite and strictly positive, as load_ledger_rows already requires
             reason = "no usable v2 sigma"
         elif not se:
-            reason = "no usable ewma94 sigma (fewer than 25 returns)"
+            # 991s F7: a short history is named as short; a long one whose estimate failed is not
+            reason = R.ewma94_reason(r.get("sig_n"))
         if reason:
             excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
                              "cell": r.get("cell"), "reason": reason})
@@ -697,6 +713,12 @@ def main(argv=None):
     s.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     s.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    # 991s F9: an explicitly empty --ledger or --archive is refused before the input source is chosen. "" used to
+    # count as absent, so `--ledger "" --captures DIR` silently reported on the captures instead of the ledger.
+    for _flag, _val in (("--ledger", a.ledger), ("--archive", a.archive)):
+        if _val is not None and not _val.strip():
+            print("refusing: %s was given an empty value" % _flag)
+            return 2
     # 991j F2: the default lower bound depends on the mode, so it is resolved only after the mode is known
     # (a fixed default of 91 with a descriptive max of 90 excluded every numbered capture). An explicit
     # --min-cell is kept as given in both modes; scoring still refuses one below 91.

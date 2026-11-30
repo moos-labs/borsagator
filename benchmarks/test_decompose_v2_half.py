@@ -98,6 +98,38 @@ def test_991p_formula_tag_validated():
     check("991p Minor 1: non-text formula gives era none and summarises", True)
 
 
+def test_991s_identity_and_ticker_match():
+    """991s F1: a row missing ticker or as_of is excluded without raising and the rows after it still score.
+    991s F2: a sweep whose ensemble declares another ticker is excluded before classify."""
+    import json as _js, tempfile as _tf, io as _io, contextlib as _cl
+    with _tf.TemporaryDirectory() as base:
+        arch = os.path.join(base, "arch")
+        for sw, body in (("ok", {"sigma_daily": 0.02}), ("other", {"sigma_daily": 0.02, "ticker": "BBB"})):
+            os.makedirs(os.path.join(arch, sw))
+            _js.dump(body, open(os.path.join(arch, sw, "ensemble.json"), "w"))
+        good = {"ticker": "AAA", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
+                "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
+        no_tk = dict(good); del no_tk["ticker"]
+        no_as = dict(good); del no_as["as_of"]
+        wrong = dict(good, sweep="other")
+        lp = os.path.join(base, "l.json")
+        _js.dump({"forecasts_detail": [no_tk, no_as, wrong, good]}, open(lp, "w"))
+        out = os.path.join(base, "o.json")
+        buf = _io.StringIO()
+        with _cl.redirect_stdout(buf):
+            rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
+        pj = _js.load(open(out))
+    check("991s F1: a row missing ticker or as_of is excluded and the later row still scores",
+          rc == 0 and [r["ticker"] for r in pj["rows"]] == ["AAA"] and len(pj["excluded"]) == 3,
+          str((pj, buf.getvalue())))
+    check("991s F1: every exclusion carries the validated (ticker, as_of) pair, None where unusable",
+          all(len(e) == 3 for e in pj["excluded"]) and any(e[0] is None for e in pj["excluded"])
+          and any(e[1] is None for e in pj["excluded"]), str(pj["excluded"]))
+    check("991s F2: an ensemble declaring another ticker is excluded before classify",
+          any(e[0] == "AAA" and "ensemble ticker" in e[2] and e[2].endswith("other") for e in pj["excluded"]),
+          str(pj["excluded"]))
+
+
 def test_991r_null_entry_and_container():
     import json, tempfile
     d = tempfile.mkdtemp()
@@ -116,6 +148,7 @@ def test_991r_null_entry_and_container():
         except SystemExit as e:
             check("991r F3: malformed forecasts_detail refused", e.code not in (0, None), str(e.code))
 def main():
+    test_991s_identity_and_ticker_match()
     test_991r_null_entry_and_container()
     test_991p_formula_tag_validated()
     test_991o_non_object_sweep_metadata()

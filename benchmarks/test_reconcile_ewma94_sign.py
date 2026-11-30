@@ -200,7 +200,7 @@ def test_995g_dropped_rows_listed():
     sk = []
     got = M.variant_pairs(rows, "row", True, sk)
     want = [("B", "missing or non-finite realised move"), ("C", "missing or non-finite realised move"),
-            ("D", "no usable v2 sigma"), ("E", "no usable ewma94 sigma (fewer than 25 returns)")]
+            ("D", "no usable v2 sigma"), ("E", "no usable ewma94 sigma")]
     check("995g: every dropped day row is listed with its reason and cell (the week row is out of scope, not a drop)",
           [(x["ticker"], x["reason"]) for x in sk if x["ticker"] != "F"] == want and all(x["cell"] for x in sk), str(sk))
     check("995g: an overflowed interval score is listed as 'non-finite interval score'",

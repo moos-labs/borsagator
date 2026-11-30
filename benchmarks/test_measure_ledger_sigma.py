@@ -132,6 +132,28 @@ def test_991c_loader_exclusions():
           ex[0] == ["POUL.CA", "2026-11-12", "loader: sweep has no positive finite sigma"] and len(ex) == 2 and ex[1][0] == "TINY", str(ex))
 
 
+def test_991s_loader_exclusion_json_safe():
+    """991s F3: a loader exclusion whose identity is a non-finite float (a NaN ticker, an infinite as_of) is
+    normalised to None, and the export is strict JSON written only after it serialised."""
+    import contextlib, io, json, tempfile
+    saved = M.E.load_ledger_rows
+    M.E.load_ledger_rows = lambda lp, ar: ([], [{"ticker": float("nan"), "as_of": float("inf"),
+                                                 "cell": None, "reason": "non-finite identity"}], [], 0)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+            raw = open(out).read()
+            ex = json.loads(raw)["excluded"]
+    finally:
+        M.E.load_ledger_rows = saved
+    check("991s F3: a NaN ticker and infinite as_of reach the JSON as null, not NaN/Infinity",
+          rc == 0 and ex == [[None, None, "loader: non-finite identity"]] and "NaN" not in raw
+          and "Infinity" not in raw, str((rc, raw)))
+
+
 def test_991j_f1_extreme_band():
     import math
     big = 1.5e308
@@ -170,6 +192,7 @@ def test_991k_f2_mean_overflow():
 
 
 def main():
+    test_991s_loader_exclusion_json_safe()
     test_991j_f1_extreme_band()
     test_991k_f2_mean_overflow()
     for t in (test_measure, test_stats, test_991i_i1_overflow_safe_stats, test_991a, test_991b, test_991c_loader_exclusions):

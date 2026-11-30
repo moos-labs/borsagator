@@ -54,7 +54,7 @@ def variant_pairs(rows, naive, mult_on, skipped=None):
             drop(r, "no usable v2 sigma")
             continue
         if not se:
-            drop(r, "no usable ewma94 sigma (fewer than 25 returns)")
+            drop(r, R.ewma94_reason(r.get("sig_n")))   # 991s F7: same wording as the canonical path
             continue
         if naive == "s60" and not s60:    # 995d d-1: only the s60 naive reads s60; the row baseline does not
             drop(r, "no usable s60 (the s60 naive reads it)")

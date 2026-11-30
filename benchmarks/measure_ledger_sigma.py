@@ -32,6 +32,14 @@ import replay_ewma94_day as E  # noqa: E402
 K = E.ens_mod.V2_BAND_K[E.HORIZON]
 
 
+def _json_safe(value):
+    """991s F3: an exclusion identity value that is not representable in strict JSON (a NaN or infinite float
+    ticker or as_of, which the loader reports verbatim) becomes None, so the export never carries NaN/Infinity."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def measure(rows, excluded=None):
     """List of per-row dicts for rows with both sigmas usable. A row whose
     implied sigma cannot be formed (zero-width or non-finite published band,
@@ -53,7 +61,7 @@ def measure(rows, excluded=None):
             why = "non-finite derived metric (ratio or relative difference)"
         if why:
             if excluded is not None:
-                excluded.append((r["ticker"], r["as_of"], why))
+                excluded.append((_json_safe(r["ticker"]), _json_safe(r["as_of"]), why))
             continue
         centre = r["pub_hi"] / 2.0 + r["pub_lo"] / 2.0   # 991j F1: halve first, no overflow at 1e308
         # (finite by construction here: each half is at most 0.9e308 in magnitude, and a non-finite band
@@ -109,7 +117,8 @@ def main(argv=None):
     # 991c c-3 (port of 994c item 1): keep the loader's own exclusions (for example a sweep without a
     # positive finite sigma) in this report, in the report's (ticker, as_of, reason) format, ahead of the
     # measurement-stage exclusions, so "excluded" never reads 0 while ledger rows were rejected.
-    exc = [(e.get("ticker"), e.get("as_of"), "loader: %s" % e.get("reason")) for e in loader_ex]
+    exc = [(_json_safe(e.get("ticker")), _json_safe(e.get("as_of")), "loader: %s" % e.get("reason"))
+           for e in loader_ex]
     ms = measure(rows, exc)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]
@@ -130,8 +139,11 @@ def main(argv=None):
     print("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
     print("RISK_MULT counts: %s" % res["mult_counts"])
     if a.json:
+        # 991s F3: strict JSON, serialised before the file is opened: a non-finite value raises instead of writing
+        # NaN/Infinity, and no half-written file is left behind.
+        payload = json.dumps({"summary": res, "rows": ms, "excluded": exc}, indent=1, allow_nan=False)
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"summary": res, "rows": ms, "excluded": exc}, fh, indent=1)
+            fh.write(payload)
     return 0
 
 
