@@ -299,7 +299,12 @@ def json_target_refusal(a):
         for dp, _dn, fns in os.walk(root):
             if "realised.json" not in fns:
                 continue
-            for rel in ("realised.json", "manifest.json", "price.csv", os.path.join("digest", "ensemble.json")):
+            # 1053h F1: also the capture CSVs describe reads: pandas-ta/talib indicators (read_ohlc) and
+            # kronos forecast (score_capture), each opened through symlinks.
+            for rel in ("realised.json", "manifest.json", "price.csv", os.path.join("digest", "ensemble.json"),
+                        os.path.join("collected", "pandas-ta", "indicators.csv"),
+                        os.path.join("collected", "talib", "indicators.csv"),
+                        os.path.join("collected", "kronos", "forecast.csv")):
                 if os.path.realpath(os.path.join(dp, rel)) == target:
                     return "refusing: --json would overwrite an input or the registry (%s)" % a.json
     return None

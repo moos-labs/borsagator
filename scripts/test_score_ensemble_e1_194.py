@@ -631,6 +631,20 @@ def test_1009e_json_guard():
             check("1009h F1: describe --json = symlinked capture price.csv target is refused",
                   rc == 2 and "refusing" in out, out[:80])
             check("1009h F1: symlinked price.csv target untouched", open(ptgt, "rb").read() == psnap)
+            # 1053h F1: describe also reads collected/pandas-ta/indicators.csv, collected/talib/indicators.csv
+            # and collected/kronos/forecast.csv through symlinks; each backing file is a protected input
+            for rel, nm in (("collected/pandas-ta/indicators.csv", "ind.csv"), ("collected/talib/indicators.csv", "tal.csv"),
+                            ("collected/kronos/forecast.csv", "fc.csv")):
+                ctgt = os.path.join(outside, nm)
+                with open(ctgt, "w") as fh:
+                    fh.write("date,close\n2024-01-02,1.0\n")
+                os.makedirs(os.path.dirname(os.path.join(cdir, rel)), exist_ok=True)
+                os.symlink(ctgt, os.path.join(cdir, rel))
+                csnap = open(ctgt, "rb").read()
+                rc, out = run_main(["describe", "--captures", sroot, "--json", ctgt])
+                check("1053h F1: describe --json = symlinked capture %s target is refused" % rel,
+                      rc == 2 and "refusing" in out, out[:80])
+                check("1053h F1: symlinked %s target untouched" % rel, open(ctgt, "rb").read() == csnap)
             # 1053 F2: the destination is resolved once, before refusal, and the same path is written
             rp = []
             real_rp = os.path.realpath
