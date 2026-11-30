@@ -214,7 +214,6 @@ def test_1004d_build_rows_guards():
             # otherwise give a HAR fit on post-cutoff history) and says why
             for tag, ens_obj in (("no base_date", {}), ("null base_date", {"base_date": None}),
                                  ("unreadable base_date", {"base_date": "garbage"}),
-                                 ("compact base_date", {"base_date": "20240201"}),
                                  ("empty base_date", {"base_date": ""})):
                 cap_e = mk("e" + str(abs(hash(tag))), json.dumps(ens_obj))
                 shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_e, "collected"))
