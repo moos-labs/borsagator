@@ -67,8 +67,9 @@ Finalize mode:
   Streams input and output with bounded memory (INS-FIX-1049, issue #1049):
   dedupe, sort and the summary aggregates run in a temporary SQLite db
   (page cache capped, temp b-trees on disk) instead of in-memory lists,
-  so multi-GiB shards finalize in tens of MB of RSS; parquet is written
-  in row-group batches, never from a whole-table list.
+  so RSS does not grow with shard size (measured peak about 229 MB on a
+  multi-GiB shard); parquet is written in row-group
+  batches, never from a whole-table list.
 
 Macro channel (INS-MACRO-NEWS-001, opt-in via --themes
   evaluation/gdelt_macro_themes.csv): a second, independent capture
@@ -635,10 +636,47 @@ def _open_stage(path, stale_ok):
         except FileNotFoundError:
             pass
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    # The stage never gets wider than the report it replaces: create it
+    # private, then set the report's mode before any data is written
+    # (INS-FIX-1051 F2). A failed mode change aborts; nothing is published.
+    final = os.path.join(os.path.dirname(path),
+                         os.path.basename(path)[len(".finalize-stage-"):])
     try:
-        return os.open(path, flags, 0o644)
+        mode = stat.S_IMODE(os.stat(final).st_mode)
+    except FileNotFoundError:
+        mode = None
+    try:
+        fd = os.open(path, flags, 0o600 if mode is not None else 0o644)
     except FileExistsError:
         raise RuntimeError("staging path already exists: " + path)
+    if mode is not None:
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
+            else:
+                os.chmod(path, mode)
+        except BaseException:
+            os.close(fd)
+            _drop_staged([path])
+            raise
+    return fd
+
+
+def _copy_private(src, dst):
+    """Copy src to dst with dst created 0600 first, so a restricted report's
+    backup is never readable by others while copying; the source's mode and
+    times are applied afterwards (INS-FIX-1051 F4). Raises FileNotFoundError
+    if src is missing, before dst exists."""
+    with open(src, "rb") as fin:
+        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            with os.fdopen(fd, "wb") as fout:
+                shutil.copyfileobj(fin, fout)
+            shutil.copystat(src, dst)
+        except BaseException:
+            _drop_staged([dst])
+            raise
 
 
 def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, track=None):
@@ -698,6 +736,24 @@ def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, tra
 # Backups kept because the restore of their final failed: they are the only
 # recovery path for that file, so no sweep may delete them (INS-FIX-1049h).
 _RETAINED_BACKUPS = set()
+_RETAINED_SUFFIX = ".retained"
+
+
+def _is_retained(path):
+    """A kept backup is recorded both in memory and by a marker file next to
+    it, so a later process keeps it too (INS-FIX-1051 F3)."""
+    if path.endswith(_RETAINED_SUFFIX):
+        return True  # the marker itself
+    return path in _RETAINED_BACKUPS or os.path.lexists(path + _RETAINED_SUFFIX)
+
+
+def _mark_retained(bak):
+    _RETAINED_BACKUPS.add(bak)
+    try:
+        fd = os.open(bak + _RETAINED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
+    except OSError:
+        pass  # in-memory record still protects this process
 
 
 def _publish_staged(out, pairs):
@@ -715,6 +771,13 @@ def _publish_staged(out, pairs):
     the affected final. SIGKILL mid-switch is not covered."""
     backups = []   # (final_path, backup_path or None)
     switched = []
+    for _, final in pairs:  # never overwrite a recovery copy a past run kept
+        kept = os.path.join(out, ".finalize-bak-" + final)
+        if _is_retained(kept) and os.path.lexists(kept):
+            raise RuntimeError("retained recovery backup from an earlier failed "
+                               "publish exists: %s; restore or remove it (and "
+                               "its %s marker) before finalizing again"
+                               % (kept, _RETAINED_SUFFIX))
     try:
         for staged, final in pairs:
             fpath = os.path.join(out, final)
@@ -724,16 +787,18 @@ def _publish_staged(out, pairs):
                 try:
                     os.link(fpath, bak)
                 except OSError:
-                    shutil.copy2(fpath, bak)
+                    _copy_private(fpath, bak)
                 backups.append((fpath, bak))
             except FileNotFoundError:
                 backups.append((fpath, None))
         for staged, final in pairs:
             fpath = os.path.join(out, final)
             try:  # keep a mode-restricted report restricted
-                os.chmod(staged, stat.S_IMODE(os.stat(fpath).st_mode))
-            except OSError:
-                pass
+                want = stat.S_IMODE(os.stat(fpath).st_mode)
+            except FileNotFoundError:
+                want = None
+            if want is not None:  # a failure aborts and rolls back
+                os.chmod(staged, want)
             switched.append(fpath)  # record first: the rename may land
             os.replace(staged, fpath)  # before an interrupt is delivered
     except BaseException as exc:
@@ -754,7 +819,7 @@ def _publish_staged(out, pairs):
         if failed:
             for _, bak, _ in failed:
                 if bak is not None:
-                    _RETAINED_BACKUPS.add(bak)
+                    _mark_retained(bak)
             raise RuntimeError(
                 "finalize publish failed (%r) and restore also failed; output "
                 "may be a mixed pair. Recovery copies kept: %s" % (
@@ -763,7 +828,7 @@ def _publish_staged(out, pairs):
         raise
     finally:
         _drop_staged([b for _, b in backups
-                      if b is not None and b not in _RETAINED_BACKUPS])
+                      if b is not None and not _is_retained(b)])
 
 
 def _drop_staged(paths):
@@ -868,6 +933,7 @@ def _run_finalize_locked(a, locked=True):
                     "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
                 w.writerow([t, e, n, nd])
         _publish_staged(a.out, [(m_staged, wrote), (a_staged, "alias_hit_summary.csv")])
+        staged_all.clear()  # published: renamed away, no longer ours to drop
         print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
               f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
         mpath = os.path.join(a.out, "macro_matches.jsonl")
@@ -922,6 +988,7 @@ def _run_finalize_locked(a, locked=True):
                         "GROUP BY t ORDER BY COUNT(*) DESC, t"):
                     w.writerow([t, fam, n, nd])
             _publish_staged(a.out, [(mm_staged, mwrote), (t_staged, "macro_theme_summary.csv")])
+            staged_all.clear()
             print(f"macro_rows={n_mrows} corrupt_lines_skipped={m_corrupt} -> "
                   f"{mwrote} + macro_theme_summary.csv")
     finally:
@@ -930,8 +997,11 @@ def _run_finalize_locked(a, locked=True):
         # stage whose write failed mid-way. Only when we hold the finalize lock.
         # Each step is guarded so a failure in one never skips the next or
         # masks the error that got us here (INS-FIX-1049f F3).
-        if locked:  # without the lock a peer may own these paths
-            _drop_staged(staged_all)
+        # Our own stages (created O_EXCL by this run and still unpublished)
+        # are dropped even without the lock, so a failed unlocked run does
+        # not block the next one (INS-FIX-1051 F7).
+        _drop_staged(staged_all)
+        if locked:  # without the lock a peer may own the rest of these paths
             try:
                 names = os.listdir(a.out)
             except OSError:
@@ -939,7 +1009,7 @@ def _run_finalize_locked(a, locked=True):
             _drop_staged([os.path.join(a.out, n) for n in names
                           if (n.startswith(".finalize-stage-")
                               or n.startswith(".finalize-bak-"))
-                          and os.path.join(a.out, n) not in _RETAINED_BACKUPS])
+                          and not _is_retained(os.path.join(a.out, n))])
         try:
             os.unlink(dbpath)
         except OSError:
