@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import zipfile
@@ -2110,6 +2111,244 @@ def test_first_publish_interrupted_rollback_reports_new_file():
               not os.path.exists(os.path.join(out, "m.csv")))
 
 
+def test_rollback_never_leaves_restored_final_marked_switched():
+    """INS-FIX-1049m A: the switched marker is dropped before a final is
+    restored, so a kill/failure after the restore never leaves an
+    old-generation final with a switched marker and no backup (the next run
+    would call it new and direct deleting it)."""
+    for nolink in (False, True):
+        with tempfile.TemporaryDirectory() as out:
+            paths = _two_reports(out, 0o644)
+            pairs = _stage_pairs(out, paths)
+            m, s_ = [os.path.basename(x) for x in paths]
+            bm = os.path.join(out, ".finalize-bak-" + m)
+            bs = os.path.join(out, ".finalize-bak-" + s_)
+            real, real_link = os.replace, os.link
+            state = {"restored": False}
+
+            def flaky(src, dst, *x, **k):
+                b = os.path.basename(src)
+                if b == ".finalize-stage-" + s_:
+                    raise OSError("replace failed")  # summary switch fails
+                if b == ".finalize-bak-" + s_:
+                    raise OSError("second restore failed")
+                r = real(src, dst, *x, **k)
+                if b == ".finalize-bak-" + m:
+                    state["restored"] = True
+                    # at the instant after the restore: no marker on m
+                    state["marker_after_restore"] = os.path.lexists(
+                        bm + G._SWITCHED_SUFFIX)
+                    raise KeyboardInterrupt()  # kill right after the restore
+                return r
+            def nolink_fn(*a, **k):
+                raise OSError("no hard links")
+            os.replace = flaky
+            if nolink:
+                os.link = nolink_fn
+            try:
+                try:
+                    G._publish_staged(out, pairs)
+                except BaseException:
+                    pass
+            finally:
+                os.replace, os.link = real, real_link
+            tag = " nolink=%s" % nolink
+            check("m was restored to the old generation" + tag,
+                  state["restored"] and _read(paths[0]) == b"OLD")
+            check("restored final carries no switched marker" + tag,
+                  not state["marker_after_restore"]
+                  and not os.path.lexists(bm + G._SWITCHED_SUFFIX))
+            # next run: the diagnostic must not list the restored report as
+            # switched/new
+            G._RETAINED_BACKUPS.clear()
+            if not os.path.lexists(bs):
+                with open(bs, "wb") as f:
+                    f.write(b"OLD")
+            try:
+                G._publish_staged(out, _stage_pairs(out, paths, "NEWER"))
+                msg = ""
+            except RuntimeError as e:
+                msg = str(e)
+            check("next run refuses and does not name the restored report "
+                  "as switched" + tag,
+                  "switched: none" in msg or ("switched: " + m) not in msg, msg)
+            check("restored final still intact" + tag, _read(paths[0]) == b"OLD")
+    # a failed second restore (OSError, no kill) also leaves m unmarked
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o644)
+        pairs = _stage_pairs(out, paths)
+        s_ = os.path.basename(paths[1])
+        real = os.replace
+
+        def flaky2(src, dst, *x, **k):
+            b = os.path.basename(src)
+            if b == ".finalize-stage-" + s_ or b == ".finalize-bak-" + s_:
+                raise OSError("boom")
+            return real(src, dst, *x, **k)
+        os.replace = flaky2
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except RuntimeError:
+                pass
+        finally:
+            os.replace = real
+        m = os.path.basename(paths[0])
+        check("failed second restore: first restored final unmarked",
+              _read(paths[0]) == b"OLD" and not os.path.lexists(
+                  os.path.join(out, ".finalize-bak-" + m + G._SWITCHED_SUFFIX)))
+        G._RETAINED_BACKUPS.clear()
+
+
+def test_finalize_lock_opens_read_only_for_second_operator():
+    """INS-FIX-1049m B: a lock file the second operator cannot write (0444
+    stands in for a different uid; root-less CI cannot switch uids) must still
+    be lockable, and still exclude while held."""
+    if G.fcntl is None or os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        lock = os.path.join(out, ".finalize.lock")
+        with open(lock, "w"):
+            pass
+        os.chmod(lock, 0o444)
+        fd = G._finalize_lock(out)
+        refused = False
+        try:
+            G._finalize_lock(out)
+        except RuntimeError:
+            refused = True
+        check("read-only lock file is lockable and still excludes", refused)
+        os.close(fd)
+        fd = G._finalize_lock(out)  # proceeds once the first releases
+        os.close(fd)
+    with tempfile.TemporaryDirectory() as out:
+        fd = G._finalize_lock(out)
+        os.close(fd)
+        check("lock file created when missing",
+              os.path.exists(os.path.join(out, ".finalize.lock")))
+
+
+def test_backup_copy_group_set_before_source_mode():
+    """INS-FIX-1049m C: the backup copy gets its group and ACL while it is
+    still 0600; the source's (group-readable) mode is applied afterwards."""
+    with tempfile.TemporaryDirectory() as out:
+        src = os.path.join(out, "src")
+        dst = os.path.join(out, "dst")
+        with open(src, "w") as f:
+            f.write("DATA")
+        os.chmod(src, 0o640)
+        order = []
+        real_pa, real_cs = G._preserve_access, shutil.copystat
+
+        def pa(path, ref):
+            order.append(("access", stat.S_IMODE(os.stat(path).st_mode)))
+            return real_pa(path, ref)
+
+        def cs(a, b, *x, **k):
+            order.append(("stat", stat.S_IMODE(os.stat(b).st_mode)))
+            return real_cs(a, b, *x, **k)
+        G._preserve_access, shutil.copystat = pa, cs
+        try:
+            G._copy_private(src, dst)
+        finally:
+            G._preserve_access, shutil.copystat = real_pa, real_cs
+        check("group/ACL applied before the source mode",
+              [o[0] for o in order] == ["access", "stat"], str(order))
+        check("backup still 0600 when group/ACL are set", order[0][1] == 0o600,
+              str(order))
+        check("backup ends with the source mode",
+              stat.S_IMODE(os.stat(dst).st_mode) == 0o640)
+        # a failed group change leaves no group-readable backup behind
+        real_chown = os.chown
+        def deny(*a, **k):
+            raise PermissionError(1, "no")
+        os.unlink(dst)
+        os.chown = deny
+        try:
+            try:
+                G._copy_private(src, dst)
+                raised = False
+            except RuntimeError:
+                raised = True
+        finally:
+            os.chown = real_chown
+        check("failed group change: copy refused, no backup left",
+              raised and not os.path.lexists(dst))
+
+
+def test_acl_errors_fail_closed():
+    """INS-FIX-1049m D: only ENODATA/ENOTSUP mean 'no ACL'; EACCES/EIO from
+    getxattr or removexattr refuse to publish."""
+    if not hasattr(os, "getxattr"):
+        return
+    import errno as E
+    real_get, real_rm = os.getxattr, os.removexattr
+    for code in (E.EACCES, E.EIO):
+        with tempfile.TemporaryDirectory() as out:
+            ref = os.path.join(out, "ref")
+            path = os.path.join(out, "path")
+            for q in (ref, path):
+                with open(q, "w") as f:
+                    f.write("x")
+            def bad_get(*a, **k):
+                raise OSError(code, os.strerror(code))
+            os.getxattr = bad_get
+            try:
+                try:
+                    G._preserve_access(path, ref)
+                    raised = False
+                except OSError:
+                    raised = True
+            finally:
+                os.getxattr = real_get
+            check("getxattr errno %d propagates" % code, raised)
+            # and a publish through it leaves the finals untouched
+            paths = _two_reports(out, 0o644)
+            os.getxattr = bad_get
+            try:
+                try:
+                    G._publish_staged(out, _stage_pairs(out, paths))
+                    ok = False
+                except OSError:
+                    ok = True
+            finally:
+                os.getxattr = real_get
+            check("publish refused when getxattr errno %d" % code,
+                  ok and all(_read(x) == b"OLD" for x in paths))
+            G._RETAINED_BACKUPS.clear()
+    with tempfile.TemporaryDirectory() as out:
+        ref = os.path.join(out, "ref")
+        path = os.path.join(out, "path")
+        for q in (ref, path):
+            with open(q, "w") as f:
+                f.write("x")
+        def nodata(*a, **k):
+            raise OSError(E.ENODATA, "no data")
+        def rm_eio(*a, **k):
+            raise OSError(E.EIO, "io")
+        def rm_ok_absent(*a, **k):
+            raise OSError(E.ENODATA, "none inherited")
+        os.getxattr, os.removexattr = nodata, rm_eio
+        try:
+            try:
+                G._preserve_access(path, ref)
+                raised = False
+            except OSError:
+                raised = True
+        finally:
+            os.getxattr, os.removexattr = real_get, real_rm
+        check("removexattr EIO propagates", raised)
+        os.getxattr, os.removexattr = nodata, rm_ok_absent
+        try:
+            G._preserve_access(path, ref)
+            fine = True
+        except OSError:
+            fine = False
+        finally:
+            os.getxattr, os.removexattr = real_get, real_rm
+        check("ENODATA still counts as absence", fine)
+
+
 def test_help_text_memory_claim():
     """INS-FIX-1051 F1: the finalize help must not claim tens of MB."""
     check("finalize help does not claim 'tens of MB'", "tens of MB" not in (G.__doc__ or ""))
@@ -2150,6 +2389,10 @@ def main():
                test_restart_after_matches_marker_before_summary_rename,
                test_first_publish_interrupted_rollback_reports_new_file,
                test_summary_key_helper_catches_replaced_row,
+               test_rollback_never_leaves_restored_final_marked_switched,
+               test_finalize_lock_opens_read_only_for_second_operator,
+               test_backup_copy_group_set_before_source_mode,
+               test_acl_errors_fail_closed,
                test_symlink_denied_is_skipped):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"

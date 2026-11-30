@@ -105,7 +105,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, csv, hashlib, io, json, os, re, shutil, sqlite3, stat, sys, tempfile, time, zipfile
+import argparse, csv, errno, hashlib, io, json, os, re, shutil, sqlite3, stat, sys, tempfile, time, zipfile
 try:
     import fcntl
 except ImportError:  # non-POSIX: no advisory lock available
@@ -625,6 +625,11 @@ def _row_group_rows(total):
 
 
 _ACL_XATTR = "system.posix_acl_access"
+# Only these mean "no ACL here" (ENODATA: none set; ENOTSUP/EOPNOTSUPP: the
+# filesystem has no ACLs). Any other errno is a real failure (INS-FIX-1049m D).
+_NO_ACL_ERRNOS = frozenset(
+    getattr(errno, n) for n in ("ENODATA", "ENOTSUP", "EOPNOTSUPP")
+    if hasattr(errno, n))
 
 
 def _preserve_access(path, ref):
@@ -648,7 +653,12 @@ def _preserve_access(path, ref):
     if hasattr(os, "getxattr"):
         try:
             acl = os.getxattr(ref, _ACL_XATTR)
-        except OSError:
+        except OSError as e:
+            if e.errno not in _NO_ACL_ERRNOS:
+                # a permission or I/O error says nothing about the ACL: fail
+                # closed rather than publish with different access
+                # (INS-FIX-1049m D)
+                raise
             acl = None  # no ACL, or the filesystem has none
         if acl:
             try:
@@ -662,8 +672,9 @@ def _preserve_access(path, ref):
             # old report never had (INS-FIX-1051 F1, ARCH-1).
             try:
                 os.removexattr(path, _ACL_XATTR)
-            except OSError:
-                pass  # none inherited, or the filesystem has no ACL support
+            except OSError as e:
+                if e.errno not in _NO_ACL_ERRNOS:
+                    raise  # could not strip an inherited ACL: fail closed
 
 
 def _open_stage(path, stale_ok):
@@ -718,8 +729,11 @@ def _copy_private(src, dst):
         try:
             with os.fdopen(fd, "wb") as fout:
                 shutil.copyfileobj(fin, fout)
-            shutil.copystat(src, dst)
+            # group and ACL first, while dst is still 0600, so it is never
+            # group-readable by a directory-inherited group; the source mode
+            # comes last (INS-FIX-1049m C)
             _preserve_access(dst, src)
+            shutil.copystat(src, dst)
         except BaseException:
             _drop_staged([dst])
             raise
@@ -928,6 +942,16 @@ def _publish_staged(out, pairs):
                 continue
             try:
                 if bak is not None:
+                    # Drop the switched marker BEFORE the restore: a kill after
+                    # the restore must never leave an old-generation final
+                    # marked switched with no backup, which a later run reads
+                    # as "new, delete it" (INS-FIX-1049m A). A kill between
+                    # the two leaves the backup and an unmarked final, which
+                    # the restore instruction handles.
+                    try:
+                        os.unlink(bak + _SWITCHED_SUFFIX)
+                    except FileNotFoundError:
+                        pass
                     os.replace(bak, fpath)
                 else:
                     os.unlink(fpath)
@@ -995,8 +1019,10 @@ def _drop_staged(paths):
 def _finalize_lock(out):
     """Exclusive non-blocking advisory lock on the output dir, held by the
     returned fd until closed (INS-FIX-1049e). A second finalizer fails fast
-    instead of sweeping the first one's scratch db."""
-    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    instead of sweeping the first one's scratch db. Opened read-only: flock
+    LOCK_EX needs no write access, and a second operator in the group-writable
+    directory could not open a 0644 lock file read-write (INS-FIX-1049m B)."""
+    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
     if fcntl is not None:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
