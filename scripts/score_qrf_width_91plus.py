@@ -209,7 +209,7 @@ def main(argv=None):
         print("  %s: %d" % (k, fit_info[k]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("REPAIRS (rebuilt-window notices, listed separately from exclusions; a repaired capture can still be excluded above, e.g. no disclosure file): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
     out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": [str(g) for g in repairs],
            "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
