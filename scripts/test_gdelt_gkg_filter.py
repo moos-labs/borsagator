@@ -714,6 +714,108 @@ def test_finalize_db_scratch_cleanup():
         os.unlink(dbpath)
 
 
+def _fin_rows(out):
+    r = {"gkg_record_id": "R1", "url": "https://u.example.org/1",
+         "date": "20240515000000", "stream": "english", "source": "s",
+         "tickers": ["AAA"], "matched_org_entries": ["Alpha"],
+         "reason": "alias", "tone": "0", "positive": "0",
+         "negative": "0", "word_count": "1", "themes": "T"}
+    with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps(r) + "\n")
+
+
+def test_finalize_lock_and_unlink_guard():
+    """INS-FIX-1049e D1: a second finalizer on the same --out refuses to run
+    (and does not sweep the first one's scratch db); the final scratch unlink
+    tolerates the db already being gone."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        fd = G._finalize_lock(out)
+        live = os.path.join(out, ".finalize-live.db")
+        with open(live, "wb") as f:
+            f.write(b"x")
+        raised = False
+        try:
+            G.run_finalize(a)
+        except RuntimeError:
+            raised = True
+        check("second finalizer refused while lock held", raised)
+        check("live scratch db not swept by refused finalizer", os.path.exists(live))
+        os.close(fd)
+        os.unlink(live)
+        G.run_finalize(a)
+        check("finalize runs after lock released",
+              os.path.exists(os.path.join(out, "alias_hit_summary.csv")))
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        real = G._finalize_write_rows
+
+        def steal(*args, **kw):
+            res = real(*args, **kw)
+            for n in os.listdir(out):  # another finalizer deleted our db
+                if n.startswith(".finalize-") and n.endswith(".db"):
+                    os.unlink(os.path.join(out, n))
+            return res
+        G._finalize_write_rows = steal
+        try:
+            err = None
+            try:
+                G.run_finalize(a)
+            except Exception as e:  # FileNotFoundError before the fix
+                err = e
+        finally:
+            G._finalize_write_rows = real
+        check("finalize survives scratch db deleted underneath it", err is None, repr(err))
+        check("outputs written despite stolen db",
+              os.path.exists(os.path.join(out, "alias_hit_summary.csv")))
+
+
+def test_finalize_outputs_paired_atomic():
+    """INS-FIX-1049e D2: matches output is only replaced together with its
+    summary. A failure after matches is staged but before the summary is
+    written leaves the previous matches/summary pair untouched."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        old_m = os.path.join(out, "matches.csv")
+        old_s = os.path.join(out, "alias_hit_summary.csv")
+        with open(old_m, "w") as f:
+            f.write("OLD-MATCHES")
+        with open(old_s, "w") as f:
+            f.write("OLD-SUMMARY")
+        real = G._finalize_write_rows
+
+        def boom_after(*args, **kw):
+            real(*args, **kw)
+            raise OSError("disk full")
+        G._finalize_write_rows = boom_after
+        try:
+            raised = False
+            try:
+                G.run_finalize(a)
+            except OSError:
+                raised = True
+        finally:
+            G._finalize_write_rows = real
+        check("simulated write failure propagates", raised)
+        check("old matches untouched on failure", open(old_m).read() == "OLD-MATCHES")
+        check("old summary untouched on failure", open(old_s).read() == "OLD-SUMMARY")
+        check("no staged leftovers",
+              [n for n in os.listdir(out) if n.startswith(".finalize-stage-")] == [])
+        G.run_finalize(a)
+        check("successful run replaces both",
+              open(old_s).read().startswith("ticker,") and
+              "OLD" not in open(old_m).read())
+
+
 def main():
     for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -721,7 +823,9 @@ def main():
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_finalize_bounded_memory,
-               test_finalize_db_scratch_cleanup):
+               test_finalize_db_scratch_cleanup,
+               test_finalize_lock_and_unlink_guard,
+               test_finalize_outputs_paired_atomic):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

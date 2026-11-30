@@ -105,6 +105,10 @@ pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
 import argparse, csv, hashlib, io, json, os, re, sqlite3, sys, tempfile, time, zipfile
+try:
+    import fcntl
+except ImportError:  # non-POSIX: no advisory lock available
+    fcntl = None
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -600,14 +604,18 @@ def _finalize_db(out):
 
 def _finalize_write_rows(db, table, out, base, cols, flatten):
     """Stream deduped rows ordered by (date, gkg_record_id, url) into
-    <base>.parquet (batched row groups) or, without pyarrow, <base>.csv."""
+    <base>.parquet (batched row groups) or, without pyarrow, <base>.csv.
+    Writes a STAGED temp file (.finalize-stage-<name>); the caller publishes
+    it with os.replace after the paired summary is staged too (INS-FIX-1049f).
+    Returns (final_name, staged_path)."""
     cur = db.execute(f"SELECT payload FROM {table} ORDER BY date, rid, url")
     try:
         import pyarrow as pa
         import pyarrow.parquet as pq
         wrote = base + ".parquet"
+        staged = os.path.join(out, ".finalize-stage-" + wrote)
         schema = pa.schema([(c, pa.string()) for c in cols])
-        with pq.ParquetWriter(os.path.join(out, wrote), schema) as writer:
+        with pq.ParquetWriter(staged, schema) as writer:
             batch = []
             for (payload,) in cur:
                 batch.append(flatten(json.loads(payload)))
@@ -618,16 +626,55 @@ def _finalize_write_rows(db, table, out, base, cols, flatten):
                 writer.write_table(pa.Table.from_pylist(batch, schema=schema))
     except ImportError:
         wrote = base + ".csv"
-        with open(os.path.join(out, wrote), "w", newline="", encoding="utf-8") as f:
+        staged = os.path.join(out, ".finalize-stage-" + wrote)
+        with open(staged, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for (payload,) in cur:
                 w.writerow(flatten(json.loads(payload)))
-    return wrote
+    return wrote, staged
+
+
+def _publish_staged(out, pairs):
+    """Replace final outputs with their staged files, matches and summary
+    together, only after every file for the stream was written."""
+    for staged, final in pairs:
+        os.replace(staged, os.path.join(out, final))
+
+
+def _drop_staged(paths):
+    for p in paths:
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def _finalize_lock(out):
+    """Exclusive non-blocking advisory lock on the output dir, held by the
+    returned fd until closed (INS-FIX-1049e). A second finalizer fails fast
+    instead of sweeping the first one's scratch db."""
+    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise RuntimeError("another --finalize is running on " + out)
+    return fd
 
 
 def run_finalize(a):
+    lock_fd = _finalize_lock(a.out)
+    try:
+        _run_finalize_locked(a)
+    finally:
+        os.close(lock_fd)  # releases the flock
+
+
+def _run_finalize_locked(a):
     db, dbpath = _finalize_db(a.out)
+    staged_all = []
     try:
         db.execute("BEGIN")
         db.execute("CREATE TABLE rows (rid TEXT NOT NULL, url TEXT NOT NULL, "
@@ -668,20 +715,23 @@ def run_finalize(a):
         cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
                 "matched_org_entries", "reason", "tone", "positive", "negative",
                 "word_count", "themes"]
-        wrote = _finalize_write_rows(db, "rows", a.out, "matches", cols, lambda r: {
+        wrote, m_staged = _finalize_write_rows(db, "rows", a.out, "matches", cols, lambda r: {
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
             "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
             "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
             "word_count": r["word_count"], "themes": r["themes"],
         })
+        staged_all.append(m_staged)
         # Per ticker x matched org entry, paired per ticker (no cross-pairing).
         # Column 4 is the TICKER's distinct day count -- len(days[t]) before
         # the streaming rewrite -- repeated on every entry row of that ticker,
         # NOT the (ticker, entry) pair's own count (INS-FIX-1049b).
         db.execute("CREATE TABLE alias_ticker AS "
                    "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
-        with open(os.path.join(a.out, "alias_hit_summary.csv"), "w", newline="", encoding="utf-8") as f:
+        a_staged = os.path.join(a.out, ".finalize-stage-alias_hit_summary.csv")
+        staged_all.append(a_staged)
+        with open(a_staged, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
             for t, e, n, nd in db.execute(
@@ -689,6 +739,7 @@ def run_finalize(a):
                     "JOIN alias_ticker k ON k.t = a.t "
                     "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
                 w.writerow([t, e, n, nd])
+        _publish_staged(a.out, [(m_staged, wrote), (a_staged, "alias_hit_summary.csv")])
         print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
               f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
         mpath = os.path.join(a.out, "macro_matches.jsonl")
@@ -725,7 +776,7 @@ def run_finalize(a):
             db.execute("COMMIT")
             mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
                      "families", "features", "geo", "tone", "positive", "negative", "word_count"]
-            mwrote = _finalize_write_rows(db, "mrows", a.out, "macro_matches", mcols, lambda r: {
+            mwrote, mm_staged = _finalize_write_rows(db, "mrows", a.out, "macro_matches", mcols, lambda r: {
                 "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
                 "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
                 "families": ";".join(r["families"]), "features": ";".join(r["features"]),
@@ -733,18 +784,29 @@ def run_finalize(a):
                 "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
                 "word_count": r["word_count"],
             })
-            with open(os.path.join(a.out, "macro_theme_summary.csv"), "w", newline="", encoding="utf-8") as f:
+            staged_all.append(mm_staged)
+            t_staged = os.path.join(a.out, ".finalize-stage-macro_theme_summary.csv")
+            staged_all.append(t_staged)
+            with open(t_staged, "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 w.writerow(["theme", "family", "rows", "distinct_days"])
                 for t, fam, n, nd in db.execute(
                         "SELECT t, MIN(fam), COUNT(*), COUNT(DISTINCT d) FROM mtheme "
                         "GROUP BY t ORDER BY COUNT(*) DESC, t"):
                     w.writerow([t, fam, n, nd])
+            _publish_staged(a.out, [(mm_staged, mwrote), (t_staged, "macro_theme_summary.csv")])
             print(f"macro_rows={n_mrows} corrupt_lines_skipped={m_corrupt} -> "
                   f"{mwrote} + macro_theme_summary.csv")
     finally:
         db.close()
-        os.unlink(dbpath)
+        # leftovers only (published files were replaced away); also catches a
+        # stage whose write failed mid-way. Safe: we hold the finalize lock.
+        _drop_staged(staged_all + [os.path.join(a.out, n) for n in os.listdir(a.out)
+                                   if n.startswith(".finalize-stage-")])
+        try:
+            os.unlink(dbpath)
+        except FileNotFoundError:
+            pass
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
