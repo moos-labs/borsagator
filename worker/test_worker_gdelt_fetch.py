@@ -10534,6 +10534,54 @@ def test_959dh_worker_findings():
     check("959dh F12: an unverifiable re-probe retains the candidate (no cleanup on an unproven absence)",
           res12b == ("unknown",) and kept12 is True, str((res12b, kept12)))
 
+    # ---- 959di F12 (remainder): a landing seen only by the stall-limit probe is not discarded ----
+    js12c = Path(_test_tmp.mkdtemp())
+    jid12c = "di12-job"
+    o12c = (worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done,
+            worker._gdelt_persist_claim_obligation, worker._gdelt_release_intent,
+            worker._gdelt_hand_off_claim)
+    try:
+        worker.JOB_STATE = js12c
+        worker._intent_path(jid12c).write_text(json.dumps({"job": fixw, "attempt": 1}))
+        cand12c = worker._gdelt_candidate_path(jid12c)
+        cand12c.parent.mkdir(parents=True, exist_ok=True)
+        cand12c.write_text(json.dumps({"done_sha256": "0" * 64, "status": "ok", "mode": "fixtures",
+                                       "publication_id": "p12c",
+                                       "intent": worker._gdelt_intent_identity(jid12c),
+                                       "claim_attempt": "A1"}))
+        # stalls already at GDELT_STALL_LIMIT - 1: the next noted stall runs the stall-limit probe
+        worker._gdelt_progress_path(jid12c).parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(worker._gdelt_progress_path(jid12c),
+                              json.dumps({"total": 3, "stalls": worker.GDELT_STALL_LIMIT - 1,
+                                          "deferred_until": 0}))
+        seq12c, marks12c, rel12c = [], [], []
+
+        def _probe12c(j):
+            seq12c.append(len(seq12c))
+            if len(seq12c) <= 2:    # admission probe and the re-probe both read "absent"
+                return ("absent",)
+            return ("landed", "ok", "tip12c", 5, "p12c", "A1")   # the stall-limit probe sees the landing
+        worker._gdelt_candidate_probe = _probe12c
+        worker._mark_done = lambda job, tip, attempt=None, recover=False: \
+            marks12c.append((job["id"], tip, attempt, recover)) or True
+        worker._gdelt_persist_claim_obligation = lambda j, a: True
+        worker._gdelt_release_intent = lambda *a, **k: rel12c.append(a) or True
+        worker._gdelt_hand_off_claim = lambda j, a: rel12c.append(("handoff",)) or True
+        res12c = worker._gdelt_reconcile_at_admission(jid12c)
+        kept12c = cand12c.exists()
+    finally:
+        (worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done,
+         worker._gdelt_persist_claim_obligation, worker._gdelt_release_intent,
+         worker._gdelt_hand_off_claim) = o12c
+    check("959di F12: a landing seen by the stall-limit probe takes the landed branch",
+          res12c is not None and res12c[0] == "landed" and marks12c == [(jid12c, "tip12c", "A1", True)],
+          str((res12c, marks12c)))
+    check("959di F12: no intent release or claim hand-off while a landing is observed",
+          rel12c == [], str(rel12c))
+    check("959di F12: stall probe verdict is exposed through landed_out and the default call is unchanged",
+          "landed_out" in inspect.signature(worker._gdelt_note_incomplete).parameters,
+          str(inspect.signature(worker._gdelt_note_incomplete)))
+
 
 def main():
     with _isolated_git_env():   # 959at at-6: Git overrides scoped to the suite run

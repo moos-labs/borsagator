@@ -8976,12 +8976,14 @@ def _gdelt_progress_read(job_id):
         return None
 
 
-def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
+def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None, landed_out=None):
     """Record one incomplete run; returns the stored record or None.
     959am-10: with pub_id (the landed publication's archive tip) the update is
     idempotent: replaying the SAME publication (cleanup replay after the intent
     could not be unlinked) returns the stored record and counts no second
-    stall. A distinct later publication with no progress still counts."""
+    stall. A distinct later publication with no progress still counts.
+    959di F12: landed_out (a list) receives the stall-limit probe's landed verdict, so a caller
+    that is about to clean up can take its landed branch instead of discarding the landing."""
     now_ts = time.time() if now_ts is None else now_ts
     try:
         prev = _gdelt_progress_read(job_id) or {}
@@ -9022,6 +9024,8 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
                 except Exception:   # noqa: BLE001 - a probe failure is not proof either way
                     _pr = ("unknown",)
                 if _pr[0] == "landed":
+                    if landed_out is not None:
+                        landed_out.append(_pr)
                     try:
                         _lt = int(_pr[3])
                     except (IndexError, TypeError, ValueError):
@@ -9997,8 +10001,12 @@ def _gdelt_reconcile_at_admission(job_id):
             _apid = json.loads(_gdelt_candidate_path(job_id).read_text()).get("publication_id")
         except (OSError, ValueError, AttributeError):
             _apid = None
-        if _gdelt_note_incomplete(job_id, 0, pub_id=_apid if isinstance(_apid, str) and _apid else None) is None:
+        _seen = []   # 959di F12: a landing the stall-limit probe observes is not discarded
+        if _gdelt_note_incomplete(job_id, 0, pub_id=_apid if isinstance(_apid, str) and _apid else None,
+                                  landed_out=_seen) is None:
             return ("unknown",)   # 959ax ax-12: the stall is not recorded: keep intent and candidate
+        if _seen:
+            return _gdelt_reconcile_landed(job_id, jobtext, rec_claim, _seen[0])
         if not _gdelt_persist_claim_obligation(job_id, rec_claim):
             return ("unknown",)
         if not _gdelt_release_intent(job_id, claim_attempt=rec_claim, drop_marker=False):
