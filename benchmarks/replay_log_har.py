@@ -51,7 +51,6 @@ import argparse
 import json
 import math
 import os
-import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -162,8 +161,8 @@ def build_rows(capture_dirs, ref_dirs):
             # already in gaps (R.build_rows) and its ensemble.json is not reloaded
             continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        _bd = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
-        if isinstance(ens, dict) and re.match(r"^\d{4}-\d{2}-\d{2}$", _bd):
+        _bd = R.cutoff_date(ens)
+        if _bd is not None:
             bars = R.read_ohlc(cap, _bd)
         elif isinstance(ens, dict):
             # 1004e e-1: a dict ensemble without a usable base_date has no cutoff either; read_ohlc with

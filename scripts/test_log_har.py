@@ -213,7 +213,9 @@ def test_1004d_build_rows_guards():
             # 1004e e-1: a dict ensemble without a usable base_date reads no bars (400 usable bars would
             # otherwise give a HAR fit on post-cutoff history) and says why
             for tag, ens_obj in (("no base_date", {}), ("null base_date", {"base_date": None}),
-                                 ("unreadable base_date", {"base_date": "garbage"}), ("non-ISO base_date", {"base_date": "20240201"}), ("empty base_date", {"base_date": ""})):
+                                 ("unreadable base_date", {"base_date": "garbage"}),
+                                 ("compact base_date", {"base_date": "20240201"}),
+                                 ("empty base_date", {"base_date": ""})):
                 cap_e = mk("e" + str(abs(hash(tag))), json.dumps(ens_obj))
                 shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_e, "collected"))
                 H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
@@ -222,6 +224,26 @@ def test_1004d_build_rows_guards():
                       len(rows_e) == 1 and rows_e[0][H.KEY] is None, str(rows_e))
                 check("1004e e-1: %s: the exclusion names the capture and the missing base_date" % tag,
                       any(cap_e in g and "no usable base_date" in g for g in gaps_e), str(gaps_e))
+            # 1004i: compact-date handling follows the canonical parser exactly. Some Python
+            # versions accept this spelling and normalize it; others reject it. Either way, HAR
+            # must use only the parser's cutoff, never the raw text or unrestricted history.
+            compact = {"base_date": "20240201"}
+            canonical_compact = H.R.cutoff_date(compact)
+            cap_compact = mk("compact", json.dumps(compact))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_compact, "collected"))
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            rows_compact, gaps_compact = H.build_rows([cap_compact], [cap_compact])
+            if canonical_compact is None:
+                check("1004i: rejected compact base_date reads no unrestricted history",
+                      len(rows_compact) == 1 and rows_compact[0][H.KEY] is None
+                      and any(cap_compact in g and "no usable base_date" in g for g in gaps_compact),
+                      str((rows_compact, gaps_compact)))
+            else:
+                check("1004i: accepted compact base_date uses shared normalized cutoff",
+                      len(rows_compact) == 1 and rows_compact[0][H.KEY] is not None
+                      and rows_compact[0][H.KEY] > 0
+                      and not any("no usable base_date" in g for g in gaps_compact),
+                      str((rows_compact, gaps_compact)))
             cap_t = mk("withtime", json.dumps({"base_date": "2024-02-01T00:00:00"}))
             shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_t, "collected"))
             H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
