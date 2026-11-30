@@ -1,0 +1,43 @@
+{
+  "tool": "news-disclosure",
+  "ticker": "POUL.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "POUL.CA",
+    "fetched_at": "2026-11-30T06:22:55Z",
+    "tool": "news-disclosure",
+    "news_count": 19,
+    "disclosure_count": 7,
+    "arabic_headlines": 24,
+    "latest_news_date": "Thu, 19 Nov 2026 10:49:06 GMT",
+    "latest_disclosure_date": "2026-11-12",
+    "top_headline": "القاهرة للدواجن (POUL.CA) تعلن نتائج أعمالها المجمعة عن 9 أشهر",
+    "llm_provider": "cohere",
+    "finbert_positive": 0.391,
+    "finbert_negative": 0.022,
+    "finbert_neutral": 0.587,
+    "finbert_scored": 2,
+    "multilingual_positive": 0.453,
+    "multilingual_negative": 0.047,
+    "multilingual_neutral": 0.5,
+    "multilingual_scored": 24,
+    "bodies_fetched": 10,
+    "egx_bodies_attached": 0,
+    "egx_disclosures_added": 7,
+    "egx_harvest_source": "local-file",
+    "translation_provider": "cohere+nllb",
+    "translated_positive": 0.207,
+    "translated_negative": 0.145,
+    "translated_neutral": 0.647,
+    "translated_scored": 24
+  },
+  "files": [
+    "disclosures.json",
+    "feed_summary.json",
+    "headlines.txt",
+    "news.json",
+    "run.log"
+  ]
+}

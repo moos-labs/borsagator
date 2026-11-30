@@ -2,7 +2,7 @@
  "ticker": "POUL.CA",
  "company_ar": "القاهرة للدواجن",
  "isin": "EGS02051C018",
- "harvested_at": "2026-11-29T06:21:34Z",
+ "harvested_at": "2026-11-30T06:17:58Z",
  "count": 10,
  "items": [
   {
@@ -81,12 +81,12 @@
      "reason": "fetch raised: APIRequestContext.get: read ECONNRESET\nCall log:\n  - → GET https://www.egx.com.eg/downloads/Bulletins/347062_2.pdf\n    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML"
     },
     {
-     "status": "fetch_failed",
-     "path": null,
-     "sha256": null,
-     "size_bytes": null,
+     "status": "captured",
+     "path": "attachments/297436_3.pdf",
+     "sha256": "f86fa1ce3ad7b34968f1a267af39bf9ef33f5b63a1a9df800ba94be93039cb61",
+     "size_bytes": 226702,
      "source_url": "https://www.egx.com.eg/downloads/Bulletins/347062_3.pdf",
-     "reason": "fetch raised: APIRequestContext.get: read ECONNRESET\nCall log:\n  - → GET https://www.egx.com.eg/downloads/Bulletins/347062_3.pdf\n    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML"
+     "reason": null
     }
    ]
   },

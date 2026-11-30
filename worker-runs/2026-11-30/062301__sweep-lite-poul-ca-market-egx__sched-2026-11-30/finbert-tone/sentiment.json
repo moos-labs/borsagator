@@ -1,0 +1,350 @@
+{
+  "label": "live",
+  "model": "yiyanghkust/finbert-tone",
+  "id2label": {
+    "0": "Neutral",
+    "1": "Positive",
+    "2": "Negative"
+  },
+  "count": 13,
+  "label_counts": {
+    "positive": 0,
+    "negative": 0,
+    "neutral": 13
+  },
+  "label_counts_raw": {
+    "neutral": 13
+  },
+  "mean_probabilities": {
+    "positive": 7.867332276640254e-05,
+    "negative": 0.0003591099839949353,
+    "neutral": 0.9995622038841248
+  },
+  "items": [
+    {
+      "text": "NFHS Network - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 3.5945595300290734e-06,
+        "negative": 8.970871022029314e-06,
+        "neutral": 0.9999874830245972
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999874830245972
+        },
+        {
+          "label": "Negative",
+          "score": 8.970871022029314e-06
+        },
+        {
+          "label": "Positive",
+          "score": 3.5945595300290734e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Game Recap: 2026 CIF-NCS Div. 5 Football Championship St Vincent De Paul vs. St Bernard's Academy - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 6.9236739363987e-05,
+        "negative": 2.1188500340940664e-06,
+        "neutral": 0.9999285936355591
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999285936355591
+        },
+        {
+          "label": "Positive",
+          "score": 6.9236739363987e-05
+        },
+        {
+          "label": "Negative",
+          "score": 2.1188500340940664e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "St Vincent De Paul vs. St Bernard's Academy - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.9843877769053506e-07,
+        "negative": 4.3574249275479815e-07,
+        "neutral": 0.9999991655349731
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999991655349731
+        },
+        {
+          "label": "Negative",
+          "score": 4.3574249275479815e-07
+        },
+        {
+          "label": "Positive",
+          "score": 2.9843877769053506e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Poul Anker Bech - Artnet",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 5.275927469483577e-05,
+        "negative": 0.0010752412490546703,
+        "neutral": 0.9988719820976257
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9988719820976257
+        },
+        {
+          "label": "Negative",
+          "score": 0.0010752412490546703
+        },
+        {
+          "label": "Positive",
+          "score": 5.275927469483577e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Poul Sejr Nielsen Service A/S and Poul Sejr Nielsen EL A/S are now part of InstallatørGruppen - The Manila Times",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.997725895819258e-08,
+        "negative": 2.999554453708697e-06,
+        "neutral": 0.9999970197677612
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999970197677612
+        },
+        {
+          "label": "Negative",
+          "score": 2.999554453708697e-06
+        },
+        {
+          "label": "Positive",
+          "score": 1.997725895819258e-08
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Celebrating Poul Anderson at 100: Five Favorite Short Works - reactormag.com",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.0008416661876253784,
+        "negative": 4.089840149390511e-05,
+        "neutral": 0.9991174340248108
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9991174340248108
+        },
+        {
+          "label": "Positive",
+          "score": 0.0008416661876253784
+        },
+        {
+          "label": "Negative",
+          "score": 4.089840149390511e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "SEAL Team Six: The Rescue of Jessica Buchanan and Poul Hagen Thisted - Combat Operators",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 8.31409306556452e-06,
+        "negative": 0.0004942486993968487,
+        "neutral": 0.9994974136352539
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9994974136352539
+        },
+        {
+          "label": "Negative",
+          "score": 0.0004942486993968487
+        },
+        {
+          "label": "Positive",
+          "score": 8.31409306556452e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "St. Vincent de Paul High School (Petaluma, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 9.814344537062425e-08,
+        "negative": 8.068172974162735e-06,
+        "neutral": 0.999991774559021
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.999991774559021
+        },
+        {
+          "label": "Negative",
+          "score": 8.068172974162735e-06
+        },
+        {
+          "label": "Positive",
+          "score": 9.814344537062425e-08
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "WHL Hat-Tricks – Poul Andersen - Canadian Hockey League",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.5141844187382958e-06,
+        "negative": 9.449255594518036e-05,
+        "neutral": 0.9999039173126221
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999039173126221
+        },
+        {
+          "label": "Negative",
+          "score": 9.449255594518036e-05
+        },
+        {
+          "label": "Positive",
+          "score": 1.5141844187382958e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Videos - Cathedral Phantoms (Los Angeles, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.351381738208147e-07,
+        "negative": 4.0574818740424234e-06,
+        "neutral": 0.9999957084655762
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999957084655762
+        },
+        {
+          "label": "Negative",
+          "score": 4.0574818740424234e-06
+        },
+        {
+          "label": "Positive",
+          "score": 2.351381738208147e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Humble Bundle Sells 42 Poul Anderson Books for $20 to Mark His 100th Birthday - Fandom Pulse",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.2938618826628954e-07,
+        "negative": 1.0183465747104492e-05,
+        "neutral": 0.9999896287918091
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999896287918091
+        },
+        {
+          "label": "Negative",
+          "score": 1.0183465747104492e-05
+        },
+        {
+          "label": "Positive",
+          "score": 2.2938618826628954e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Paul McCartney Net Worth - Celebrity Net Worth",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.3451491870218888e-05,
+        "negative": 0.00036523447488434613,
+        "neutral": 0.9996113181114197
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9996113181114197
+        },
+        {
+          "label": "Negative",
+          "score": 0.00036523447488434613
+        },
+        {
+          "label": "Positive",
+          "score": 2.3451491870218888e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Kathy Jean Grumbine - GettysburgTimes.com",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.1335581550374627e-05,
+        "negative": 0.0025614802725613117,
+        "neutral": 0.9974172115325928
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9974172115325928
+        },
+        {
+          "label": "Negative",
+          "score": 0.0025614802725613117
+        },
+        {
+          "label": "Positive",
+          "score": 2.1335581550374627e-05
+        }
+      ],
+      "unmapped_labels": []
+    }
+  ]
+}

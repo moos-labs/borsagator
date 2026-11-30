@@ -1,0 +1,84 @@
+{
+ "as_of": "2026-11-30",
+ "base_date": "2026-11-29",
+ "base_price": 7.0,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "announced": "2026-11-02",
+   "coupon_number": "42",
+   "date_basis": "verbatim:ex-date",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "event_id": "ev_bf7532c5c9185f9f113d",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -27.14,
+   "source": "disclosure-event",
+   "title": "POUL.CA cash dividend: coupon 42, EGP 1.8999999998 per share; entitlement ends 2026-11-15;",
+   "type": "dividend",
+   "verification_status": "verified"
+  }
+ ],
+ "derivation": "raw-llm-cohere-v1: frozen prompt v1, model command-r-08-2024, temperature 0, bounded retry (3 attempts, backoff) on transient failures; inputs ticker/as_of/base/sigma/corporate actions/last 10 closes only — no family scores, no news, no Kronos path",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-11-30T06:23:00.889493+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.67,
+   "direction": "down",
+   "expected_move_pct": -1.42,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 0.58,
+   "range_low_pct": -3.42,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.89,
+   "direction": "down",
+   "expected_move_pct": -4.28,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": -0.02,
+   "range_low_pct": -8.56,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.78,
+   "direction": "down",
+   "expected_move_pct": -2.85,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": -0.01,
+   "range_low_pct": -5.7,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/egx-data/egxpy_poul.csv": "5c70fd988b49323d08f3d156b31d0990082e2d562bbbc3abce1880fb8f19796b",
+  "digest.json": "e9f45596dbad021a206e7d8f88885cd9a3a714500bbb3f5854875ee5256afa42",
+  "ensemble.json": "93de97d898f380473da4c1c194c66aa176ca9827850e7b4ed3d4287fddbe7f02",
+  "scripts/benchmark_prompt_v1.txt": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d"
+ },
+ "llm_model": "command-r-08-2024",
+ "price_series_file": "collected/egx-data/egxpy_poul.csv",
+ "prompt_sha256": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d",
+ "prompt_version": "v1",
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.66,
+ "sigma_daily": 0.0693,
+ "status": "present",
+ "sweep": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

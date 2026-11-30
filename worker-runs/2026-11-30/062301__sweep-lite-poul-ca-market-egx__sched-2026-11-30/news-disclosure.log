@@ -1,0 +1,28 @@
+WARN body http failed: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))
+WARN body http 403: https://sa.investing.com/news/stock-market-news/article-3447360
+bodies: 10/12 fetched; failures by stage: {'decode': 0, 'http': 2, 'extract': 0}
+egx-harvest: attached 0 official bodies, added 7 harvested disclosures
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5329.59it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 18521.76it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+
+Loading weights:   0%|          | 0/512 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 512/512 [00:00<00:00, 15812.53it/s]
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5298.77it/s]
+{"tool": "news-disclosure", "ticker": "POUL.CA", "news_count": 19, "disclosure_count": 7, "arabic_headlines": 24, "latest_news_date": "Thu, 19 Nov 2026 10:49:06 GMT", "latest_disclosure_date": "2026-11-12", "top_headline": "القاهرة للدواجن (POUL.CA) تعلن نتائج أعمالها المجمعة عن 9 أشهر", "llm_provider": "cohere", "finbert_positive": 0.391, "finbert_negative": 0.022, "finbert_neutral": 0.587, "finbert_scored": 2, "multilingual_positive": 0.453, "multilingual_negative": 0.047, "multilingual_neutral": 0.5, "multilingual_scored": 24, "bodies_fetched": 10, "egx_bodies_attached": 0, "egx_disclosures_added": 7, "egx_harvest_source": "local-file", "translation_provider": "cohere+nllb", "translated_positive": 0.207, "translated_negative": 0.145, "translated_neutral": 0.647, "translated_scored": 24}
+BRIEF:
+- France has raised the bird flu risk to the highest level across mainland, which could impact the poultry industry and potentially affect food stocks and prices.
+- Shares of food companies in Egypt have seen significant movement. Fodico's stock surged by 25%, while Cairo Poultry's stock price is down, with a distribution of 1.9 EGP per share.
+- There has been a sudden drop in speculative stocks by more than 2%, led by Cairo Poultry, which is causing a decline in the Egyptian stock market.
+- Cairo Poultry's stock price is allowed to move down by 35.19%, and the temporary suspension limit is set at 27.09%.
+- Today is the last day to obtain the cash distribution for Cairo Poultry's shareholders, with a value of 1.89 EGP per share.
+- Cairo Poultry's profits have declined by 39% during the first nine months of 2026, despite an increase in revenues. The company's net profit for the period was 1.43 billion EGP, compared to 2.36 billion EGP in the previous year.
+- The above news may impact the stock prices and investor sentiment for food and poultry-related companies in Egypt, especially Cairo Poultry.
+- The bird flu risk in France could have broader implications for the agriculture and food sectors, potentially affecting global supply chains and market dynamics.
