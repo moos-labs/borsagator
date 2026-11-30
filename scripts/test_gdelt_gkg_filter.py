@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import zipfile
@@ -704,6 +705,9 @@ def test_finalize_bounded_memory():
         ok = all(row[0] and exp_counts.get((row[0], row[1])) == int(row[2])
                  and len(exp_days[row[0]]) == int(row[3]) for row in summ[1:])
         check("alias summary counts and days", ok, str(summ[1:4]))
+        check("alias summary keys equal expected set (no omitted or repeated row)",
+              _keys_equal([(row[0], row[1]) for row in summ[1:]], set(exp_counts)),
+              str(summ[1:4]))
         # the fixture must be able to tell the two semantics apart, or this
         # passes under either one by coincidence (INS-FIX-1049b)
         check("fixture distinguishes ticker-wide from per-pair days",
@@ -720,6 +724,9 @@ def test_finalize_bounded_memory():
                   and len(exp_tdays[row[0]]) == int(row[3])
                   for row in msumm[1:])
         check("macro theme summary", len(msumm) - 1 == len(exp_tcounts) and mok,
+              str(msumm[1:4]))
+        check("macro theme summary keys equal expected set",
+              _keys_equal([row[0] for row in msumm[1:]], set(exp_tcounts)),
               str(msumm[1:4]))
 
 
@@ -1065,6 +1072,29 @@ def test_row_group_cap():
         G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = saved
 
 
+def _keys_equal(keys, expected):
+    """Summary keys must be exactly the expected set, each once: an omitted
+    valid row replaced by a repeated one has the right count but fails here
+    (INS-FIX-1051 F5)."""
+    return len(keys) == len(set(keys)) and set(keys) == set(expected)
+
+
+def _try_symlink(src, dst):
+    """os.symlink, or False where the platform denies it (INS-FIX-1051 F6)."""
+    try:
+        os.symlink(src, dst)
+        return True
+    except (OSError, NotImplementedError, AttributeError):
+        return False
+
+
+def test_summary_key_helper_catches_replaced_row():
+    check("key helper accepts exact set", _keys_equal(["a", "b"], {"a", "b"}))
+    check("key helper rejects omitted row replaced by repeat",
+          not _keys_equal(["a", "a"], {"a", "b"}))
+    check("key helper rejects extra key", not _keys_equal(["a", "b", "c"], {"a", "b"}))
+
+
 def test_staged_writes_refuse_symlinks():
     """INS-FIX-1049f A1: a symlink planted at a predictable staging path is
     never followed; the victim file stays intact."""
@@ -1077,10 +1107,10 @@ def test_staged_writes_refuse_symlinks():
         victim = os.path.join(vdir, "victim.txt")
         with open(victim, "w") as f:
             f.write("VICTIM")
-        for name in (".finalize-stage-" + _matches_name(),
-                     ".finalize-stage-alias_hit_summary.csv"):
-            os.symlink(victim, os.path.join(out, name))
-        if G.fcntl is not None:  # stale-stage unlink needs the finalize lock
+        planted = [_try_symlink(victim, os.path.join(out, name))
+                   for name in (".finalize-stage-" + _matches_name(),
+                                ".finalize-stage-alias_hit_summary.csv")]
+        if G.fcntl is not None and all(planted):  # stale-stage unlink needs the finalize lock
             G.run_finalize(a)
             check("symlink target not written through", open(victim).read() == "VICTIM")
             check("outputs written despite planted symlinks",
@@ -1088,7 +1118,9 @@ def test_staged_writes_refuse_symlinks():
                   and not os.path.islink(os.path.join(out, "alias_hit_summary.csv")))
         # unlocked: an existing staging path may be a live peer's -> refuse
         if not os.path.lexists(os.path.join(out, ".finalize-stage-" + _matches_name())):
-            os.symlink(victim, os.path.join(out, ".finalize-stage-" + _matches_name()))
+            if not _try_symlink(victim, os.path.join(out, ".finalize-stage-" + _matches_name())):
+                with open(os.path.join(out, ".finalize-stage-" + _matches_name()), "w") as f:
+                    f.write("PEER")  # symlinks denied here: a plain file is the same refusal
         raised = False
         try:
             G._open_stage(os.path.join(out, ".finalize-stage-" + _matches_name()), False)
@@ -1273,6 +1305,213 @@ def test_finalize_preserves_report_mode():
               str([oct(os.stat(p).st_mode & 0o777) for p in paths]))
 
 
+def test_symlink_denied_is_skipped():
+    """INS-FIX-1051 F6: a platform that denies os.symlink must not abort the
+    run; the symlink test degrades instead of raising out of main()."""
+    real = os.symlink
+
+    def denied(*a, **k):
+        raise OSError("symlinks denied")
+    os.symlink = denied
+    try:
+        raised = None
+        try:
+            test_staged_writes_refuse_symlinks()
+        except BaseException as e:  # noqa: BLE001
+            raised = e
+    finally:
+        os.symlink = real
+    check("symlink-denied platform does not abort the suite", raised is None, repr(raised))
+
+
+def _two_reports(out, mode):
+    paths = [os.path.join(out, _matches_name()), os.path.join(out, "alias_hit_summary.csv")]
+    for p in paths:
+        with open(p, "w") as f:
+            f.write("OLD")
+        os.chmod(p, mode)
+    return paths
+
+
+def test_stage_created_with_report_mode():
+    """INS-FIX-1051 F2: the stage is never wider than the report it replaces,
+    from creation on; a failed mode change aborts instead of publishing."""
+    if os.name == "nt":
+        return
+    class A:
+        pass
+    old_umask = os.umask(0)
+    try:
+        with tempfile.TemporaryDirectory() as out:
+            _fin_rows(out)
+            paths = _two_reports(out, 0o600)
+            staged = os.path.join(out, ".finalize-stage-" + os.path.basename(paths[0]))
+            fd = G._open_stage(staged, True)
+            try:
+                check("stage opened at the report's mode, before any data",
+                      os.fstat(fd).st_mode & 0o777 == 0o600, oct(os.fstat(fd).st_mode & 0o777))
+            finally:
+                os.close(fd)
+                os.unlink(staged)
+        with tempfile.TemporaryDirectory() as out:
+            _fin_rows(out)
+            paths = _two_reports(out, 0o600)
+            a = A()
+            a.out = out
+            real_chmod, real_fchmod = os.chmod, getattr(os, "fchmod", None)
+
+            def bad(*x, **k):
+                raise OSError("chmod denied")
+            os.chmod = bad
+            if real_fchmod:
+                os.fchmod = bad
+            raised = False
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    try:
+                        G.run_finalize(a)
+                    except OSError:
+                        raised = True
+            finally:
+                os.chmod = real_chmod
+                if real_fchmod:
+                    os.fchmod = real_fchmod
+            check("chmod failure aborts finalize", raised)
+            check("reports untouched after chmod failure",
+                  all(_read(p) == b"OLD" for p in paths))
+            check("no stage left after chmod failure",
+                  not [n for n in os.listdir(out) if n.startswith(".finalize-stage-")])
+    finally:
+        os.umask(old_umask)
+
+
+def test_retained_backup_survives_fresh_process():
+    """INS-FIX-1051 F3: a backup kept after a failed restore is still there
+    after a later run in a fresh process (empty _RETAINED_BACKUPS)."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        mname = _matches_name()
+        old_m = os.path.join(out, mname)
+        with open(old_m, "wb") as f:
+            f.write(b"OLD-MATCHES")
+        with open(os.path.join(out, "alias_hit_summary.csv"), "w") as f:
+            f.write("OLD-SUMMARY")
+        real = os.replace
+
+        def flaky(src, dst, *x, **kw):
+            if ".finalize-stage-alias_hit_summary" in os.path.basename(src):
+                raise OSError("replace failed")
+            if ".finalize-bak-" in os.path.basename(src) and dst == old_m:
+                raise OSError("restore failed")
+            return real(src, dst, *x, **kw)
+        os.replace = flaky
+        G._RETAINED_BACKUPS.clear()
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    G.run_finalize(a)
+            except RuntimeError:
+                pass
+        finally:
+            os.replace = real
+        bak = os.path.join(out, ".finalize-bak-" + mname)
+        check("backup retained by first run", os.path.exists(bak))
+        G._RETAINED_BACKUPS.clear()  # a new process knows nothing in memory
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        except RuntimeError:
+            pass  # refusing to run over a retained backup is acceptable
+        check("retained backup survives a later run in a fresh process",
+              os.path.exists(bak) and _read(bak) == b"OLD-MATCHES")
+        G._RETAINED_BACKUPS.clear()
+
+
+def test_backup_copy_is_private_during_copy():
+    """INS-FIX-1051 F4: when hard-linking fails and the backup is copied, a
+    0600 report's backup is never world-readable, even mid-copy."""
+    if os.name == "nt":
+        return
+    old_umask = os.umask(0)
+    try:
+        with tempfile.TemporaryDirectory() as out:
+            paths = _two_reports(out, 0o600)
+            pairs = []
+            for p in paths:
+                st = os.path.join(out, ".finalize-stage-" + os.path.basename(p))
+                with open(st, "w") as f:
+                    f.write("NEW")
+                pairs.append((st, os.path.basename(p)))
+            seen = []
+            real_link, real_stat = os.link, shutil.copystat
+
+            def nolink(*x, **k):
+                raise OSError("links unsupported")
+
+            def spy(src, dst, *x, **k):
+                if ".finalize-bak-" in dst:
+                    seen.append(os.stat(dst).st_mode & 0o777)
+                return real_stat(src, dst, *x, **k)
+            os.link, shutil.copystat = nolink, spy
+            try:
+                G._publish_staged(out, pairs)
+            finally:
+                os.link, shutil.copystat = real_link, real_stat
+            check("backup copy private before source mode applied",
+                  bool(seen) and all(m & 0o077 == 0 for m in seen), str([oct(m) for m in seen]))
+    finally:
+        os.umask(old_umask)
+
+
+def test_unlocked_failed_run_cleans_own_stage_and_retries():
+    """INS-FIX-1051 F7: without fcntl a failed run removes its own stage so
+    the next run is not blocked by it."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        saved, real = G.fcntl, G._publish_staged
+        G.fcntl = None
+
+        def boom(o, pairs):
+            raise RuntimeError("publish boom")
+        G._publish_staged = boom
+        failed = False
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    G.run_finalize(a)
+                except RuntimeError:
+                    failed = True
+        finally:
+            G._publish_staged = real
+        check("first unlocked run failed", failed)
+        check("failed unlocked run leaves no stage of its own",
+              not [n for n in os.listdir(out) if n.startswith(".finalize-stage-")],
+              str(os.listdir(out)))
+        ok = True
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        except RuntimeError as e:
+            ok = False
+        finally:
+            G.fcntl = saved
+        check("next unlocked run retries and publishes", ok
+              and os.path.isfile(os.path.join(out, "alias_hit_summary.csv")))
+
+
+def test_help_text_memory_claim():
+    """INS-FIX-1051 F1: the finalize help must not claim tens of MB."""
+    check("finalize help does not claim 'tens of MB'", "tens of MB" not in (G.__doc__ or ""))
+
+
 def main():
     for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1291,7 +1530,13 @@ def main():
                test_publish_restore_failure_keeps_backup,
                test_publish_interrupt_between_replace_and_record,
                test_finalize_unlocked_keeps_peer_stage,
-               test_finalize_preserves_report_mode):
+               test_finalize_preserves_report_mode,
+               test_help_text_memory_claim, test_stage_created_with_report_mode,
+               test_retained_backup_survives_fresh_process,
+               test_backup_copy_is_private_during_copy,
+               test_unlocked_failed_run_cleans_own_stage_and_retries,
+               test_summary_key_helper_catches_replaced_row,
+               test_symlink_denied_is_skipped):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
