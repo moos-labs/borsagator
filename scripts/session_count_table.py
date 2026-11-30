@@ -44,6 +44,9 @@ def summarise(directory):
         t = os.path.splitext(fn)[0].upper()
         items = parsed = 0
         ids, all_ids, per = set(), set(), {}
+        _stem = os.path.splitext(fn)[0]
+        _marker = os.path.join(directory, "_state", _stem + ".inprogress")
+        _raw0 = DC._read_state_raw(directory, _stem)
         with open(os.path.join(directory, fn), encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
@@ -67,6 +70,12 @@ def summarise(directory):
                 if rid:
                     ids.add(rid)   # 1005b-11: an ID-less record is not an id
                 per[sd] = per.get(sd, 0) + 1
+        # 1006u F10: a publication that started while the JSONL was being read (marker set, state removed or
+        # replaced, or an unfinished state) makes the file a mix of two publications: exclude it, as
+        # disclosure_counts._snapshot does after its read.
+        if (os.path.exists(_marker) or DC._read_state_raw(directory, _stem) != _raw0
+                or DC.state_is_incomplete(directory, _stem)):
+            continue
         ss = sorted(per)
         summary.append({"ticker": t, "items": items, "parsed": parsed,
                         "unparsed": items - parsed, "distinct_ids": len(all_ids),

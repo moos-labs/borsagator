@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import urllib.parse
 
 sys.dont_write_bytecode = True
@@ -88,8 +89,14 @@ def test_harvest():
     # isLast and empty
     rows, m = run([[item(1, "01-Jan-2023 09:00")]])
     check("isLast stops", m["stopped"] == "isLast" and m["pages_read"] == 1)
-    rows, m = run([[]])
+    def _get0(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [], "totalElements": 0, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), _get0, sleep=lambda s: None)
     check("empty page stops", m["stopped"] == "empty page" and rows == {})
+    rows, m = run([[]])   # 1006u F4: totalElements=99 is not met by 0 items, so isLast alone no longer verifies
+    check("empty page contradicting totalElements is unverified", m["stopped"] == H.UNVERIFIED_EMPTY and rows == {}, str(m))
     # order violation reported
     _, m = run([[item(9, "10-Mar-2022 09:00")], [item(8, "11-Mar-2022 09:00")]])
     check("page newer than the previous page flags order_ok False", m["order_ok"] is False)
@@ -825,8 +832,9 @@ def test_1006q_findings():
             H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
         finally:
             H.write_atomic = original
-        check("1006q A2: marker precedes widened archive, which precedes pending state",
-              seen.index("POUL.inprogress") < seen.index("POUL.jsonl") < seen.index("POUL.json"), str(seen))
+        # 1006u F7 supersedes the 1006q A2 order: the pending state is written BEFORE the widened archive.
+        check("1006u F7: marker precedes pending state, which precedes the widened archive",
+              seen.index("POUL.inprogress") < seen.index("POUL.json") < seen.index("POUL.jsonl"), str(seen))
 
 
 def test_1006r_findings():
@@ -1069,8 +1077,9 @@ def test_1006t_findings():
             if "/search/global" in url:
                 return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
             return {"data": {"content": content, "isLast": True, "totalElements": len(content)}}
+        run.last = None
         try:
-            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda _: None)
+            run.last = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda _: None)
         except OSError as e:
             return str(e)
         return None
@@ -1080,12 +1089,25 @@ def test_1006t_findings():
         check("1006t F2: id %s fails the ticker" % label, run([dict(ok, id=bad)]) is not None)
     check("1006t F2: [1] and '[1]' together fail, never one collapsed record",
           run([dict(ok, id=[1]), dict(ok, id="[1]")]) is not None)
-    check("1006t F2: int and string ids are still accepted", run([dict(ok, id=1), dict(ok, id="2")]) is None)
+    # 1006u F11: positive controls assert the returned rows, so a harvester returning zero rows fails them
+    check("1006t F2: int and string ids are still accepted",
+          run([dict(ok, id=1), dict(ok, id="2")]) is None and run.last is not None
+          and sorted(run.last[0]) == ["1", "2"] and run.last[1]["stopped"] == "isLast", str(run.last))
     # F3: wrong-type date fails instead of dropping the item under an isLast completion
     for label, bad in (("int", 20230310), ("list", ["10-Mar-2023 09:00"]), ("dict", {})):
         check("1006t F3: date %s fails the ticker" % label, run([dict(ok, id=1, date=bad)]) is not None)
     check("1006t F3: wrong-type dateTime fails too", run([{"id": 1, "dateTime": 5}]) is not None)
-    check("1006t F3: a string date still passes", run([dict(ok, id=1)]) is None)
+    check("1006t F3: a string date still passes",
+          run([dict(ok, id=1)]) is None and run.last is not None and sorted(run.last[0]) == ["1"]
+          and run.last[0]["1"]["date"] == "10-Mar-2023 09:00", str(run.last))
+    _zero = lambda *a, **k: ({}, {"stopped": "isLast"})
+    _o = H.harvest_ticker
+    H.harvest_ticker = _zero
+    try:
+        _z_ok = run([dict(ok, id=1)]) is None and run.last is not None and sorted(run.last[0]) == ["1"]
+    finally:
+        H.harvest_ticker = _o
+    check("1006u F11: a harvester returning zero rows FAILS the positive control", _z_ok is False)
     # F5: one shared INCOMPLETE_STOPS definition
     import disclosure_counts as _DC
     check("1006t F5: both modules reference the same tuple", H.INCOMPLETE_STOPS is _DC.INCOMPLETE_STOPS
@@ -1094,7 +1116,125 @@ def test_1006t_findings():
           set(_DC.INCOMPLETE_STOPS) == {"max_pages", "unverified empty page", "store-pending"})
 
 
+def test_1006u_findings():
+    def getter(pages_data, total=None):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            p = int(url.rsplit("page=", 1)[1])
+            return pages_data[p] if p < len(pages_data) else {"data": {"content": [], "isLast": True, "totalElements": total}}
+        return get
+    since = dt.datetime(2022, 1, 1)
+    # F4: empty terminal page, isLast True, but items_read 1 < totalElements 5
+    g = getter([{"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": False, "totalElements": 5}},
+                {"data": {"content": [], "isLast": True, "totalElements": 5}}])
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F4: empty terminal page with items_read < totalElements is NOT verified", m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    out = io.StringIO()
+    o_ht = H.harvest_ticker
+    H.harvest_ticker = lambda *a, **k: (rows, m)
+    try:
+        with contextlib.redirect_stdout(out):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006u F4: no complete publish for it (no archive)", not os.path.exists(os.path.join(d, "POUL.jsonl")), out.getvalue()[-200:])
+    g = getter([{"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": False, "totalElements": 1}},
+                {"data": {"content": [], "isLast": True, "totalElements": 1}}])
+    rows2, m2 = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F4: control: items_read == totalElements still verifies", m2["stopped"] == "empty page" and list(rows2) == ["1"], str(m2))
+    # F5: ID-less page-0 item + totalElements=1
+    g = getter([{"data": {"content": [{"headline": "no id", "date": "01-Jan-2023 09:00"}], "isLast": False, "totalElements": 1}},
+                {"data": {"content": [], "isLast": True, "totalElements": 1}}])
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F5: an ID-less item does not count toward completion (NOT verified)", m["stopped"] == H.UNVERIFIED_EMPTY and rows == {}, str(m))
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    o_ht = H.harvest_ticker
+    H.harvest_ticker = lambda *a, **k: (rows, m)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006u F5: no empty completed archive is published", not os.path.exists(os.path.join(d, "POUL.jsonl")))
+    # F6: slow run A (lookup first) fetches a revised row AFTER fast run B published
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    def get_a(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        p = int(url.rsplit("page=", 1)[1])
+        if p == 0:
+            # run B starts later, fetches the OLD text, and publishes while A is still in flight
+            rb, mb = H.harvest_ticker("POUL", H.BASE, since, fake([[item(1, "01-Jan-2023 09:00", "old")]]), sleep=lambda s: None)
+            H.store(d, "POUL", rb, mb, since)
+            time.sleep(0.01)
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00", "revised")], "isLast": True, "totalElements": 1}}
+        return {"data": {"content": [], "isLast": True, "totalElements": 1}}
+    ra, ma = H.harvest_ticker("POUL", H.BASE, since, get_a, sleep=lambda s: None)
+    _, st = H.store(d, "POUL", ra, ma, since)
+    got = H.load_existing(os.path.join(d, "POUL.jsonl"))["1"]
+    check("1006u F6: the revised row fetched after the fast run published wins", "revised" in got["text"], str(got))
+    # control: a row fetched BEFORE the stored publication finished does not overwrite it
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "new"))) + "\n")
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00",
+                   "finished_at": "2026-11-02T00:05:00+00:00", "since": "2022-01-01", "stopped": "isLast"}))
+    fr = H.FetchedRows({"1": H.to_row(item(1, "01-Jan-2023 09:00", "older"))})
+    fr.fetched_at["1"] = dt.datetime(2026, 11, 2, 0, 1, tzinfo=dt.timezone.utc)
+    H._store_claimed(d, "POUL", fr, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, since)
+    check("1006u F6: control: a row fetched before the stored publication does not replace it",
+          "new" in H.load_existing(os.path.join(d, "POUL.jsonl"))["1"]["text"])
+    # F7: a failed pending write must not leave new wider rows beside the old state
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    old_body = json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "keep"))) + "\n"
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), old_body)
+    old_state = json.dumps({"since": "2023-01-01", "acquired_from": "2026-01-01T00:00:00+00:00", "stopped": "isLast"})
+    sp = os.path.join(d, "_state", "POUL.json")
+    H.write_atomic(sp, old_state)
+    orig = H.write_atomic
+    def failing(path, text):
+        if os.path.basename(path) == "POUL.json":
+            raise OSError("disk full")
+        return orig(path, text)
+    H.write_atomic = failing
+    try:
+        try:
+            H._store_claimed(d, "POUL", {"2": H.to_row(item(2, "01-Jun-2022 09:00", "wider"))},
+                             {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            raised = False
+        except OSError:
+            raised = True
+    finally:
+        H.write_atomic = orig
+    check("1006u F7: a failed pending write leaves the old archive and the old state (no wider rows)",
+          raised and open(os.path.join(d, "POUL.jsonl")).read() == old_body and open(sp).read() == old_state)
+    # F7: the pending state carries the PRIOR since
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), old_state)
+    texts = []
+    def rec2(path, text):
+        if os.path.basename(path) == "POUL.json":
+            texts.append(text)
+        return orig(path, text)
+    H.write_atomic = rec2
+    try:
+        H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+    finally:
+        H.write_atomic = orig
+    check("1006u F7: the pending state keeps the prior since; the final state has the widened since",
+          json.loads(texts[0])["since"] == "2023-01-01" and json.loads(texts[0])["stopped"] == "store-pending"
+          and json.loads(texts[-1])["since"] == "2022-01-01", str(texts))
+
+
 def main():
+    test_1006u_findings()
     test_1006t_findings()
     test_1006s_findings()
     test_1006r_findings()

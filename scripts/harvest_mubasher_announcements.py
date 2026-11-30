@@ -216,6 +216,15 @@ def lookup_cid(sym, base, get):
     return cid
 
 
+class FetchedRows(dict):
+    """1006u F6: {id: row} plus `fetched_at` {id: aware UTC datetime the page holding that row arrived}.
+    The archive schema is unchanged; the fetch time only decides, in a stale run's merge, whether the row
+    postdates the stored publication."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.fetched_at = {}
+
+
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
                    size=100, max_pages=400):
     if not isinstance(get, Pacer):     # a shared Pacer (main) also paces the ticker transitions
@@ -232,8 +241,8 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
     if cid is None:
         meta["stopped"] = "no CASE company id"
         return {}, meta
-    rows, prev_min = {}, None
-    items_read = 0      # every item the API returned so far (dated or not, before or after --since)
+    rows, prev_min = FetchedRows(), None
+    items_read = 0      # items that became a row so far (dated or not, before or after --since); id-less items excluded
     for p in range(max_pages):
         response = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                        % (base, cid, size, p))
@@ -245,6 +254,7 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         _raw = d.get("content")
         content = [c for c in _raw if isinstance(c, dict)] if isinstance(_raw, list) else []
         meta["pages_read"] += 1
+        _page_at = dt.datetime.now(dt.timezone.utc)     # 1006u F6: when this page (and its rows) was fetched
         if isinstance(_raw, list) and len(content) != len(_raw):
             # 1006s A1: a page holding any non-object item is not a verified page: the omitted
             # disclosures would otherwise become measured zeroes under a valid terminal signal.
@@ -268,9 +278,12 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             # 1006o o-5: a terminal flag that is not a real boolean ("false", "0", 1) proves nothing
             # on either branch; only a strict boolean is read as the end of the list.
             _bad_last = "isLast" in d and not isinstance(d.get("isLast"), bool)
-            verified = isinstance(d.get("content"), list) and not _bad_last and (
-                d.get("isLast") is True
-                or (isinstance(_te, int) and not isinstance(_te, bool) and _te >= 0 and items_read >= _te))
+            _te_ok = isinstance(_te, int) and not isinstance(_te, bool) and _te >= 0
+            # 1006u F4: a totalElements the rows read have not reached is a contradiction that isLast
+            # cannot override: an empty terminal page with items_read < totalElements is NOT verified.
+            verified = (isinstance(d.get("content"), list) and not _bad_last
+                        and not (_te_ok and items_read < _te)
+                        and (d.get("isLast") is True or (_te_ok and items_read >= _te)))
             meta["stopped"] = "empty page" if verified else UNVERIFIED_EMPTY
             break
         # 1006o o-5: the non-empty branch used truthy `if d.get(isLast):`, so the string "false"
@@ -280,12 +293,12 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if "isLast" in d and not isinstance(_islast, bool):
             meta["stopped"] = UNVERIFIED_EMPTY
             break
-        items_read += len(content)
         old_seen, stamps = False, []
         for it in content:
             r = to_row(it)
             if r is None:
                 continue
+            items_read += 1     # 1006u F5: only items that survive to_row count toward completion
             t = parse_date(r["date"])
             if t is None:
                 meta["undated"] += 1
@@ -299,6 +312,7 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
                 old_seen = True
                 continue
             rows[r["id"]] = r
+            rows.fetched_at[r["id"]] = _page_at
         if stamps:
             if prev_min is not None and max(stamps) > prev_min:
                 meta["order_ok"] = False
@@ -448,8 +462,26 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
                                 % (sym, _os.isoformat(), since.date().isoformat()))
         # An older, slower harvest may add missing IDs but cannot overwrite rows
         # or move any coverage metadata backward from a newer acquisition.
+        # 1006u F6: newness is decided by when the ROW was fetched, not by when this run's lookup started
+        # (acquired_from). A row this run fetched AFTER the stored publication finished (finished_at) is
+        # at least as new as the stored one and replaces it; rows fetched earlier, or without a known
+        # fetch time, only fill missing ids.
+        _pub_at = None
+        try:
+            _fa = old_state.get("finished_at") if isinstance(old_state, dict) else None
+            if _fa:
+                _pub_at = dt.datetime.fromisoformat(str(_fa))
+                if _pub_at.tzinfo is None:
+                    _pub_at = _pub_at.replace(tzinfo=dt.timezone.utc)
+        except (TypeError, ValueError):
+            _pub_at = None
+        _fetched = getattr(new_rows, "fetched_at", {})
         for iid, row in new_rows.items():
-            merged.setdefault(iid, row)
+            _t = _fetched.get(iid)
+            if _pub_at is not None and _t is not None and _t > _pub_at:
+                merged[iid] = row
+            else:
+                merged.setdefault(iid, row)
         old_since = old_state.get("since") if isinstance(old_state, dict) else None
         if old_since:
             try:
@@ -490,17 +522,16 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     # that would read as measured with no bounds (zero counts).
     marker_path = os.path.join(out_dir, "_state", sym + ".inprogress")
     write_atomic(marker_path, json.dumps({"symbol": sym, "started": dt.datetime.now(dt.timezone.utc).isoformat()}))
-    if widened:
-        # 1006q A2: archive first, then pending state. During the gap, old readers
-        # see the prior (narrower) coverage bound rather than claiming widened history.
-        write_atomic(path, body)
     # 1006p A1: the old state is REPLACED by a store-pending state (the base format, never a completion
     # marker), not removed. A stop after this point leaves a state that the base reader treats as unfinished
     # (a removed state read as a stateless archive, i.e. measured with no bounds, on rollback), and that
     # this head also never skips (store-pending is in INCOMPLETE_STOPS).
     # 1006s N1: the pending state is written in one place. 1006q A2: matching-or-newer
     # disclosure_counts is required for a managed harvest copy.
-    pending = dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
+    # 1006u F7: for a widened range the pending state carries the PRIOR since and is written BEFORE the archive
+    # (as in the non-widened branch), so a failed pending write leaves the old archive beside the old state,
+    # never new wider rows beside the old state.
+    pending = dict(meta, since=(prior_since if widened else effective_since).strftime("%Y-%m-%d"), stopped="store-pending",
                    finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     if stale_run and old_acquired:
         # 1006s F3: a stale run keeps the stored (newer) acquisition timestamp, not its own.
@@ -513,8 +544,7 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     else:
         st = dict(meta, rows=len(ordered), since=effective_since.strftime("%Y-%m-%d"),
                   finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
-    if not widened:
-        write_atomic(path, body)
+    write_atomic(path, body)
     # 1006s A2: the marker is cleared BEFORE the final state is written. An interruption between the
     # two leaves a markerless store-pending state (unfinished for every reader, never skipped), not a
     # completed state with a marker that a rolled-back harvester (no marker logic) would skip on.

@@ -507,12 +507,45 @@ def test_1006t_f1_managed_unknown_end_unannotated():
     check("1006t F1: a TickerCounts flagged end_unknown annotates nothing", DC.annotate_rows(rows, {"POUL.CA": per}) == 0, str(rows))
 
 
+def test_1006u_f1_f2_unreadable_and_empty_fallback():
+    """1006u F1: a state file that EXISTS but cannot be read is unknown coverage (unmeasured sessions), not
+    legacy stateless zeros. F2: a valid since with no end key and an empty JSONL (no stamp for the
+    last-resort end) is unknown too."""
+    def mk(state_kind, body):
+        t = tempfile.TemporaryDirectory()
+        _TMPS.append(t)
+        dd = t.name
+        os.makedirs(os.path.join(dd, "_state"))
+        open(os.path.join(dd, "POUL.jsonl"), "w").write(body)
+        sp = os.path.join(dd, "_state", "POUL.json")
+        if state_kind == "unreadable":
+            os.makedirs(sp)      # exists, but open() raises OSError (portable even as root)
+        elif state_kind == "since_only":
+            json.dump({"since": "2022-01-01"}, open(sp, "w"))
+        return DC.load_counts(dd)
+    one = json.dumps({"id": "1", "headline": "h", "date": "05-Nov-2026 09:00", "text": "", "attachments": []}) + "\n"
+    c = mk("unreadable", one)
+    rows = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-05", "2026-11-12")]
+    check("1006u F1: unreadable state flags end_unknown", c["POUL.CA"].end_unknown is True, str(c))
+    check("1006u F1: unreadable state gives unmeasured sessions, not zeros",
+          DC.annotate_rows(rows, c) == 0 and all("news_count" not in r for r in rows), str(rows))
+    c = mk("absent", one)
+    check("1006u F1: an ABSENT state is still legacy stateless (not unknown)", c["POUL.CA"].end_unknown is False, str(c))
+    c = mk("since_only", "")
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-12"}]
+    check("1006u F2: valid since + empty JSONL flags end_unknown", c["POUL.CA"].end_unknown is True, str(c))
+    check("1006u F2: and annotates nothing", DC.annotate_rows(rows, c) == 0 and "news_count" not in rows[0], str(rows))
+    c = mk("since_only", one)
+    check("1006u F2: since-only with a stamped row still falls back to the stamp end", c["POUL.CA"].end_unknown is False and c["POUL.CA"].end is not None, str(c))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated,
-               test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated):
+               test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated,
+               test_1006u_f1_f2_unreadable_and_empty_fallback):
         fn()
     for t in _TMPS:
         t.cleanup()

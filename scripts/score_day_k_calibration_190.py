@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -134,6 +135,15 @@ def caps_in(roots, lo, hi, rejects=None):
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
+_HORIZON_GAP = re.compile(r"^\S+ \S+ (\S+): no matured row")
+
+
+def _non_day_gap(gap):
+    """1006u F8: True for a build_rows gap that belongs to a horizon other than day."""
+    m = _HORIZON_GAP.match(gap)
+    return m is not None and m.group(1) != DAY
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", choices=("fit", "score"))
@@ -159,6 +169,9 @@ def main(argv=None):
     rejects = []     # 1006p B16: an in-range capture missing a scoring input is listed with its reason
     caps = caps_in(o.captures, lo, hi, rejects)
     rows, gaps = R.build_rows(caps, caps)
+    # 1006u F8: build_rows reports a gap for EVERY non-matured horizon ("<T> <as_of> <horizon>: no matured row
+    # (...)"), week and month included. This is a D1 (day) study: only day-horizon gaps are D1 exclusions.
+    gaps = [g for g in gaps if not _non_day_gap(g)]
     sig = {}
     for cap in caps:
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))

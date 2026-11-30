@@ -280,7 +280,9 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
     # 1006i i-1: a session after the harvest's coverage end is unmeasured, not zero; every count
     # window here ends at session i, so the count features are undefined from there on.
     e_end = effective_end(counts_by_session)
-    if e_end is not None and as_of > e_end:
+    if getattr(counts_by_session, "end_unknown", False) or (e_end is not None and as_of > e_end):
+        # 1006u F3: an end_unknown harvest has no known coverage end, so no session is measured
+        # (effective_end is None there and the bound alone would never fire).
         d5 = d21 = r21 = None
     reg = RM.regime_from_decisions(decisions, as_of)
     since = None

@@ -138,7 +138,45 @@ def test_1006p_b4_hardlink():
               rc in (0, None) and os.path.exists(x) and os.path.exists(y), "rc=%s" % rc)
 
 
+def test_1006u_f10_publication_during_read():
+    """1006u F10: a publication that starts while the JSONL is being read excludes the file."""
+    def build():
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        with open(os.path.join(d, "_state", "AAA.json"), "w") as f:
+            f.write("{}")
+        return d
+    d = build()
+    orig = S.DC.session_date
+    def hook(v):
+        open(os.path.join(d, "_state", "AAA.inprogress"), "w").write("{}")   # store() sets the marker mid-read
+        return orig(v)
+    S.DC.session_date = hook
+    try:
+        summary, sessions = S.summarise(d)
+    finally:
+        S.DC.session_date = orig
+    check("1006u F10: a publication starting mid-read gives the file excluded, not counted",
+          summary == [] and sessions == [], str((summary, sessions)))
+    d = build()
+    summary, _ = S.summarise(d)
+    check("1006u F10: control: with no publication the file is counted", len(summary) == 1 and summary[0]["assigned"] == 1, str(summary))
+    d = build()
+    def hook2(v):
+        open(os.path.join(d, "_state", "AAA.json"), "w").write(json.dumps({"stopped": "store-pending"}))
+        return orig(v)
+    S.DC.session_date = hook2
+    try:
+        summary, _ = S.summarise(d)
+    finally:
+        S.DC.session_date = orig
+    check("1006u F10: a state replaced by an unfinished one mid-read excludes the file", summary == [], str(summary))
+
+
 def main():
+    test_1006u_f10_publication_during_read()
     test_1006p_b4_hardlink()
     test_1006o_o13_o14()
     test_1006s_f1_markerless_incomplete_state()

@@ -337,7 +337,21 @@ def test_1006r_cpi_at_publication_order():
           v == 99.0 and chg == 99.0 - 11.0, str((v, chg)))
 
 
+def test_1006u_f3_end_unknown_unmeasured():
+    sess = Q.make_sessions("2022-01-01", "2024-06-30")
+    i = 400
+    dec = [{"published_date": "2022-03-21", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    per = DC.TickerCounts({s: 1 for s in sess}); per.end_unknown = True
+    check("1006u F3: end_unknown leaves effective_end None (the bound alone cannot fire)", Q.effective_end(per) is None)
+    f = Q.build_features(per, sess, i, dec, [])
+    check("1006u F3: an end_unknown ticker has no numeric d5/d21/r21", f["d5"] is None and f["d21"] is None and f["r21"] is None, f)
+    check("1006u F3: the row is unusable (no vector)", Q.to_vector(f) is None)
+    ok = DC.TickerCounts({s: 1 for s in sess})
+    check("1006u F3: control: the same counts without end_unknown are numeric", Q.build_features(ok, sess, i, dec, [])["d5"] is not None)
+
+
 def main():
+    test_1006u_f3_end_unknown_unmeasured()
     test_1006r_cpi_at_publication_order()
     test_1006p_b5_coverage_cpi_at_cutoff()
     test_1006g_g5_since_dec_non_session_decision()

@@ -361,7 +361,49 @@ def test_1006p_b16_main_lists_rejects():
             M.R.build_rows = o_build
 
 
+def test_1006u_f8_only_day_gaps_are_d1_exclusions():
+    class Stop(Exception):
+        pass
+    def boom(*a, **k):
+        raise Stop()
+    for mode, cellname in (("fit", "x-cell40"), ("score", "x-cell91")):
+        with tempfile.TemporaryDirectory() as root:
+            d = os.path.join(root, "2026-01-01", cellname, "2025-01-01", "ZZZ")
+            os.makedirs(os.path.join(d, "digest"))
+            for f in ("manifest.json", "realised.json"):
+                open(os.path.join(d, f), "w").write("{}")
+            json.dump({"base_date": "2025-01-01"}, open(os.path.join(d, "digest", "ensemble.json"), "w"))
+            cell = M.A.cell_number(d)
+            row = {"horizon": "day", "ticker": "ZZZ", "as_of": "2025-01-01", "cell": cell, "real": 0.1, "mult": 1.0,
+                   "v2_sigma": 0.01, "naive_half": 2.0}
+            gaps = ["ZZZ 2025-01-01 week: no matured row (pending, 2 sessions available)",
+                    "ZZZ 2025-01-01 month: no matured row (pending, 2 sessions available)",
+                    "YYY 2025-01-01 day: no matured row (pending, 0 sessions available)"]
+            mf = os.path.join(root, "m.json")
+            json.dump({"m_day": 1.0}, open(mf, "w"))
+            saved = (M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc, M.S.evaluate)
+            M.R.build_rows = lambda a, b: ([row], list(gaps))
+            M.AS.side_sigmas = lambda ohlc: S0
+            M.R.read_ohlc = lambda cap, base: []
+            M.S.evaluate = boom
+            buf = io.StringIO()
+            try:
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        M.main([mode, "--captures", root, "--m-file", mf])
+                except Stop:
+                    pass
+            finally:
+                M.R.build_rows, M.AS.side_sigmas, M.R.read_ohlc, M.S.evaluate = saved
+            out = buf.getvalue()
+            check("1006u F8 %s: week/month gaps are not D1 exclusions" % mode,
+                  "ZZZ 2025-01-01 week" not in out and "ZZZ 2025-01-01 month" not in out, out[-600:])
+            check("1006u F8 %s: the day-horizon gap is still an exclusion" % mode,
+                  "excluded: YYY 2025-01-01 day: no matured row" in out and "exclusions=1" in out, out[-600:])
+
+
 def main():
+    test_1006u_f8_only_day_gaps_are_d1_exclusions()
     test_1006q_f7_canonical_base_date()     # 1006r 4735943595: invoked from main()
     test_1006p_b16_main_lists_rejects()
 

@@ -206,12 +206,15 @@ def state_is_incomplete(directory, stem):
 
 
 def _read_state_raw(directory, name):
-    """State bytes, b"" when absent or unreadable (the comparison value)."""
+    """State bytes; b"" when the state file is ABSENT (the legacy stateless case and the comparison value);
+    None when it exists but cannot be read (1006u F1: unknown coverage, never legacy stateless)."""
     try:
         with open(os.path.join(directory, "_state", name + ".json"), "rb") as f:
             return f.read()
-    except OSError:
+    except FileNotFoundError:
         return b""
+    except OSError:
+        return None
 
 
 def _marker_present(directory, stem):
@@ -264,6 +267,9 @@ def _snapshot(directory, stem, filename=None):
             continue
         key = lambda s: (s.st_ino, s.st_size, s.st_mtime_ns)
         if raw0 == raw1 == raw2 and key(s0) == key(s1):
+            if raw0 is None:
+                # 1006u F1: the state file exists but is unreadable on every read: coverage unknown.
+                return (None, None, lines, True)
             if raw0:
                 try:
                     state = json.loads(raw0.decode("utf-8"))
@@ -283,6 +289,8 @@ def _snapshot(directory, stem, filename=None):
                 # last resort only. It never overrides either key, and a state that carries a key with an
                 # unusable value keeps "no end".
                 _e = _max_stamp_end(lines)
+                if _e is None:
+                    _unknown = True  # 1006u F2: the last-resort fallback found no stamp: unknown, not unbounded
             return ((_since_from(raw0) if raw0 else None), _e, lines, _unknown)
     return None
 

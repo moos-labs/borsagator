@@ -110,6 +110,7 @@ def counts_by_bar(counts, dates):
     out = DC.TickerCounts()
     out.start = getattr(counts, "start", None)   # 1006f f-1: keep the harvest start
     out.end = getattr(counts, "end", None)       # 1006i i-1: and its coverage end
+    out.end_unknown = bool(getattr(counts, "end_unknown", False))   # 1006u F9: and an unknown coverage end
     first_key = {}
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
@@ -153,6 +154,7 @@ def dense_features(cb, dates, decisions, cpi):
     ok = [d for d in decisions if RM.usable_decision(d)]
     start = Q.effective_start(cb)   # 1006f f-1: measured history, not the constant alone
     e_end = Q.effective_end(cb)     # 1006i i-1: sessions after the coverage end are unmeasured
+    end_unknown = bool(getattr(cb, "end_unknown", False))   # 1006u F9
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
@@ -165,8 +167,8 @@ def dense_features(cb, dates, decisions, cpi):
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
-        if e_end is not None and as_of > e_end:
-            d5 = d21 = r21 = None
+        if end_unknown or (e_end is not None and as_of > e_end):
+            d5 = d21 = r21 = None    # 1006u F9: unknown coverage end: nothing is measured
         reg = RM.regime_from_decisions(decisions, as_of)
         prior = [d for d in ok if d["published_date"] < as_of]
         since = None

@@ -265,8 +265,10 @@ def test_boot_and_refusals():
 def test_1006c_c4_cpi_at_cutoff():
     """as_of Friday 2025-08-15 with the last bar Thursday 2025-08-14: a CPI published on Friday is used;
     a cutoff that is a bar date is unchanged."""
-    cpi = [{"published": "2025-05-15", "value": 1.0}, {"published": "2025-06-15", "value": 2.0},
-           {"published": "2025-07-15", "value": 3.0}, {"published": "2025-08-15", "value": 5.0}]
+    cpi = [{"published": "2025-05-15", "observed": "2025-04-01", "value": 1.0},
+           {"published": "2025-06-15", "observed": "2025-05-01", "value": 2.0},
+           {"published": "2025-07-15", "observed": "2025-06-01", "value": 3.0},
+           {"published": "2025-08-15", "observed": "2025-07-01", "value": 5.0}]
     feat = {"d5": 1, "d21": 2, "r21": 3, "regime": 0, "since_dec": 4, "cpi": 3.0, "cpi_chg": 2.0}
     o_lb, o_df = S.load_bars, S.dense_features
     S.load_bars = lambda store, t: [("2025-08-13", 10.0), ("2025-08-14", 10.5)]
@@ -357,6 +359,25 @@ def test_1006g_g1_upper_bound_before_dedup():
         finally:
             (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.R.build_rows) = saved
         check("1006g g-1: main passes the in-range capture to scoring", seen == [[c102]], str(seen))
+
+
+def test_1006u_f9_end_unknown_through_counts_by_bar():
+    dates = bar_dates()
+    src = DC.TickerCounts()
+    for d in dates:
+        src[d] = 1
+    src.end_unknown = True
+    cb = S.counts_by_bar(src, dates)
+    check("1006u F9: counts_by_bar keeps end_unknown", cb.end_unknown is True)
+    dense = S.dense_features(cb, dates, DEC, CPI)
+    check("1006u F9: dense features emit no measured d5/d21/r21 for an end_unknown ticker",
+          all(f["d5"] is None and f["d21"] is None and f["r21"] is None for f in dense), str(dense[500]))
+    ref = Q.build_features(cb, dates, 500, DEC, CPI)
+    check("1006u F9: dense equals build_features for end_unknown", dense[500] == ref, str((dense[500], ref)))
+    src2 = DC.TickerCounts({d: 1 for d in dates})
+    cb2 = S.counts_by_bar(src2, dates)
+    check("1006u F9: control: without end_unknown it stays False and features are numeric",
+          cb2.end_unknown is False and S.dense_features(cb2, dates, DEC, CPI)[500]["d5"] is not None)
 
 
 def test_1006i_i1_dense_coverage_end():
@@ -505,6 +526,7 @@ def main():
     test_1006p_load_bars_keeps_missing_adjclose()
     test_1006g_g1_upper_bound_before_dedup()
     test_1006i_i1_dense_coverage_end()
+    test_1006u_f9_end_unknown_through_counts_by_bar()
     test_1006g_g5_dense_since_dec_non_session_decision()
     test_1006f_f1_dense_respects_start()
     test_dense_equals_build_features()
