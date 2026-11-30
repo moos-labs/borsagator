@@ -234,7 +234,7 @@ def test_990b():
         for r in res["rows"]:
             listed[(r["cell"], r["horizon"], r["variant"])] = listed.get((r["cell"], r["horizon"], r["variant"]), 0) + 1
         check("a row audit exists for every group, one record per intended row",
-              res["rows"] and all(listed.get((c, hk.split("/")[0], hk.split("/")[1])) == i["rows_intended"] for (c, hk), i in groups.items()), str(list(listed.items())[:3]))
+              res["rows"] and all(listed.get((c, hk.split("/")[0], hk.split("/")[1]), 0) + i["rows_dropped_for_jump_days"] + len(i["cutoffs_dropped_no_warmup"]) == i["rows_intended"] for (c, hk), i in groups.items()), str(list(listed.items())[:3]))
         sc = {"real", "sigma", "is_ch", "is_v2", "is_naive", "in_ch", "in_v2", "half_v2", "half_naive", "q_lo", "q_hi", "cluster"}   # 990c: cutoff is carried
         co_keys = {(c, hk.split("/")[0], hk.split("/")[1]) for (c, hk), i in groups.items() if i["counts_only"]}
         check("counts-only groups carry flags only", co_keys and all(not (sc & set(r)) and {"matured", "in_mature_cluster"} <= set(r) for r in res["rows"] if (r["cell"], r["horizon"], r["variant"]) in co_keys))
@@ -332,6 +332,16 @@ def test_990p_f3_f4():
                   infos and all(isinstance(i.get("cutoffs_dropped_no_warmup"), list) for i in infos), str(infos[:1]))
             check("990p F3 (%s): the value is the rows.warmup_dropped list of that group" % label,
                   all(i["cutoffs_dropped_no_warmup"] == [{"cutoff": "2026-01-02", "reason": "warm-up marker"}] for i in infos), str(infos[:1]))
+        # 990z (4738188261): rows_intended counts retained + jump-dropped + warm-up-dropped cutoffs in BOTH summaries
+        listed = {}
+        for r in fitted["rows"]:
+            k_ = (r["cell"], r["horizon"], r["variant"])
+            listed[k_] = listed.get(k_, 0) + 1
+        for label, res in (("fitted", fitted), ("NO FIT", nofit)):
+            bad_ = [(c, hk, i["rows_intended"]) for c, cell in res["cells"].items() for hk, i in cell["horizons"].items()
+                    if i["rows_intended"] != listed.get((c, hk.split("/")[0], hk.split("/")[1]), 0) + i["rows_dropped_for_jump_days"] + 1]
+            check("990z (%s): rows_intended = listed retained rows + jump-dropped + the one injected warm-up cutoff" % label,
+                  not bad_ and listed, str(bad_[:2]))
         # F4: atomic publication
         out = os.path.join(d, "report.json")
         open(out, "w").write('{"previous": true}')

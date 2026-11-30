@@ -141,7 +141,7 @@ def run():
           and F.last_trade_date(2026, 11) == D(2026, 11, 25) and "2026-11-26" in w26)
     check("Thanksgiving is not a business day: Nov-2025 last trade is 2025-11-25 (not the weekday 11-26), and 2025-11-20 sits exactly 5 days before it, so the +-5 window flags it; Nov-2026 last trade is 11-25",
           D(2025, 11, 27) in F.exchange_holidays(2025) and F.last_trade_date(2025, 11) == D(2025, 11, 25)
-          and "2025-11-20" in F.roll_window_dates(2025, 2025) and "2025-11-19" not in F.roll_window_dates(2025, 2025, days=0)
+          and "2025-11-20" in F.roll_window_dates(2025, 2025) and "2025-11-19" not in F.roll_window_dates(2025, 2025)
           and D(2026, 11, 26) in F.exchange_holidays(2026))
     # 990b b-1: Saturday New Year is not observed on the Friday (CME keeps 2021-12-31 a business day)
     check("Sat 2022-01-01 is not observed on Fri 2021-12-31; Sun 2023-01-01 is observed Mon 2023-01-02; weekday New Year is itself",
@@ -152,7 +152,8 @@ def run():
           F.last_trade_date(2021, 12) == D(2021, 12, 29) and F.first_notice_date(2022, 1) == D(2021, 12, 31))
     check("the combined five-day window includes 2022-01-05 and 2021-12-26, not 2022-01-06",
           "2022-01-05" in F.roll_window_dates(2021, 2021) and "2021-12-26" in F.roll_window_dates(2021, 2021)
-          and "2022-01-05" in F.roll_window_dates(2021, 2022) and "2021-12-25" not in F.roll_window_dates(2021, 2021, days=0))
+          and "2022-01-05" in F.roll_window_dates(2021, 2022) and "2021-12-25" not in F.roll_window_dates(2021, 2021, days=0)
+          and "2022-01-06" not in F.roll_window_dates(2021, 2021) and "2022-01-06" not in F.roll_window_dates(2021, 2022))
     check("holiday observance: Sat 2026-07-04 observed Fri 07-03; Sun 2022-06-19 Juneteenth observed Mon 06-20, none in 2021",
           D(2026, 7, 3) in F.exchange_holidays(2026) and D(2022, 6, 20) in F.exchange_holidays(2022)
           and not any(x.month == 6 for x in F.exchange_holidays(2021)))
@@ -418,8 +419,9 @@ def run():
           F.last_trade_date(2025, 11) == D(2025, 11, 25) and "Nov 25, not Nov 26" in sec5)
     # 990m m-1: the frozen manifest text states the rule _bars_keep_close applies
     txt = F.FROZEN_DEFINITIONS["metals_proxy_close"]
-    check("990m m-1: frozen text no longer says a null high/low is skipped",
-          "null high/low/close are skipped" not in txt and "Only bars with a null close are skipped" in txt
+    check("990m m-1: frozen text no longer says a null high/low is skipped; 990z: it lists every dropped close class",
+          "null high/low/close are skipped" not in txt and "Only bars with a null close are skipped" not in txt
+          and "null, zero, negative or non-finite close" in txt
           and "null high or low is kept with those fields left empty" in txt, txt)
     payload = {"chart": {"result": [{"timestamp": [1700000000, 1700086400, 1700172800],
                                      "indicators": {"quote": [{"close": [1.0, 2.0, None],
@@ -809,7 +811,13 @@ def run():
             rc6s = "IndexError"
         finally:
             F.Y.fetch = real_f
-        check("990x F6: main completes (no IndexError) with a short volume list", rc6s in (0, 1), str(rc6s))
+        check("990x F6: main completes (no IndexError) with a short volume list", rc6s == 0, str(rc6s))     # 990z: exit 0, not 0-or-1
+        try:
+            rows6s = list(csv.reader(open(os.path.join(out6s, "USDEGP.csv"))))
+        except OSError as e_:
+            rows6s = [str(e_)]
+        check("990z: the short-volume harvest published a CSV holding the later closes with empty volume fields",
+              len(rows6s) == 4 and [r_[3] for r_ in rows6s[1:]] == ["1.1", "1.2", "1.3"] and rows6s[2][4] == "" and rows6s[3][4] == "", str(rows6s))
     # 990x F8: pinning a store whose parent directory is missing fails loudly instead of yielding unpinned
     try:
         with F.pinned_store("/nonexistent-990x-parent/store"):
@@ -822,13 +830,32 @@ def run():
         with tempfile.TemporaryDirectory() as d:
             ro = os.path.join(d, "store"); os.makedirs(ro); open(os.path.join(ro, "USDEGP.csv"), "w").close()
             open(ro + ".publish.lock", "w").close()
+            os.chmod(ro + ".publish.lock", 0o444)      # 990z: readable, not writable -> open('a+') fails, the LOCK_SH fallback is taken
             os.chmod(d, 0o555)
+            import fcntl as _fc
+            ops2, real_flock = [], _fc.flock
+            _fc.flock = lambda f_, op_: (ops2.append(op_), real_flock(f_, op_))[1]
             try:
                 with F.pinned_store(ro) as pr:
                     a2 = pr == os.path.realpath(ro)
             finally:
+                _fc.flock = real_flock
                 os.chmod(d, 0o755)
             check("990x A2: a store in a read-only parent is pinned (shared lock) and readable", a2, "")
+            check("990z: the read-only fallback took LOCK_SH, not LOCK_EX", ops2 == [_fc.LOCK_SH], str(ops2))
+        # 990z: no lock file and none creatable is refused, never read unlocked
+        with tempfile.TemporaryDirectory() as d:
+            ro = os.path.join(d, "store"); os.makedirs(ro); open(os.path.join(ro, "USDEGP.csv"), "w").close()
+            os.chmod(d, 0o555)
+            try:
+                try:
+                    with F.pinned_store(ro):
+                        nl = "yielded"
+                except OSError:
+                    nl = "refused"
+            finally:
+                os.chmod(d, 0o755)
+            check("990z: pinned_store refuses a store whose lock cannot be opened instead of yielding it unlocked", nl == "refused", nl)
     # 990x A3: cleanup failure after the new generation is live is a warning with status 0, not a failed publish
     with tempfile.TemporaryDirectory() as d:
         out3 = os.path.join(d, "store"); os.makedirs(out3)
@@ -846,6 +873,125 @@ def run():
             F.Y.fetch, F._discard_generation = real_f, real_d
         check("990x A3: cleanup failure -> exit 0 and an explicit 'published with cleanup warning' status, new generation live",
               rc3 == 0 and "published with cleanup warning" in buf3.getvalue() and "FROZEN_DEFINITIONS.json" in os.listdir(out3), str((rc3, buf3.getvalue()[-200:])))
+    # ---- 990z ----
+    # 4738188200: a null volume ARRAY is missing data, not a crash
+    nv = vp([1.1, 1.2], None)
+    try:
+        rowsn, skn = F.parse_fx(nv)
+        nvres = (len(rowsn), rowsn[0][4], rowsn[1][4], skn)
+    except TypeError as e_:
+        nvres = "TypeError"
+    check("990z: volume null -> closes kept with empty volume, nothing raised", nvres == (2, "", "", 0), str(nvres))
+    zv = F.parse_fx(vp([1.1, 1.2], [0, 7]))[0]
+    check("990z: zero volume and a short list keep their behaviour", zv[0][4] == 0 and zv[1][4] == 7, str(zv))
+    # 4738188204: a removal that leaves the directory behind is reported, not called success
+    with tempfile.TemporaryDirectory() as d:
+        keepd = os.path.join(d, "store.trash-%d-0123abcd" % os.getpid()); os.makedirs(keepd)
+        open(os.path.join(keepd, "USDEGP.csv"), "w").write("x")
+        real_rm = F.shutil.rmtree
+        F.shutil.rmtree = lambda *a_, **k_: None
+        try:
+            r_pr = F._preserve_or_remove(keepd, os.path.join(d, "store"))
+            try:
+                F._discard_generation(keepd, os.path.join(d, "store"))
+                dg = "silent"
+            except OSError:
+                dg = "raised"
+            rl = F._reclaim_leftovers(os.path.join(d, "store"))
+        finally:
+            F.shutil.rmtree = real_rm
+        check("990z: _preserve_or_remove does not return 'removed' when the directory is still there", r_pr != "removed" and r_pr.startswith("failed:"), r_pr)
+        check("990z: _discard_generation raises when the directory survives removal", dg == "raised", dg)
+        check("990z: _reclaim_leftovers does not claim 'reclaimed leftover' for a directory that is still present",
+              rl and not any(x.startswith("reclaimed leftover") for x in rl) and any("could not remove" in x for x in rl), str(rl))
+    # 4738188214 / 4738188223: recovery follows the publication record kept under the lock, not directory mtime; a sibling with its own lock is never adopted
+    def _store(p, body):
+        os.makedirs(p); open(os.path.join(p, F.STORE_MARKER), "w").close(); open(os.path.join(p, "USDEGP.csv"), "w").write(body)
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        rec_old = fin + ".old-1-aaaaaaaa"; newer = fin + ".old-2-bbbbbbbb"
+        _store(rec_old, "recorded"); _store(newer, "newer-but-unrelated")
+        os.utime(rec_old, (1000, 1000)); os.utime(newer, (2000, 2000))
+        open(fin + ".publish.lock", "w").write(json.dumps({"seq": 3, "state": "moving", "old": os.path.basename(rec_old)}))
+        F.sweep_stranded(fin)
+        got = open(os.path.join(fin, "USDEGP.csv")).read() if os.path.isdir(fin) else None
+        check("990z: recovery restores the generation named in the lock record, not the newest mtime", got == "recorded", str(got))
+        check("990z: the other .old-* directory is left in place", os.path.isdir(newer), str(os.listdir(d)))
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store"); sib = fin + ".old-research"
+        _store(sib, "research"); open(sib + ".publish.lock", "w").close()
+        F.sweep_stranded(fin)
+        check("990z: a .old-* sibling with its own .publish.lock is not adopted as a stranded generation",
+              not os.path.lexists(fin) and os.path.isdir(sib), str(os.listdir(d)))
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store"); stg = os.path.join(d, "stage")
+        _store(fin, "gen1"); _store(stg, "gen2")
+        real_ex = F._exchange
+        F._exchange = lambda a_, b_: False
+        try:
+            F.publish_dir(stg, fin)
+        finally:
+            F._exchange = real_ex
+        rec = json.loads(open(fin + ".publish.lock").read())
+        check("990z: a completed publish records its sequence under the lock with state 'live'",
+              rec.get("state") == "live" and rec.get("seq", 0) >= 1 and open(os.path.join(fin, "USDEGP.csv")).read() == "gen2", str(rec))
+        stg2 = os.path.join(d, "stage2"); _store(stg2, "gen3")
+        F._exchange = lambda a_, b_: False
+        try:
+            F.publish_dir(stg2, fin)
+        finally:
+            F._exchange = real_ex
+        rec2 = json.loads(open(fin + ".publish.lock").read())
+        check("990z: the sequence number grows with each publish", rec2["seq"] == rec["seq"] + 1, str((rec, rec2)))
+    # 4738188241: invalid dates are counted from the parsers into the cross-rate counts
+    inv = set()
+    rr, sk_ = F.parse_fx(vp([1.1, 0, 1.3], [1, 1, 1]), invalid_dates=inv)
+    check("990z: parse_fx reports the dates of dropped invalid closes", len(rr) == 2 and len(inv) == 1 and sk_ == 1, str((rr, inv)))
+    na = [("2023-01-09", "", "", 2.0, "", ""), ("2023-01-11", "", "", 3.0, "", "")]
+    da = [("2023-01-09", "", "", 1.0, "", ""), ("2023-01-11", "", "", 1.5, "", "")]
+    dco = F.derive_cross(na, da, invalid_num={"2023-01-10"}, invalid_den={"2023-01-10"})
+    check("990z: a date invalid in both series is counted as invalid-in-both and writes no ratio",
+          len(dco[0]) == 2 and dco[1:] == (0, 0, 1), str(dco))
+    dco2 = F.derive_cross(na, da, invalid_num={"2023-01-10"}, invalid_den=set())
+    check("990z: invalid in only one series is a one-sided drop (present in one series only), not invalid-in-both", dco2[1:] == (1, 0, 0), str(dco2))
+    with tempfile.TemporaryDirectory() as d:
+        out_i = os.path.join(d, "store")
+        real_f = F.Y.fetch
+        F.Y.fetch = lambda sym, s_, e_: vp([1.1, 0, 1.3], [1, 1, 1]) if sym in ("EGP=X", "USDSAR=X") else vp([1.1, 1.2, 1.3], [1, 1, 1])
+        buf_i = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf_i):
+                rc_i = F.main(["--out", out_i, "--today", "2026-11-28", "--fx-years", "5", "--metal-years", "5"])
+        finally:
+            F.Y.fetch = real_f
+        line_i = [l_ for l_ in buf_i.getvalue().splitlines() if l_.startswith("SAREGP_DERIVED")]
+        check("990z: main's cross-rate line counts the shared invalid date", rc_i == 0 and line_i and "invalid close in both 1" in line_i[0], str(line_i))
+    # 4738188256: a failing final cleanup cannot turn a published run into a traceback
+    with tempfile.TemporaryDirectory() as d:
+        out_f = os.path.join(d, "store"); os.makedirs(out_f)
+        open(os.path.join(out_f, F.STORE_MARKER), "w").close(); open(os.path.join(out_f, "USDEGP.csv"), "w").write("old")
+        real_f, real_pr, real_ex2 = F.Y.fetch, F._preserve_or_remove, F._exchange
+        F.Y.fetch = lambda sym, s_, e_: vp([1.1, 1.2, 1.3], [1, 1, 1])
+        def fake_swap(a_, b_):          # stand-in for an atomic exchange: afterwards `stage` holds the previous generation
+            tmp_ = a_ + ".swap"; os.rename(a_, tmp_); os.rename(b_, a_); os.rename(tmp_, b_); return True
+        F._exchange = fake_swap
+        real_dg2 = F._discard_generation
+        def dg_boom(path, final):       # previous-generation cleanup fails too, so `stage` is still there for main's finally
+            raise OSError("cannot discard")
+        F._discard_generation = dg_boom
+        def pr_boom(path, final):
+            raise OSError("rename failed")
+        F._preserve_or_remove = pr_boom
+        buf_f = _io.StringIO()
+        try:
+            try:
+                with _cl.redirect_stdout(buf_f):
+                    rc_f = F.main(["--out", out_f, "--today", "2026-11-28", "--fx-years", "5", "--metal-years", "5"])
+            except OSError as e_:
+                rc_f = "raised"
+        finally:
+            F.Y.fetch, F._preserve_or_remove, F._exchange, F._discard_generation = real_f, real_pr, real_ex2, real_dg2
+        check("990z: final-cleanup failure after publish keeps exit status 0 and warns", rc_f == 0 and "final cleanup" in buf_f.getvalue() and open(os.path.join(out_f, "USDEGP.csv")).read().count("2023") >= 0 and os.path.isfile(os.path.join(out_f, "EURUSD.csv")), str((rc_f, buf_f.getvalue()[-200:])))
     # F7: every scorer run wrapper opens files through the path pinned_store yields
     import contextlib as _c2
     import score_fx_conversion, score_fx_descriptive, score_fx_holdout, score_fx_metals_157, score_fx_shrinkage_159

@@ -363,6 +363,7 @@ def test_990t_other_readers_pinned():
 
 def test_990x_f10_atomic_report():
     """990x F10: a NaN in the result must not destroy the previous valid report."""
+    fails0 = FAIL
     with tempfile.TemporaryDirectory() as d:
         oj, om = os.path.join(d, "r.json"), os.path.join(d, "r.md")
         open(oj, "w").write('{"prev": 1}')
@@ -389,6 +390,7 @@ def test_990x_f10_atomic_report():
             S.run, S.render = real_run, real_render
         check("990x F10: a valid run replaces both reports", rc == 0 and '"ok": 1' in open(oj).read() and open(om).read() == "new md"
               and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
+    assert FAIL == fails0, "test_990x_f10_atomic_report: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
 if __name__ == "__main__":

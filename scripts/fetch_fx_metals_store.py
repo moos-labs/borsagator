@@ -82,11 +82,11 @@ FROZEN_DEFINITIONS = {
                           "future, raw daily close as served (adjclose "
                           "equals close; verified 0 differences). USD per "
                           "troy ounce. Session date = bar timestamp in "
-                          "America/New_York (NOT meta.gmtoffset). Only bars "
-                          "with a null close are skipped (and counted); a "
-                          "bar with a positive close but a null high or low "
-                          "is kept with those fields left empty; zero-volume "
-                          "bars are kept.",
+                          "America/New_York (NOT meta.gmtoffset). Bars with "
+                          "a null, zero, negative or non-finite close are "
+                          "skipped (and counted); a bar with a positive close "
+                          "but a null high or low is kept with those fields "
+                          "left empty; zero-volume bars are kept.",
     "metals_proxy_roll": "NOT back-adjusted. Yahoo splices contracts at "
                          "roll with no adjustment and publishes no roll "
                          "dates, so a return on a roll day includes the "
@@ -165,13 +165,14 @@ def years_back(today, years):
         return d.replace(year=d.year - years, day=28).isoformat()
 
 
-def _bars_keep_close(payload, session_date):
+def _bars_keep_close(payload, session_date, invalid_dates=None):
     """(rows, skipped) shared by the FX and futures parsers (990l l-1). Pre-registration section 2:
     only a NULL, zero, negative or non-finite CLOSE session is dropped and counted (990x F3/F5); a session with a positive close stays even
     when its high or low is missing (those two fields are left empty, nothing is filled), so the
     session sequence the scorers index (5-session returns, sigma windows) is not shortened.
     A close that is absent from the payload (no key, or past the end of the list) is a NULL close
-    too. session_date(result, t) gives the session date of timestamp t."""
+    too. session_date(result, t) gives the session date of timestamp t. 990z: when `invalid_dates` is a set, the
+    session date of every dropped bar is added to it, so main() can count a date that is present but unusable."""
     res = (payload.get("chart") or {}).get("result")
     if not res:
         raise ValueError("no result: %s" % ((payload.get("chart") or {}).get("error"),))
@@ -180,9 +181,12 @@ def _bars_keep_close(payload, session_date):
     adj = ((r.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose") or []
 
     def field(name, i):
+        arr = q.get(name)
+        if arr is None:                 # 990z: a null (or absent) array is missing data, not a crash
+            return None
         try:
-            return q[name][i]
-        except (KeyError, IndexError):
+            return arr[i]
+        except (KeyError, IndexError, TypeError):
             return None
 
     out, skipped = {}, 0
@@ -196,6 +200,8 @@ def _bars_keep_close(payload, session_date):
             ok = False
         if not ok:
             skipped += 1
+            if invalid_dates is not None:
+                invalid_dates.add(session_date(r, t))
             continue
         h, lo = field("high", i), field("low", i)
         d = session_date(r, t)
@@ -203,30 +209,32 @@ def _bars_keep_close(payload, session_date):
         a = adj[i] if i < len(adj) else None
         out[d] = (d, "" if h is None else h, "" if lo is None else lo, c,
                   "" if v is None else v, "" if a is None else a)
+    if invalid_dates is not None:
+        invalid_dates.difference_update(out)    # a date that also has a usable bar is not an invalid date
     return [out[d] for d in sorted(out)], skipped
 
 
-def parse_futures(payload):
+def parse_futures(payload, invalid_dates=None):
     """(rows, skipped) for a futures chart response: like fetch_ohlcv_store
     parse_chart, but the session date is the timestamp in the exchange's own
-    timezone (meta.exchangeTimezoneName), and only a NULL close is dropped (990l l-1)."""
+    timezone (meta.exchangeTimezoneName), and a bar is dropped (and counted) only when its close is null, zero, negative or non-finite (990l l-1, 990z)."""
     from zoneinfo import ZoneInfo
     res = (payload.get("chart") or {}).get("result")
     if not res:
         raise ValueError("no result: %s" % ((payload.get("chart") or {}).get("error"),))
     tz = ZoneInfo(((res[0].get("meta") or {}).get("exchangeTimezoneName")) or "America/New_York")
-    return _bars_keep_close(payload, lambda r, t: datetime.datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d"))
+    return _bars_keep_close(payload, lambda r, t: datetime.datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d"), invalid_dates)
 
 
-def parse_fx(payload):
+def parse_fx(payload, invalid_dates=None):
     """(rows, skipped) for an FX chart response (990l l-1). Same rows and session date as
-    fetch_ohlcv_store.parse_chart (UTC date of timestamp + meta.gmtoffset), but only a NULL close is
-    dropped; a positive-close bar with a missing high or low is kept with those fields empty.
+    fetch_ohlcv_store.parse_chart (UTC date of timestamp + meta.gmtoffset), but a bar is dropped only
+    when its close is null, zero, negative or non-finite; a positive-close bar with a missing high or low is kept with those fields empty.
     fetch_ohlcv_store.parse_chart itself is shared with the equity harvest and is not changed."""
     def day(r, t):
         off = (r.get("meta") or {}).get("gmtoffset") or 0
         return datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc).strftime("%Y-%m-%d")
-    return _bars_keep_close(payload, day)
+    return _bars_keep_close(payload, day, invalid_dates)
 
 
 def utc_today(now=None):
@@ -457,6 +465,8 @@ def _preserve_or_remove(path, final):
         print("kept directory with unrelated files %s at %s" % (sorted(foreign), keep))
         return "preserved:" + keep
     shutil.rmtree(path, ignore_errors=True)
+    if os.path.lexists(path):         # 990z: ignore_errors hides a failed removal; report it instead of "removed"
+        return "failed:" + path
     return "removed"
 
 
@@ -477,6 +487,8 @@ def _discard_generation(path, final):
         os.rename(path, trash)
         path = trash
     shutil.rmtree(path, ignore_errors=True)
+    if os.path.lexists(path):         # 990z: surfaces through _cleanup_after_publish as a warning; publication stays successful
+        raise OSError("previous generation %s could not be removed" % path)
 
 
 def _cleanup_after_publish(fn):
@@ -491,6 +503,26 @@ def _cleanup_after_publish(fn):
     except Exception as e:     # noqa: BLE001
         return "%s: %s" % (type(e).__name__, e)
     return None
+
+
+def _read_record(lockp):
+    """990z: the publication record kept in <final>.publish.lock: {"seq", "state": "moving"|"live", "old"?}.
+    None when absent, empty (a lock file from before records existed) or unreadable."""
+    try:
+        with open(lockp, "r") as fh:
+            rec = json.loads(fh.read() or "null")
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("seq"), int) else None
+
+
+def _write_record(lf, rec):
+    """990z: replace the record in the open lock file. Caller holds the exclusive publish lock."""
+    lf.seek(0)
+    lf.truncate()
+    lf.write(json.dumps(rec, sort_keys=True))
+    lf.flush()
+    os.fsync(lf.fileno())
 
 
 def publish_dir(stage, final):
@@ -517,22 +549,32 @@ def publish_dir(stage, final):
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise StoreRefused("another publisher holds %s" % lockp)
+        prev = _read_record(lockp)
+        seq = (prev["seq"] if prev else 0) + 1
         if not os.path.lexists(final):
             os.rename(stage, final)
+            _write_record(lf, {"seq": seq, "state": "live"})
             return
         if not looks_like_store(final):
             raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
                                % (final, STORE_MARKER))
         if _exchange(stage, final):
             # the exchanged-out previous generation (990x A3: failure here is a warning, final is already the new one)
+            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
             return _cleanup_after_publish(lambda: _discard_generation(stage, final))
         old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        # 990z: the record naming the generation about to be moved aside is written (and synced) BEFORE the first
+        # rename, under the exclusive lock, so a kill between the two renames leaves proof of which directory is the
+        # last live generation.
+        _write_record(lf, {"seq": seq, "state": "moving", "old": os.path.basename(old)})
         os.rename(final, old)
         try:
             os.rename(stage, final)
         except BaseException:
             os.rename(old, final)
+            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
             raise
+        _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
         trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
 
         def _cleanup():
@@ -546,28 +588,35 @@ def publish_dir(stage, final):
         lf.close()
 
 
-# 990x A1 (RESIDUAL, recorded, not fixed here): _stranded_olds/_restore_stranded_locked and _reclaim_leftovers
-# still infer that a '<final>.old-*' directory is a previous generation from its NAME, its st_mtime_ns ordering
-# and looks_like_store() (marker or only recognised filenames). Directory mtime does not prove commit order or
-# completeness and recognised names do not prove this collector created the directory. Full ownership proof
-# needs a collector-written generation manifest (publish id + sequence number inside each generation) and a
-# publish-time migration for existing stores; that is out of scope for this round. Mitigations that do hold:
-# nothing is restored unless `final` is absent, a restore only renames (never deletes), non-stores are never
-# restored, and deletions go through _preserve_or_remove, which keeps any directory with unrelated files.
+# 990z (was 990x A1 RESIDUAL): recovery no longer trusts directory mtime. publish_dir records, under the exclusive
+# publish lock and before its first rename, {"seq", "state": "moving", "old": <basename>} in <final>.publish.lock and
+# rewrites it with state "live" once the new generation is in place. A stranded '<final>.old-*' directory is restored
+# only when the record says state "moving" and names it. What is still NOT covered: a store whose last publish
+# predates the record (empty lock file) or a record that is missing has no proof of order; for that legacy case only,
+# the newest looks_like_store() candidate WITHOUT its own .publish.lock is restored (mtime heuristic, as before), the
+# restore only renames, and non-stores are never restored. The record does not prove the generation's contents are
+# complete; there is still no per-generation content manifest or hash.
 # 990x F9 added: only generated '.trash-<pid>-<hex>' / '.stage-<pid>-<hex>' names are reclaimed.
 def _stranded_olds(final):
-    """Every <final>.old-* directory, newest first. A publish killed between its two renames leaves one
-    holding the previous generation (see publish_dir)."""
+    """Every <final>.old-* directory, newest mtime first (order is only used for the legacy no-record fallback and
+    for listing). A publish killed between its two renames leaves one holding the previous generation."""
     olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
     return sorted(olds, key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
 
 
 def _restore_stranded_locked(final, olds):
-    """Put the newest stranded previous generation back as `final` when `final` is absent. The caller holds
-    the publish lock. Returns the report lines and drops the moved directory from `olds`."""
+    """Put the last live generation back as `final` when `final` is absent. The caller holds the publish lock.
+    990z: the generation comes from the publication record; a sibling that has its own .publish.lock is a separately
+    published store and is never adopted. Returns the report lines and drops the moved directory from `olds`."""
     if os.path.lexists(final):
         return []
-    pick = next((p for p in olds if looks_like_store(p)), None)
+    rec = _read_record(final + ".publish.lock")
+    cands = [p for p in olds if not os.path.lexists(p + ".publish.lock") and looks_like_store(p)]
+    if rec is not None:
+        named = os.path.join(os.path.dirname(final), rec.get("old") or "")
+        pick = named if rec.get("state") == "moving" and named in cands else None
+    else:
+        pick = cands[0] if cands else None      # legacy store: no record, mtime heuristic (see comment above)
     if pick is None:
         return []
     os.rename(pick, final)
@@ -578,8 +627,9 @@ def _restore_stranded_locked(final, olds):
 def _open_pin_lock(lockp):
     """990x A2: (file, writable). Opens the publish lock for writing when the directory allows it; on a read-only
     mount or a directory the scorer cannot write, falls back to a read-only open of an existing lock file (a
-    shared flock works on it). (None, False) when there is no lock file and none can be created: nothing has
-    ever published there, so there is nothing to pin against."""
+    shared flock works on it). (None, False) when there is no lock file and none can be created; the caller
+    refuses that case (990z): a legacy store published before its lock file existed can still be replaced by a
+    writer, so reading it unlocked is not safe."""
     try:
         return open(lockp, "a+"), True
     except OSError:
@@ -602,8 +652,8 @@ def pinned_store(final):
     990x A2 (decision recorded): the 990s/990t restore-before-read is kept as designed, but it is the ONLY
     mutation the pin path makes and it needs write access to the store's parent directory. When the lock cannot
     be opened for writing (read-only mount, unwritable directory) the pin takes a shared lock on the existing
-    lock file read-only and does NOT restore, so an otherwise readable store can still be scored; with no lock
-    file at all it reads unlocked. Scoring on a writable parent can still restore a stranded generation.
+    lock file read-only and does NOT restore, so an otherwise readable store can still be scored; 990z: with no lock
+    file at all (and none creatable) it raises PermissionError instead of reading unlocked. Scoring on a writable parent can still restore a stranded generation.
     990x F8: when the parent directory is missing there is nothing to pin, and yielding unpinned could let a
     reader span a publish, so this fails loudly (FileNotFoundError) instead of yielding."""
     import fcntl
@@ -612,16 +662,17 @@ def pinned_store(final):
         raise FileNotFoundError("store parent directory %s does not exist, cannot pin %s"
                                 % (os.path.dirname(final), final))
     lf, writable = _open_pin_lock(final + ".publish.lock")
+    if lf is None:
+        raise PermissionError("cannot open or create %s.publish.lock, so %s cannot be pinned; refusing to read it unlocked"
+                              % (final, final))
     try:
-        if lf is not None:
-            fcntl.flock(lf, fcntl.LOCK_EX if writable else fcntl.LOCK_SH)   # waits out a publisher in flight
+        fcntl.flock(lf, fcntl.LOCK_EX if writable else fcntl.LOCK_SH)   # waits out a publisher in flight
         if writable:
             olds = _stranded_olds(final)
             _restore_stranded_locked(final, olds)
         yield final
     finally:
-        if lf is not None:
-            lf.close()
+        lf.close()
 
 
 def write_proxy_csv(path, rows):
@@ -655,7 +706,7 @@ DERIVED_CROSS = {"SAREGP_DERIVED": ("USDEGP", "USDSAR"),
                  "AEDEGP_DERIVED": ("USDEGP", "USDAED")}
 
 
-def derive_cross(num_rows, den_rows):
+def derive_cross(num_rows, den_rows, invalid_num=(), invalid_den=()):
     """Cross rate = numerator close / denominator close (USDEGP / USDSAR =
     EGP per SAR). Common-date rule: a date is kept only when BOTH series have
     a bar with a positive close on that same session date; every other date is
@@ -664,13 +715,17 @@ def derive_cross(num_rows, den_rows):
     (rows, n_dropped_numerator_only, n_dropped_denominator_only, n_dropped_invalid_close_both_present).
     990f f-1: a date present in BOTH series (non-empty close) whose close is not positive in either is
     counted apart from the single-series-only dates; the single-series counts are taken on the dates
-    present before the validity filter, so an invalid close no longer hides in them or in (0, 0)."""
+    present before the validity filter, so an invalid close no longer hides in them or in (0, 0).
+    990z: the parsers drop zero/negative/non-finite closes before rows reach the store, so main() passes the
+    session dates they dropped (`invalid_num`, `invalid_den`); a date counts as present in a series when it has
+    a row or a dropped invalid bar. Ratios are still written only for dates with two usable closes."""
     num = {r[0]: float(r[3]) for r in num_rows if r[3] not in ("", None)}
     den = {r[0]: float(r[3]) for r in den_rows if r[3] not in ("", None)}
-    both = set(num) & set(den)
-    ok = sorted(d for d in both if num[d] > 0 and den[d] > 0)
+    pnum, pden = set(num) | set(invalid_num), set(den) | set(invalid_den)
+    both = pnum & pden
+    ok = sorted(d for d in both if d in num and d in den and num[d] > 0 and den[d] > 0)
     out = [(d, "", "", num[d] / den[d], "", "") for d in ok]
-    return out, len(set(num) - set(den)), len(set(den) - set(num)), len(both) - len(ok)
+    return out, len(pnum - pden), len(pden - pnum), len(both) - len(ok)
 
 
 def write_derived_csv(path, rows, formula):
@@ -722,7 +777,12 @@ def _reclaim_leftovers(final):
             if pid == os.getpid() or _pid_alive(pid):
                 continue
         res = _preserve_or_remove(p, final)       # 990w F1/F5: a leftover holding unrelated files is kept, not deleted
-        out.append("reclaimed leftover %s" % p if res == "removed" else "kept leftover %s with unrelated files at %s" % (p, res[len("preserved:"):]))
+        if res == "removed":
+            out.append("reclaimed leftover %s" % p)
+        elif res.startswith("failed:"):
+            out.append("could not remove leftover %s (still present)" % p)
+        else:
+            out.append("kept leftover %s with unrelated files at %s" % (p, res[len("preserved:"):]))
     return out
 
 
@@ -788,14 +848,15 @@ def main(argv=None):
         end = int(time.time()) + 86400
         fx_start = years_back(a.today, a.fx_years)
         m_start = years_back(a.today, a.metal_years)
-        fails, store = 0, {}
+        fails, store, bad_dates = 0, {}, {}
 
         def finish(rows):
             return drop_final_partial(rows, a.today) if a.score_run else (rows, 0)
 
         for name, sym in FX_SYMBOLS.items():
             try:
-                rows, skipped = parse_fx(Y.fetch(sym, fx_start, end))
+                bad_dates[name] = set()
+                rows, skipped = parse_fx(Y.fetch(sym, fx_start, end), bad_dates[name])
             except (RuntimeError, ValueError) as e:
                 print("FAIL %s %s" % (name, e))
                 fails += 1
@@ -833,7 +894,7 @@ def main(argv=None):
             print("XAUEGP_FUTURES_PROXY   derived %d rows [%s]" % (len(rows), PROXY_LABEL))
         for dname, (nn, dd) in DERIVED_CROSS.items():
             if nn in store and dd in store:
-                rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd])
+                rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd], bad_dates.get(nn, ()), bad_dates.get(dd, ()))
                 write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
                 print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
                     dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
@@ -874,7 +935,12 @@ def main(argv=None):
             # 990w F2/F5: after publish_dir's exchange `stage` holds the PREVIOUS generation. Ordinary failed-harvest
             # staging data holds only this fetcher's files and is removed; a directory with unrelated files (the
             # exchanged-out generation, e.g. when _discard_generation was interrupted) is preserved.
-            _preserve_or_remove(stage, final_out)
+            try:                                      # 990z: after publish_dir returned, cleanup must not turn exit 0 into a traceback
+                res_c = _preserve_or_remove(stage, final_out)
+                if res_c.startswith("failed:"):
+                    print("warning: could not remove %s; sweep_stranded or an operator can clear it" % stage)
+            except Exception as e:                    # noqa: BLE001
+                print("warning: final cleanup of %s failed (%s: %s); left in place" % (stage, type(e).__name__, e))
         elif os.path.islink(stage):
             os.unlink(stage)
 

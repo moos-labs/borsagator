@@ -161,7 +161,7 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
                     mature = H.mature_clusters(rows)
                     out["cells"][name]["horizons"]["%s/%s" % (hname, vname)] = {
                         "counts_only": True, "keep_rule": "NO FIT (fewer than %d pooled covered rows), counts only" % MIN_FIT_ROWS,
-                        "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+                        "rows_intended": len(rows) + dropped + len(getattr(rows, "warmup_dropped", ())), "rows_matured": sum(r["matured"] for r in rows),
                         "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
                         "rows_dropped_for_jump_days": dropped,
                         # 990p F3: the sigma warm-up exclusion count, kept apart from the baseline exclusion counts
@@ -201,7 +201,7 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         return out
     for name, hname, vname, rows, mature, dropped, short, crossed in prepared:
         scored = select_scored(rows, mature)
-        info = {"rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+        info = {"rows_intended": len(rows) + dropped + len(getattr(rows, "warmup_dropped", ())), "rows_matured": sum(r["matured"] for r in rows),
                 "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
                 "rows_dropped_for_jump_days": dropped, "short_history_rows": short, "crossed_edge_rows": crossed,
                 "n": len(scored),
