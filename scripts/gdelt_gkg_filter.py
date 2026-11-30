@@ -782,6 +782,50 @@ def require_utf8_records(path):
         return
 
 
+def read_completion_ledger(path):
+    """959ba F1: ONE bytes-based reader for BOTH completion ledgers (done.txt and
+    macro_done.txt). Only the unterminated tail is dropped (an interrupted append, as
+    truncate_incomplete_tail drops it); every complete LF/CRLF record is decoded. A
+    complete record that is not UTF-8 is a checkpoint the worker's strict staged decode
+    can never publish, and UnicodeDecodeError is a ValueError, so it used to escape
+    ck_setup (OSError only) as a traceback: here it prints the ledger name with safe=0 and
+    exits CHECKPOINT_IO_EXIT. Read-only; a missing ledger is empty."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return set()
+    raw = raw[:raw.rfind(b"\n") + 1]   # complete records only
+    for n, rec in enumerate(raw.split(b"\n")[:-1], 1):
+        try:
+            rec.decode("utf-8")
+        except UnicodeDecodeError:
+            print(f"gkg-filter-checkpoint-error safe=0 setup InvalidUtf8Record "
+                  f"{os.path.basename(path)} line {n}", flush=True)
+            sys.exit(CHECKPOINT_IO_EXIT)
+    return _done_markers(raw.decode("utf-8"))
+
+
+@contextlib.contextmanager
+def unsafe_reporting_executor(workers, phase_of):
+    """959ba F2: an unsafe checkpoint must be reported BEFORE the pool's exit waits for
+    in-flight archives. ThreadPoolExecutor.__exit__ drains first, so an OSError raised in
+    the batch loop reached stdout only after the drain and a worker that killed the filter
+    during the drain saw no record and published the run as a resumable "timeout". The
+    record is printed as the exception leaves the body, and only then does the pool drain;
+    the caller still exits CHECKPOINT_IO_EXIT with the same safe value."""
+    ex = ThreadPoolExecutor(max_workers=workers)
+    try:
+        yield ex
+    except OSError as e:
+        print(f"gkg-filter-checkpoint-error safe={int(phase_of() == 'record')} "
+              f"{type(e).__name__}", flush=True)
+        ex._ck_reported = True
+        raise
+    finally:
+        ex.shutdown(wait=True)
+
+
 @contextlib.contextmanager
 def ck_setup(opened=()):
     """Checkpoint creation, opening and the initial directory sync are
@@ -983,11 +1027,9 @@ def run_fetch(a):
         # 959ah-2: the done ledger is OPENED; only FileNotFoundError is an empty
         # ledger. A transient stat/open failure stops the run (ck_setup, exit 75)
         # before reconciliation, never reconciles against an empty done set.
-        try:
-            with open(done_path, encoding="utf-8", newline="") as _f:
-                done = _done_markers(_f.read())
-        except FileNotFoundError:
-            done = set()
+        # 959ba F1: one bytes-based reader for both channels: a complete record that is
+        # not UTF-8 is a checkpoint diagnostic (safe=0, exit 75), never a traceback.
+        done = read_completion_ledger(done_path)
         if os.path.exists(absent_path):
             with open(absent_path, encoding="utf-8") as _f:
                 absent = set(_f.read().split())
@@ -1057,11 +1099,9 @@ def run_fetch(a):
             if cut:
                 print(f"truncated {cut} bytes of incomplete tail in {pth}", flush=True)
         with ck_setup():
-            try:   # 959ah-2: only FileNotFoundError is an empty ledger
-                with open(md_path, encoding="utf-8", newline="") as _f:
-                    macro_done = _done_markers(_f.read())
-            except FileNotFoundError:
-                macro_done = set()
+            # 959ah-2: only FileNotFoundError is an empty ledger
+            # 959ba F1: the same reader as the company channel (invalid UTF-8 -> exit 75)
+            macro_done = read_completion_ledger(md_path)
             require_utf8_records(macro_matches_path)   # 959aw aw-1
             n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
         if n_orphan:
@@ -1094,22 +1134,12 @@ def run_fetch(a):
     macro_done_saved = set(macro_done)
     if macro is None:
         with ck_setup():
-            try:
-                with open(md_path, "rb") as _f:   # 959ay F3: bytes, so an incomplete tail is dropped before decoding
-                    # 959at at-1: only LF-terminated records count; a trailing fragment
-                    # without a newline is an interrupted append, not a completion mark
-                    # (the themes-enabled path truncates the same fragment before reading).
-                    # 959av av-1: split on physical LF only (newline=""), so a final "N\r" with no LF
-                    # is an interrupted append, not a mark; "N\r\n" stays a valid record "N".
-                    # 959aw aw-4: surrounding whitespace is stripped from each complete record (the
-                    # themes-enabled reader uses set(read().split()), so a space-padded basename is a
-                    # mark there too); this also covers the "N\r\n" CRLF case.
-                    # 959ay F3: discard the bytes after the last physical LF BEFORE decoding: a fragment cut
-                    # inside a UTF-8 character must not stop the resume. The file is not modified.
-                    _raw = _f.read()
-                    macro_done_saved = _done_markers(_raw[:_raw.rfind(b"\n") + 1].decode("utf-8"))
-            except FileNotFoundError:
-                pass
+            # 959at at-1: only LF-terminated records count; a trailing fragment without a
+            # newline is an interrupted append, not a completion mark. 959av av-1 / 959aw aw-4:
+            # physical LF split, surrounding whitespace stripped ("N\r\n" is the mark "N").
+            # 959ba F1: the shared bytes-based reader (unterminated tail dropped before
+            # decoding; a complete non-UTF-8 record names the ledger, safe=0, exit 75).
+            macro_done_saved = read_completion_ledger(md_path)
     for u, s in list_files(specs, a.start, a.end, skipped_listing):
         name = url_name(u)
         # 959y F3: both the basename AND the effective URL must still match;
@@ -1282,10 +1312,11 @@ def run_fetch(a):
         if os.path.abspath(a.out) != state_dir:
             fsync_dir(os.path.abspath(a.out))
     ck_err = None
+    ck_reported = False
     phase = "data"
     try:
       try:
-        with ThreadPoolExecutor(max_workers=a.workers) as ex:
+        with unsafe_reporting_executor(a.workers, lambda: phase) as ex:
             i = 0
             while i < len(files):
                 chunk = files[i:i + batch]
@@ -1396,6 +1427,7 @@ def run_fetch(a):
         # safe to reuse. A failed match/done write leaves its tail to the
         # next run's repair and is reported as NOT safe.
         ck_err = (phase == "record", e)
+        ck_reported = getattr(ex, "_ck_reported", False)   # 959ba F2: already on stdout
     finally:
         # Attempt EVERY close: a failing close must not skip the others or
         # bypass the checkpoint exit. A close error on a match/done file
@@ -1419,7 +1451,10 @@ def run_fetch(a):
         ck_err = (True, close_err)
     if ck_err is not None:
         safe = ck_err[0] and data_close_err is None
-        print(f"gkg-filter-checkpoint-error safe={int(safe)} {type(ck_err[1]).__name__}", flush=True)
+        # 959ba F2: the same record may already be on stdout, printed before the drain;
+        # a later close error can only lower `safe`, so it is reported again.
+        if not ck_reported or data_close_err is not None:
+            print(f"gkg-filter-checkpoint-error safe={int(safe)} {type(ck_err[1]).__name__}", flush=True)
         sys.exit(CHECKPOINT_IO_EXIT)
     print(f"chunk done: processed={n_done} remaining={len(files)-n_done} rows={n_rows} macro_rows={n_mrows}", flush=True)
     # Machine-readable: files that failed for a reason other than a
@@ -1454,6 +1489,7 @@ class _JoinedJsonl:
         # 959az F11: the worker records the expected part count and digests in <path>.parts.json;
         # a lost or altered part (including the last one) is refused. No manifest: legacy, unchecked.
         mp = self.path + ".parts.json"
+        self._digests = None   # 959ba F3: no manifest (legacy) means nothing to re-check on the stream
         # 959az2 F2: open the manifest directly; only FileNotFoundError means "no manifest" (legacy).
         # Any other I/O error is refused (an exists() probe turned it into "no manifest").
         _mf = None
@@ -1485,6 +1521,9 @@ class _JoinedJsonl:
                         h.update(blk)
                 if h.hexdigest() != d:
                     sys.exit(f"{q} differs from its recorded digest; refusing")
+            # 959ba F3: bound to the stream __iter__ exports (validate() hashes and closes
+            # each part, __iter__ reopens them; the digest is re-checked over the streamed bytes).
+            self._digests = list(digs)
 
     def __enter__(self):
         self.validate()
@@ -1498,9 +1537,18 @@ class _JoinedJsonl:
             with open(self.path, "rb") as f:   # FileNotFoundError as before
                 yield from f
             return
-        for q in self.parts:
+        # 959ba F3: hash each part over the SAME bytes being streamed and refuse publication
+        # on a mismatch, so --finalize can never export bytes the manifest never covered.
+        digs = getattr(self, "_digests", None)
+        for _i, q in enumerate(self.parts):
+            h = hashlib.sha256() if digs is not None else None
             with open(q, "rb") as f:
-                yield from f
+                for line in f:
+                    if h is not None:
+                        h.update(line)
+                    yield line
+            if h is not None and (_i >= len(digs) or h.hexdigest() != digs[_i]):
+                sys.exit(f"{q} differs from its recorded digest; refusing")
 
 
 def _dup_rank(r):

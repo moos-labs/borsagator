@@ -3819,6 +3819,168 @@ def test_959az2_f1_f2_manifest_resume_and_read():
         G.MAX_MEMBER_BYTES = real_max
 
 
+def test_959ba_f1_f2_f3():
+    """959ba F1: one bytes-based reader for both completion ledgers, so a complete non-UTF-8
+    record is a safe=0 checkpoint diagnostic (exit 75), not a traceback. F2: the unsafe
+    record reaches stdout BEFORE the pool drains in-flight archives. F3: __iter__ re-checks
+    each part's digest over the bytes it streams."""
+    import hashlib
+    import threading
+    import unittest.mock as _um
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+
+    def setup():
+        d = os.path.realpath(_mkd())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        os.remove(os.path.join(st, "done.txt"))     # n1 is not done: the resume re-fetches it
+        return st, out
+
+    def resume(st, out):
+        calls = []
+        def fetcher(u):
+            calls.append(u)
+            return good
+        try:
+            return None, calls, _run_fetch_with(st, out, ["n1"], fetcher, stream="english")[0]
+        except SystemExit as e:
+            return e.code, calls, getattr(e, "stdout", "")
+
+    # F1: a COMPLETE record that is not UTF-8 in the company done ledger
+    st, out = setup()
+    with open(os.path.join(st, "done.txt"), "wb") as f:
+        f.write(b"n0.gkg.csv.zip\n\xff\xfe bad\n")
+    code, calls, text = resume(st, out)
+    check("959ba F1: a complete non-UTF-8 done record exits 75 instead of tracing back", code == 75, str(code))
+    check("959ba F1: ... before any archive is fetched", calls == [], str(calls))
+    check("959ba F1: ... naming done.txt with safe=0",
+          "gkg-filter-checkpoint-error safe=0 setup InvalidUtf8Record done.txt line 2" in text, text[-200:])
+    # F1: the macro ledger channel (company-only run reads macro_done.txt too)
+    st, out = setup()
+    with open(os.path.join(st, "macro_done.txt"), "wb") as f:
+        f.write(b"n0.gkg.csv.zip\n\xff\n")
+    code, calls, text = resume(st, out)
+    check("959ba F1: the macro completion ledger refuses the same way",
+          code == 75 and calls == [] and "InvalidUtf8Record macro_done.txt line 2" in text, str((code, calls)) + text[-200:])
+    # F1: an unterminated non-UTF-8 tail is still dropped, not refused
+    st, out = setup()
+    with open(os.path.join(st, "done.txt"), "wb") as f:
+        f.write(b"\xff\xfe partial")
+    code, calls, text = resume(st, out)
+    check("959ba F1: an unterminated non-UTF-8 tail is dropped, not refused",
+          code is None and len(calls) == 1, str((code, calls)))
+    # F1: valid CRLF records stay valid marks
+    st, out = setup()
+    with open(os.path.join(st, "done.txt"), "wb") as f:
+        f.write(b"n1.gkg.csv.zip\r\n")
+    code, calls, text = resume(st, out)
+    check("959ba F1: CRLF completion records stay valid", code is None and calls == [], str((code, calls)))
+    # F1: the reader itself
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "done.txt")
+        with open(p, "wb") as f:
+            f.write(b"a\r\nb\nunterminated\xff")
+        check("959ba F1: the reader keeps complete LF/CRLF records and drops the tail",
+              G.read_completion_ledger(p) == {"a", "b"}, str(G.read_completion_ledger(p)))
+        check("959ba F1: a missing ledger is empty", G.read_completion_ledger(os.path.join(d, "none")) == set())
+
+    # F2: the unsafe record is on stdout while an in-flight archive is still running
+    class A:
+        pass
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        release = threading.Event()
+
+        def fake(url):
+            if url.rsplit("/", 1)[-1].startswith("n2"):
+                release.wait(20)   # an archive still in flight when the done-mark fsync fails
+            return good
+
+        orig = (G.list_files, G.fetch)
+        G.list_files = lambda specs, s0, e0, skipped=None: [
+            ("http://x/n1.gkg.csv.zip", "english"), ("http://x/n2.gkg.csv.zip", "english")]
+        G.fetch = lambda url, timeout=90: fake(url)
+        a = A()
+        a.state, a.out, a.start, a.end = st, out, "20240515", "20240515"
+        a.aliases, a.master, a.master_translation = ALIASES_CSV, "m", None
+        a.workers, a.budget_seconds, a.themes = 2, 0, None
+        done_ident = _ident(os.path.join(st, "done.txt"))
+        real_fsync = os.fsync
+
+        def boom_fsync(fd):
+            real_fsync(fd)
+            if _ident(os.path.join(st, "done.txt")) == (os.fstat(fd).st_dev, os.fstat(fd).st_ino):
+                raise OSError(5, "injected done-mark fsync failure")
+
+        buf = io.StringIO()
+        result = {}
+
+        def runner():
+            os.fsync = boom_fsync
+            try:
+                with contextlib.redirect_stdout(buf):
+                    G.run_fetch(a)
+                result["code"] = None
+            except SystemExit as e:
+                result["code"] = e.code
+            finally:
+                os.fsync = real_fsync
+                G.list_files, G.fetch = orig
+
+        t = threading.Thread(target=runner)
+        t.start()
+        seen = False
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            if "gkg-filter-checkpoint-error safe=0 OSError" in buf.getvalue():
+                seen = True
+                break
+            time.sleep(0.02)
+        release.set()
+        t.join(30)
+        check("959ba F2: the unsafe record is on stdout before the pool drains in-flight archives",
+              seen, buf.getvalue()[-300:])
+        check("959ba F2: ... and the run still exits 75 with safe=0",
+              result.get("code") == 75, str(result))
+
+    # F3: a part tampered with AFTER validate() is refused while streaming
+    with tempfile.TemporaryDirectory() as d:
+        pth = os.path.join(d, "matches.jsonl")
+        b1, b2 = b'{"a": 1}\n', b'{"b": 2}\n'
+        with open(pth + ".part0000", "wb") as f:
+            f.write(b1)
+        with open(pth + ".part0001", "wb") as f:
+            f.write(b2)
+        with open(pth + ".parts.json", "w") as f:
+            f.write(json.dumps({"count": 2, "sha256": [hashlib.sha256(b1).hexdigest(),
+                                                       hashlib.sha256(b2).hexdigest()]}))
+        j = G._JoinedJsonl(pth)
+        j.validate()
+        check("959ba F3: intact parts still stream", list(G._JoinedJsonl(pth)) == [b1, b2], str(list(G._JoinedJsonl(pth))))
+        with open(pth + ".part0001", "wb") as f:
+            f.write(b'{"b": 3}\n')   # same length, different bytes
+        code = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                list(j)
+        except SystemExit as e:
+            code = e.code
+        check("959ba F3: exported bytes that differ from the validated digest are refused",
+              isinstance(code, str) and "recorded digest" in code, str(code))
+        # legacy: no manifest, no digest to re-check (unchanged behaviour)
+        with tempfile.TemporaryDirectory() as d2:
+            p2 = os.path.join(d2, "matches.jsonl")
+            with open(p2 + ".part0000", "wb") as f:
+                f.write(b1)
+            check("959ba F3: a manifest-less (legacy) layout still streams",
+                  list(G._JoinedJsonl(p2)) == [b1])
+
+
 _TMPDIRS = []
 
 
@@ -3839,7 +4001,7 @@ def main():
 
 
 def _main_tests():
-    for fn in (test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_959ba_f1_f2_f3, test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
