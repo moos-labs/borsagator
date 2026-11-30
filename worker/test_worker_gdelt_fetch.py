@@ -4582,9 +4582,15 @@ def test_959v_archive_rebase_recovery():
     # (a) the rebase times out after leaving a half-done rebase
     base, arch = setup()
     local_sha = g(arch, "rev-parse", "HEAD")
+    seen = []
     def sh_to(cmd, *a, **k):
         r = o_sh(cmd, *a, **k)
-        if " rebase origin/archive" in cmd:
+        # 959cc F13: match the command push_archive actually runs
+        # ("git -C {arch} rebase refs/remotes/origin/archive"); the old
+        # " rebase origin/archive" never matched, so no TimeoutExpired
+        # was ever injected and the test proved nothing.
+        if "rebase refs/remotes/origin/archive" in cmd:
+            seen.append(cmd)
             raise sp.TimeoutExpired(cmd, 180)
         return r
     worker.sh = sh_to
@@ -4596,6 +4602,8 @@ def test_959v_archive_rebase_recovery():
     finally:
         worker.sh = o_sh
     attached = sp.run(["git", "-C", str(arch), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).stdout.strip()
+    check("959cc F13: the hook observed the rebase and injected TimeoutExpired",
+          len(seen) == 1, str(seen))
     check("959v F6: a rebase timeout in push_archive is recovered: returns False, no exception, rebase aborted, HEAD attached, local commit kept",
           r is False and not raised and attached == "refs/heads/archive" and g(arch, "rev-parse", "HEAD") == local_sha, str((r, raised, attached)))
     # (b) an interrupted rebase left behind is recovered by the residue cleanup; the commit is preserved
@@ -7756,6 +7764,209 @@ def test_959ap_11_local_pair_incomplete_has_a_recovery_route():
             worker._intent_path(j).unlink(missing_ok=True)
 
 
+@_git_isolated
+def test_959cc_remote_claim_fencing():
+    """959cc F7/F9: the admitted attempt is validated against a FRESH fetch of
+    origin/queue. A peer that replaces the attempt remotely (from a separate checkout;
+    the old worker's checkout is NOT updated, as when its refresh pushes fail) stops
+    the old attempt from publishing or writing completion. The no-replacement control
+    still owns the claim."""
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus-cc7-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "queue", str(bare))
+    _git("init", "-b", "queue", str(seed))
+    (seed / "queue" / "claims").mkdir(parents=True)
+    me = os.uname().nodename
+    for jid in ("cc7-own", "cc7-repl"):
+        (seed / "queue" / "claims" / (jid + ".json")).write_text(
+            json.dumps({"worker": me, "attempt": "A1"}))
+    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+    _git("push", str(bare), "queue:queue", cwd=seed)
+    bus = base / "bus"
+    _git("clone", "--branch", "queue", str(bare), str(bus))
+    _git("config", "user.name", "t", cwd=bus); _git("config", "user.email", "t@example.invalid", cwd=bus)
+    o_bus, o_att = worker.BUS, dict(worker._ADMITTED_ATTEMPT)
+    out = {}
+    try:
+        worker.BUS = bus
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._ADMITTED_ATTEMPT.update({"cc7-own": "A1", "cc7-repl": "A1"})
+        out["own_remote"] = worker._claim_still_owned_remote("cc7-own")
+        # a peer replaces cc7-repl's attempt on origin from a SEPARATE checkout; the
+        # old worker's bus checkout is NOT updated (its refresh pushes fail).
+        _git("pull", "--no-rebase", "--no-edit", str(bare), "queue", cwd=seed)
+        (seed / "queue" / "claims" / "cc7-repl.json").write_text(
+            json.dumps({"worker": "peer", "attempt": "A2"}))
+        _git("add", "-A", cwd=seed); _git("commit", "-m", "replacement", cwd=seed)
+        _git("push", str(bare), "queue:queue", cwd=seed)
+        out["local_stale"] = worker._claim_still_owned("cc7-repl")   # the local file still names A1
+        out["repl_remote"] = worker._claim_still_owned_remote("cc7-repl")
+        out["publish"] = worker.publish({"id": "cc7-repl", "job": "gdelt-fetch --start 1 --end 2"},
+                                        worker.OUT / "cc7-repl", {})
+        out["mark_done"] = worker._mark_done({"id": "cc7-repl", "job": "gdelt-fetch --start 1 --end 2"},
+                                             "sha-cc7")
+        out["receipt"] = bool(worker._receipt_paths("cc7-repl"))
+        out["own_after"] = worker._claim_still_owned_remote("cc7-own")   # control
+    finally:
+        worker.BUS = o_bus
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._ADMITTED_ATTEMPT.update(o_att)
+    check("959cc F7/F9: the unreplaced attempt still owns the claim on a fresh fetch",
+          out["own_remote"] is True, str(out))
+    check("959cc F7/F9: premise: the local claim file lags the peer reclaim (stale A1)",
+          out["local_stale"] is True, str(out))
+    check("959cc F7/F9: a fresh fetch shows the replacement: not owned",
+          out["repl_remote"] is False, str(out))
+    check("959cc F7/F9: the superseded attempt publishes nothing",
+          not out["publish"], str(out.get("publish")))
+    check("959cc F7/F9: ... and writes no completion marker and no receipt",
+          out["mark_done"] is False and out["receipt"] is False, str(out))
+    check("959cc F7/F9: the no-replacement control still owns the claim after the peer push",
+          out["own_after"] is True, str(out))
+    src_pd = inspect.getsource(worker._publish_done)
+    check("959cc F7/F9: the done-marker loop validates the admitted attempt against the fetched queue revision it extends",
+          "_claim_admitted_on_fetched_queue(job_id)" in src_pd
+          and "reset --hard origin/queue" in src_pd, "publish_done source")
+    src_pr = inspect.getsource(worker._publish_run)
+    check("959cc F7/F9/F17: the archive push is fenced against a superseded attempt",
+          "_claim_still_owned_remote" in src_pr
+          and src_pr.index("_claim_still_owned_remote") < src_pr.index("push_archive(arch)"),
+          "publish_run source")
+
+
+@_git_isolated
+def test_959cc_worker_findings():
+    """959cc: F8 claim/entry binding, F10 incomplete-landed deferral, F14 group-unreaped,
+    F15 per-candidate compatibility, F16 deferred-job candidate reconciliation."""
+    _fixtures_env()
+
+    # ---- F8: claim admission is bound to the CURRENT queue entry ----
+    jid8 = "cc8-job"
+    d8b = Path(_test_tmp.mkdtemp())
+    o_bus8, o_rq, o_dop, o_pb = worker.BUS, worker.read_queue, worker._done_or_pending, worker.push_bus
+    out8 = {}
+    try:
+        worker.BUS = d8b
+        worker._done_or_pending = lambda j: False
+        worker.push_bus = lambda *a, **k: True
+        worker.read_queue = lambda: [{"id": jid8, "job": "gdelt-fetch --start 3 --end 4"}]
+        out8["changed"] = worker.claim({"id": jid8, "job": "gdelt-fetch --start 1 --end 2"})
+        out8["written"] = (d8b / "queue" / "claims" / (jid8 + ".json")).exists()
+        worker.read_queue = lambda: [{"id": jid8, "job": "gdelt-fetch --start 1 --end 2"}]
+        out8["same"] = worker.claim({"id": jid8, "job": "gdelt-fetch --start 1 --end 2"})
+        out8["cmd"] = json.loads((d8b / "queue" / "claims" / (jid8 + ".json")).read_text()).get("job")
+    finally:
+        worker.BUS, worker.read_queue, worker._done_or_pending, worker.push_bus = o_bus8, o_rq, o_dop, o_pb
+    check("959cc F8: an entry that kept the id but changed the command is rejected, nothing claimed",
+          out8["changed"] is False and not out8["written"], str(out8))
+    check("959cc F8: the current entry command is claimed and written (control)",
+          out8["same"] is True and out8["cmd"] == "gdelt-fetch --start 1 --end 2", str(out8))
+
+    # ---- F10: a landed INCOMPLETE publication with no progress still defers ----
+    jid10 = "cc10-job"
+    d10b = Path(_test_tmp.mkdtemp())
+    o_js10, o_probe10 = worker.JOB_STATE, worker._gdelt_candidate_probe
+    try:
+        worker.JOB_STATE = d10b
+        c10 = worker._gdelt_candidate_path(jid10)
+        c10.parent.mkdir(parents=True, exist_ok=True)
+        c10.write_text(json.dumps({"publication_id": "pc1", "done_sha256": "c" * 64}))
+        worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip", 7, "pc1")
+        inc = [worker._gdelt_note_incomplete(jid10, 0) for _ in range(worker.GDELT_STALL_LIMIT)][-1]
+        worker._gdelt_progress_clear(jid10)
+        worker._gdelt_candidate_probe = lambda j: ("landed", "ok", "tip", 7, "pc1")
+        fin = [worker._gdelt_note_incomplete(jid10, 0) for _ in range(worker.GDELT_STALL_LIMIT)][-1]
+    finally:
+        worker.JOB_STATE, worker._gdelt_candidate_probe = o_js10, o_probe10
+        _sh.rmtree(d10b, ignore_errors=True)
+    check("959cc F10: a landed INCOMPLETE publication with no progress still receives deferred_until",
+          inc and inc.get("deferred_until", 0) > 0, str(inc))
+    check("959cc F10: ... and its published progress is recorded",
+          inc and inc.get("total") == 7, str(inc))
+    check("959cc F10: a landed FINAL publication keeps the completion-reconciliation exemption",
+          fin and fin.get("deferred_until") == 0, str(fin))
+
+    # ---- F14: a timeout with the group NOT confirmed empty is a retryable no-publish outcome ----
+    job = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    def runner_unreaped(cmd):
+        e = _sp.TimeoutExpired(cmd, 7200, output=b"", stderr="")
+        e.group_empty = False   # a member survived SIGKILL
+        raise e
+    res14, _seen14 = _run_capture({"id": "cc14", "job": job}, worker.OUT / "t959cc-14", runner_unreaped)
+    check("959cc F14: a surviving filter group is group-unreaped (retryable), not a published timeout",
+          res14 == {"gdelt-fetch": "group-unreaped"}, str(res14))
+    check("959cc F14: group-unreaped is a no-publish outcome (no resume point, no staged rows)",
+          worker._gdelt_no_publish("group-unreaped"), str(worker.GDELT_NO_PUBLISH))
+
+    # ---- F15: per-candidate mode/window compatibility before progress ranking ----
+    _ensure_remote()
+    win_a = ("20240501000000", "20240501000000")
+    win_b = ("20240601000000", "20240601000000")
+    _make_archive_run("2026-11-28", "100000", "a", "cc15", "f1\nf2\n", window=win_a)
+    _make_archive_run("2026-11-29", "100000", "b", "cc15", "f1\nf2\nf3\n", window=win_b)
+    arch15 = worker.ROOT / "archive-push"
+    pick15 = worker._gdelt_pick_published(arch15, "cc15", "fixtures", window=win_a)
+    check("959cc F15: the compatible lower-progress run wins over a higher-progress run of another window",
+          pick15 is not None and pick15[0].endswith("100000__a__cc15"), str(pick15 and pick15[0]))
+    mm = None
+    try:
+        worker._gdelt_pick_published(arch15, "cc15", "fixtures", window=("20240701000000", "20240701000000"))
+    except worker.GdeltRestoreMismatch as e:
+        mm = str(e)
+    check("959cc F15: GdeltRestoreMismatch is raised only when NO candidate is compatible",
+          mm is not None and "cc15" in mm, str(mm))
+    src_pk = inspect.getsource(worker._gdelt_pick_published)
+    check("959cc F15: compatibility is decided inside the candidate loop, before ranking",
+          src_pk.index("_incompat") < src_pk.index("_best = _cands[0]"), "pick source")
+
+    # ---- F16: a deferred job reconciles its retained candidate without acquisition ----
+    jid16 = "cc16-job"
+    d16 = Path(_test_tmp.mkdtemp())
+    o_js16, o_probe16, o_md16, o_att16 = (worker.JOB_STATE, worker._gdelt_candidate_probe,
+                                          worker._mark_done, dict(worker._ADMITTED_ATTEMPT))
+    out16 = {}
+    try:
+        worker.JOB_STATE = d16
+        cand16 = worker._gdelt_candidate_path(jid16)
+        cand16.parent.mkdir(parents=True, exist_ok=True)
+        prec16 = worker._gdelt_progress_path(jid16)
+        calls = {}
+        worker._mark_done = lambda job_, sha, extra=None: calls.setdefault("done", (job_["id"], sha)) or True
+
+        # landed final: done now, candidate and progress cleared
+        cand16.write_text(json.dumps({"publication_id": "pp1", "done_sha256": "b" * 64}))
+        prec16.parent.mkdir(parents=True, exist_ok=True)
+        prec16.write_text(json.dumps({"total": 3, "stalls": 3,
+                                      "deferred_until": worker.time.time() + 600}))
+        worker._gdelt_candidate_probe = lambda j: ("landed", "ok", "tip16", 9, "pp1")
+        r = worker._gdelt_reconcile_deferred({"id": jid16, "job": "gdelt-fetch --start 1 --end 2"})
+        out16["final"] = (r[0], calls.get("done"), cand16.exists(), prec16.exists())
+
+        # landed incomplete: progress refreshed, candidate kept, never done
+        calls.clear()
+        cand16.write_text(json.dumps({"publication_id": "pp1", "done_sha256": "b" * 64}))
+        worker._gdelt_candidate_probe = lambda j: ("landed", "unfinished", "tip17", 5, "pp1")
+        r = worker._gdelt_reconcile_deferred({"id": jid16, "job": "gdelt-fetch --start 1 --end 2"})
+        out16["incomplete"] = (r[0], "done" in calls, cand16.exists())
+
+        # absent (verified): the fetch deferral stands, nothing done or cleared
+        calls.clear()
+        worker._gdelt_candidate_probe = lambda j: ("absent",)
+        r = worker._gdelt_reconcile_deferred({"id": jid16, "job": "gdelt-fetch --start 1 --end 2"})
+        out16["absent"] = (r[0], "done" in calls, cand16.exists())
+    finally:
+        worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done = o_js16, o_probe16, o_md16
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._ADMITTED_ATTEMPT.update(o_att16)
+        _sh.rmtree(d16, ignore_errors=True)
+    check("959cc F16: a landed FINAL publication completes the deferred job and clears the candidate",
+          out16["final"] == ("landed", (jid16, "tip16"), False, False), str(out16))
+    check("959cc F16: a landed INCOMPLETE publication refreshes progress but is never done",
+          out16["incomplete"] == ("landed", False, True), str(out16))
+    check("959cc F16: a verified-absent candidate leaves the fetch deferral untouched",
+          out16["absent"] == ("absent", False, True), str(out16))
+
+
 def test_959bb_worker_findings():
     """959bb: F-959-3 durable completion evidence before the candidate is cleared, F-959-8 the
     spawn token is resolved when Popen raises, F-959-9 a destination write refusal is the
@@ -7775,10 +7986,16 @@ def test_959bb_worker_findings():
         # a VISIBLE but invalid receipt (an interrupted or failed write) is not evidence
         (d3 / (jid + ".json")).write_text('{"worker": "w", "id": "%s"' % jid)
         invalid = worker._gdelt_durable_completion(jid)
-        # a quarantined receipt blocks re-execution but is not completion evidence
+        # 959cc F6: a quarantined receipt whose bytes WOULD validate under a plain
+        # name is still not completion evidence (the old {"bad": 1} fixture never
+        # exercised the .corrupt path: those bytes are invalid under any name)
         (d3 / (jid + ".json")).unlink()
-        (d3 / (jid + ".json.corrupt")).write_text('{"bad": 1}')
+        (d3 / (jid + ".json.corrupt")).write_text(rec)
         corrupt = worker._gdelt_durable_completion(jid)
+        # control: invalid bytes under the plain name are not evidence either
+        (d3 / (jid + ".json.corrupt")).unlink()
+        (d3 / (jid + ".json")).write_text('{"bad": 1}')
+        invalid_ctrl = worker._gdelt_durable_completion(jid)
     finally:
         worker._completion_dirs = o_dirs
         _sh.rmtree(d3, ignore_errors=True)
@@ -7786,8 +8003,10 @@ def test_959bb_worker_findings():
           durable is True, str(durable))
     check("959bb F-959-3: a visible but invalid receipt is NOT durable evidence",
           invalid is False, str(invalid))
-    check("959bb F-959-3: a quarantined .corrupt receipt is NOT completion evidence",
+    check("959cc F6: a quarantined .corrupt receipt is NOT completion evidence, even with valid bytes",
           corrupt is False, str(corrupt))
+    check("959cc F6: invalid bytes under the plain name are NOT evidence (control)",
+          invalid_ctrl is False, str(invalid_ctrl))
     check("959bb F-959-3: the admission reconcile path uses durable evidence, not visibility",
           "_ok or _gdelt_durable_completion(job_id)" in inspect.getsource(
               worker._gdelt_reconcile_at_admission), "call site")
@@ -7974,6 +8193,8 @@ def _main_tests():
     test_959v_archive_rebase_recovery()
     test_959az2_f7_timeout_marks_reaped()
     test_959az2_f5_direct_git_tests_are_isolated()
+    test_959cc_remote_claim_fencing()
+    test_959cc_worker_findings()
     test_959bb_worker_findings()
     test_959bc_worker_findings()
     test_959v_quarantine_record_identity()

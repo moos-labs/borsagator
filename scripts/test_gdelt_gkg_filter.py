@@ -3906,6 +3906,12 @@ def test_959ba_f1_f2_f3():
                 n2_started.set()
                 release.wait(20)   # an archive still in flight when the done-mark fsync fails
                 n2_finished.set()
+            else:
+                # 959cc F11: the first archive proceeds only once the second worker has
+                # ENTERED fake() (a bounded wait), so the injected done.txt sync failure
+                # genuinely lands while the second archive is in flight; without it the
+                # "second archive was still running" check could fail spuriously.
+                n2_started.wait(20)
             return good
 
         orig = (G.list_files, G.fetch)
@@ -4077,12 +4083,25 @@ def test_959bb_filter_findings():
         with open(pth + ".parts.json", "w") as f:
             f.write(json.dumps({"count": 1, "sha256": [hashlib.sha256(b1).hexdigest()]}))
         orig_validate = G._JoinedJsonl.validate
+        orig_iter = G._JoinedJsonl.__iter__
+        vcalls = {"n": 0}
+        stream_reached = {"hit": False}
 
         def tampering_validate(self):
             orig_validate(self)
-            if self.parts:      # 959ba F3's window: the bytes change AFTER validate() returns
+            vcalls["n"] += 1
+            # 959cc F12: tamper only after the FINAL preflight validation (the __enter__
+            # re-validate following _precheck_finalize_macro's validate). Overwriting on
+            # EVERY validate made the second validate refuse on the digest mismatch
+            # before the stream iterator ran, so the test could not prove the precheck
+            # consumes the stream; now the refusal must come from the stream reader.
+            if vcalls["n"] >= 2 and self.parts:   # 959ba F3's window: bytes change AFTER validate()
                 with open(self.parts[0], "wb") as f:
                     f.write(b'{"gkg_record_id": "M2"}\n')
+
+        def watching_iter(self):
+            stream_reached["hit"] = True
+            return orig_iter(self)
 
         class A:
             pass
@@ -4090,6 +4109,7 @@ def test_959bb_filter_findings():
         a = A()
         a.out = d
         G._JoinedJsonl.validate = tampering_validate
+        G._JoinedJsonl.__iter__ = watching_iter
         code = None
         try:
             G.run_finalize(a)
@@ -4097,8 +4117,11 @@ def test_959bb_filter_findings():
             code = e.code
         finally:
             G._JoinedJsonl.validate = orig_validate
+            G._JoinedJsonl.__iter__ = orig_iter
         check("959bb F-959-2: a macro part altered after validate() is refused",
               isinstance(code, str) and "recorded digest" in code, str(code))
+        check("959cc F12: the precheck consumed the macro stream (the refusal came from the stream reader)",
+              stream_reached["hit"] and vcalls["n"] >= 2, str((stream_reached, vcalls)))
         check("959bb F-959-2: ... before the company export is replaced",
               not os.path.exists(os.path.join(d, "matches.csv"))
               and not os.path.exists(os.path.join(d, "matches.parquet"))
@@ -4110,6 +4133,88 @@ def test_959bb_filter_findings():
         G.run_finalize(a)
         check("959bb F-959-2: an intact macro input still exports the company channel",
               os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
+
+
+def test_959cc_filter_findings():
+    """959cc: F1 migration-guidance recovery step, F2 retry-ledger UTF-8 policy,
+    F3 member budget held through parsing, F4 manifest-only macro input refused,
+    F5 module-load member-budget Condition."""
+    import inspect as _i
+    import hashlib
+
+    # F1: the legacy-migration guidance names the incomplete-tail removal step
+    check("959cc F1: the migration guidance removes an incomplete final record before appending",
+          "incomplete final record" in G.__doc__ and "done_streams.txt" in G.__doc__,
+          "module docstring")
+
+    # F2: retry ledgers follow the complete-record UTF-8 policy
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "absent.txt")
+        with open(p, "wb") as f:
+            f.write(b"a\nb\xff\n")
+        code, buf = None, io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.read_retry_ledger(p)
+        except SystemExit as e:
+            code = e.code
+        check("959cc F2: a complete non-UTF-8 retry-ledger record is a checkpoint failure (safe=0), not a traceback",
+              code == G.CHECKPOINT_IO_EXIT and "InvalidUtf8Record" in buf.getvalue()
+              and "absent.txt" in buf.getvalue() and "safe=0" in buf.getvalue(),
+              str((code, buf.getvalue())))
+        with open(p, "wb") as f:
+            f.write(b"a\nunterminated")
+        check("959cc F2: complete records are kept and the unterminated tail is dropped",
+              G.read_retry_ledger(p) == "a\n", repr(G.read_retry_ledger(p)))
+        check("959cc F2: a missing retry ledger is empty",
+              G.read_retry_ledger(os.path.join(d, "none.txt")) == "", "missing")
+
+    # F3: the member-budget reservation covers process_blob parsing
+    src_rf = _i.getsource(G.run_fetch)
+    check("959cc F3: process_blob runs inside the member_budget reservation and the blob is cleared in it",
+          src_rf.index("with member_budget(") < src_rf.index("rows, mrows, bad = process_blob(")
+          < src_rf.index("blob = None"), "run_fetch source")
+
+    # F4: a present macro parts manifest with no parts/whole file is expected input: refused before writes
+    with tempfile.TemporaryDirectory() as d:
+        row = {"gkg_record_id": "R1", "url": "http://x", "date": "20240515000000",
+               "stream": "english", "source": "s", "tickers": [], "matched_org_entries": [],
+               "reason": "eg_domain", "tone": "0.0", "positive": "1", "negative": "2",
+               "word_count": "10", "themes": ""}
+        with open(os.path.join(d, "matches.jsonl"), "w") as f:
+            f.write(json.dumps(row) + "\n")
+        pth = os.path.join(d, "macro_matches.jsonl")
+        with open(pth + ".parts.json", "w") as f:
+            f.write(json.dumps({"count": 1, "sha256": [hashlib.sha256(b"x\n").hexdigest()]}))
+
+        class A:
+            pass
+        a = A()
+        a.out = d
+        code = None
+        try:
+            G.run_finalize(a)
+        except SystemExit as e:
+            code = e.code
+        check("959cc F4: a macro parts manifest with no parts is refused as missing recorded parts",
+              isinstance(code, str) and "recorded parts" in code, str(code))
+        check("959cc F4: ... before any company artifact is written",
+              not os.path.exists(os.path.join(d, "matches.csv"))
+              and not os.path.exists(os.path.join(d, "matches.parquet"))
+              and not os.path.exists(os.path.join(d, "alias_hit_summary.csv")),
+              str(sorted(os.listdir(d))))
+        # control: no macro input and no manifest stays company-only and finalizes
+        os.unlink(pth + ".parts.json")
+        G.run_finalize(a)
+        check("959cc F4: company-only finalization is preserved",
+              os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
+
+    # F5: one member-budget Condition, created at module load
+    check("959cc F5: the member-budget Condition exists at module load",
+          type(G._MEMBER_BUDGET).__name__ == "Condition", str(type(G._MEMBER_BUDGET)))
+    src_mb = _i.getsource(G.member_budget)
+    check("959cc F5: no lazy first-use creation remains",
+          "is None" not in src_mb and "global _MEMBER_BUDGET" not in src_mb, "member_budget source")
 
 
 def test_959bc_filter_findings():
@@ -4185,6 +4290,7 @@ def _main_tests():
                test_state_dir_fsynced_after_checkpoint_files_open,
                test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper,
                test_959bc_filter_findings,
+               test_959cc_filter_findings,
                test_959bb_filter_findings):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"

@@ -102,8 +102,11 @@ archives with no stream binding. The stream is read from the committed rows (mat
 marked in the macro ledger, macro_matches.jsonl). One stream equal to the listing's: bound
 automatically. One stream that differs: refused as a mismatch. No rows (a zero-match archive) or rows
 naming several streams: the run exits with the gkg-filter-migration-refusal marker. To migrate, verify
-which stream each archive was downloaded from, append a "NAME STREAM" line for it to done_streams.txt,
-then retry. When that cannot be verified, use a fresh --state AND a fresh --out directory; the
+which stream each archive was downloaded from, first remove any incomplete final record from
+done_streams.txt (a trailing LF-less fragment of an interrupted append: drop it, preserving every
+complete record), then append a "NAME STREAM" line for it and retry. Appending without that step
+joins the fragment and the binding lookup then fails. When that cannot be verified, use a fresh
+--state AND a fresh --out directory; the
 refusal is kept, never guessed.
 
 Only https://data.gdeltproject.org URLs are fetched (http master-list
@@ -113,7 +116,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, contextlib, csv, glob, hashlib, io, json, os, re, sys, time, zipfile
+import argparse, contextlib, csv, glob, hashlib, io, json, os, re, sys, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
@@ -806,6 +809,30 @@ def read_completion_ledger(path):
     return _done_markers(raw.decode("utf-8"))
 
 
+def read_retry_ledger(path):
+    """959cc F2: one bytes-based reader for the RETRY ledgers (absent.txt,
+    absent_urls.txt, transient.txt), with the same complete-record UTF-8 policy as
+    read_completion_ledger: only complete (LF-terminated) records are read (an
+    interrupted trailing append is dropped, as before), and a complete record that is
+    not UTF-8 is a checkpoint failure - it prints the ledger name with safe=0 and exits
+    CHECKPOINT_IO_EXIT instead of raising UnicodeDecodeError out of ck_setup (which
+    catches OSError only). A missing ledger is empty."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return ""
+    raw = raw[:raw.rfind(b"\n") + 1]   # complete records only
+    for n, rec in enumerate(raw.split(b"\n")[:-1], 1):
+        try:
+            rec.decode("utf-8")
+        except UnicodeDecodeError:
+            print(f"gkg-filter-checkpoint-error safe=0 setup InvalidUtf8Record "
+                  f"{os.path.basename(path)} line {n}", flush=True)
+            sys.exit(CHECKPOINT_IO_EXIT)
+    return raw.decode("utf-8")
+
+
 @contextlib.contextmanager
 def unsafe_reporting_executor(workers, phase_of):
     """959ba F2: an unsafe checkpoint must be reported BEFORE the pool's exit waits for
@@ -1031,17 +1058,16 @@ def run_fetch(a):
         # not UTF-8 is a checkpoint diagnostic (safe=0, exit 75), never a traceback.
         done = read_completion_ledger(done_path)
         if os.path.exists(absent_path):
-            with open(absent_path, encoding="utf-8") as _f:
-                absent = set(_f.read().split())
+            # 959cc F2: complete-record UTF-8 policy (read_retry_ledger), not a raw
+            # text read whose UnicodeDecodeError escapes ck_setup as a traceback.
+            absent = set(read_retry_ledger(absent_path).split())
         if os.path.exists(absent_urls_path):
-            with open(absent_urls_path, encoding="utf-8") as _f:
-                for _ln in _f:
+            for _ln in read_retry_ledger(absent_urls_path).splitlines():
                     _p = _ln.split()
                     if len(_p) == 2:
                         absent_urls.add((_p[0], _p[1]))
         if os.path.exists(transient_path):
-            with open(transient_path, encoding="utf-8") as _f:
-                for nm in _f.read().split():
+            for nm in read_retry_ledger(transient_path).split():
                     transient[nm] = transient.get(nm, 0) + 1
     with ck_setup():
         require_utf8_records(matches_path)   # 959aw aw-1
@@ -1280,6 +1306,15 @@ def run_fetch(a):
             with member_budget(_info.file_size):   # 959bc A3: aggregate bound, not just per member
                 with z.open(_info) as _m:      # zipfile bounds this read by the declared size checked above
                     blob = _m.read()
+                # 959cc F3: the reservation is held for as long as the decompressed
+                # member is in memory, THROUGH process_blob parsing; two large members
+                # can no longer sum past the aggregate bound by parsing after the
+                # with-block. The blob is released before the reservation ends, and a
+                # failure still releases the reservation.
+                rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
+                                                require_map, prefilter, macro=macro,
+                                                do_company=need_c, do_macro=need_m)
+                blob = None
         except Exception as e:
             # A listed file that GDELT answers with HTTP 404 is ABSENT
             # (permanent, e.g. a translation file it never served); any
@@ -1293,9 +1328,6 @@ def run_fetch(a):
                 if getattr(e, "redirected", False):
                     redirected_404.add(url)   # 959ax ax-5
             return name, stream, 0, None, None, 0, need_c, need_m, f"{tag}{type(e).__name__}: {e}"
-        rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
-                                        require_map, prefilter, macro=macro,
-                                        do_company=need_c, do_macro=need_m)
         return name, stream, len(raw), rows, mrows, bad, need_c, need_m, None
 
     batch = max(a.workers * 4, 8)
@@ -1486,7 +1518,13 @@ class _JoinedJsonl:
         self.parts = sorted(glob.glob(glob.escape(path) + ".part[0-9][0-9][0-9][0-9]"))
 
     def exists(self):
-        return os.path.exists(self.path) or bool(self.parts)
+        # 959cc F4: a present parts manifest is evidence of EXPECTED input even when the
+        # parts and the whole file are both gone: validate() then refuses (recorded parts
+        # missing) before either channel is written, instead of _precheck_finalize_macro
+        # returning early and run_finalize leaving a stale macro export silently in place.
+        # No file and no manifest stays the company-only case.
+        return (os.path.exists(self.path) or bool(self.parts)
+                or os.path.exists(self.path + ".parts.json"))
 
     def validate(self):
         """959ay F5: the layout checks alone (whole file and parts, part contiguity), so --finalize can
@@ -1569,7 +1607,10 @@ class _JoinedJsonl:
 # Every accepted member is read whole, so the pool's total decompressed bytes are capped here,
 # independently of how many workers run.
 MEMBER_BUDGET_BYTES = 512 * 1024 * 1024
-_MEMBER_BUDGET = None      # created on first use (threading is imported lazily elsewhere)
+# 959cc F5: ONE Condition, created at module load. The lazy first-use create raced two
+# workers onto two Conditions (the second replaced the first, so a waiter on the first
+# was never woken), and threading is already imported at module level.
+_MEMBER_BUDGET = threading.Condition()
 _MEMBER_HELD = [0]
 
 
@@ -1580,21 +1621,19 @@ def member_budget(nbytes):
     A member larger than the whole budget is admitted alone (nothing else can be holding bytes
     when it starts), so one oversized archive still runs instead of deadlocking. The release
     always runs, including on an exception, so a failed member cannot leak budget."""
-    global _MEMBER_BUDGET
-    import threading
     n = max(0, min(int(nbytes), MEMBER_BUDGET_BYTES))
-    if _MEMBER_BUDGET is None:
-        _MEMBER_BUDGET = threading.Condition()
-    with _MEMBER_BUDGET:
+    cond = _MEMBER_BUDGET   # the single module-load instance, bound locally and used
+                            # for locking, waiting and notifications alike
+    with cond:
         while _MEMBER_HELD[0] and _MEMBER_HELD[0] + n > MEMBER_BUDGET_BYTES:
-            _MEMBER_BUDGET.wait()
+            cond.wait()
         _MEMBER_HELD[0] += n
     try:
         yield
     finally:
-        with _MEMBER_BUDGET:
+        with cond:
             _MEMBER_HELD[0] -= n
-            _MEMBER_BUDGET.notify_all()
+            cond.notify_all()
 
 
 def _dup_rank(r):
