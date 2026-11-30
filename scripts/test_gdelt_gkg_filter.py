@@ -3797,6 +3797,26 @@ def test_959az2_f1_f2_manifest_resume_and_read():
             except SystemExit as e:
                 c3 = e.code
         check("959az2 F2: a non-FileNotFound read error on the manifest is refused", isinstance(c3, str) and "unreadable" in c3, str(c3))
+    # 959az2 F12: an over-limit decompressed member is a failed (unfinished) file, never a done one; at the limit it passes
+    def _zip(payload):
+        zb = io.BytesIO()
+        with zipfile.ZipFile(zb, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a.gkg.csv", payload)
+        return zb.getvalue()
+    big = _zip(b"x" * 500)
+    real_max = G.MAX_MEMBER_BYTES
+    try:
+        for limit, want_done in ((100, False), (500, True)):
+            G.MAX_MEMBER_BYTES = limit
+            with tempfile.TemporaryDirectory() as b2:
+                st2, out2 = os.path.join(b2, "st"), os.path.join(b2, "out")
+                os.makedirs(out2)
+                txt, _f = _run_fetch_with(st2, out2, ["n1"], lambda u: big)
+                dn = open(os.path.join(st2, "done.txt")).read() if os.path.exists(os.path.join(st2, "done.txt")) else ""
+                check("959az2 F12: member of 500 bytes with limit %d -> %s" % (limit, "done" if want_done else "unfinished, not done"),
+                      ("n1.gkg.csv.zip" in dn) == want_done and ("unfinished=0" in txt) == want_done, txt[-200:] + "|" + dn)
+    finally:
+        G.MAX_MEMBER_BYTES = real_max
 
 
 _TMPDIRS = []

@@ -2413,6 +2413,23 @@ def test_959j_durability_and_failures():
     check("959az2 F11: an obligation that cannot be persisted keeps the intent and the attempt is not reported incomplete",
           worker._intent_path(j7).exists() and r7 != "incomplete", str((r7, worker._intent_path(j7).exists())))
     worker._intent_path(j7).unlink(missing_ok=True)
+    # 959az2 F11 sibling (candidate-retain-failed): same obligation-first rule
+    j8 = "j-retain-oblig"; worker._gdelt_progress_clear(j8)
+    o_pub, o_run, o_po = worker.publish, worker.run_gdelt_fetch, worker._gdelt_persist_claim_obligation
+    o_ens, o_ret = worker._gdelt_ensure_archive_checkout, worker._gdelt_candidate_retain
+    worker.publish = lambda job, wd, m: "sha"
+    worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": "ok"}
+    worker._gdelt_ensure_archive_checkout = lambda *a, **k: True
+    worker._gdelt_candidate_retain = lambda *a, **k: False
+    worker._gdelt_persist_claim_obligation = lambda *a, **k: False
+    try:
+        r8 = worker._execute({"id": j8, "job": fix})
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._gdelt_persist_claim_obligation = o_pub, o_run, o_po
+        worker._gdelt_ensure_archive_checkout, worker._gdelt_candidate_retain = o_ens, o_ret
+    check("959az2 F11 sibling: candidate-retain-failed with an unpersistable obligation keeps the intent and is not reported incomplete",
+          worker._intent_path(j8).exists() and r8 != "incomplete", str((r8, worker._intent_path(j8).exists())))
+    worker._intent_path(j8).unlink(missing_ok=True)
 
 def test_959j_more_asks():
     fix = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
@@ -2505,10 +2522,14 @@ def test_959k():
         worker._release_claim = o_rc
     check("an absent intent still clears the marker", not mk.exists() and not ip.exists())
     # F7: checkpoint-io-failed quarantines the unsafe local pair before the retry is admitted
+    wds = []
     def run_with(status, jid):
         def fake_run(job, wd):
             for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
                 (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            # 959az2 F6: the fixture is a BOUND checkpoint (config.json beside the ledger), as a real filter run leaves it
+            _bound_config(None, state=str(Path(wd) / "gdelt-state"), out=str(Path(wd) / "gdelt-out"))
+            wds.append(Path(wd))
             return {"gdelt-fetch": status}
         pubs = []
         o_pub, o_run = worker.publish, worker.run_gdelt_fetch
@@ -3979,10 +4000,14 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
         check("959aq-15: the master-download failure handler with errno %d gives %s" % (code, want),
               res == {"gdelt-fetch": want}, str(res))
     # dispatch: setup-io-failed keeps the local pair (no quarantine), publishes nothing
+    wds = []
     def run_with(status, jid):
         def fake_run(job, wd):
             for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
                 (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            # 959az2 F6: the fixture is a BOUND checkpoint (config.json beside the ledger), as a real filter run leaves it
+            _bound_config(None, state=str(Path(wd) / "gdelt-state"), out=str(Path(wd) / "gdelt-out"))
+            wds.append(Path(wd))
             return {"gdelt-fetch": status}
         pubs = []
         o_pub, o_run = worker.publish, worker.run_gdelt_fetch
@@ -3997,6 +4022,21 @@ def test_959aq_15_staging_space_keeps_the_checkpoint():
     r, pubs = run_with("setup-io-failed", "aq15-d")
     q = list((worker.JOB_STATE / "gdelt-quarantine").glob("aq15-d-*"))
     check("959aq-15: dispatch of setup-io-failed publishes nothing and quarantines nothing", not pubs and not q, str((r, pubs, q)))
+    # 959az2 F6: the dispatch returns 'incomplete' with admission open, and the NEXT run reuses the original
+    # ledger and match bytes (the retained checkpoint is accepted, not rebuilt)
+    check("959az2 F6: dispatch returns 'incomplete' and the intent is released (admission open)",
+          r == "incomplete" and not worker._intent_path("aq15-d").exists(), str((r, worker._intent_path("aq15-d").exists())))
+    nxt = []
+    def runner_next(cmd):
+        st_, out_ = Path(_tok(cmd, "--state")), Path(_tok(cmd, "--out"))
+        nxt.append(((st_ / "done.txt").read_bytes() if (st_ / "done.txt").exists() else None,
+                    (out_ / "matches.jsonl").read_bytes() if (out_ / "matches.jsonl").exists() else None,
+                    (st_ / "config.json").exists()))
+        return _Res()
+    if wds:
+        res_n, _ = _run_capture({"id": "aq15-d", "job": fix}, wds[-1], runner_next)
+    check("959az2 F6: the next run reaches the filter on the original ledger and match bytes with the bound config kept",
+          wds and nxt == [(b"x\n", b"x\n", True)], str((nxt, wds)))
 
 
 @_git_isolated
@@ -4029,10 +4069,14 @@ def test_959aq_16_cross_device_quarantine():
         if "gdelt-quarantine" in str(b) and not str(b).endswith(".copying") and Path(a).name in ("gdelt-state", "gdelt-out"):
             raise OSError(_errno.EXDEV, "Invalid cross-device link")
         return o_ren(a, b, *x, **k)
+    wds = []
     def run_with(status, jid):
         def fake_run(job, wd):
             for d, f in (("gdelt-state", "done.txt"), ("gdelt-out", "matches.jsonl")):
                 (Path(wd) / d).mkdir(parents=True, exist_ok=True); (Path(wd) / d / f).write_text("x\n")
+            # 959az2 F6: the fixture is a BOUND checkpoint (config.json beside the ledger), as a real filter run leaves it
+            _bound_config(None, state=str(Path(wd) / "gdelt-state"), out=str(Path(wd) / "gdelt-out"))
+            wds.append(Path(wd))
             return {"gdelt-fetch": status}
         pubs = []
         o_pub, o_run = worker.publish, worker.run_gdelt_fetch

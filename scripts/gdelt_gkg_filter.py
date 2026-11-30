@@ -292,6 +292,10 @@ def parse_tone(field):
     p = field.split(",")
     return (p + [""] * 7)[:7]
 
+# 959az2 F12: decompressed size cap for one archive member (a GKG member is well under this).
+MAX_MEMBER_BYTES = 512 * 1024 * 1024
+
+
 def process_blob(name, stream, blob, alias_items, block_map, require_map, prefilter,
                  macro=None, do_company=True, do_macro=False):
     """Returns (rows, macro_rows, n_malformed). Lines with != 27 columns are
@@ -1224,7 +1228,14 @@ def run_fetch(a):
         try:
             raw = fetch(url)
             z = zipfile.ZipFile(io.BytesIO(raw))
-            blob = z.read(z.namelist()[0])
+            # 959az2 F12: bounded per-operation memory. The declared member size is checked before anything is
+            # decompressed (zipfile never yields more than the declared size), so up to --workers concurrent operations cannot each
+            # hold an unbounded decompressed member. An oversized member is a failed (unfinished) file, not a done one.
+            _info = z.getinfo(z.namelist()[0])
+            if _info.file_size > MAX_MEMBER_BYTES:
+                raise ValueError(f"zip member {_info.filename} declares {_info.file_size} bytes, over the {MAX_MEMBER_BYTES} byte limit")
+            with z.open(_info) as _m:      # zipfile bounds this read by the declared size checked above
+                blob = _m.read()
         except Exception as e:
             # A listed file that GDELT answers with HTTP 404 is ABSENT
             # (permanent, e.g. a translation file it never served); any

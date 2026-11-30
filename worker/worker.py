@@ -9775,7 +9775,7 @@ def _execute_body(job):
                     print("publish: candidate-retain-failed; nothing pushed",
                           flush=True)
                     _gdelt_note_incomplete(job["id"], 0)
-                    if _gdelt_release_intent(job["id"]):
+                    if _gdelt_release_intent_with_obligation(job["id"]):   # 959az2 F11 sibling: obligation first
                         _GDELT_DROP_AFTER_HANDOFF.add(job["id"])
                         return "incomplete"
                     return None
