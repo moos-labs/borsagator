@@ -259,7 +259,10 @@ def run(data_dir, reps=REPS):
                 s["clusters_mature"] = n_mature
                 s.update(boot(cl, reps))
                 s["rows_dropped_for_jump_days"] = exj
-                s["first_cutoff"], s["last_cutoff"] = rows[0]["cutoff"], rows[-1]["cutoff"]
+                # 990s: the statistical branch's bounds name the rows the statistics describe. With a
+                # pending month, rows[-1] names a cluster stats() and boot() exclude, so last_cutoff and the
+                # numbers would describe two different populations. The counts-only branch above keeps rows.
+                s["first_cutoff"], s["last_cutoff"] = mature_rows[0]["cutoff"], mature_rows[-1]["cutoff"]
                 cell["horizons"]["%s/%s" % (hname, vname)] = s
         out["cells"][name] = cell
     return out

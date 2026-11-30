@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
+import fetch_fx_metals_store as F  # noqa: E402  (990s: the store's read pin and stranded-generation recovery)
 
 HOLDOUT_START = "2026-01-01"
 MIN_CLUSTERS = 10
@@ -236,6 +237,13 @@ def counts_only_rows(rows, name, hname, vname, mature, with_cutoff=False):
 
 
 def run(data_dir, asof, reps=D.REPS, seed=D.SEED):
+    """990s: the whole store read happens under the store's publish lock, so a publish between the derived
+    series load and cross_counts() cannot leave the cross-rate diagnostics describing another generation."""
+    with F.pinned_store(data_dir):
+        return _run(data_dir, asof, reps, seed)
+
+
+def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
     out = {"holdout_start": HOLDOUT_START, "asof_utc_date": asof, "reps": reps, "seed": seed,
            "v2_k": D.V2_K, "naive_k": D.NAIVE_K, "min_clusters": MIN_CLUSTERS,
            "cells": {}, "rows": [], "gate": {"zero_move": []}}

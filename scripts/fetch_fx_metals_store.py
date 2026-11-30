@@ -24,11 +24,16 @@ Usage:
   python3 scripts/fetch_fx_metals_store.py --out DIR [--today YYYY-MM-DD]
       [--fx-years 10] [--metal-years 20] [--score-run]
 --score-run drops every bar of each series dated on or after --today (a
-live or partial day, and anything later when --today is historical). Descriptive tool, no verdict.
+live or partial day, and anything later when --today is historical).
+--today defaults to the UTC date of the run, never the host's local date
+(990s): bars are dated in UTC, so a host east of Greenwich would otherwise
+keep an unfinished UTC bar. Descriptive tool, no verdict.
 """
 import argparse
+import contextlib
 import csv
 import datetime
+import glob
 import json
 import os
 import shutil
@@ -214,6 +219,20 @@ def parse_fx(payload):
         off = (r.get("meta") or {}).get("gmtoffset") or 0
         return datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc).strftime("%Y-%m-%d")
     return _bars_keep_close(payload, day)
+
+
+def utc_today(now=None):
+    """990s: the run's UTC date - the boundary bar dates are compared against. Bars are dated in UTC
+    (parse_fx) and drop_final_partial() keeps only bars dated before the boundary, so a host-local date
+    would keep an unfinished UTC bar on any host east of Greenwich: a UTC+09 host at 2026-11-23T18:00Z is
+    already 2026-11-24 locally and would keep the partial 2026-11-23 UTC bar (a registered exclusion)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return now.astimezone(datetime.timezone.utc).date().isoformat()
+
+
+def today_boundary(given=None, now=None):
+    """--today when given (an explicit override is kept verbatim), otherwise the UTC date of the run."""
+    return given or utc_today(now)
 
 
 def drop_final_partial(rows, today):
@@ -404,7 +423,8 @@ def publish_dir(stage, final):
     multi-file snapshot - a reader that opens several files by path across a publish can see one file from the
     previous generation and the next from the new one (scripts/score_fx_holdout.py cross_counts does exactly
     that). A consumer that needs one generation must hold <final>.publish.lock while it reads, or read a single
-    file. An existing `final` that does not look like a store is refused (990p F8).
+    file; pinned_store() below is that read lock for a scorer, and it restores a stranded generation before
+    reading (990s). An existing `final` that does not look like a store is refused (990p F8).
     990r: "put back on ANY interruption" covers an exception raised in this process (the except branch below
     renames the old directory back). It does NOT cover the process being killed (SIGKILL, power loss) between
     the two renames: then `final` stays absent and <final>.old-<pid>-<id> holds the previous generation.
@@ -439,6 +459,50 @@ def publish_dir(stage, final):
         # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
         # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
         # old inode, so the lock file stays and only the descriptor is closed.
+        lf.close()
+
+
+def _stranded_olds(final):
+    """Every <final>.old-* directory, newest first. A publish killed between its two renames leaves one
+    holding the previous generation (see publish_dir)."""
+    olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
+    return sorted(olds, key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
+
+
+def _restore_stranded_locked(final, olds):
+    """Put the newest stranded previous generation back as `final` when `final` is absent. The caller holds
+    the publish lock. Returns the report lines and drops the moved directory from `olds`."""
+    if os.path.lexists(final):
+        return []
+    pick = next((p for p in olds if looks_like_store(p)), None)
+    if pick is None:
+        return []
+    os.rename(pick, final)
+    olds.remove(pick)
+    return ["restored %s from stranded %s (a publish was killed between its renames)" % (final, pick)]
+
+
+@contextlib.contextmanager
+def pinned_store(final):
+    """990s: read a store as ONE generation. Holds <final>.publish.lock for the whole read, so a publish
+    cannot swap the directory between two separate opens - the hazard publish_dir documents, and what
+    score_fx_holdout.run does when it loads the derived series and then re-opens USDEGP.csv and the cross-rate
+    sources for the cross diagnostics. The lock waits out a publisher in flight instead of refusing. A
+    generation left stranded by a publish killed between its two renames is restored first (the same recovery
+    sweep_stranded does at the next harvest), so a scorer never reads a store that is absent only because a
+    publish died. Yields `final` unchanged."""
+    import fcntl
+    final = os.path.abspath(final)
+    olds = _stranded_olds(final) if os.path.isdir(os.path.dirname(final)) else []
+    if not os.path.isdir(final) and not olds:
+        yield final          # no store and nothing to recover: the reader reports its own missing input
+        return
+    lf = open(final + ".publish.lock", "a+")
+    try:
+        fcntl.flock(lf, fcntl.LOCK_EX)        # waits out a publisher in flight, excludes the next one
+        _restore_stranded_locked(final, olds)
+        yield final
+    finally:
         lf.close()
 
 
@@ -514,7 +578,6 @@ def sweep_stranded(final):
     present, leftovers are only listed (a publisher that finished its renames but was killed before rmtree), never
     deleted by this sweep: deleting a previous generation is the publisher's job, and an operator can remove it."""
     import fcntl
-    import glob
     final = os.path.abspath(final)
     out = []
     if not os.path.isdir(os.path.dirname(final)):
@@ -525,16 +588,10 @@ def sweep_stranded(final):
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return ["sweep skipped: another publisher holds %s.publish.lock" % final]
-        olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
-        olds.sort(key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
+        olds = _stranded_olds(final)
         if not olds:
             return out
-        if not os.path.lexists(final):
-            pick = next((p for p in olds if looks_like_store(p)), None)
-            if pick is not None:
-                os.rename(pick, final)
-                out.append("restored %s from stranded %s (a publish was killed between its renames)" % (final, pick))
-                olds.remove(pick)
+        out += _restore_stranded_locked(final, olds)
         for p in olds:
             out.append("stranded previous generation left in place: %s" % p)
         return out
@@ -545,11 +602,12 @@ def sweep_stranded(final):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
-    ap.add_argument("--today", default=datetime.date.today().isoformat())
+    ap.add_argument("--today", default=None)   # 990s: resolved below to the UTC date, not the host's local date
     ap.add_argument("--fx-years", type=int, default=10)
     ap.add_argument("--metal-years", type=int, default=20)
     ap.add_argument("--score-run", action="store_true")
     a = ap.parse_args(argv)
+    a.today = today_boundary(a.today)             # 990s: the default is the UTC date of the run
     if a.fx_years < 5 or a.metal_years < 5:
         print("refused: minimum history is 5 years")
         return 2
