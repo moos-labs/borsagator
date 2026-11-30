@@ -846,7 +846,63 @@ def test_1009k_acl():
               ok and json.load(open(tgt)) == {"x": 3} and not [n for n in os.listdir(d) if n.endswith(".tmp")])
 
 
+def test_1053m_acl_unreadable():
+    """1053m F1: an existing report whose ACL cannot be inspected aborts the publish; nothing is stripped or applied."""
+    if not hasattr(os, "getxattr"):
+        return
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        real_open, real_rm = os.open, os.removexattr
+        calls = []
+        def deny_read(path, flags, *a, **k):
+            if path == "r.json" and (flags & 3) == os.O_RDONLY:
+                raise PermissionError(13, "denied")
+            return real_open(path, flags, *a, **k)
+        os.open = deny_read
+        os.removexattr = lambda p, n, *x, **k: calls.append(n)
+        try:
+            try:
+                E.write_json_atomic(tgt, {"x": 2}); ok = False
+            except OSError:
+                ok = True
+        finally:
+            os.open, os.removexattr = real_open, real_rm
+        check("1053m F1: unreadable ACL on an existing report raises, no ACL strip",
+              ok and not calls and json.load(open(tgt)) == {"x": 1} and not [n for n in os.listdir(d) if n.endswith(".tmp")],
+              str((ok, calls, os.listdir(d))))
+        # real ACL (user::-w-,user:trusted:r--) when setfacl and an unprivileged owner are available
+        import subprocess
+        if os.geteuid() != 0:
+            try:
+                r = subprocess.run(["setfacl", "-m", "u::-w-,u:nobody:r--", tgt], capture_output=True)
+            except OSError:
+                r = None
+            if r is not None and r.returncode == 0:
+                try:
+                    E.write_json_atomic(tgt, {"x": 3}); ok = False
+                except OSError:
+                    ok = True
+                os.chmod(tgt, 0o600)
+                check("1053m F1: real write-only owner ACL aborts, report unchanged", ok and json.load(open(tgt)) == {"x": 1})
+
+
+def test_1053m_json_empty():
+    """1053m F2: --json "" is validated and refused (2); an omitted --json still disables JSON output."""
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        base = ["--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        rc, out = run_main(["describe", "--captures", "x", "--json", ""] + base)
+        check("1053m F2: --json '' returns status 2 with a message", rc == 2 and out.strip() != "", out)
+        src = open(E.__file__).read()
+        check("1053m F2: no truthiness gate on a.json remains", "if a.json:" not in src and src.count("if a.json is not None:") == 2)
+        rc, out = run_main(["describe", "--captures", "x"] + base)
+        check("1053m F2: omitted --json is not refused for its path", "--json" not in out, out)
+
+
 def main():
+    test_1053m_acl_unreadable()
+    test_1053m_json_empty()
     test_1053_i_json_destinations()
     test_1009k_acl()
     test_1053_toctou()

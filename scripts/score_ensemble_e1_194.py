@@ -324,18 +324,21 @@ def _preserve_access(fd, dfd, base, st):
         os.fchown(fd, st.st_uid, st.st_gid)
     if hasattr(os, "getxattr"):
         acl = None
+        # An existing report whose ACL cannot be inspected must not be replaced: stripping and re-applying the
+        # mode could change who can read it. Opening or identifying it failing aborts the publish.
         try:
             rfd = os.open(base, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
-        except OSError:
-            rfd = None
-        if rfd is not None:
+        except OSError as e:
+            raise OSError("cannot inspect the ACL of the existing report (%s); nothing published" % e)
+        try:
+            if not os.path.samestat(os.fstat(rfd), st):
+                raise OSError("report file changed during the write; nothing published")
             try:
-                if os.path.samestat(os.fstat(rfd), st):
-                    acl = os.getxattr(rfd, _ACL_XATTR)
+                acl = os.getxattr(rfd, _ACL_XATTR)
             except OSError:
                 acl = None  # no ACL, or the filesystem has none
-            finally:
-                os.close(rfd)
+        finally:
+            os.close(rfd)
         if acl:
             os.setxattr(fd, _ACL_XATTR, acl)  # failure aborts the publish
         else:
@@ -498,7 +501,7 @@ def main(argv=None):
     default = {"score": SCORE_CELLS, "describe": DESCRIBE_CELLS, "fit": FIT_CELLS}[a.mode]
     a.min_cell = default[0] if a.min_cell is None else a.min_cell
     a.max_cell = default[1] if a.max_cell is None else a.max_cell
-    if a.json:
+    if a.json is not None:
         # 1053 F1: validate the spelling first; 1053 F2: then resolve once, refusal and write share this path
         a.json, jmsg = canonical_json_path(a.json)
         if jmsg:
@@ -574,7 +577,7 @@ def main(argv=None):
         print("LOOP BAR: COUNTS ONLY%s" % "".join("; " + r for r in reasons))
     else:
         print("LOOP BAR: %s%s" % (verdict, "".join("; " + r for r in reasons)))
-    if a.json:
+    if a.json is not None:
         write_json_atomic(a.json, recheck=_publish_recheck(a), obj={"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
                        "inputs": inputs, "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
