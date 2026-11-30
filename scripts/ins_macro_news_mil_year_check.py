@@ -150,17 +150,27 @@ def check_shapes(instances, lag_days=0):
 def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         theme_map=None, lag_days=0):
     by_day = day_windows(rows, day_fn)
-    keys = sorted(by_day)
+    # the days to build are the days the availability rule assigns rows to, not
+    # the UTC source days: a late row on the last source day belongs to the
+    # next instance day and must still be built (F-1045c-2)
+    assigned = sorted({mil.availability_day(r, lag_days) for r in rows})
+    keys = list(assigned)
+    sampled = False
     if days:
         # evenly spread days across the year, so the sample is not one season
         if len(keys) > days:
+            sampled = True
             step = len(keys) / float(days)
             keys = [keys[int(i * step)] for i in range(days)]
+    build_days = set(keys)
     report = []
     # one URL dedup history for the whole run, so first-seen survives every
     # daily build instead of restarting at each batch (F-1045-4)
     url_seen = {}
-    for d in keys:
+    # the embedding dedup keeps its 24h survivors across builds too, so a
+    # near-duplicate pair straddling midnight is compared (F-1045c-3)
+    emb_seen = []
+    for d in assigned:
         # the window reaches back far enough that a lagged run still sees the
         # rows whose availability day is d (a row can be up to lag+1 days old)
         window = []
@@ -168,14 +178,21 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
             window.extend(by_day.get(d - back, []))
         if not window:
             continue
+        if d not in build_days:
+            # a sampled-out day still consumes its rows in the URL history, so
+            # a sample sees the same first-seen result as a full run (F-1045c-2)
+            mil.dedup_by_url(
+                mil.rows_for_instance_day(window, d, lag_days=lag_days),
+                seen=url_seen)
+            continue
         try:
-            # the previous day is in the window because a late row on day d-1
+            # the previous days are in the window because a late row on day d-1
             # belongs to day d's instance; the assignment is by availability
             # day, so no row is duplicated across days
             instances, stats = mil.build_daily_instances(
                 window, tickers, embedder=embedder, text_fn=text_fn,
                 theme_map=theme_map, instance_day=d, lag_days=lag_days,
-                url_seen=url_seen)
+                url_seen=url_seen, emb_seen=emb_seen)
         except mil.SpecOpen as exc:
             return {"blocked": str(exc), "days_run": len(report),
                     "per_day": report}
@@ -190,6 +207,8 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
             "problems": problems[:5],
         })
     counts = [r["instances"] for r in report]
+    built = {r["day"] for r in report}
+    missing = [d for d in assigned if d not in built]
     summary = {
         "days_run": len(report),
         "days_scored": sum(1 for c in counts if c > 0),
@@ -201,6 +220,13 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         "expected_per_day": 120,
         "singletons_total": sum(r["singletons"] for r in report),
         "shape_problems": sum(len(r["problems"]) for r in report),
+        # coverage: every day the availability rule assigns rows to must be
+        # built, unless the run is a deliberate sample (F-1045c-2)
+        "assigned_days": len(assigned),
+        "days_built": len(built),
+        "days_missing": len(missing),
+        "missing_days": missing[:10],
+        "sampled": sampled,
         "lag_days": lag_days,
         "per_day": report,
     }
@@ -210,7 +236,8 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
     summary["ok"] = (summary["days_run"] >= 1
                      and summary["days_scored"] >= 1
                      and summary["instances_scored"] >= 1
-                     and summary["shape_problems"] == 0)
+                     and summary["shape_problems"] == 0
+                     and (sampled or not missing))
     return summary
 
 

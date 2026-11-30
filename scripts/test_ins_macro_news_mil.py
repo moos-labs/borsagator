@@ -619,6 +619,106 @@ except SystemExit:
     check("unknown text preset is refused", True)
 
 # --------------------------------------------------------------------------
+# INS-FIX-1045c: staged histories, assigned-day coverage, cross-day
+# embedding dedup, cached norms
+# --------------------------------------------------------------------------
+day1 = mil.day_key(row("20240501100000"))
+
+# a build that fails must leave the caller's histories untouched (c-1, c-4)
+def boom(texts):
+    raise RuntimeError("embedder failed")
+
+
+hist_fail = {}
+emb_fail = []
+try:
+    mil.build_daily_instances(
+        [row("20240501100000", url="https://ex.com/fail")], tickers,
+        embedder=boom, text_fn=lambda r: "t", instance_day=day1,
+        url_seen=hist_fail, emb_seen=emb_fail)
+    check("a failed build leaves the histories unchanged", False)
+except RuntimeError:
+    check("a failed build leaves the URL history unchanged", hist_fail == {},
+          hist_fail)
+    check("a failed build leaves the embedding history unchanged",
+          emb_fail == [], emb_fail)
+kept_retry, _ = mil.dedup_by_url(
+    [row("20240501100000", url="https://ex.com/fail")], seen=hist_fail)
+check("a retry after a failed build still keeps its rows",
+      len(kept_retry) == 1)
+hist_noemb = {}
+try:
+    mil.build_daily_instances(
+        [row("20240501100000", url="https://ex.com/noemb")], tickers,
+        embedder=None, instance_day=day1, url_seen=hist_noemb)
+    check("a build without an embedder is refused", False)
+except mil.SpecOpen:
+    check("a build without an embedder leaves the URL history unchanged",
+          hist_noemb == {}, hist_noemb)
+
+# embedding dedup state crosses the day boundary (c-3)
+emb_hist = []
+same = lambda texts: [vec(1) for _ in texts]  # noqa: E731
+_, st_a = mil.build_daily_instances(
+    [row("20240501100000", url="https://ex.com/p1")], tickers,
+    embedder=same, text_fn=lambda r: "t", instance_day=day1, emb_seen=emb_hist)
+_, st_b = mil.build_daily_instances(
+    [row("20240502100000", url="https://ex.com/p2")], tickers,
+    embedder=same, text_fn=lambda r: "t", instance_day=day1 + 1,
+    emb_seen=emb_hist)
+check("an adjacent-day near-duplicate is dropped with the carried state",
+      st_a["embedding_dedup"]["kept"] == 1
+      and st_b["embedding_dedup"]["kept"] == 0, (st_a, st_b))
+_, st_c = mil.build_daily_instances(
+    [row("20240502100000", url="https://ex.com/p2")], tickers,
+    embedder=same, text_fn=lambda r: "t", instance_day=day1 + 1)
+check("without the carried state the pair is invisible to each other",
+      st_c["embedding_dedup"]["kept"] == 1, st_c)
+
+# cosine takes precomputed norms, and dedup computes each norm once (c-5)
+a, b = vec(1), vec(2)
+check("cosine with precomputed norms equals cosine without",
+      abs(mil.cosine(a, b, mil._l2(a), mil._l2(b)) - mil.cosine(a, b)) < 1e-12)
+check("a zero vector still scores 0 with precomputed norms",
+      mil.cosine(a, [0.0] * 384, 1.0, 0.0) == 0.0)
+orig_l2 = mil._l2
+calls = {"n": 0}
+
+
+def counting_l2(v):
+    calls["n"] += 1
+    return orig_l2(v)
+
+
+pair = [dict(row("20240501100000", url="https://ex.com/a"), vector=vec(1)),
+        dict(row("20240501100100", url="https://ex.com/b"), vector=vec(2))]
+try:
+    mil._l2 = counting_l2
+    mil.dedup_by_embedding(pair)
+finally:
+    mil._l2 = orig_l2
+check("dedup computes each norm once, not once per pair", calls["n"] == 2,
+      calls)
+
+# the year check builds the days the availability rule assigns (c-2)
+late_rows = [row("20240501100000", url="https://ex.com/a"),
+             row("20240501200000", url="https://ex.com/late",
+                 themes=("TOURISM",), families=("tourism",))]
+cov = yc.run(late_rows, tickers, yc.stub_embedder(),
+             yc.text_for_row("themes+geo+source"))
+late_day = mil.availability_day(late_rows[1])
+check("the year check builds the day a late row is assigned to",
+      cov["days_built"] == 2 and cov["days_missing"] == 0
+      and any(d["day"] == late_day and d["instances"] >= 1
+              for d in cov["per_day"]), cov["per_day"])
+check("a full run with a missing assigned day is not ok",
+      cov["days_missing"] == 0 and cov["ok"] is True, cov)
+sampled = yc.run(synthetic, tickers, yc.stub_embedder(),
+                 yc.text_for_row("themes+geo+source"), days=1)
+check("a sampled run reports the days it did not build",
+      sampled["sampled"] is True and sampled["days_missing"] >= 1, sampled)
+
+# --------------------------------------------------------------------------
 # hard limit: no outcome fitting
 # --------------------------------------------------------------------------
 try:

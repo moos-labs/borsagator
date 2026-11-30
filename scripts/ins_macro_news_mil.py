@@ -141,8 +141,13 @@ def dot(a, b):
     return sum(x * y for x, y in zip(a, b))
 
 
-def cosine(a, b):
-    na, nb = _l2(a), _l2(b)
+def cosine(a, b, na=None, nb=None):
+    """Cosine similarity. `na`/`nb` are the precomputed L2 norms of a and b;
+    pass them when the same vector is compared many times, so each norm is
+    reduced once instead of per pairwise comparison (F-1045c-5). The formula
+    and the zero-norm guard are unchanged."""
+    na = _l2(a) if na is None else na
+    nb = _l2(b) if nb is None else nb
     if na == 0.0 or nb == 0.0:
         return 0.0
     return dot(a, b) / (na * nb)
@@ -313,7 +318,7 @@ def dedup_by_url(rows, seen=None):
 # Stage 1b: embedding dedup (cosine > 0.85 within 24h)
 # --------------------------------------------------------------------------
 def dedup_by_embedding(rows, cosine_threshold=EMBED_DEDUP_COSINE,
-                       window_hours=EMBED_DEDUP_WINDOW_HOURS):
+                       window_hours=EMBED_DEDUP_WINDOW_HOURS, history=None):
     """Greedy first-seen suppression of near-duplicate rows.
 
     SPEC-OPEN 5: the pre-registration says "cosine > 0.85 within a 24h window"
@@ -321,30 +326,55 @@ def dedup_by_embedding(rows, cosine_threshold=EMBED_DEDUP_COSINE,
     the window is global or per group. This build keeps the first-seen row and
     uses one global window; both are parameters here.
     Rows need 'date' and 'vector'.
+
+    `history` carries the (ts, vector) pairs the previous daily builds kept, so
+    a near-duplicate pair that straddles midnight is compared across builds
+    instead of being invisible to each other (F-1045c-3). Pass the same list to
+    successive builds; it is pruned to the window and updated in place only
+    after this call has its answer.
     """
     order = sorted(range(len(rows)),
                    key=lambda i: (_ts_seconds(rows[i]["date"]), i))
     window = window_hours * 3600
+    prior = sorted(history or [], key=lambda p: p[0])
     kept = []
     kept_ts = []
+    kept_vecs = []
+    kept_norms = []
     for i in order:
         row = rows[i]
         ts = _ts_seconds(row["date"])
         vec = row["vector"]
+        norm = _l2(vec)
         dup = False
         # walk backwards over kept rows still inside the window
         for j in range(len(kept) - 1, -1, -1):
             if ts - kept_ts[j] > window:
                 break
-            if cosine(vec, kept[j]["vector"]) > cosine_threshold:
+            if cosine(vec, kept_vecs[j], norm, kept_norms[j]) > cosine_threshold:
                 dup = True
                 break
+        if not dup:
+            # the previous builds' survivors inside the same window
+            for p_ts, p_vec, p_norm in reversed(prior):
+                if ts - p_ts > window:
+                    break
+                if cosine(vec, p_vec, norm, p_norm) > cosine_threshold:
+                    dup = True
+                    break
         if dup:
             continue
         kept.append(row)
         kept_ts.append(ts)
+        kept_vecs.append(vec)
+        kept_norms.append(norm)
     stats = {"input": len(rows), "kept": len(kept),
              "dropped_embedding_duplicate": len(rows) - len(kept)}
+    if history is not None:
+        newest = max([ts for ts in kept_ts] + [p[0] for p in prior] or [0])
+        fresh = [(ts, vec, norm) for ts, vec, norm in
+                 zip(kept_ts, kept_vecs, kept_norms)]
+        history[:] = [p for p in prior + fresh if newest - p[0] <= window]
     return kept, stats
 
 
@@ -959,7 +989,7 @@ def instance_signals(inst, ctx):
 # --------------------------------------------------------------------------
 def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
                           theme_map=None, instance_day=None, lag_days=0,
-                          url_seen=None):
+                          url_seen=None, emb_seen=None):
     """One day of the feed: assign day -> dedup -> embed -> dedup -> group ->
     cluster -> instances.
 
@@ -971,17 +1001,27 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
     being discarded, and a lagged run still produces instances.
 
     `url_seen` is the URL dedup history carried across daily builds; pass the
-    same dict for every day of one run (F-1045-4).
+    same dict for every day of one run (F-1045-4). `emb_seen` is the same for
+    the embedding dedup: a list of (ts, vector, norm) survivors from earlier
+    builds, so a near-duplicate pair straddling midnight is compared
+    (F-1045c-3).
+
+    Both histories are staged and merged only after the instances are built:
+    a build that raises (no embedder, a failing embedder) leaves the caller's
+    history exactly as it was, so a retry of the same day is not silently
+    emptied by hashes from the failed attempt (F-1045c-1, F-1045c-4).
     """
+    if embedder is None:
+        raise SpecOpen("build_daily_instances needs an embedder; see embed_text")
     if instance_day is not None:
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
-    kept, stats_url = dedup_by_url(rows, seen=url_seen)
-    if embedder is None:
-        raise SpecOpen("build_daily_instances needs an embedder; see embed_text")
+    staged_url = {}
+    kept, stats_url = dedup_by_url(rows, seen=staged_url)
+    staged_emb = list(emb_seen) if emb_seen is not None else None
     embedded = embed_rows(kept, text_fn or embed_text, embedder)
-    kept2, stats_emb = dedup_by_embedding(embedded)
+    kept2, stats_emb = dedup_by_embedding(embedded, history=staged_emb)
     groups, stats_group = group_rows(kept2)
     gvecs = group_vectors(groups)
     keys = list(gvecs.keys())
@@ -995,6 +1035,11 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
              "clusters": len({l for l in labels if l != -1}),
              "singletons": sum(1 for i in instances if i["singleton"]),
              "instances": len(instances)}
+    # the build succeeded: only now do the caller's histories learn about it
+    if url_seen is not None:
+        url_seen.update(staged_url)
+    if emb_seen is not None and staged_emb is not None:
+        emb_seen[:] = staged_emb
     return instances, stats
 
 
