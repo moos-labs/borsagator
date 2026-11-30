@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline tests for scripts/session_count_table.py: fixed synthetic inputs."""
+import contextlib
 import json
 import os
 import sys
@@ -140,8 +141,13 @@ def test_1006p_b4_hardlink():
 
 def test_1006u_f10_publication_during_read():
     """1006u F10: a publication that starts while the JSONL is being read excludes the file."""
+    with contextlib.ExitStack() as stack:
+        _f10_body(stack)
+
+
+def _f10_body(stack):
     def build():
-        d = tempfile.mkdtemp()
+        d = stack.enter_context(tempfile.TemporaryDirectory())   # 1006v F6: removed when the test ends
         os.makedirs(os.path.join(d, "_state"))
         with open(os.path.join(d, "AAA.jsonl"), "w") as f:
             f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
