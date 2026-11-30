@@ -4477,9 +4477,86 @@ def _mkd():
     return d
 
 
+def test_959df_filter_findings():
+    import urllib.error
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+    # R244-01: the retry ledgers are read directly, not behind os.path.exists (an EIO stat reads False).
+    d = os.path.realpath(_mkd())
+    st, out = os.path.join(d, "st"), os.path.join(d, "out")
+    os.makedirs(out)
+
+    def f404(u):
+        raise urllib.error.HTTPError(u, 404, "Not Found", None, None)
+    _run_fetch_with(st, out, ["a"], f404)
+    ab = open(os.path.join(st, "absent.txt")).read().split()
+    check("959df R244-01 setup: run 1 recorded the 404 in absent.txt", len(ab) == 1, str(ab))
+    _orig_exists = os.path.exists
+    os.path.exists = lambda p: False if os.path.basename(str(p)) in ("absent.txt", "absent_urls.txt", "transient.txt") else _orig_exists(p)
+    try:
+        _o, fetched = _run_fetch_with(st, out, ["a"], f404)
+    finally:
+        os.path.exists = _orig_exists
+    check("959df R244-01: a stat that reports the absent ledger missing does not re-consume the retry budget",
+          fetched == [], str(fetched))
+    # R244-03: part enumeration errors are surfaced, never read as "no parts"
+    d = os.path.realpath(_mkd())
+    base = os.path.join(d, "macro_matches.jsonl")
+    for n in ("macro_matches.jsonl.part0001", "macro_matches.jsonl.part0000", "macro_matches.jsonl.part00001",
+              "macro_matches.jsonl.partX000", "other.jsonl.part0000"):
+        open(os.path.join(d, n), "w").close()
+    check("959df R244-03: part_files lists exactly the NNNN parts, sorted",
+          [os.path.basename(q) for q in G.part_files(base)] == ["macro_matches.jsonl.part0000", "macro_matches.jsonl.part0001"],
+          str(G.part_files(base)))
+    check("959df R244-03: a missing directory has no parts", G.part_files(os.path.join(d, "nope", "x.jsonl")) == [])
+    _orig_ld = os.listdir
+
+    def _eio(p="."):
+        raise PermissionError(13, "refused")
+    os.listdir = _eio
+    code = None
+    try:
+        G._JoinedJsonl(base)
+    except SystemExit as e:
+        code = str(e.code)
+    finally:
+        os.listdir = _orig_ld
+    check("959df R244-03: _JoinedJsonl refuses (SystemExit) when the directory cannot be enumerated",
+          code is not None and "refusing" in code, str(code))
+    # the same refusal stops --finalize before any company export is written
+    d2 = os.path.realpath(_mkd())
+    out2 = os.path.join(d2, "out")
+    os.makedirs(out2)
+    open(os.path.join(out2, "matches.jsonl"), "w").close()
+    class FA:
+        pass
+    fa = FA()
+    fa.out = out2
+    fa.state = os.path.join(d2, "st")
+    os.listdir = _eio
+    code = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            G.run_finalize(fa)
+    except SystemExit as e:
+        code = str(e.code)
+    except Exception as e:   # any other failure is not the surfaced refusal
+        code = "other: %r" % (e,)
+    finally:
+        os.listdir = _orig_ld
+    check("959df R244-03: --finalize refuses on an enumeration error and writes no company export",
+          code is not None and "refusing" in code and not any(n.startswith("matches.csv") for n in os.listdir(out2)), str(code))
+
+
 def test_959de_filter_findings():
     import shutil
     # F-1074: an ABSENT done ledger must not drop committed rows; a present-empty one still does.
+    # 959df R244-04: two resumes with the SAME listing, where 'zzz' fails transiently both times so
+    # it is never marked done: the retained row of 'zzz' must survive the SECOND resume too (the
+    # first resume recreates the ledger, which then lists only 'a'). Exit codes are asserted.
+    import urllib.error
     for chan, ledger, mpath in (("company", "done.txt", "matches.jsonl"), ("macro", "macro_done.txt", "macro_matches.jsonl")):
         for present in (False, True):
             d = os.path.realpath(_mkd())
@@ -4489,6 +4566,11 @@ def test_959de_filter_findings():
             with zipfile.ZipFile(_zb, "w") as _z:
                 _z.writestr("a.gkg.csv", b"")
             _good = _zb.getvalue()
+
+            def _fake(u, _good=_good):
+                if "zzz" in u:
+                    raise urllib.error.URLError("timed out")
+                return _good
             _run_fetch_with(st, out, ["a"], lambda u: _good, themes=THEMES_CSV)   # establishes the config binding
             row = json.dumps({"file": "zzz.gkg.csv.zip", "gkg_record_id": "R1"}) + "\n"
             for nm in ("matches.jsonl", "macro_matches.jsonl"):
@@ -4498,13 +4580,24 @@ def test_959de_filter_findings():
             open(os.path.join(st, "done_streams.txt"), "w").write("")
             if not present:
                 os.remove(os.path.join(st, ledger))
-            try:
-                _run_fetch_with(st, out, ["a"], lambda u: _good, themes=THEMES_CSV)
-            except SystemExit:
-                pass
-            kept = open(os.path.join(out, mpath)).read() == row
-            check("959de F-1074 (%s): %s ledger -> committed rows %s" % (chan, "present-empty" if present else "absent", "reconciled" if present else "preserved"),
-                  kept == (not present), str(kept))
+            codes, kept = [], []
+            for _resume in (1, 2):
+                try:
+                    _run_fetch_with(st, out, ["a", "zzz"], _fake, themes=THEMES_CSV)
+                    codes.append(0)
+                except SystemExit as e:
+                    codes.append(e.code)
+                kept.append(open(os.path.join(out, mpath)).read() == row)
+            lbl = "%s %s ledger" % (chan, "present-empty" if present else "absent")
+            check("959de F-1074 (%s): first resume -> committed rows %s" % (lbl, "reconciled" if present else "preserved"),
+                  kept[0] == (not present), str(kept))
+            check("959df R244-04 (%s): second resume with the same listing -> row %s" % (lbl, "still reconciled" if present else "still preserved"),
+                  kept[1] == (not present), str(kept))
+            check("959df R244-04 (%s): both resumes exit with a defined code (0, no swallowed SystemExit)" % lbl,
+                  codes == [0, 0], str(codes))
+            if not present:
+                check("959df R244-02 (%s): the missing-ledger marker is written beside the recreated ledger" % lbl,
+                      os.path.exists(os.path.join(st, ledger + ".unreconciled")))
     # F-1156: an unrecognised saved stream value is invalid checkpoint data, not a migration conflict
     zb = io.BytesIO()
     with zipfile.ZipFile(zb, "w") as z:
@@ -4523,11 +4616,40 @@ def test_959de_filter_findings():
         so = getattr(e, "stdout", "")
     check("959de F-1156: a corrupt saved stream value exits as invalid checkpoint data (75), not a migration refusal",
           code == G.CHECKPOINT_IO_EXIT and "InvalidStreamValue" in so and "migration-refusal" not in so, str((code, so)))
-    # F-1314: the failing member's traceback no longer pins the blob frame
-    import gc, weakref
-    check("959de F-1314: work() clears the exception traceback before the reservation can be reused",
-          "e.__traceback__ = None" in inspect.getsource(G.run_fetch) or "e.__traceback__ = None" in inspect.getsource(G),
-          "traceback not cleared")
+    # F-1314 / 959df R244-12: behavioral. A parser failure's traceback (process_blob frame and
+    # its locals) must be gone by the time the member's reservation is released, i.e. when a
+    # waiting operation would be admitted.
+    import weakref
+    class _Held:
+        pass
+    refs, released_dead = [], []
+    d = os.path.realpath(_mkd())
+    st, out = os.path.join(d, "st"), os.path.join(d, "out")
+    os.makedirs(out)
+    _orig_pb, _orig_mb = G.process_blob, G.member_budget
+
+    def _failing_pb(*args, **kw):
+        held = _Held()           # lives in this frame, reachable only via the traceback after the raise
+        refs.append(weakref.ref(held))
+        raise ValueError("injected parser failure")
+
+    @contextlib.contextmanager
+    def _spy(n):
+        with _orig_mb(n):
+            try:
+                yield
+            finally:
+                released_dead.append(refs[-1]() is None if refs else None)
+    G.process_blob, G.member_budget = _failing_pb, _spy
+    try:
+        try:
+            _run_fetch_with(st, out, ["a"], lambda u: good)
+        except SystemExit:
+            pass
+    finally:
+        G.process_blob, G.member_budget = _orig_pb, _orig_mb
+    check("959df R244-12: the failed member is no longer retained when its reservation is released",
+          released_dead == [True], str(released_dead))
 
 
 def main():
@@ -4551,7 +4673,8 @@ def _main_tests():
                test_959bc_filter_findings,
                test_959dd_filter_findings,
                test_959cc_filter_findings,
-               test_959bb_filter_findings):
+               test_959bb_filter_findings,
+               test_959df_filter_findings):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

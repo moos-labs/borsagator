@@ -1128,10 +1128,12 @@ def test_master_download_failed_publishes_restored_matches():
     check("master-download-failed is incomplete (not queue-done)", "master-download-failed" in worker.GDELT_INCOMPLETE)
     check("restored company matches published on the failure path",
           (wd / "gdelt" / "matches.jsonl").read_text() == '{"file": "f1", "company": "OLD"}\n')
-    # 959ag-10: this fixture has no macro_done.txt, so the restored macro row has
-    # no completion marker and is no longer published (it used to be).
-    check("restored macro row without a completion marker is not published on the failure path",
-          (wd / "gdelt" / "macro_matches.jsonl").read_text() == "")
+    # 959ag-10 / 959df R244-08: this fixture has no macro_done.txt. A MISSING ledger is unknown, not
+    # an empty one, so the worker does not reconcile (the filter's ledger_missing guard): the
+    # committed macro row is kept in the published copy. (A PRESENT ledger that omits the file
+    # still drops it: see test_959df_worker_findings.)
+    check("959df R244-08: a missing macro_done.txt is unknown, the restored macro row is kept (not reconciled)",
+          (wd / "gdelt" / "macro_matches.jsonl").read_text() == '{"file": "f1", "theme": "OLDMACRO"}\n')
 
 def test_unfinished_status_from_filter_output():
     _fixtures_env()
@@ -6079,7 +6081,8 @@ def test_959ag_staged_rows_need_completion_markers():
         n = worker._gdelt_reconcile_staged(s, {"a"})
         check("959ag-10: only string identities outside the done set are dropped",
               n == 1 and s.read_bytes() == b'{"file": "a"}\nnot json\n{"file": ["x"]}\n', repr(s.read_bytes()))
-    check("959ag-10: a missing done file means no completed names", worker._gdelt_done_names(worker.OUT / "nonexistent-dir", "done.txt") == set())
+    check("959df R244-08 (was 959ag-10): a missing done file is unknown (None, never reconciled), not an empty set",
+          worker._gdelt_done_names(worker.OUT / "nonexistent-dir", "done.txt") is None)
 
 
 class _Crash(BaseException):
@@ -8078,6 +8081,203 @@ def test_959cc_worker_findings():
 
 
 @_git_isolated
+def test_959df_worker_findings():
+    """959df (PR #959 review R244): R244-05/09 pick excludes config-less / out-less candidates,
+    R244-06 verified-absent claim keeps the recovery record, R244-07 done_streams.txt validation,
+    R244-08 missing done ledger is unknown, R244-10 probe returns the producing attempt,
+    R244-11 run-path command check."""
+    _fixtures_env()
+    fixw = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    _ensure_remote()
+    win = ("20240501000000", "20240501000000")
+    dg = worker._gdelt_input_digests()
+    arch = worker.ROOT / "archive-push"
+    good_cfg = {"config.json": {"start": win[0], "end": win[1]}}
+
+    # ---- R244-05: a config-less candidate cannot win the progress pick when a window is set ----
+    _make_archive_run("2026-11-26", "120000", "a", "df05", "f1\nf2\nf3\n", window=win, config={})
+    _make_archive_run("2026-11-27", "120000", "b", "df05", "f1\n", window=win, config=good_cfg)
+    pk = worker._gdelt_pick_published(arch, "df05", "fixtures", window=win, digests=dg)
+    check("959df R244-05: the config-less higher-progress run is excluded; the compatible lower-progress run wins",
+          pk is not None and pk[0].endswith("120000__b__df05"), str(pk and pk[0]))
+    _make_archive_run("2026-11-26", "120000", "a", "df05s", "f1\nf2\n", window=win, config={})
+    mm = None
+    try:
+        worker._gdelt_pick_published(arch, "df05s", "fixtures", window=win, digests=dg)
+    except worker.GdeltRestoreMismatch as e:
+        mm = str(e)
+    check("959df R244-05: when every candidate is config-less the pick reports a mismatch (not a doomed restore)",
+          mm is not None, str(mm))
+
+    # ---- R244-09: a candidate whose config has no (or an empty) out cannot win the pick ----
+    _make_archive_run("2026-11-26", "130000", "a", "df09", "f1\nf2\nf3\n", window=win, config=good_cfg, omit_out=True)
+    _make_archive_run("2026-11-27", "130000", "b", "df09", "f1\n", window=win, config=good_cfg)
+    pk9 = worker._gdelt_pick_published(arch, "df09", "fixtures", window=win, digests=dg)
+    check("959df R244-09: the out-less higher-progress run is excluded; the run with an out binding wins",
+          pk9 is not None and pk9[0].endswith("130000__b__df09"), str(pk9 and pk9[0]))
+    empty_out = {"config.json": {"start": win[0], "end": win[1], "out": ""}}
+    _make_archive_run("2026-11-28", "130000", "c", "df09e", "f1\nf2\n", window=win, config=empty_out)
+    _make_archive_run("2026-11-27", "130000", "d", "df09e", "f1\n", window=win, config=good_cfg)
+    pk9e = worker._gdelt_pick_published(arch, "df09e", "fixtures", window=win, digests=dg)
+    check("959df R244-09: an empty out string is excluded the same way",
+          pk9e is not None and pk9e[0].endswith("130000__d__df09e"), str(pk9e and pk9e[0]))
+
+    # ---- R244-06: a verified-absent claim is not 'superseded'; the recovery record stays ----
+    jid6 = "df06-job"
+    d6, js6 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
+    o = (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._ensure_pub_clone, worker._pub_ok, worker._pub_remote_record, dict(worker._ADMITTED_ATTEMPT))
+    pubs = []
+    st6 = {"remote": (None, False)}
+    try:
+        worker._completion_dirs = lambda: [d6]
+        worker.JOB_STATE = js6
+        worker._remote_claim_attempt = lambda j: st6["remote"]
+        worker._publish_done = lambda j, rec, attempts=None, **k: pubs.append(rec) or True
+        worker._ensure_pub_clone = lambda: True
+        worker._pub_ok = lambda *a, **k: True
+        worker._pub_remote_record = lambda rel: (True, None)
+        worker._ADMITTED_ATTEMPT[jid6] = "A1"
+        worker._mark_done({"id": jid6, "job": fixw}, "sha6")      # queue unreadable: staged receipt, not recovered
+        worker._ADMITTED_ATTEMPT.clear()
+        rp = d6 / (jid6 + ".json")
+        st6["remote"] = (None, True)                               # verified absent: claim reaped
+        check("959df R244-06: the remote check reports 'absent', not 'superseded', for a reaped claim",
+              worker._claim_still_owned_remote(jid6, want="A1") is False
+              and worker._REMOTE_CLAIM_VERDICT.get(jid6) == "absent", str(worker._REMOTE_CLAIM_VERDICT.get(jid6)))
+        worker.flush_pending_done()
+        check("959df R244-06: a verified-absent claim keeps the receipt (the only recovery record) and publishes nothing",
+              rp.exists() and pubs == [], str((rp.exists(), pubs)))
+        st6["remote"] = ("B1", True)                               # a live replacement attempt
+        worker.flush_pending_done()
+        check("959df R244-06: control: a live replacement claim still drops the receipt without publishing",
+              not rp.exists() and pubs == [], str((rp.exists(), pubs)))
+    finally:
+        (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
+         worker._ensure_pub_clone, worker._pub_ok, worker._pub_remote_record) = o[:7]
+        worker._ADMITTED_ATTEMPT.clear(); worker._ADMITTED_ATTEMPT.update(o[7])
+        worker._VERIFIED_DONE.discard(jid6)
+
+    # ---- R244-07: done_streams.txt is validated like the filter does ----
+    def ds(content):
+        dd = Path(_test_tmp.mkdtemp())
+        if content is not None:
+            (dd / "done_streams.txt").write_bytes(content)
+        return worker._gdelt_retry_ledgers_ok(dd)
+    check("959df R244-07: valid stream bindings pass", ds(b"a english\nb translation\n") is True)
+    check("959df R244-07: an unrecognised stream value is refused (filter: InvalidStreamValue, exit 75)",
+          ds(b"a englis\n") is False)
+    check("959df R244-07: a non-UTF-8 complete record is refused (filter: InvalidUtf8Record, exit 75)",
+          ds(b"a english\n\xff\n") is False)
+    check("959df R244-07: an unterminated bad tail stays eligible", ds(b"a english\nb englis") is True)
+    check("959df R244-07: a missing legacy ledger stays eligible", ds(None) is True)
+    _make_archive_run("2026-11-26", "140000", "a", "df07", "f1\n", window=win, config=good_cfg,
+                      extra_state={"done_streams.txt": "f1 englis\n"})
+    run7 = worker._gdelt_pick_published(arch, "df07", "fixtures", window=win)
+    st7, out7 = Path(_test_tmp.mkdtemp()) / "st", Path(_test_tmp.mkdtemp()) / "out"
+    mm7 = None
+    try:
+        worker._gdelt_restore_remote(arch, "df07", st7, out7, mode="fixtures", window=win, digests=dg)
+    except worker.GdeltRestoreMismatch as e:
+        mm7 = str(e)
+    check("959df R244-07: restoring a checkpoint with a bad done_streams.txt is refused before install",
+          mm7 is not None and not st7.exists(), str(mm7))
+
+    # ---- R244-08: a missing done ledger is unknown (None); present-empty reconciles ----
+    dd8 = Path(_test_tmp.mkdtemp())
+    check("959df R244-08: a missing done ledger is None (unknown)", worker._gdelt_done_names(dd8, "done.txt") is None)
+    (dd8 / "done.txt").write_text("")
+    check("959df R244-08: a present-empty ledger is the empty set (authoritative)",
+          worker._gdelt_done_names(dd8, "done.txt") == set())
+    (dd8 / "done.txt.unreconciled").write_text("")
+    check("959df R244-08: the filter's .unreconciled sidecar also means unknown",
+          worker._gdelt_done_names(dd8, "done.txt") is None)
+    rows = Path(_test_tmp.mkdtemp()) / "matches.jsonl"
+    rows.write_text('{"file": "zzz"}\n')
+    dst = Path(_test_tmp.mkdtemp()) / "matches.jsonl"
+    worker._gdelt_copy_matches_trimmed(rows, dst, worker._gdelt_done_names(Path(_test_tmp.mkdtemp()), "done.txt"))
+    check("959df R244-08: staging with a missing done.txt publishes the committed rows, not an empty copy",
+          dst.read_text() == '{"file": "zzz"}\n', repr(dst.read_text()))
+    dst2 = Path(_test_tmp.mkdtemp()) / "matches.jsonl"
+    worker._gdelt_copy_matches_trimmed(rows, dst2, set())
+    check("959df R244-08: control: a present-empty done set still drops rows of unmarked files",
+          dst2.read_text() == "", repr(dst2.read_text()))
+
+    # ---- R244-10: the probe returns the producing claim attempt; no failable re-read ----
+    jid10 = "df10-job"
+    worker._gdelt_progress_clear(jid10)
+    cp = worker._gdelt_candidate_path(jid10); cp.parent.mkdir(parents=True, exist_ok=True)
+    cp.write_text(json.dumps({"done_sha256": worker._gdelt_done_digest(b"f1\n"), "status": "ok",
+                              "mode": "fixtures", "publication_id": "pid-df10", "claim_attempt": "A-prod"}))
+    _make_archive_run("2026-11-26", "150000", "x", jid10, "f1\n", matches="", window=win,
+                      manifest={"publication_id": "pid-df10", "tools": {"gdelt-fetch": "ok"},
+                                "gdelt_fetch": {"files_done": 1}})
+    pr = worker._gdelt_candidate_probe(jid10)
+    check("959df R244-10: the landed probe result carries the producing claim attempt",
+          pr[0] == "landed" and len(pr) == 6 and pr[5] == "A-prod", str(pr))
+    d10 = Path(_test_tmp.mkdtemp())
+    o_js, o_probe, o_md = worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done
+    calls = []
+    try:
+        worker.JOB_STATE = d10
+        worker._mark_done = lambda job_, sha, extra=None, attempt=None, recover=False: calls.append((sha, attempt, recover)) or True
+        c10 = worker._gdelt_candidate_path(jid10); c10.parent.mkdir(parents=True, exist_ok=True)
+        c10.write_text("{ not json")      # the re-read would fail
+        worker._gdelt_candidate_probe = lambda j: ("landed", "ok", "tipP", 3, "pid-df10", "A-prod")
+        worker._gdelt_reconcile_deferred({"id": jid10, "job": fixw})
+        check("959df R244-10: a failing candidate re-read cannot turn the completion into attempt=None (uses the probe's attempt)",
+              calls == [("tipP", "A-prod", True)], str(calls))
+        calls.clear()
+        c10.write_text("{ not json")
+        worker._gdelt_candidate_probe = lambda j: ("landed", "ok", "tipP", 3, "pid-df10")   # legacy shape
+        r10 = worker._gdelt_reconcile_deferred({"id": jid10, "job": fixw})
+        check("959df R244-10: legacy probe shape + failed re-read fails CLOSED (nothing marked done, candidate kept)",
+              calls == [] and r10 == ("unknown",) and c10.exists(), str((calls, r10)))
+    finally:
+        worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done = o_js, o_probe, o_md
+
+    # ---- R244-11: the run path checks the command before marking done with a found publication ----
+    check("959df R244-11: helper: a recorded job with another command is a mismatch",
+          (worker._GDELT_PROBE_JOB.__setitem__("hx", {"id": "hx", "job": "a"}) or worker._gdelt_probe_job_mismatch("hx", "b")) is True)
+    check("959df R244-11: helper: the same command, or no recorded job, is not",
+          (worker._GDELT_PROBE_JOB.__setitem__("hx", {"id": "hx", "job": "a"}) or worker._gdelt_probe_job_mismatch("hx", "a")) is False
+          and worker._gdelt_probe_job_mismatch("hx-unset", "a") is False)
+    jid11 = "df11-job"
+    worker._gdelt_progress_clear(jid11)
+    d11 = Path(_test_tmp.mkdtemp())
+    o_pub, o_run, o_md, o_probe, o_js = worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_candidate_probe, worker.JOB_STATE
+    ran, marked = [], []
+    try:
+        worker.JOB_STATE = d11
+        worker.publish = lambda job, wd, m: "sha-df11"
+        worker.run_gdelt_fetch = lambda job, wd: ran.append(1) or {"gdelt-fetch": "ok"}
+        worker._mark_done = lambda job_, sha, extra=None, attempt=None, recover=False: marked.append(sha) or True
+        c11 = worker._gdelt_candidate_path(jid11); c11.parent.mkdir(parents=True, exist_ok=True)
+        c11.write_text(json.dumps({"publication_id": "pid-may", "done_sha256": "b" * 64}))
+        june = fixw.replace("20240501000000 --end 20240501000000", "20240601000000 --end 20240601000000")
+        def probe_may(j):
+            worker._GDELT_PROBE_JOB[j] = {"id": j, "job": fixw}      # May's command produced this publication
+            return ("landed", "ok", "tipMAY", 9, "pid-may", "A-may")
+        worker._gdelt_candidate_probe = probe_may
+        worker._execute({"id": jid11, "job": june})                 # the queue entry is now June's command
+        check("959df R244-11: May's publication is NOT marked done for the June entry, and June actually runs",
+              "tipMAY" not in marked and ran == [1], str((marked, ran)))
+        check("959df R244-11: the stale candidate is dropped", not c11.exists())
+        ran.clear(); marked.clear()
+        c11b = worker._gdelt_candidate_path(jid11 + "b")
+        c11b.write_text(json.dumps({"publication_id": "pid-may", "done_sha256": "b" * 64}))
+        def probe_same(j):
+            worker._GDELT_PROBE_JOB[j] = {"id": j, "job": fixw}
+            return ("landed", "ok", "tipSAME", 9, "pid-may", "A-may")
+        worker._gdelt_candidate_probe = probe_same
+        worker._execute({"id": jid11 + "b", "job": fixw})
+        check("959df R244-11: control: the same command still completes from the landed publication without re-running",
+              marked == ["tipSAME"] and ran == [], str((marked, ran)))
+    finally:
+        worker.publish, worker.run_gdelt_fetch, worker._mark_done, worker._gdelt_candidate_probe, worker.JOB_STATE = o_pub, o_run, o_md, o_probe, o_js
+
+
+@_git_isolated
 def test_959dd_worker_findings():
     """959dd: F9/F14 push_archive claim recheck, F11 stale-digest candidates, F12 deferred verdict records,
     F13 unverifiable-queue receipt, F15 retry-ledger UTF-8, F16 probe progress, F17 deferred reconcile job match,
@@ -8265,6 +8465,33 @@ def test_959dd_worker_findings():
         st2["claim"] = "A1"
         check("959de F-8165 control: no reclaim -> the producing attempt publishes",
               worker._publish_done("de-job", rec_a1, attempts=1) is True)
+        # 959df R244-13: FIRST delivery. Origin has no marker yet (True, None), so the write /
+        # commit / push path really runs; it must happen exactly for the owning attempt.
+        _cmds = []
+        _o_ok = worker._pub_ok
+        def _ok_rec(cmd, timeout=60):
+            _cmds.append(cmd.split()[0])
+            return True
+        def _pg_first(cmd, timeout=60):
+            if cmd.startswith("diff --cached"):
+                return _R2(1, "")          # a real staged change
+            return _pg(cmd, timeout)
+        def _remote_first(rel):
+            return (True, rec_a1 if "push" in _cmds else None)   # absent until OUR push lands
+        worker._pub_ok, worker._pub_git, worker._pub_remote_record = _ok_rec, _pg_first, _remote_first
+        st2["claim"] = "A1"
+        _ok_first = worker._publish_done("de-job", rec_a1, attempts=1)
+        check("959df R244-13: first delivery by the owning attempt runs write, commit and push",
+              _ok_first is True and "commit" in _cmds and "push" in _cmds, str((_ok_first, _cmds)))
+        _cmds.clear()
+        st2["claim"] = "B1"
+        _blocked = worker._publish_done("de-job", rec_a1, attempts=1)
+        check("959df R244-13: first delivery is refused, with no commit or push, when B1 holds the queue",
+              _blocked is False and "commit" not in _cmds and "push" not in _cmds, str((_blocked, _cmds)))
+        worker._pub_ok = _o_ok
+        worker._pub_git = _pg
+        worker._pub_remote_record = lambda rel: (True, rec_a1)
+        st2["claim"] = "A1"
         st2["claim"] = "B1"
         rec_legacy = rec_a1.replace(', "attempt": "A1"', "")
         worker._pub_remote_record = lambda rel: (True, rec_legacy)
@@ -8416,7 +8643,14 @@ def test_959dd_worker_findings():
     def run_exec(status):
         o_pub, o_run = worker.publish, worker.run_gdelt_fetch
         worker.publish = lambda job, wd, m: published18.append(job["id"]) or "sha-dd18"
-        worker.run_gdelt_fetch = lambda job, wd: {"gdelt-fetch": status}
+        def _stub_run(job, wd):
+            # 959df R244-14: the real run leaves the filter's writer receipt behind
+            if status == "group-unreaped":
+                _wp = worker._gdelt_writer_path(job["id"])
+                _wp.parent.mkdir(parents=True, exist_ok=True)
+                _wp.write_text(json.dumps({"pgid": 4242, "job": job["id"]}))
+            return {"gdelt-fetch": status}
+        worker.run_gdelt_fetch = _stub_run
         try:
             return worker._execute({"id": jid18 + status, "job": fixw}), jid18 + status
         finally:
@@ -8426,6 +8660,8 @@ def test_959dd_worker_findings():
           r18 is None, str(r18))
     check("959dd F18: ... the intent and the pre-publication writer record are retained",
           worker._intent_path(id18).exists() and worker._gdelt_prepub_path(id18).exists(), "intent/prepub")
+    check("959df R244-14: ... the writer receipt the run created survives dispatch",
+          worker._gdelt_writer_path(id18).exists(), str(worker._gdelt_writer_path(id18)))
     check("959dd F18: ... nothing was published", published18 == [], str(published18))
     r18b, id18b = run_exec("setup-io-failed")
     check("959dd F18: control: another no-publish outcome keeps the retry path (incomplete, intent released)",
@@ -8661,6 +8897,7 @@ def _main_tests():
     test_959cc_remote_claim_fencing()
     test_959cc_worker_findings()
     test_959dd_worker_findings()
+    test_959df_worker_findings()
     test_959bb_worker_findings()
     test_959bc_worker_findings()
     test_959v_quarantine_record_identity()

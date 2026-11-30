@@ -785,16 +785,46 @@ def require_utf8_records(path):
         return
 
 
+def _unreconciled_marker(path):
+    return path + ".unreconciled"
+
+
 def ledger_missing(path):
     """959de F-1074: True only when the ledger file does not exist (FileNotFoundError).
     A missing ledger reads as an empty set, but it is NOT evidence that every committed row
     is an orphan: callers must not reconcile rows against it (a present-empty ledger is
-    still authoritative and reconciles as before)."""
+    still authoritative and reconciles as before).
+    959df R244-02: also True when the ledger was missing on an earlier resume (the
+    `.unreconciled` marker written by note_ledger_missing). The run that found it missing
+    recreates the ledger by appending, so on the NEXT resume the file exists but only lists
+    this run's marks; without the marker every retained row of another file would read as
+    an orphan and be dropped."""
     try:
         os.stat(path)
     except FileNotFoundError:
         return True
-    return False
+    try:
+        os.stat(_unreconciled_marker(path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def note_ledger_missing(path, rows_path):
+    """959df R244-02: called when ledger_missing(path) and BEFORE the ledger is recreated.
+    If committed rows are retained beside the missing ledger, durably record the missing-ness
+    in a sidecar marker (same state dir, so it travels with the checkpoint) so every later
+    resume also skips reconciliation. Returns None; I/O errors propagate to ck_setup."""
+    try:
+        if os.path.getsize(rows_path) == 0:
+            return
+    except FileNotFoundError:
+        return
+    marker = _unreconciled_marker(path)
+    with open(marker, "wb") as f:
+        f.flush()
+        os.fsync(f.fileno())
+    fsync_dir(os.path.dirname(os.path.abspath(marker)))
 
 
 def read_completion_ledger(path):
@@ -952,6 +982,25 @@ def _rebind_out(old, marks_path=None, label="state config"):
     return old
 
 
+_PART_RE = re.compile(r"\.part[0-9]{4}\Z")
+
+
+def part_files(path):
+    """959df R244-03: the <path>.partNNNN siblings, sorted. glob.glob swallows a scandir OSError
+    and yields nothing, so a directory that refuses enumeration read as "no parts" (and, with
+    no whole file or manifest, as "no macro input"). Here only a missing directory is empty;
+    any other enumeration error is refused loudly, like _JoinedJsonl.exists's stat policy."""
+    d, base = os.path.split(path)
+    try:
+        names = os.listdir(d or ".")
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        sys.exit(f"cannot enumerate {d or '.'} for part files of {path} ({e}); refusing")
+    return sorted(os.path.join(d, n) for n in names
+                  if n.startswith(base) and _PART_RE.fullmatch(n[len(base):]))
+
+
 def run_fetch(a):
     # 959x F1: resolve the state directory ONCE (symlinks and "..") so that
     # creation, sync and every checkpoint file use the same real directory.
@@ -968,14 +1017,14 @@ def run_fetch(a):
     # config is written or any output opened (a later --finalize refuses whole file plus parts).
     for _nm in ("matches.jsonl",) + (("macro_matches.jsonl",) if getattr(a, "themes", None) else ()):
         _op = os.path.join(a.out, _nm)
-        if not os.path.exists(_op) and glob.glob(glob.escape(_op) + ".part[0-9][0-9][0-9][0-9]"):
+        if not os.path.exists(_op) and part_files(_op):
             sys.exit(f"{a.out} has {_nm} part files but no whole {_nm}; reassemble the parts into "
                      f"{_nm} to resume a verified checkpoint, or use a fresh --out directory")
     # 959az2 F1: a parts manifest whose recorded parts are ALL missing must not resume: the output
     # would be opened and rebuilt as if fresh. Refuse before any output is opened.
     for _nm in ("matches.jsonl",) + (("macro_matches.jsonl",) if getattr(a, "themes", None) else ()):
         _op = os.path.join(a.out, _nm)
-        if os.path.lexists(_op + ".parts.json") and not glob.glob(glob.escape(_op) + ".part[0-9][0-9][0-9][0-9]"):
+        if os.path.lexists(_op + ".parts.json") and not part_files(_op):
             sys.exit(f"{_op}.parts.json records parts but none of them exist; refusing to resume. "
                      f"Restore the parts or use a fresh --out directory")
     a.start = a.start.ljust(14, "0")
@@ -1069,23 +1118,22 @@ def run_fetch(a):
         # 959ba F1: one bytes-based reader for both channels: a complete record that is
         # not UTF-8 is a checkpoint diagnostic (safe=0, exit 75), never a traceback.
         done = read_completion_ledger(done_path)
-        if os.path.exists(absent_path):
-            # 959cc F2: complete-record UTF-8 policy (read_retry_ledger), not a raw
-            # text read whose UnicodeDecodeError escapes ck_setup as a traceback.
-            absent = set(read_retry_ledger(absent_path).split())
-        if os.path.exists(absent_urls_path):
-            for _ln in read_retry_ledger(absent_urls_path).splitlines():
-                    _p = _ln.split()
-                    if len(_p) == 2:
-                        absent_urls.add((_p[0], _p[1]))
-        if os.path.exists(transient_path):
-            for nm in read_retry_ledger(transient_path).split():
-                    transient[nm] = transient.get(nm, 0) + 1
+        # 959df R244-01: no os.path.exists guard (an EIO stat read as "no failures" and
+        # re-consumed the retry budget). read_retry_ledger returns '' for FileNotFoundError;
+        # any other OSError is retryable exit 75 via ck_setup, as for the done ledger.
+        absent = set(read_retry_ledger(absent_path).split())
+        for _ln in read_retry_ledger(absent_urls_path).splitlines():
+            _p = _ln.split()
+            if len(_p) == 2:
+                absent_urls.add((_p[0], _p[1]))
+        for nm in read_retry_ledger(transient_path).split():
+            transient[nm] = transient.get(nm, 0) + 1
     with ck_setup():
         require_utf8_records(matches_path)   # 959aw aw-1
         if ledger_missing(done_path):
             # 959de F-1074: absent done ledger != empty ledger; keep the committed rows.
             print(f"done ledger {done_path} is absent: committed rows in {matches_path} preserved, not reconciled", flush=True)
+            note_ledger_missing(done_path, matches_path)   # 959df R244-02
             n_orphan = 0
         else:
             n_orphan = reconcile_orphan_rows(matches_path, done)
@@ -1149,6 +1197,7 @@ def run_fetch(a):
             if ledger_missing(md_path):
                 # 959de F-1074: absent macro ledger != empty ledger; keep the committed rows.
                 print(f"macro done ledger {md_path} is absent: committed rows in {macro_matches_path} preserved, not reconciled", flush=True)
+                note_ledger_missing(md_path, macro_matches_path)   # 959df R244-02
                 n_orphan = 0
             else:
                 n_orphan = reconcile_orphan_rows(macro_matches_path, macro_done)
@@ -1339,9 +1388,20 @@ def run_fetch(a):
                 # can no longer sum past the aggregate bound by parsing after the
                 # with-block. The blob is released before the reservation ends, and a
                 # failure still releases the reservation.
-                rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
-                                                require_map, prefilter, macro=macro,
-                                                do_company=need_c, do_macro=need_m)
+                try:
+                    rows, mrows, bad = process_blob(name, stream, blob, alias_items, block_map,
+                                                    require_map, prefilter, macro=macro,
+                                                    do_company=need_c, do_macro=need_m)
+                except Exception as _pe:
+                    # 959df R244-12: drop the traceback (the process_blob frame, its blob
+                    # parameter and decoded text) and the blob BEFORE the with-block releases
+                    # the reservation, so a waiting operation admitted by the release never
+                    # overlaps this failed member's memory. The outer handler still clears it
+                    # for failures raised outside this block.
+                    # (a bare `raise` re-raises the saved exc_info traceback on 3.10, so the
+                    # exception is raised explicitly, carrying only this frame.)
+                    blob = None
+                    raise _pe.with_traceback(None)
                 blob = None
         except Exception as e:
             # 959de F-1314: drop the traceback (it keeps the process_blob frame, its blob
@@ -1549,7 +1609,7 @@ class _JoinedJsonl:
 
     def __init__(self, path):
         self.path = path
-        self.parts = sorted(glob.glob(glob.escape(path) + ".part[0-9][0-9][0-9][0-9]"))
+        self.parts = part_files(path)
 
     def exists(self):
         # 959cc F4: a present parts manifest is evidence of EXPECTED input even when the
