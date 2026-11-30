@@ -90,7 +90,7 @@ def main():
             capture(tmp, 103, later=True)       # lexically later, out of range
             extra = ["--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"]
             # 1006o caps_in (05:11 decision): ASYM, HPH, WID and RLS go through caps_in,
-            # which selects the in-range run directories first and passes no cell bounds to
+            # which (1006p) walks the roots recursively and passes both cell bounds to
             # find_captures; HQA, HQP and SPA still call find_captures with both bounds.
             cases = [
                 ("1005b-2 asymmetric band", ASYM.main, ["--captures", tmp], ASYM.A, True),
@@ -106,9 +106,11 @@ def main():
                 ok = len(calls) == 1 and cells(calls[0][2]) == [91]
                 check("%s: discovery keeps the in-range cell 91 over the out-of-range cell 103" % name, ok, str(calls))
                 if via_caps_in:
-                    check("%s: caps_in hands find_captures only the in-range roots (cell 103 never offered)" % name,
-                          bool(calls) and calls[0][0] is None and calls[0][1] is None
-                          and all("-cell103" not in r for r in calls[0][3]), str(calls))
+                    # 1006p #6/B15: caps_in is recursive (find_captures walks every root with os.walk) and passes
+                    # both cell bounds, so a cell-103 rerun is skipped inside find_captures before the dedup.
+                    check("%s: caps_in hands find_captures the roots with both cell bounds (cell 103 skipped before the dedup)" % name,
+                          bool(calls) and calls[0][0] == 91 and calls[0][1] == 102
+                          and all("-cell103" not in r for r in calls[0][2]), str(calls))
                 else:
                     check("%s: max_cell (default 102) is passed to discovery" % name,
                           bool(calls) and calls[0][1] == 102, str(calls))
