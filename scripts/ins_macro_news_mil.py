@@ -382,16 +382,24 @@ def dedup_by_embedding(rows, cosine_threshold=EMBED_DEDUP_COSINE,
         dup = False
         # walk backwards over kept rows still inside the window
         for j in range(len(kept) - 1, -1, -1):
-            if ts - kept_ts[j] > window:
-                break
+            if abs(ts - kept_ts[j]) > window:
+                # kept is ts-sorted; a later survivor can sit past the window
+                # on the other side, so skip instead of stopping
+                if ts - kept_ts[j] > window:
+                    break
+                continue
             if cosine(vec, kept_vecs[j], norm, kept_norms[j]) > cosine_threshold:
                 dup = True
                 break
         if not dup:
             # the previous builds' survivors inside the same window
             for p_ts, p_vec, p_norm in reversed(prior):
-                if ts - p_ts > window:
-                    break
+                if abs(ts - p_ts) > window:
+                    # history is ts-sorted: an entry later than ts+window
+                    # is skipped, one older than ts-window ends the walk
+                    if ts - p_ts > window:
+                        break
+                    continue
                 if cosine(vec, p_vec, norm, p_norm) > cosine_threshold:
                     dup = True
                     break
@@ -992,6 +1000,12 @@ def row_geo_core(r):
             return 0
     elif isinstance(flag, float) and flag in (0.0, 1.0):
         return int(flag)
+    # A blank flag is explicitly "producer could not decide", and the preview
+    # carries names only, no country codes: a substring hit ("Suez Township,
+    # Illinois") must not certify core. Stay unresolved. A row with no flag
+    # key at all keeps the older preview-hit behaviour.
+    if isinstance(flag, str) and not flag.strip():
+        return None
     for g in _as_list(r.get("geo")):
         gl = str(g).lower()
         if any(name in gl for name in CORE_GEO_NAMES):

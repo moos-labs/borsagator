@@ -247,7 +247,10 @@ def match_macro(themes_field, locs_field, theme2family, geo_countries,
         fullname, cc = parts[1], parts[2]
         # the name arm only applies where the country code is Egypt or absent
         # (water bodies carry none); "Egypt, Arkansas" (US) is not core
-        if cc == "EG" or (not cc.strip() and any(
+        # GDELT writes XX for a recognized water body with no country
+        # ("Suez Canal#XX"), so XX counts as missing country evidence here.
+        # A real foreign code (US "Suez Township") stays rejected.
+        if cc == "EG" or (cc.strip() in ("", "XX") and any(
                 n in fullname.lower() for n in CORE_GEO_NAMES)):
             geo_core = 1
         if cc in geo_countries:
@@ -418,6 +421,34 @@ def truncate_incomplete_tail(path):
     return size - cut
 
 
+def drop_stale_macro_rows(path, archives):
+    """Atomically rewrite macro_matches.jsonl without the rows captured from
+    the given archive names. Rows without a file key and unparsable lines are
+    kept untouched. Returns the number of rows removed."""
+    if not archives or not os.path.exists(path) or os.path.getsize(path) == 0:
+        return 0
+    removed = 0
+    tmp = path + ".tmp"
+    with open(path, "rb") as src, open(tmp, "wb") as dst:
+        for raw_line in src:
+            try:
+                r = json.loads(raw_line.decode("utf-8"))
+                stale = r.get("file") in archives
+            except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+                stale = False
+            if stale:
+                removed += 1
+            else:
+                dst.write(raw_line)
+        dst.flush()
+        os.fsync(dst.fileno())
+    if removed:
+        os.replace(tmp, path)
+    else:
+        os.remove(tmp)
+    return removed
+
+
 def run_fetch(a):
     os.makedirs(a.state, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
@@ -533,6 +564,14 @@ def run_fetch(a):
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
+    if macro is not None:
+        # Replace, never append to, the prior macro output of every archive
+        # about to be (re)played: after a filter upgrade a row that no longer
+        # qualifies would otherwise survive into finalize. The archives are
+        # still absent from macro_done.txt until their replay lands, so a
+        # crash after this rewrite just replays them again.
+        replay = {u.rsplit("/", 1)[-1] for u, _s, _c, nm in files if nm}
+        drop_stale_macro_rows(macro_matches_path, replay)
     t0, n_done, n_bytes, n_rows, n_mrows, n_malformed = time.time(), 0, 0, 0, 0, 0
     print(f"todo={len(files)} done_prev={len(done)} macro_done_prev={len(macro_done)} "
           f"prefilter={prefilter.engine}", flush=True)

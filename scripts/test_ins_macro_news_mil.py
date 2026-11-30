@@ -1125,5 +1125,31 @@ check("sampled run with a selected day that built nothing is not ok",
       and _s_out.get("ok") is False, {k: _s_out.get(k) for k in
       ("sampled", "ok", "days_run", "selected_missing_days")})
 
+# 1045 review F3: the 24h comparison window is two-sided.
+_w3 = [{"date": "20240501000000", "vector": vec(31)},
+       {"date": "20240503000000", "vector": vec(32)}]
+_h3 = [(mil._ts_seconds("20240510000000"), near(vec(31)), 1.0)]
+_k3, _ = mil.dedup_by_embedding([_w3[0]], history=_h3)
+check("1045 F3: later history survivor beyond 24h does not drop a row",
+      len(_k3) == 1, len(_k3))
+_h3b = [(mil._ts_seconds("20240501120000"), vec(31), mil._l2(vec(31)))]
+_k3b, _ = mil.dedup_by_embedding([_w3[0]], history=list(_h3b))
+check("1045 F3: later history survivor inside 24h still dedups",
+      len(_k3b) == 0, len(_k3b))
+_h3c = [(mil._ts_seconds("20240510000000"), vec(31), mil._l2(vec(31))),
+        (mil._ts_seconds("20240501120000"), vec(31), mil._l2(vec(31)))]
+_k3c, _ = mil.dedup_by_embedding([_w3[0]], history=_h3c)
+check("1045 F3: far-later entry does not hide an in-window duplicate",
+      len(_k3c) == 0, len(_k3c))
+
+# 1045 review F4: a blank flag never certifies core from a preview name.
+_f4 = dict(row("20240501000000", geo=["Suez Township, Illinois"]), geo_core="")
+check("1045 F4: blank flag with Suez Township preview is unresolved",
+      mil.row_geo_core(_f4) is None, mil.row_geo_core(_f4))
+check("1045 F4: blank flag with Suez Canal preview is unresolved",
+      mil.row_geo_core(dict(_f4, geo=["Suez Canal"])) is None)
+check("1045 F4: explicit positive flag still certifies",
+      mil.row_geo_core(dict(_f4, geo_core=1)) == 1)
+
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)
