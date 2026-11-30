@@ -93,7 +93,7 @@ MAX_CI_WIDTH = 0.15
 _W_EPS = 1e-9
 
 
-def coverage_ci_ok(ci, band=None):
+def coverage_ci_ok(ci, band=None, cutoffs=None):
     """Coverage leg of every keep rule (Moos ruling, round 11): the
     cutoff-clustered 95% coverage CI must OVERLAP [0.75, 0.85], using
     the same clustering and draws as the scorer's RangeSkill CI. A point
@@ -101,6 +101,8 @@ def coverage_ci_ok(ci, band=None):
     undefined CI (fewer than two cutoffs) is not an overlap, and a CI
     wider than MAX_CI_WIDTH (round 9) cannot establish overlap."""
     lo, hi = band or COV_BAND
+    if cutoffs is not None and cutoffs < 2:
+        return False    # one cutoff cluster gives a degenerate (zero-width) bootstrap CI
     if not ci or ci[0] is None or ci[1] is None:
         return False
     if ci[1] - ci[0] > MAX_CI_WIDTH + _W_EPS:
@@ -438,6 +440,13 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
                         excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
                                          "as_of": r["as_of"], "horizon": r["horizon"],
                                          "reason": "close history unusable for sigma (%s)" % type(e).__name__})
+            if dropped is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"),
+                                        "horizon": r.get("horizon"),
+                                        "reason": "close history unusable for sigma (%s)" % type(e).__name__})
             continue
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
@@ -452,6 +461,12 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
                         excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
                                          "as_of": r["as_of"], "horizon": r["horizon"],
                                          "reason": "no usable pre-cutoff OHLC history"})
+            if dropped is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"),
+                                        "horizon": r.get("horizon"), "reason": "no usable pre-cutoff OHLC history"})
             continue
         # Retained = rows returned AND the OHLC check passed: release the
         # held notices. A no-rows capture is already in gaps; its notices
@@ -642,7 +657,10 @@ def keep_verdict(res):
         if sk is None or sk < SKILL_FLOOR:
             bad.append("%s RangeSkill %s < +%.2f" % (h, _f(sk),
                                                       SKILL_FLOOR))
-        if not coverage_ci_ok(c["ch_cov_ci_cutoff"]):
+        if c.get("cutoffs") is not None and c["cutoffs"] < 2:
+            bad.append("%s has %d cutoff cluster(s), fewer than two, so the coverage CI is degenerate"
+                       % (h, c["cutoffs"]))
+        elif not coverage_ci_ok(c["ch_cov_ci_cutoff"], cutoffs=c.get("cutoffs")):
             bad.append(coverage_ci_reason(h, c["ch_cov_ci_cutoff"], cov))
         v2 = c["v2"]["range_skill"]
         if sk is not None and v2 is not None and sk < v2:

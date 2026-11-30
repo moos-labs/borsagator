@@ -243,21 +243,44 @@ def _manifest_cutoff(dp):
     return None, "manifest.json has no valid forecast cutoff"
 
 
-def _sweep_history_problem(sp, ens, date):
-    """994u F05/F07: reason a sweep cannot be staged for manifest cutoff `date`, else None. Sigma history
-    must end on or before the cutoff, and the ensemble base_date (where the shared builder cuts the OHLC)
-    must be a valid date on or before it. Checked at discovery, before a rerun can supersede an
-    earlier eligible sweep, and again at staging."""
+def _sweep_as_of(sp, ens):
+    """994ab F4: the row as_of exactly as the producer derives it (scripts/ledger.py:1031 and :905-926):
+    the ensemble's `date`, else the digest.json `date` (which replaces the directory date when present),
+    else the sweep directory date. Returns the first 10 characters, or "" when none is a real date."""
+    cands = [ens.get("date") if isinstance(ens, dict) else None]
+    try:
+        dpath = _inside_sweep(sp, "digest.json")
+        if dpath is not None:
+            with open(dpath, encoding="utf-8") as fh:
+                dg = json.load(fh)
+            cands.append(dg.get("date") if isinstance(dg, dict) else None)
+    except (OSError, ValueError):
+        pass
+    cands.append(os.path.basename(os.path.dirname(sp)))
+    for c in cands:
+        if c:
+            return str(c)[:10]
+    return ""
+
+
+def _sweep_history_problem(sp, ens, date, as_of=None):
+    """994u F05/F07: reason a sweep cannot be staged, else None. Sigma history must end on or before
+    the row boundary, and the ensemble base_date (where the shared builder cuts the OHLC) must be a valid
+    date on or before it. 994ab F3: the boundary is the row as_of (`as_of`, derived as the producer does);
+    the manifest cutoff `date` is the boundary only when no as_of is given. Checked at discovery, before
+    a rerun can supersede an earlier eligible sweep, and again at staging."""
+    bound = as_of if as_of and _is_real_date(as_of) else date
+    label = "row as_of" if bound is as_of else "manifest cutoff"
     sigma_end, sigma_why = sigma_last_input_date(sp, ens)
     if sigma_end is None:
         return "sigma history unverified: %s" % sigma_why
-    if sigma_end and sigma_end > date:
-        return "sigma history ends %s after manifest cutoff %s" % (sigma_end, date)
+    if sigma_end and sigma_end > bound:
+        return "sigma history ends %s after %s %s" % (sigma_end, label, bound)
     bd = R.bs.ensemble_base_date(ens)
     if bd is None or not _is_real_date(str(bd)[:10]):
         return "ensemble base_date missing or unreadable"
-    if str(bd)[:10] > date:
-        return "ensemble base_date %s after manifest cutoff %s" % (str(bd)[:10], date)
+    if str(bd)[:10] > bound:
+        return "ensemble base_date %s after %s %s" % (str(bd)[:10], label, bound)
     return None
 
 
@@ -320,9 +343,8 @@ def select_ledger_sweeps(roots, after=None):
         # excluded in the other: a sweep finished after midnight UTC has a sweep date of the next day
         # and a manifest cutoff of the forecast day, and its row is as_of the sweep date. The manifest
         # cutoff stays the staging identity below (score_capture requires it to match the directory).
+        as_of = _sweep_as_of(dp, ens)
         if after is not None:
-            as_of = str((ens.get("date") if isinstance(ens, dict) else None)
-                        or os.path.basename(os.path.dirname(dp)))[:10]
             if not _is_real_date(as_of):
                 excl.append((dp, "no valid as_of date: the cutoff cannot be checked against %s" % after))
                 continue
@@ -330,7 +352,7 @@ def select_ledger_sweeps(roots, after=None):
                 excl.append((dp, "cutoff %s on or before %s (screening window, outside the registered scope)"
                              % (as_of, after)))
                 continue
-        why = _sweep_history_problem(dp, ens, date)
+        why = _sweep_history_problem(dp, ens, date, as_of if _is_real_date(as_of) else None)
         if why:
             excl.append((dp, why))     # ineligible: never supersedes an earlier eligible sweep
             continue
@@ -365,12 +387,14 @@ def _copy_ohlc_dated(src, dst):
                 w.writerow({k: r.get(k) for k in names})
 
 
-def stage_ledger(sweeps, tmp, failures=None):
+def stage_ledger(sweeps, tmp, failures=None, staged_info=None):
     """Copy each kept sweep into the numbered-capture-free layout <tmp>/<date>/<TICKER>/ that
     the shared scorer reads (root ensemble.json becomes digest/ensemble.json).
     995o 2: a staging failure on one sweep (an unreadable file, a directory where a file should be)
     removes that sweep's partial staged directory and records (sweep path, reason) in `failures`
-    when given; the remaining sweeps are still staged."""
+    when given; the remaining sweeps are still staged.
+    994ab F5/F6: when `staged_info` is a dict it receives staged dir -> (sweep path, row as_of), so the
+    sigma history is cut at each row's as_of and exclusion records keep their source sweep."""
     out = []
     for date, tk, sp in sweeps:
         dst = os.path.join(tmp, date, tk)
@@ -381,7 +405,8 @@ def stage_ledger(sweeps, tmp, failures=None):
             ens = R.bs.load_json(ens_path)
             if not isinstance(ens, dict):
                 raise ValueError("unreadable ensemble.json")
-            why = _sweep_history_problem(sp, ens, date)
+            _ao = _sweep_as_of(sp, ens)
+            why = _sweep_history_problem(sp, ens, date, _ao if _is_real_date(_ao) else None)
             if why:
                 raise ValueError(why)
             os.makedirs(os.path.join(dst, "digest"))
@@ -408,6 +433,8 @@ def stage_ledger(sweeps, tmp, failures=None):
                 raise
             failures.append((sp, "staging failed: %s: %s" % (type(e).__name__, e)))
             continue
+        if staged_info is not None:
+            staged_info[dst] = (sp, _sweep_as_of(sp, ens))
         out.append(dst)
     return out
 
@@ -892,7 +919,7 @@ def _merge_dropped(cap_excl, dropped):
     return extra + list(cap_excl)
 
 
-def _cap_pre_excl(cap_excl):
+def _cap_pre_excl(cap_excl, sweep_of=None):
     """994e/994i i-4 (shared by the cells path and the ported 995 sweep path): the excluded day rows from
     build_rows(excluded=...), one per capture/day; whole-capture ("all") records of one capture are combined
     into one entry that keeps every reason in order, joined by "; "."""
@@ -901,6 +928,9 @@ def _cap_pre_excl(cap_excl):
         if e["horizon"] not in (HORIZON, "all"):
             continue
         ent = {"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
+        sw = e.get("sweep") or (sweep_of(e) if sweep_of else None)
+        if sw:
+            ent["sweep"] = sw      # 994ab F6: keep the source sweep in the exclusion record
         if e["horizon"] == "all":
             k_ = (e["cell"], e["ticker"], e["as_of"])
             if k_ in merged:
@@ -928,17 +958,23 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
         try:
             stage_fail = []
-            kept = stage_ledger(sweeps, tmp, stage_fail)
+            staged_info = {}
+            kept = stage_ledger(sweeps, tmp, stage_fail, staged_info)
             excl = excl + stage_fail
             allc = len(kept) + len(excl)
             cap_excl = []
             dropped = []
-            # 995w R245-07: staged sweeps are named <tmp>/<manifest cutoff>/<TICKER>; the sigma history is cut at
-            # that cutoff (the row's as_of), exactly as load_ledger_rows does, not at the ensemble base_date
+            # 994ab F5: staged sweeps are named <tmp>/<manifest cutoff>/<TICKER>, but the row as_of is the
+            # producer's (ensemble date, else digest date, else sweep date). The sigma history is cut at that
+            # row as_of, exactly as load_ledger_rows does, not at the manifest cutoff or the base_date.
             rows, gaps = R.build_rows(kept, kept, excluded=cap_excl, dropped=dropped,
-                                      sigma_cut=lambda cap: os.path.basename(os.path.dirname(cap)))
+                                      sigma_cut=lambda cap: (staged_info.get(cap, (None, ""))[1]
+                                                             if _is_real_date(staged_info.get(cap, (None, ""))[1])
+                                                             else os.path.basename(os.path.dirname(cap))))
             cap_excl = _merge_dropped(cap_excl, dropped)
-            pre_excl = _cap_pre_excl(cap_excl)
+            sweep_by = {(os.path.basename(c).upper(), ao): sp for c, (sp, ao) in staged_info.items()}
+            pre_excl = _cap_pre_excl(cap_excl, lambda e: sweep_by.get(
+                (str(e.get("ticker") or "").upper(), str(e.get("as_of") or "")[:10])))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
@@ -1030,13 +1066,22 @@ def main(argv=None):
     print(render(a.source, a.descriptive, info, c, excluded, other, res,
                  cond, counts_only=a.counts_only))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as fh:
-            # 994z F2: allow_nan=False — a non-finite value is a bug, never a silently invalid file
-            json.dump({"source": a.source, "descriptive": a.descriptive,
-                       "counts": c, "excluded_rows": excluded,
-                       "excluded_captures": info["excluded"],
-                       "gaps": info["gaps"], "stats": res,
-                       "conditions": cond}, fh, indent=1, allow_nan=False)
+        # 994ab F7: serialise first (allow_nan=False: a non-finite value is a bug, never a silently invalid
+        # file), then write a temp file in the same directory and rename, so a failure never truncates the
+        # previous report.
+        payload = json.dumps({"source": a.source, "descriptive": a.descriptive,
+                              "counts": c, "excluded_rows": excluded,
+                              "excluded_captures": info["excluded"],
+                              "gaps": info["gaps"], "stats": res,
+                              "conditions": cond}, indent=1, allow_nan=False)
+        tmp_json = "%s.tmp-%d" % (a.json, os.getpid())
+        try:
+            with open(tmp_json, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+            os.replace(tmp_json, a.json)
+        finally:
+            if os.path.lexists(tmp_json):
+                os.remove(tmp_json)
     return 0
 
 

@@ -1039,8 +1039,13 @@ def test_994s_findings():
     sk2, cv2 = R._boot(mixed, "as_of", 200, 3)
     check("994s F2 skill list shorter than coverage list when some draws undefined",
           0 < len(sk2) < len(cv2) == 200, "%d %d" % (len(sk2), len(cv2)))
-    sk3, _ = R._boot(mixed, "ticker", 50, 3)
-    check("994s F2 ticker bootstrap skill use unchanged (one block, always undefined or defined)", len(sk3) in (0, 50))
+    # 994ab F8: every ticker has a defined skill (naive IS > 0 in each), so EVERY ticker draw must keep both
+    # a skill and a coverage value, whichever tickers it resamples.
+    tk = [dict(pairs[0], ticker="A", as_of="d1", is_naive=2.0, is_ch=1.0, in_ch=True),
+          dict(pairs[0], ticker="B", as_of="d2", is_naive=2.0, is_ch=1.5, in_ch=False)]
+    sk3, cv3 = R._boot(tk, "ticker", 50, 3)
+    check("994ab F8 every ticker draw keeps a valid skill", len(sk3) == 50 and all(v == v for v in sk3), str(len(sk3)))
+    check("994ab F8 every ticker draw keeps a valid coverage", len(cv3) == 50 and all(0.0 <= v <= 1.0 for v in cv3), str(len(cv3)))
     check("994s F2 empty input gives empty lists", R._boot([], "as_of", 5, 1) == ([], []))
 
 
@@ -1595,7 +1600,7 @@ def test_994t_review_findings():
         with open(src, "w") as f: f.write("Date,Open,High,Low,Close\n2026-11-06,1,1,1,1\n")
         ens=json.load(open(os.path.join(sp,"ensemble.json"))); ens["sigma_source"]="pandas-ta/indicators.csv (sigma60=0.1)"; json.dump(ens,open(os.path.join(sp,"ensemble.json"),"w"))
         sweeps, sx=E.select_ledger_sweeps([d]); failures=[]
-        check("F6/994u F05: discovery excludes a sweep whose sigma source ends after cutoff", sweeps == [] and any("after manifest cutoff" in w for _p, w in sx), str(sx))
+        check("F6/994u F05: discovery excludes a sweep whose sigma source ends after cutoff", sweeps == [] and any("after row as_of" in w for _p, w in sx), str(sx))
         with tempfile.TemporaryDirectory() as stage_dir:
             staged=E.stage_ledger([("2026-11-05", "AAA.CA", sp)], stage_dir, failures)
         check("F6: staged ledger sweep is excluded when sigma source ends after cutoff", staged == [] and failures and "staging failed: ValueError" in failures[0][1], str(failures))
@@ -1725,17 +1730,18 @@ def test_994v_findings():
     _mk_sweep(d, "2023-12-29", "0001__b", "AAA")
     _mk_sweep(d, "2023-12-30", "0001__c", "BBB", cutoff="2023-12-28T23:00:00")
     sw, ex = E.select_ledger_sweeps([d], E.SCREEN_END)
-    check("994v F6: 2023-12-28 (and a manifest cutoff of that day) is excluded, 2023-12-29 stays eligible",
-          [(x[0], x[1]) for x in sw] == [("2023-12-29", "AAA")], str(sw))
+    # 994ab F3: the history guard also uses the row as_of, so the 12-30 sweep (base_date 12-30, as_of 12-30,
+    # manifest cutoff 12-28) is eligible and staged under its manifest cutoff; only the 12-28 sweep is screened out.
+    check("994v F6: 2023-12-28 sweep is excluded; 2023-12-29 and the 12-30 sweep (as_of 12-30, cutoff 12-28) stay eligible",
+          [(x[0], x[1]) for x in sw] == [("2023-12-28", "BBB"), ("2023-12-29", "AAA")], str(sw))
     # 994z F1 moved the screening boundary to the row's as_of, so the third sweep (12-30 sweep date,
     # 12-28 manifest cutoff) is now screened on 2023-12-30 and falls out on its own base_date/cutoff
     # mismatch instead; the 12-28 sweep still names the screening-window reason.
-    check("994v F6: the screening exclusion names the reason, the third sweep falls out on its own base_date mismatch",
-          len(ex) == 2 and any("on or before 2023-12-28" in w for _p, w in ex)
-          and any("base_date 2023-12-30 after manifest cutoff 2023-12-28" in w for _p, w in ex), str(ex))
+    check("994v F6: the screening exclusion names the reason",
+          len(ex) == 1 and "on or before 2023-12-28" in ex[0][1], str(ex))
     sw2, ex2 = E.select_ledger_sweeps([d], None)
-    check("994v F6: descriptive mode (no bound) applies no screening check: 12-28 stays, the third is out for its own base_date reason",
-          [x[0] for x in sw2] == ["2023-12-28", "2023-12-29"] and len(ex2) == 1 and "screening" not in ex2[0][1], str((sw2, ex2)))
+    check("994v F6: descriptive mode (no bound) applies no screening check: all three stay",
+          [x[0] for x in sw2] == ["2023-12-28", "2023-12-28", "2023-12-29"] and ex2 == [], str((sw2, ex2)))
     # F7: the direct loader requires a valid ensemble ticker
     d = _td()
     for name, tk in (("miss", "<absent>"), ("nul", None), ("num", 5), ("blank", "  "), ("ok", "T1")):
@@ -1999,6 +2005,7 @@ def test_994x_findings():
 
 def _run_all_tests():
     test_994z_findings()
+    test_994ab_findings()
     test_994x_findings()
     test_995w_findings()
     test_994v_findings()
@@ -2085,6 +2092,39 @@ def test_994b_findings():
                 check("994b: fewer than ten clusters without the flag keeps the threshold message", "9 cutoff clusters < 10" in t9 and "--counts-only" not in t9, t9)
                 t9c = E.render("cells", False, info, {"rows": 9, "clusters": 9, "tickers": 1}, [], 0, None, None, counts_only=True)
                 check("994b: both reasons are shown when both apply", "--counts-only" in t9c and "9 cutoff clusters < 10" in t9c, t9c)
+
+
+def test_994ab_findings():
+    import json
+    # F2: a horizon with fewer than two cutoff clusters is rejected; the overlap check stays
+    check("994ab F2: one cutoff cluster is not an ok coverage CI", not R.coverage_ci_ok([0.78, 0.82], cutoffs=1))
+    check("994ab F2: two clusters with an overlapping CI stay ok", R.coverage_ci_ok([0.78, 0.82], cutoffs=2))
+    check("994ab F2: overlap check kept with enough clusters", not R.coverage_ci_ok([0.5, 0.6], cutoffs=5))
+    # F4: producer as_of chain: ensemble date, else digest.json date, else sweep dir date
+    d = _td()
+    p = _mk_sweep(d, "2026-11-05", "r1", "AAA")
+    check("994ab F4: no dates falls back to the sweep directory date", E._sweep_as_of(p, {}) == "2026-11-05")
+    open(os.path.join(p, "digest.json"), "w").write(json.dumps({"date": "2026-11-06T01:00:00"}))
+    check("994ab F4: digest.json date precedes the directory date", E._sweep_as_of(p, {}) == "2026-11-06")
+    check("994ab F4: ensemble date precedes digest.json date", E._sweep_as_of(p, {"date": "2026-11-07"}) == "2026-11-07")
+    # F7: a non-finite value never truncates the previous report
+    d = _td()
+    out = os.path.join(d, "rep.json")
+    open(out, "w").write("PREVIOUS")
+    orig = E.run
+    E.run = lambda *a, **k: ({"clusters": 0}, [], 0, {"x": float("nan")}, None, {"found": 0, "kept": 0, "excluded": [], "gaps": []})
+    origr = E.render
+    E.render = lambda *a, **k: ""
+    try:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                E.main(["score", "--descriptive", "--captures", d, "--json", out])
+        except ValueError:
+            pass
+    finally:
+        E.run, E.render = orig, origr
+    check("994ab F7: previous report intact after a non-finite value", open(out).read() == "PREVIOUS")
+    check("994ab F7: no temp file left", [f for f in os.listdir(d) if ".tmp-" in f] == [])
 
 
 if __name__ == "__main__":
