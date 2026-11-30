@@ -564,13 +564,37 @@ def run_fetch(a):
 def _finalize_db(out):
     """Temp SQLite db for streaming finalize: dedupe, sort and aggregates
     live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049)."""
+    # Sweep scratch DBs left behind by an earlier SIGKILLed finalize.
+    try:
+        for name in os.listdir(out):
+            if name.startswith(".finalize-") and name.endswith(".db"):
+                try:
+                    os.unlink(os.path.join(out, name))
+                except OSError:
+                    pass
+    except OSError:
+        pass
     fd, dbpath = tempfile.mkstemp(prefix=".finalize-", suffix=".db", dir=out)
     os.close(fd)
-    db = sqlite3.connect(dbpath, isolation_level=None)  # explicit BEGIN
-    db.execute("PRAGMA journal_mode=OFF")
-    db.execute("PRAGMA synchronous=OFF")
-    db.execute("PRAGMA temp_store=FILE")     # sort b-trees spill to disk
-    db.execute("PRAGMA cache_size=-16000")   # cap page cache at ~16 MB
+    db = None
+    try:
+        db = sqlite3.connect(dbpath, isolation_level=None)  # explicit BEGIN
+        db.execute("PRAGMA journal_mode=OFF")
+        db.execute("PRAGMA synchronous=OFF")
+        db.execute("PRAGMA temp_store=FILE")     # sort b-trees spill to disk
+        db.execute("PRAGMA cache_size=-16000")   # cap page cache at ~16 MB
+    except BaseException:
+        # init failed: the caller never gets dbpath, so remove it here
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+        try:
+            os.unlink(dbpath)
+        except OSError:
+            pass
+        raise
     return db, dbpath
 
 

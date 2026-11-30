@@ -506,6 +506,7 @@ def test_finalize_bounded_memory():
     import subprocess
     N = 300000
     MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
+    MN = 400000  # macro fixture lines
     with tempfile.TemporaryDirectory() as out:
         exp_counts, exp_days, exp_pair_days = {}, {}, {}
         seen, n_lines = set(), 0
@@ -537,12 +538,15 @@ def test_finalize_bounded_memory():
                     exp_days.setdefault(t, set()).add(date[:8])
                     exp_pair_days.setdefault((t, e), set()).add(date[:8])
             f.write('{"gkg_record_id": "BROKEN", "u')  # truncated tail
-        # macro channel streams too (smaller fixture)
+        # macro channel streams too (macro-heavy fixture)
         exp_tcounts, exp_tdays = {}, {}
         mseen = set()
         with open(os.path.join(out, "macro_matches.jsonl"), "w", encoding="utf-8") as f:
-            for i in range(20000):
-                rid = "M%d" % (i % 18000)
+            # macro-heavy: 400k lines / 360k unique keys (larger than the
+            # company fixture) so a macro channel that retains every row
+            # blows the RSS ceiling (INS-FIX-1049d)
+            for i in range(MN):
+                rid = "M%d" % (i % (MN * 9 // 10))
                 th = "ECON_THEME_%d" % (i % 9)
                 date = "2022%02d15000000" % (i % 12 + 1)
                 r = {"file": "m.gkg.csv", "stream": "english",
@@ -676,13 +680,48 @@ def test_alias_summary_ticker_wide_days():
               body.get(("AAA", "Alpha"), (0, 0))[1] != 2, str(body))
 
 
+def test_finalize_db_scratch_cleanup():
+    """INS-FIX-1049d: the scratch DB must not outlive a failed init, and a
+    stale .finalize-* left by a killed run is swept at the next start."""
+    import sqlite3
+    with tempfile.TemporaryDirectory() as out:
+        real = G.sqlite3.connect
+
+        def boom(*a, **k):
+            raise sqlite3.OperationalError("init failed")
+        G.sqlite3.connect = boom
+        try:
+            raised = False
+            try:
+                G._finalize_db(out)
+            except sqlite3.OperationalError:
+                raised = True
+        finally:
+            G.sqlite3.connect = real
+        check("finalize db init failure propagates", raised)
+        check("finalize db init failure leaves no scratch file",
+              [n for n in os.listdir(out) if n.startswith(".finalize-")] == [])
+        stale = os.path.join(out, ".finalize-stale.db")
+        with open(stale, "wb") as f:
+            f.write(b"x")
+        keep = os.path.join(out, "keep.txt")
+        with open(keep, "w") as f:
+            f.write("k")
+        db, dbpath = G._finalize_db(out)
+        db.close()
+        check("stale finalize scratch swept", not os.path.exists(stale))
+        check("unrelated file kept", os.path.exists(keep))
+        os.unlink(dbpath)
+
+
 def main():
     for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
-               test_finalize_bounded_memory):
+               test_finalize_bounded_memory,
+               test_finalize_db_scratch_cleanup):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
