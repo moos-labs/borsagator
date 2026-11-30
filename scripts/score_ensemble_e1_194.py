@@ -292,6 +292,14 @@ def json_target_refusal(a):
         root = os.path.realpath(c)
         if target == root or target.startswith(root.rstrip(os.sep) + os.sep):
             return "refusing: --json would land inside a capture root (%s)" % a.json
+        # 1053g F1: a capture file may be a symlink to a file outside the root, and describe reads through it
+        # (shutil.copy and plain open follow symlinks). Compare the target with each capture file's realpath.
+        for dp, _dn, fns in os.walk(root):
+            if "realised.json" not in fns:
+                continue
+            for rel in ("realised.json", "manifest.json", os.path.join("digest", "ensemble.json")):
+                if os.path.realpath(os.path.join(dp, rel)) == target:
+                    return "refusing: --json would overwrite an input or the registry (%s)" % a.json
     return None
 
 

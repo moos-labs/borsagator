@@ -602,6 +602,24 @@ def test_1009e_json_guard():
                 rc, out = run_main(["describe", "--captures", croot, "--json", target])
                 check("1053 F1: describe --json = %s is refused" % label, rc == 2 and "refusing" in out, out[:80])
             check("1053 F1: refusal wrote nothing under the capture root", not os.path.exists(os.path.join(croot, "out.json")))
+            # 1053g F1: capture files that are symlinks to files outside the root are protected inputs too
+            outside = os.path.join(d, "outside")
+            os.makedirs(outside)
+            sroot = os.path.join(d, "scaps")
+            cdir = os.path.join(sroot, "2024-01-02", "AAA")
+            os.makedirs(os.path.join(cdir, "digest"))
+            for rel, nm in (("realised.json", "r.json"), ("manifest.json", "m.json"), (os.path.join("digest", "ensemble.json"), "e.json")):
+                tgt = os.path.join(outside, nm)
+                with open(tgt, "w") as fh:
+                    fh.write('{"keep": 1}')
+                os.symlink(tgt, os.path.join(cdir, rel))
+                snap = open(tgt, "rb").read()
+                rc, out = run_main(["describe", "--captures", sroot, "--json", tgt])
+                check("1053g F1: describe --json = symlinked capture %s target is refused" % rel,
+                      rc == 2 and "refusing" in out and "input" in out, out[:80])
+                check("1053g F1: symlink target %s untouched" % rel, open(tgt, "rb").read() == snap)
+            rc, out = run_main(["describe", "--captures", sroot, "--json", os.path.join(outside, "unrelated.json")])
+            check("1053g F1: an unrelated outside path is not refused by the symlink check", "input or the registry" not in out, out[:80])
             # 1053 F2: the destination is resolved once, before refusal, and the same path is written
             rp = []
             real_rp = os.path.realpath
