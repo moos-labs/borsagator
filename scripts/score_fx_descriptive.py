@@ -41,7 +41,10 @@ class DataError(ValueError):
 def parse_close(path, date, text):
     """float(text); a NaN or infinite close is rejected with the file and date (990b b-2).
     A finite value is returned as is, so callers keep their own > 0 handling."""
-    c = float(text)
+    try:
+        c = float(text)
+    except ValueError:
+        raise DataError("non-numeric close %r in %s on %s" % (text, path, date)) from None
     if not math.isfinite(c):
         raise DataError("non-finite close %r in %s on %s" % (text, path, date))
     return c

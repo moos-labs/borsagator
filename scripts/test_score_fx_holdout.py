@@ -537,8 +537,25 @@ def test_990s_pin():
           seen == [os.path.abspath(d)] and isinstance(res, dict), str(seen))
 
 
+def test_f4_generation_marker_alias():
+    """CodeRabbit F4: a report destination equal to <out-json>.generation is refused before any write."""
+    fails0 = FAIL
+    res, d = run_dir()
+    out = tmpdir()
+    oj = os.path.join(out, "r.json")
+    for label, extra in (("out-md", ["--out-md", oj + ".generation"]),
+                         ("out-cutoffs-json", ["--out-md", os.path.join(out, "r.md"), "--out-cutoffs-json", oj + ".generation"]),
+                         ("spelling variant", ["--out-md", os.path.join(out, ".", "r.json.generation")])):
+        with contextlib.redirect_stdout(__import__("io").StringIO()):
+            rc = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", oj] + extra)
+        check("F4: %s aliasing the generation marker is refused, nothing written" % label,
+              rc == 2 and os.listdir(out) == [], str((rc, os.listdir(out))))
+    assert FAIL == fails0, "test_f4_generation_marker_alias: %d check(s) failed" % (FAIL - fails0)
+
+
 if __name__ == "__main__":
     try:
+        test_f4_generation_marker_alias()
         test_all()
         test_review_990a()
         test_990b()

@@ -418,7 +418,28 @@ def test_f7_atomic_outputs():
         check("F7: renderer failure keeps the previous MD", e2 is not None and open(om).read() == "previous md" and sorted(os.listdir(d)) == ["in.json", "r.json", "r.md"], str(os.listdir(d)))
 
 
+def test_f2_overflow_safe_return():
+    """CodeRabbit F2: a 1e300 -> 1e-300 close pair must not raise a bare ValueError (the ratio underflows to 0)."""
+    import score_fx_descriptive as D
+    start = datetime.date(2025, 1, 6)
+    sess = [((start + datetime.timedelta(days=i)).isoformat(), 1e300 if i == 0 else 1e-300) for i in range(3)]
+    try:
+        rows = C.slot_rows(sess, "day")
+        err = None
+    except Exception as e:  # noqa: BLE001
+        rows, err = None, e
+    check("F2: slot_rows survives a 1e300 -> 1e-300 pair", err is None, repr(err))
+    if rows:
+        want = (math.log(1e-300) - math.log(1e300)) * 100
+        check("F2: the return is the finite log difference", abs(rows[0][3] - want) < 1e-6, str(rows[0]))
+    ok = [("2025-01-06", 1.0), ("2025-01-07", 2.0)]
+    check("F2: ordinary ratios are bit-identical to math.log(b / a) * 100",
+          C.slot_rows(ok, "day")[0][3] == math.log(2.0 / 1.0) * 100)
+    check("F2: D.log_ratio is the helper used", hasattr(D, "log_ratio"))
+
+
 def main():
+    test_f2_overflow_safe_return()
     test_f7_atomic_outputs()
     test_990p_f1_f2()
     test_990l_grid_and_artifacts()

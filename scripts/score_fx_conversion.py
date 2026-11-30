@@ -67,7 +67,7 @@ def slot_rows(sessions, slot):
             continue
         if slot == "month" and not first_of_month:
             continue
-        r = math.log(sessions[i + h][1] / c) * 100 if i + h < len(sessions) else None
+        r = D.log_ratio(c, sessions[i + h][1]) * 100 if i + h < len(sessions) else None
         end = sessions[i + h][0] if i + h < len(sessions) else None
         rows.append((d, dt.weekday(), dt.month, r, end))
     return rows

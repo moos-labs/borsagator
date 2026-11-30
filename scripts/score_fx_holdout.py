@@ -413,7 +413,8 @@ def main(argv=None):
     # naming the generation and every file's sha256 is replaced LAST: a reader that needs a single
     # generation reads <out-json>.generation and verifies each report file against it before using it.
     outs = [a.out_json, a.out_md] + ([a.out_cutoffs_json] if a.out_cutoffs_json else [])
-    if len({os.path.realpath(p) for p in outs}) != len(outs):
+    outs_all = outs + [a.out_json + ".generation"]   # the commit marker is a destination too
+    if len({os.path.realpath(p) for p in outs_all}) != len(outs_all):
         print("refusing: report destinations must be distinct paths")
         return 2
     texts = {a.out_json: json.dumps(res, indent=1, sort_keys=True, allow_nan=False),

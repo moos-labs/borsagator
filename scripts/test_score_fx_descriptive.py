@@ -449,7 +449,32 @@ def test_f3_shared_destination():
     assert FAIL == fails0, "test_f3_shared_destination: %d check(s) failed" % (FAIL - fails0)
 
 
+def test_f3_non_numeric_close():
+    """CodeRabbit F3: an in-window non-numeric close is a DataError naming the CSV and the session."""
+    fails0 = FAIL
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "x.csv")
+        write(p, [("2025-01-02", 1.0), ("2025-01-03", 1.1)])
+        txt = open(p).read().replace("1.1", "N/A")
+        open(p, "w").write(txt)
+        try:
+            S.load_sessions(p)
+            err = None
+        except S.DataError as e:
+            err = e
+        except Exception as e:  # noqa: BLE001
+            err = ("wrong type", e)
+        check("F3: 'N/A' close raises DataError naming the file and date",
+              isinstance(err, S.DataError) and p in str(err) and "2025-01-03" in str(err), repr(err))
+        write(p, [("2025-01-02", 1.0), ("2025-01-03", None), ("2025-01-06", 1.2)])
+        sess, counts = S.load_sessions(p)
+        check("F3: valid numbers and empty closes unchanged", sess == [("2025-01-02", 1.0), ("2025-01-06", 1.2)]
+              and counts["null_close_rows_dropped_in_window"] == 1, str((sess, counts)))
+    assert FAIL == fails0, "test_f3_non_numeric_close: %d check(s) failed" % (FAIL - fails0)
+
+
 if __name__ == "__main__":
+    test_f3_non_numeric_close()
     test_990x_f10_atomic_report()
     test_990b()
     test_990s_mature_bounds()
