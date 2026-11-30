@@ -51,6 +51,20 @@ def test_stats():
     check("empty stats", M.stats([]) == {"rows": 0})
 
 
+def test_994u_f01_none_band_excluded_not_aborting():
+    ex = []
+    none_row = row("X", -1.0, 1.0, 0.01); none_row["pub_lo"] = none_row["pub_hi"] = None
+    good = row("G", -1.15, 1.15, 0.01)
+    try:
+        ms = M.measure([none_row, good], ex)
+    except TypeError as e:
+        ms = None
+        check("994u F01: None band does not raise TypeError", False, str(e))
+    if ms is not None:
+        check("994u F01: None-band row excluded with reason, run continues",
+              [m["ticker"] for m in ms] == ["G"] and len(ex) == 1 and ex[0][0] == "X", str((ms, ex)))
+
+
 def test_994b_median():
     mk = lambda r: {"recomputed": 1.0, "implied": 1.0, "rel": r, "ratio": 1.0}
     check("even count: average of both middle values (0.0 and 0.5 give 0.25)", abs(M.stats([mk(0.5), mk(0.0)])["rel_median"] - 0.25) < 1e-15)
@@ -194,7 +208,7 @@ def test_994k_findings():
 def main():
     for t in (test_994c_loader_exclusions_reported, test_994c_allow_nan_false_is_a_real_guard, test_994k_findings):
         t()
-    for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens):
+    for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens, test_994u_f01_none_band_excluded_not_aborting):
         t()
     print("test_measure_ledger_sigma: %d passed, %d failed" % (C["pass"], C["fail"]))
     return 1 if C["fail"] else 0

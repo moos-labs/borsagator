@@ -1111,7 +1111,8 @@ def test_995k_manifest_cutoff_identity():
     directory date (a sweep finished after midnight UTC sits in the next day's directory)."""
     import json
     d = _td()
-    late = _mk_sweep(d, "2026-11-22", "0005__sweep-a", "AAA.CA", cutoff="2026-11-21T20:00:00")
+    late = _mk_sweep(d, "2026-11-22", "0005__sweep-a", "AAA.CA", cutoff="2026-11-21T20:00:00",
+                     ens=json.dumps({"ticker": "AAA.CA", "base_date": "2026-11-21", "sigma_source": "default (no history found)"}))
     sweeps, excl = E.select_ledger_sweeps([d])
     check("k-1: kept identity is the manifest cutoff (2026-11-21), not the directory date",
           [(s[0], s[1]) for s in sweeps] == [("2026-11-21", "AAA.CA")] and excl == [], str((sweeps, excl)))
@@ -1532,14 +1533,14 @@ def test_994t_review_findings():
         json.dump({"forecasts_detail": [_lrow("A", "sw", range_low_pct=1.0, range_high_pct=-1.0)]}, open(lp, "w"))
         rows, ex, _g, _o = E.load_ledger_rows(lp, d)
         pairs, _ex, _o = E.score_rows(rows)
-        check("F5: inverted published interval keeps primary pair but has no published-column score",
-              len(rows) == 1 and len(pairs) == 1 and "is_pub" not in pairs[0]
-              and any("inverted" in e["reason"] for e in ex), str((pairs, ex)))
+        check("F5/994u F04: inverted published interval is excluded and NOT scored (never both)",
+              not rows and not pairs and sum("inverted" in e["reason"] for e in ex) == 1, str((pairs, ex)))
     # A3: timestamps for one cutoff date form one cluster, not distinct timestamp spellings.
     cluster_rows = [dict(as_of="2026-11-05", cluster_key="2026-11-05", ticker="A", horizon="day", in_ch=1, is_naive=2.0, is_ch=1.0),
                     dict(as_of="2026-11-05T00:00:00", cluster_key="2026-11-05", ticker="B", horizon="day", in_ch=0, is_naive=2.0, is_ch=1.0)]
+    _bs, _bc = R._boot(cluster_rows, "as_of", 20, 7)
     check("A3: raw timestamp spellings share a canonical cutoff cluster", E.counts(cluster_rows)["clusters"] == 1
-          and R._boot(cluster_rows, "as_of", 20, 7)[1] != [])
+          and len(_bc) == 20 and all(c == 0.5 for c in _bc), str(_bc))   # 994u F09: all 20 draws equal 0.5
     # A2: a known sweep ticker must match the ledger row's ticker.
     with tempfile.TemporaryDirectory() as d:
         _mk_archive(d, "sw", sigma_source=NOHIST_994P)
@@ -1580,16 +1581,60 @@ def test_994t_review_findings():
         finally:
             R.build_rows=orig
         check("F7: descriptive defaults to seen cells without explicit bounds", rc == 0 and len(seen) == 1)
+        check("994u F08: the kept-capture list includes the cell 60 path", len(seen) == 1 and any("a-cell60" in c for c in seen[0]), str(seen))
     # F6: staged --source ledger path rejects source rows beyond manifest cutoff.
     with tempfile.TemporaryDirectory() as d:
         sp=_mk_sweep(d, "2026-11-05", "r1", "AAA.CA")
         src=os.path.join(sp, "collected", "pandas-ta", "indicators.csv")
         with open(src, "w") as f: f.write("Date,Open,High,Low,Close\n2026-11-06,1,1,1,1\n")
         ens=json.load(open(os.path.join(sp,"ensemble.json"))); ens["sigma_source"]="pandas-ta/indicators.csv (sigma60=0.1)"; json.dump(ens,open(os.path.join(sp,"ensemble.json"),"w"))
-        sweeps, _=E.select_ledger_sweeps([d]); failures=[]
+        sweeps, sx=E.select_ledger_sweeps([d]); failures=[]
+        check("F6/994u F05: discovery excludes a sweep whose sigma source ends after cutoff", sweeps == [] and any("after manifest cutoff" in w for _p, w in sx), str(sx))
         with tempfile.TemporaryDirectory() as stage_dir:
-            staged=E.stage_ledger(sweeps, stage_dir, failures)
+            staged=E.stage_ledger([("2026-11-05", "AAA.CA", sp)], stage_dir, failures)
         check("F6: staged ledger sweep is excluded when sigma source ends after cutoff", staged == [] and failures and "staging failed: ValueError" in failures[0][1], str(failures))
+
+
+def test_994u_findings():
+    import json
+    # F03: an undated indicator row ("0") never enters the EWMA bars
+    with tempfile.TemporaryDirectory() as d:
+        pth = os.path.join(d, "i.csv")
+        open(pth, "w").write("Date,Open,High,Low,Close\n0,9,9,9,9\nabc,8,8,8,8\n2026-01-02,1,2,0.5,1.5\n")
+        bars = E._read_ohlc_resolved(d, "2026-12-31", {"collected/pandas-ta/indicators.csv": pth})
+        check("994u F03: Date=0 and malformed dates are dropped", bars == [(1.0, 2.0, 0.5, 1.5)], str(bars))
+    # F06: a null / non-object forecasts_detail entry is skipped, valid rows still read
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": [None, 5, "x", _lrow("A", "sw")]}, open(lp, "w"))
+        rows, ex, gaps, _o = E.load_ledger_rows(lp, d)
+        check("994u F06: non-dict entries skipped, valid row kept and gap noted",
+              len(rows) == 1 and any("not an object" in g for g in gaps), str((rows, gaps)))
+    # F11: a manifest.json symlinked out of the sweep is refused
+    with tempfile.TemporaryDirectory() as root:
+        sw = os.path.join(root, "sweeps", "2026-11-05", "r1"); os.makedirs(sw)
+        out = os.path.join(root, "outside.json"); json.dump({"cutoff": "2026-11-05"}, open(out, "w"))
+        os.symlink(out, os.path.join(sw, "manifest.json"))
+        c, why = E._manifest_cutoff(sw)
+        check("994u F11: manifest.json escaping the sweep is rejected", c is None and "outside the sweep" in why, str((c, why)))
+    # F05/F07: an ineligible later rerun does not supersede an earlier eligible sweep; base_date after cutoff refused
+    with tempfile.TemporaryDirectory() as d:
+        ok = _mk_sweep(d, "2026-11-05", "r1", "AAA.CA")
+        bad = _mk_sweep(d, "2026-11-05", "r2", "AAA.CA",
+                        ens=json.dumps({"ticker": "AAA.CA", "base_date": "2026-11-09", "sigma_source": "default (no history found)"}))
+        sweeps, sx = E.select_ledger_sweeps([d])
+        check("994u F05/F07: earlier eligible sweep kept, later post-cutoff-base_date rerun excluded not superseding",
+              [x[2] for x in sweeps] == [ok] and any(p == bad and "base_date" in w for p, w in sx)
+              and not any("superseded" in w for _p, w in sx), str((sweeps, sx)))
+        failures = []
+        with tempfile.TemporaryDirectory() as sd:
+            staged = E.stage_ledger([("2026-11-05", "AAA.CA", bad)], sd, failures)
+        check("994u F07: stage_ledger itself refuses base_date after cutoff", staged == [] and failures and "base_date" in failures[0][1], str(failures))
+    # F02: --ledger/--archive with --source cells is refused
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        rc = E.main(["score", "--captures", "x", "--ledger", "l.json", "--archive", "a"])
+    check("994u F02: --ledger/--archive refused unless --source ledger", rc == 2 and "need --source ledger" in buf.getvalue(), buf.getvalue())
 
 
 def main():
@@ -1625,6 +1670,7 @@ def _run_all_tests():
     test_994o_o1_v2_sigma_not_after_as_of()
     test_994n_invalid_error_rows_in_exclusion_report()
     test_994t_review_findings()
+    test_994u_findings()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,

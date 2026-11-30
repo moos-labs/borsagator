@@ -47,7 +47,14 @@ def measure(rows, excluded=None):
                                  "no usable v2 sigma" if not rec else
                                  "no usable ewma94 sigma (missing or zero: no readable indicator history)"))
             continue
-        half = (r["pub_hi"] - r["pub_lo"]) / 2.0
+        hi_, lo_ = r.get("pub_hi"), r.get("pub_lo")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (hi_, lo_)):
+            # 994u F01: checked BEFORE the subtraction; an inverted-band row (loader sets None) or a
+            # non-numeric bound is excluded with a reason, never a TypeError that aborts the run
+            if excluded is not None:
+                excluded.append((r.get("ticker"), r.get("as_of"), "published band missing or not numeric (inverted rows carry no band)"))
+            continue
+        half = (hi_ - lo_) / 2.0
         imp = half / (K * r["mult"] * 100.0)
         why = None
         if not (isinstance(rec, (int, float)) and math.isfinite(rec)):

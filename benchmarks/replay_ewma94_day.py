@@ -86,7 +86,9 @@ def _read_ohlc_resolved(sdir, base_date, resolved):
         bars = []
         for row in rows:
             date = str(row.get("Date") or "")[:10]
-            if not date or (base_date and date > base_date):
+            if not _is_real_date(date):
+                continue          # 994u F03: an undated or malformed Date ("0", "abc") never enters the EWMA
+            if base_date and date > base_date:
                 continue
             vals = [A.fnum(row.get(k)) for k in ("Open", "High", "Low", "Close")]
             if any(v is None for v in vals):
@@ -212,7 +214,9 @@ def _unsafe_ticker(tk):
 def _manifest_cutoff(dp):
     """995k k-1: (manifest cutoff as YYYY-MM-DD, None) or (None, reason). The cutoff is the first 10
     characters of manifest.json "cutoff", the same slice bs.score_capture compares to the directory."""
-    mp = os.path.join(dp, "manifest.json")
+    mp = _inside_sweep(dp, "manifest.json")      # 994u F11: same containment as ensemble.json and the CSVs
+    if mp is None:
+        return None, "manifest.json resolves outside the sweep"
     try:
         with open(mp, encoding="utf-8") as fh:
             man = json.load(fh)
@@ -227,6 +231,24 @@ def _manifest_cutoff(dp):
     except ValueError:
         pass
     return None, "manifest.json has no valid forecast cutoff"
+
+
+def _sweep_history_problem(sp, ens, date):
+    """994u F05/F07: reason a sweep cannot be staged for manifest cutoff `date`, else None. Sigma history
+    must end on or before the cutoff, and the ensemble base_date (where the shared builder cuts the OHLC)
+    must be a valid date on or before it. Checked at discovery, before a rerun can supersede an
+    earlier eligible sweep, and again at staging."""
+    sigma_end, sigma_why = sigma_last_input_date(sp, ens)
+    if sigma_end is None:
+        return "sigma history unverified: %s" % sigma_why
+    if sigma_end and sigma_end > date:
+        return "sigma history ends %s after manifest cutoff %s" % (sigma_end, date)
+    bd = R.bs.ensemble_base_date(ens)
+    if bd is None or not _is_real_date(str(bd)[:10]):
+        return "ensemble base_date missing or unreadable"
+    if str(bd)[:10] > date:
+        return "ensemble base_date %s after manifest cutoff %s" % (str(bd)[:10], date)
+    return None
 
 
 def select_ledger_sweeps(roots):
@@ -277,6 +299,10 @@ def select_ledger_sweeps(roots):
         if date is None:
             excl.append((dp, why))
             continue
+        why = _sweep_history_problem(dp, ens, date)
+        if why:
+            excl.append((dp, why))     # ineligible: never supersedes an earlier eligible sweep
+            continue
         key = (date, tk.strip().upper())
         if key in kept:
             excl.append((kept[key], "superseded by a later sweep %s" % dp))
@@ -300,11 +326,9 @@ def stage_ledger(sweeps, tmp, failures=None):
             ens = R.bs.load_json(ens_path)
             if not isinstance(ens, dict):
                 raise ValueError("unreadable ensemble.json")
-            sigma_end, sigma_why = sigma_last_input_date(sp, ens)
-            if sigma_end is None:
-                raise ValueError("sigma history unverified: %s" % sigma_why)
-            if sigma_end and sigma_end > date:
-                raise ValueError("sigma history ends %s after manifest cutoff %s" % (sigma_end, date))
+            why = _sweep_history_problem(sp, ens, date)
+            if why:
+                raise ValueError(why)
             os.makedirs(os.path.join(dst, "digest"))
             for n in LEDGER_NEEDS:
                 src = _inside_sweep(sp, n)
@@ -423,10 +447,14 @@ def load_ledger_rows(ledger_path, archive, after=None):
     None (descriptive mode) applies no date check."""
     with open(ledger_path, encoding="utf-8") as fh:
         det = json.load(fh).get("forecasts_detail") or []
-    rows, excluded, gaps, other, skipped = [], [], [], 0, 0
+    rows, excluded, gaps, other, skipped, malformed = [], [], [], 0, 0, 0
     cache = {}
     sig_dates = {}
     for r in det:
+        if not isinstance(r, dict):
+            # 994u F06: a null or non-object entry is skipped and counted, never read with .get()
+            malformed += 1
+            continue
         if r.get("horizon") != HORIZON:
             other += 1
             continue
@@ -582,8 +610,9 @@ def load_ledger_rows(ledger_path, archive, after=None):
                     * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100)
         naive_half = (round(half_pct, 2) - round(-half_pct, 2)) / 2.0
         if lo > hi:
-            excluded.append(dict(who, reason="published interval inverted (lo > hi); reference column omitted"))
-            lo = hi = None
+            # 994u F04: an inverted published interval is excluded, not scored (one row is never both)
+            excluded.append(dict(who, reason="published interval inverted (lo > hi); row excluded, not scored"))
+            continue
         row_asof = r["as_of"]
         cutoff_key = str(row_asof)[:10] if _is_real_date(str(row_asof)[:10]) else boundary
         rows.append({
@@ -596,6 +625,8 @@ def load_ledger_rows(ledger_path, archive, after=None):
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
     if skipped:
         gaps.append("ledger: %d day rows skipped (not matured)" % skipped)
+    if malformed:
+        gaps.append("ledger: %d forecasts_detail entries skipped (not an object)" % malformed)
     return rows, excluded, gaps, other
 
 
@@ -857,6 +888,10 @@ def main(argv=None):
         # 995m F1 (ported): the ledger source ignores both cell bounds, so an inverted pair is refused for cells only
         print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
               % (a.min_cell, a.max_cell))
+        return 2
+    if a.source != "ledger" and (a.ledger or a.archive):
+        # 994u F02: with --source cells the ledger is never opened, so the flags would be silently ignored
+        print("refusing: --ledger/--archive need --source ledger")
         return 2
     if a.source == "ledger" and a.ledger and not a.archive:
         print("refusing: --ledger needs --archive")
