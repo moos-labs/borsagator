@@ -76,6 +76,8 @@ def build_mom(caps, no_base=None, rows=None):
     mom = {}
     produced = None if rows is None else {AS.row_key(r) for r in rows}
     for cap in caps:
+        if produced is not None and AS.cap_key(cap) not in produced:
+            continue     # 1004l F1: checked first; a no-row capture is already excluded upstream, never listed in no_base
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         if not isinstance(ens, dict):
             # 1004b b-2: a non-object ensemble.json (a list, null, a string) has no base_date to
@@ -92,8 +94,6 @@ def build_mom(caps, no_base=None, rows=None):
             if no_base is not None:      # main-branch interface (1005k k-4): an explicit None entry plus the list
                 mom[AS.cap_key(cap)] = None
                 no_base.append((AS.cap_key(cap), cap))
-            continue
-        if produced is not None and AS.cap_key(cap) not in produced:
             continue
         mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, cut))
     return mom

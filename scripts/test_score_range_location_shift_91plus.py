@@ -185,7 +185,29 @@ def test_1004l_build_mom_rejected_capture_not_read():
           reads == ["AAA", "BBB"] and len(mom_all) == 2, str((reads, mom_all)))
 
 
+def test_1004l_no_row_capture_one_exclusion():
+    """CodeRabbit F1: a capture that produced no row and has no base_date is already excluded once by build_rows;
+    build_mom must not also put it in no_base (drop_no_base would add a second exclusion)."""
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    cap = "/r/a-cell91/2025-08-15/AAA"
+    other = "/r/a-cell91/2025-08-15/BBB"
+    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda c, base: bars(20, c=8.0)
+    nb = []
+    rows = [{"cell": 91, "as_of": "2025-08-15", "ticker": "BBB"}]
+    gap = "%s: base_date missing, capture rejected" % cap
+    try:
+        mom = M.build_mom([cap, other], nb, rows=rows)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    _kept, gaps = M.drop_no_base(rows, [gap], nb)
+    check("1004l F1: a no-row capture is not in no_base", nb == [], str(nb))
+    check("1004l F1: a no-row capture yields exactly one exclusion", gaps == [gap], str(gaps))
+    check("1004l F1: the capture with a row keeps its mean", mom == {M.AS.cap_key(other): -1.0}, str(mom))
+
+
 def main():
+    test_1004l_no_row_capture_one_exclusion()
     test_1004l_build_mom_rejected_capture_not_read()
     test_1004f_build_mom_unusable_cutoff()
     test_1004b_build_mom_non_object_and_identity()
