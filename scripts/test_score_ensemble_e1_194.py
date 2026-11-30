@@ -620,6 +620,17 @@ def test_1009e_json_guard():
                 check("1053g F1: symlink target %s untouched" % rel, open(tgt, "rb").read() == snap)
             rc, out = run_main(["describe", "--captures", sroot, "--json", os.path.join(outside, "unrelated.json")])
             check("1053g F1: an unrelated outside path is not refused by the symlink check", "input or the registry" not in out, out[:80])
+            # 1009h F1: describe reads every selected capture's price.csv, so a symlinked price.csv
+            # target is a protected input too, exactly like the three JSON files above
+            ptgt = os.path.join(outside, "history.csv")
+            with open(ptgt, "w") as fh:
+                fh.write("date,close\n2024-01-02,1.0\n")
+            os.symlink(ptgt, os.path.join(cdir, "price.csv"))
+            psnap = open(ptgt, "rb").read()
+            rc, out = run_main(["describe", "--captures", sroot, "--json", ptgt])
+            check("1009h F1: describe --json = symlinked capture price.csv target is refused",
+                  rc == 2 and "refusing" in out, out[:80])
+            check("1009h F1: symlinked price.csv target untouched", open(ptgt, "rb").read() == psnap)
             # 1053 F2: the destination is resolved once, before refusal, and the same path is written
             rp = []
             real_rp = os.path.realpath
@@ -675,6 +686,14 @@ def test_1009e_json_guard():
                 json.dump = real_dump
             check("1009e: serialise failure keeps the previous report", open(jf, "rb").read() == good)
             check("1009e: serialise failure leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+            # 1009h F2: an atomic replace keeps the previous report's mode and ownership where feasible
+            os.chmod(jf, 0o640)
+            rc, out = run_main(base + ["--json", jf])
+            st = os.stat(jf)
+            check("1009h F2: re-written report keeps the previous file's mode (not the mkstemp 0600)",
+                  rc == 0 and (st.st_mode & 0o7777) == 0o640, oct(st.st_mode & 0o7777))
+            check("1009h F2: re-written report keeps the previous file's ownership",
+                  (st.st_uid, st.st_gid) == (os.getuid(), os.getgid()), "%s:%s" % (st.st_uid, st.st_gid))
         finally:
             E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON = saved_paths
             restore(saved_reg)

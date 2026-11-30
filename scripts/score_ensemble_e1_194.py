@@ -294,10 +294,12 @@ def json_target_refusal(a):
             return "refusing: --json would land inside a capture root (%s)" % a.json
         # 1053g F1: a capture file may be a symlink to a file outside the root, and describe reads through it
         # (shutil.copy and plain open follow symlinks). Compare the target with each capture file's realpath.
+        # 1009h F1: price.csv too - describe reads every selected capture's price.csv via plain open()
+        # (benchmarks/replay_band_candidates.py price_reference), so a symlinked price.csv target is an input.
         for dp, _dn, fns in os.walk(root):
             if "realised.json" not in fns:
                 continue
-            for rel in ("realised.json", "manifest.json", os.path.join("digest", "ensemble.json")):
+            for rel in ("realised.json", "manifest.json", "price.csv", os.path.join("digest", "ensemble.json")):
                 if os.path.realpath(os.path.join(dp, rel)) == target:
                     return "refusing: --json would overwrite an input or the registry (%s)" % a.json
     return None
@@ -305,12 +307,30 @@ def json_target_refusal(a):
 
 def write_json_atomic(path, obj):
     """1009e: serialise to a temp file in the target directory, then os.replace, so a failed or
-    interrupted write keeps the previous report and leaves no partial file."""
+    interrupted write keeps the previous report and leaves no partial file.
+    1009h F2: the previous report's mode and ownership are copied onto the temp file where the
+    platform allows, so an atomic replace does not silently reset them to the mkstemp defaults
+    (0600, current uid). Replacing a report the process could not itself open for writing remains
+    an accepted trade-off of atomic publication: the write happens through the directory, and a
+    non-atomic write would leave a partial file behind."""
     import tempfile
     fd, tmp = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(obj, fh, indent=1, allow_nan=False)
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None:
+            try:
+                os.chmod(tmp, st.st_mode & 0o7777)
+            except OSError:
+                pass
+            try:
+                os.chown(tmp, st.st_uid, st.st_gid)
+            except (AttributeError, OSError):
+                pass
         os.replace(tmp, path)
     except BaseException:
         try:
