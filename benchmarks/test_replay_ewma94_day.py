@@ -7,6 +7,7 @@ import io
 import math
 import os
 import re
+import shutil
 import sys
 import tempfile
 
@@ -111,7 +112,7 @@ def _fake_rows(n_clusters, per=2):
 
 def _run_with(rows, descriptive, reps=200):
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
+    R.build_rows = lambda caps, refs=None, dropped=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
     d = tempfile.mkdtemp()
     for n in (91, 92):
         p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
@@ -222,7 +223,7 @@ def test_out_of_range_cells_not_read():
         open(os.path.join(p, f), "w").write("{}")
     seen = []
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: seen.append(list(caps)) or ([], [])
+    R.build_rows = lambda caps, refs=None, dropped=None: seen.append(list(caps)) or ([], [])
     try:
         E.run([d], "cells", 48, 90, True, 10, 1)
     finally:
@@ -443,7 +444,7 @@ def test_991b_cutoff_after():
     # the cutoff filter runs before the dedup: a later 12-28 rerun cannot displace a kept capture (different cutoff keys)
     seen = []
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: seen.append([os.path.basename(os.path.dirname(x)) for x in caps]) or ([], [])
+    R.build_rows = lambda caps, refs=None, dropped=None: seen.append([os.path.basename(os.path.dirname(x)) for x in caps]) or ([], [])
     try:
         E.run([d], "cells", 91, None, False, 10, 1)
         E.run([d], "cells", 91, None, True, 10, 1)
@@ -486,12 +487,12 @@ def test_991h_gaps_and_nonfinite():
         rows.append(row("T0", "2026-01-%02d" % (i + 1), 1e308, 0.012, 0.011))
     pairs, excluded, _o = E.score_rows(rows)
     check("991h h-2: overflowing rows are excluded one by one with a reason",
-          pairs == [] and len(excluded) == 10 and all(e["reason"] == "non-finite interval score (overflow)" for e in excluded), str(excluded[:1]))
+          pairs == [] and len(excluded) == 10 and all(e["reason"] == "non-finite interval score" for e in excluded), str(excluded[:1]))
     # only the challenger score overflows (naive and v2 stay finite): still excluded
     r1 = row("T0", "2026-01-01", 2e307, 1e-9, 3e304, naive=3e307)
     pairs, excluded, _o = E.score_rows([r1])
     check("991h h-2: a row whose challenger score alone overflows is excluded",
-          pairs == [] and len(excluded) == 1 and excluded[0]["reason"] == "non-finite interval score (overflow)", str(excluded))
+          pairs == [] and len(excluded) == 1 and excluded[0]["reason"] == "non-finite interval score", str(excluded))
     # finite scores whose SUM overflows: every row is kept, the statistics are sanitised
     rows = [row("T%d" % (j), "2026-01-%02d" % (i + 1), 1e307, 0.012, 0.011, naive=1e-3)
             for i in range(10) for j in range(2)]
@@ -499,15 +500,17 @@ def test_991h_gaps_and_nonfinite():
     check("991h h-2: finite per-row scores are kept", len(pairs) == 20 and not excluded, str(len(pairs)))
     c = E.counts(pairs)
     res = A and R.evaluate(pairs, 50, A.DEFAULT_SEED)["day"]
-    raw_nonfinite = any(isinstance(v, float) and not math.isfinite(v) for v in (res["ch"]["range_skill"], res["v2"]["range_skill"]))
-    check("fixture really overflows the aggregate (RangeSkill non-finite before sanitising)", raw_nonfinite, str(res["ch"]))
-    clean = E.finite_or_none(res)
+    # 991 merge: main's score_adoption_594.range_skill (995g) already returns None for an overflowed aggregate, so
+    # the raw statistic is None (undefined) rather than a non-finite float; either way it is not a finite number.
+    raw_nonfinite = all(v is None or (isinstance(v, float) and not math.isfinite(v)) for v in (res["ch"]["range_skill"], res["v2"]["range_skill"]))
+    check("fixture really overflows the aggregate (RangeSkill is not a finite number before the writer)", raw_nonfinite, str(res["ch"]))
+    clean = E.finite_or_none(dict(res, ch=dict(res["ch"], range_skill=float("nan"))))
     check("991h h-2: finite_or_none turns non-finite statistics to None and keeps finite ones",
           clean["ch"]["range_skill"] is None and clean["v2"]["range_skill"] is None and clean["n"] == res["n"]
           and E.finite_or_none([1.0, float("inf"), (float("nan"), 2)]) == [1.0, None, [None, 2]])
     # end to end: the JSON file is standard JSON
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None: (rows, [])
+    R.build_rows = lambda caps, refs=None, dropped=None: (rows, [])
     outp = os.path.join(d, "out.json")
     try:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -518,7 +521,13 @@ def test_991h_gaps_and_nonfinite():
     # the writer itself refuses non-standard JSON when a statistic slips past the sanitiser
     keep = E.finite_or_none
     E.finite_or_none = lambda v: v
-    R.build_rows = lambda caps, refs=None: (rows, [])
+    keep_ev = R.evaluate   # 991 merge: main's range_skill no longer yields NaN here, so inject one past the sanitiser
+    def _nan_ev(*a, **k):
+        out = keep_ev(*a, **k)
+        out["day"]["ch"]["range_skill"] = float("nan")
+        return out
+    R.evaluate = _nan_ev
+    R.build_rows = lambda caps, refs=None, dropped=None: (rows, [])
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             try:
@@ -528,6 +537,7 @@ def test_991h_gaps_and_nonfinite():
                 refused = True
     finally:
         E.finite_or_none = keep
+        R.evaluate = keep_ev
         R.build_rows = orig
     check("991h h-2: allow_nan=False refuses a non-finite statistic instead of writing NaN", refused)
     check("991h h-2: the written JSON has no NaN or Infinity and parses strictly",
@@ -597,12 +607,503 @@ def test_991k_ledger_loader_findings():
           len(ex) == len(bads) and all("not inside the archive" in e["reason"] for e in ex), str(ex))
 
 
+def test_995a_bounds_before_dedup():
+    """995a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
+    capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
+    d = tempfile.mkdtemp()
+    p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
+    p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
+    kept, excl = E.select_captures([d], 91)
+    check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
+    check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
+    d2 = tempfile.mkdtemp()
+    p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
+    p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
+    kept2, excl2 = E.select_captures([d2], 48, 90)
+    check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
+    check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
+    # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
+    d3 = tempfile.mkdtemp()
+    q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
+    q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
+    kept3, excl3 = E.select_captures([d3], 48, 90)
+    check("eligible reruns: the later path wins", kept3 == [q2], str(kept3))
+    check("eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
+    # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
+    d4 = tempfile.mkdtemp()
+    k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
+    k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
+    _mk_capture(d4, "a", 62, "not-a-date", "DDD")
+    os.makedirs(os.path.join(d4, "x-cell63.tmp-1", "2026-01-05", "EEE", "digest"))
+    kept4, excl4 = E.select_captures([d4], 48, 90)
+    check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
+
+def test_995a_overlap_only_coverage():
+    check("wide overlapping CI [0.60, 0.90] overlaps", E.cov_overlaps([0.60, 0.90]) is True)
+    base = {"ch_ci_cutoff": [0.01, 0.05], "ch_cov_ci_cutoff": [0.60, 0.90], "cutoffs": 10}
+    check("conditions: wide overlap is true (R.coverage_ci_ok would say false)",
+          E.conditions(base)["coverage_ci_overlaps_0.75_0.85"] is True and R.coverage_ci_ok([0.60, 0.90], E.COV_BAND) is False)
+    check("touching edges overlap", E.cov_overlaps([0.50, 0.75]) is True and E.cov_overlaps([0.85, 0.99]) is True)
+    check("just below and just above do not", E.cov_overlaps([0.50, 0.7499]) is False and E.cov_overlaps([0.8501, 0.99]) is False)
+    check("undefined CI is not an overlap", E.cov_overlaps([None, 0.8]) is False and E.cov_overlaps(None) is False and E.cov_overlaps([0.8, None]) is False)
+
+def test_995e_non_finite_realised_move():
+    import json
+    rows = [row("A", "2026-01-01", 0.5, 0.01, 0.01), row("B", "2026-01-01", float("nan"), 0.01, 0.01),
+            row("C", "2026-01-01", float("inf"), 0.01, 0.01), row("D", "2026-01-01", None, 0.01, 0.01),
+            row("E", "2026-01-01", float("-inf"), 0.01, 0.01)]
+    pairs, excluded, _o = E.score_rows(rows)
+    check("995e e-2: only the finite realised move is paired", [p["ticker"] for p in pairs] == ["A"], str(pairs))
+    check("995e e-2: each bad row is listed with the realised-move reason before pairing",
+          sorted(e["ticker"] for e in excluded) == ["B", "C", "D", "E"]
+          and all(e["reason"] == "missing or non-finite realised move" for e in excluded), str(excluded))
+    try:
+        json.dumps(pairs, allow_nan=False); ok = True
+    except ValueError:
+        ok = False
+    check("995e e-2: the paired rows serialise as standard JSON (no NaN/Infinity)", ok)
+    pairs2, ex2, _ = E.score_rows([row("F", "2026-01-01", float("nan"), 0.01, 0)])
+    check("995e e-2: a double-bad row is listed once", pairs2 == [] and len(ex2) == 1)
+
+def test_995f_nonfinite_interval_score():
+    import json
+    rows = [row("OK", "2026-01-01", 0.5, 0.01, 0.01), row("BIG", "2026-01-02", 1e308, 0.01, 0.01),
+            row("NEG", "2026-01-03", -1e308, 0.01, 0.01), row("OK2", "2026-01-04", 3.0, 0.01, 0.01)]
+    rows += [row("NAIVEOK", "2026-01-05", 2e307, 0.01, 0.01, naive=2e307),       # naive finite, challenger and v2 overflow
+             row("CHOK", "2026-01-06", 2e307, 2e305, 2e305)]                    # challenger and v2 finite, naive overflows
+    pairs, ex, _o = E.score_rows(rows)
+    check("995f: a row is excluded when ANY one of the three scores is non-finite (naive-only or challenger-only finite)",
+          {"NAIVEOK", "CHOK"} <= {e["ticker"] for e in ex} and not ({"NAIVEOK", "CHOK"} & {p["ticker"] for p in pairs}), str((ex, pairs)))
+    ex = [e for e in ex if e["ticker"] not in ("NAIVEOK", "CHOK")]
+    check("995f: finite realised moves whose scores overflow are excluded; ordinary rows are kept", [p["ticker"] for p in pairs] == ["OK", "OK2"], str(pairs))
+    check("995f: each is listed with identity and the reason", sorted((e["ticker"], e["as_of"], e["reason"]) for e in ex) ==
+          [("BIG", "2026-01-02", "non-finite interval score"), ("NEG", "2026-01-03", "non-finite interval score")], str(ex))
+    check("995f: ordinary finite scores are unchanged (is_naive equals row_is)", abs(pairs[0]["is_naive"] - E.R.row_is(rows[0], 2.0)) < 1e-12)
+    sk = E.A.range_skill(pairs, "ch")
+    check("995f: the remaining pairs give a finite RangeSkill that serialises as standard JSON", sk == sk and json.dumps(sk, allow_nan=False) is not None)
+
+def _mk_sweep(d, date, run, ticker=None, files=("manifest.json", "realised.json"), ohlc=True, ens=None, cutoff="same"):
+    p = os.path.join(d, "sweeps", date, run)
+    os.makedirs(p)
+    import json
+    with open(os.path.join(p, "ensemble.json"), "w") as fh:
+        fh.write(ens if ens is not None else json.dumps({"ticker": ticker, "base_date": date}))
+    for f in files:
+        # 995k k-1: a sweep manifest carries its forecast cutoff (default: the directory date)
+        body = "{}"
+        if f == "manifest.json" and cutoff is not None:
+            body = json.dumps({"ticker": ticker, "cutoff": date if cutoff == "same" else cutoff})
+        open(os.path.join(p, f), "w").write(body)
+    if ohlc:
+        os.makedirs(os.path.join(p, "collected", "pandas-ta"))
+        open(os.path.join(p, "collected", "pandas-ta", "indicators.csv"), "w").write("Date,Open,High,Low,Close\n")
+    return p
+
+def test_995k_manifest_cutoff_identity():
+    """995k k-1: a sweep is keyed, staged and scored under its MANIFEST forecast cutoff, not the archive
+    directory date (a sweep finished after midnight UTC sits in the next day's directory)."""
+    import json
+    d = tempfile.mkdtemp()
+    late = _mk_sweep(d, "2026-11-22", "0005__sweep-a", "AAA.CA", cutoff="2026-11-21T20:00:00")
+    sweeps, excl = E.select_ledger_sweeps([d])
+    check("k-1: kept identity is the manifest cutoff (2026-11-21), not the directory date",
+          [(s[0], s[1]) for s in sweeps] == [("2026-11-21", "AAA.CA")] and excl == [], str((sweeps, excl)))
+    tmp = tempfile.mkdtemp()
+    staged = E.stage_ledger(sweeps, tmp)
+    check("k-1: staged under <manifest cutoff>/<TICKER>",
+          len(staged) == 1 and os.path.relpath(staged[0], tmp) == os.path.join("2026-11-21", "AAA.CA"), str(staged))
+    _rows, gaps = E.R.bs.score_capture(staged[0])
+    check("k-1: the shared scorer's identity gate accepts the staged capture",
+          not any("manifest ticker/cutoff" in str(g) for g in gaps), str(gaps))
+    # same manifest cutoff and ticker in two directories: one kept, the other superseded
+    dup = _mk_sweep(d, "2026-11-21", "2300__sweep-b", "AAA.CA", cutoff="2026-11-21")
+    sweeps2, excl2 = E.select_ledger_sweeps([d])
+    check("k-1: dedup is by manifest cutoff and ticker (two sweeps, one kept, one superseded)",
+          len(sweeps2) == 1 and len(excl2) == 1 and "superseded" in excl2[0][1], str((sweeps2, excl2)))
+    # a manifest with no valid cutoff, an unreadable one and a compact date are excluded with a reason
+    d3 = tempfile.mkdtemp()
+    nocut = _mk_sweep(d3, "2026-11-23", "r1", "BBB.CA", cutoff=None)
+    open(os.path.join(nocut, "manifest.json"), "w").write("{}")
+    bad = _mk_sweep(d3, "2026-11-24", "r2", "CCC.CA", cutoff="not-a-date")
+    compact = _mk_sweep(d3, "2026-11-25", "r3", "DDD.CA", cutoff="20261125")
+    slash = _mk_sweep(d3, "2026-11-27", "r5", "FFF.CA", cutoff="2026/11/27")
+    month13 = _mk_sweep(d3, "2026-11-28", "r6", "GGG.CA", cutoff="2026-13-01")
+    junk = _mk_sweep(d3, "2026-11-26", "r4", "EEE.CA")
+    open(os.path.join(junk, "manifest.json"), "w").write("[not json")
+    sweeps3, excl3 = E.select_ledger_sweeps([d3])
+    why = dict(excl3)
+    check("k-1: no/invalid/compact/slash/month-13/unreadable manifest cutoff: all six excluded, none kept",
+          sweeps3 == [] and len(excl3) == 6 and "valid forecast cutoff" in why[slash] and "valid forecast cutoff" in why[month13] and "valid forecast cutoff" in why[nocut] and "valid forecast cutoff" in why[bad]
+          and "valid forecast cutoff" in why[compact] and "unreadable manifest.json" in why[junk], str(excl3))
+
+def test_995i_findings():
+    """995i i-1: the registered cutoff bound; i-2: --source ledger discovers the sweep layout."""
+    # i-1: a cell-91 capture at or before 2023-12-28 is excluded with a reason, before the dedup
+    d = tempfile.mkdtemp()
+    old = _mk_capture(d, "z", 91, "2023-12-28", "AAA")
+    new = _mk_capture(d, "a", 91, "2023-12-29", "AAA")
+    oth = _mk_capture(d, "a", 92, "2024-03-01", "BBB")
+    kept, excl = E.select_captures([d], 91, None, E.HOLDOUT_AFTER)
+    check("i-1: the 2023-12-28 cutoff is excluded, 2023-12-29 and later are kept", sorted(kept) == sorted([new, oth]), str(kept))
+    check("i-1: the excluded capture is listed with the bound", len(excl) == 1 and excl[0][0] == old and "2023-12-28" in excl[0][1], str(excl))
+    check("i-1: without the bound the old capture is kept (select_captures default unchanged)", old in E.select_captures([d], 91)[0])
+    seen = {}
+    saved = R.build_rows
+    R.build_rows = lambda caps, refs=None, dropped=None: (seen.setdefault("k", list(caps)) and [], [])
+    try:
+        E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.build_rows = saved
+    check("i-1: the scoring path (run) applies the bound", old not in seen["k"] and new in seen["k"], str(seen))
+    # i-2: ledger layout
+    d2 = tempfile.mkdtemp()
+    ok = _mk_sweep(d2, "2026-11-20", "0601__sweep-a", "AAA.CA")
+    ok_late = _mk_sweep(d2, "2026-11-20", "0701__sweep-b", "AAA.CA")
+    norealised = _mk_sweep(d2, "2026-11-21", "0601__sweep-c", "BBB.CA", files=("manifest.json",))
+    noohlc = _mk_sweep(d2, "2026-11-22", "0601__sweep-d", "CCC.CA", ohlc=False)
+    badjson = _mk_sweep(d2, "2026-11-23", "0601__sweep-e", ens="[")
+    notick = _mk_sweep(d2, "2026-11-24", "0601__sweep-f", ens="[]")
+    sweeps, excl = E.select_ledger_sweeps([d2])
+    check("i-2: only the complete sweep is kept, latest path wins per (date, ticker)", [x[2] for x in sweeps] == [ok_late], str(sweeps))
+    why = dict(excl)
+    check("i-2: the superseded sweep is listed", "superseded" in why.get(ok, ""), str(excl))
+    check("i-2: a sweep without realised.json is excluded naming it", "realised.json" in why.get(norealised, "") and "manifest.json" not in why.get(norealised, ""), str(excl))
+    check("i-2: a sweep without OHLC is excluded naming it", "indicators.csv" in why.get(noohlc, ""), str(excl))
+    check("i-2: unreadable and ticker-less ensembles are excluded with their own reasons", "unreadable" in why.get(badjson, "") and "no ticker" in why.get(notick, ""), str(excl))
+    d4 = tempfile.mkdtemp()
+    lo = _mk_sweep(d4, "2026-11-20", "0601__a", "aaa.ca")
+    up = _mk_sweep(d4, "2026-11-20", "0701__b", "AAA.CA")
+    sw4, ex4 = E.select_ledger_sweeps([d4])
+    check("i-2: tickers differing only in case are one observation (later wins, loser listed)", [x[2] for x in sw4] == [up] and [e[0] for e in ex4] == [lo], str((sw4, ex4)))
+    check("i-2: every sweep is accounted for (kept + excluded = 6)", len(sweeps) + len(excl) == 6, str((len(sweeps), len(excl))))
+    # a numbered capture tree is not a ledger sweep and is not picked up
+    d3 = tempfile.mkdtemp()
+    _mk_capture(d3, "a", 91, "2026-01-05", "AAA")
+    check("i-2: the cells layout is not discovered as a ledger sweep", E.select_ledger_sweeps([d3]) == ([], []))
+    # run(): the ledger source stages the layout the scorer reads and reports counts, never an empty silent list
+    seen2 = {}
+    R.build_rows = lambda caps, refs=None, dropped=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
+    try:
+        c, ex, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
+    finally:
+        R.build_rows = saved
+    check("i-2: the scorer receives the staged <date>/<TICKER> layout with all scoring inputs", seen2.get("ok") == [True] and seen2.get("names") == [os.path.join("2026-11-20", "AAA.CA")], str(seen2))
+    check("i-2: counts cover kept and excluded sweeps", info["found"] == 6 and info["kept"] == 1 and len(info["excluded"]) == 5, str(info["found"]))
+    check("i-2: staged copies are removed after scoring", not os.path.exists(seen2["k"][0]))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--captures", d2, "--source", "ledger", "--min-cell", "1"])
+    out = buf.getvalue()
+    check("i-2: --source ledger with an unused --min-cell runs and prints each excluded sweep with its reason",
+          rc == 0 and out.count("excluded capture:") == 5 and "captures found 6, kept 1, excluded 5" in out, out[:300])
+
+def test_995j_unsafe_ledger_ticker():
+    d = tempfile.mkdtemp()
+    sep = _mk_sweep(d, "2026-11-20", "0601__a", "AAA/BBB")
+    bsl = _mk_sweep(d, "2026-11-21", "0601__b", "AAA\\BBB")
+    ab = _mk_sweep(d, "2026-11-22", "0601__c", "/etc/passwd")
+    dd = _mk_sweep(d, "2026-11-23", "0601__d", "..")
+    ok = _mk_sweep(d, "2026-11-24", "0601__e", "AAA.CA")
+    kept, excl = E.select_ledger_sweeps([d])
+    why = dict(excl)
+    check("j-1: only the ordinary .CA symbol is kept", [(k[1], k[2]) for k in kept] == [("AAA.CA", ok)], str(kept))
+    for name, path in (("separator", sep), ("backslash", bsl), ("absolute", ab), ("dotdot", dd)):
+        check("j-1: %s ticker is excluded with the path-safety reason" % name, "not a safe path component" in why.get(path, ""), str(excl))
+    check("j-1: every sweep is accounted for", len(kept) + len(excl) == 5, str((len(kept), len(excl))))
+    check("j-1: no staged path can leave the staging root", all(".." not in k[1] and "/" not in k[1] for k in kept))
+    check("j-1: helper accepts AAA.CA and a dotted name that only contains dots", not E._unsafe_ticker("AAA.CA") and not E._unsafe_ticker("A..B"))
+    check("j-1: helper refuses a drive path and a drive-relative name", E._unsafe_ticker("C:\\x") and E._unsafe_ticker("C:x"))
+
+def test_995l_l1_fit_and_score_report_dropped_rows():
+    """995l l-1: replay_band_candidates main() fit and score pass a dropped list to build_rows and report each
+    dropped row with its reason (print and JSON). The scoring inputs are unchanged."""
+    import json as _j
+    import unittest.mock as um
+    seen = {}
+    drop = [{"cell": 91, "ticker": "AAA", "as_of": "2026-01-05", "horizon": "day", "reason": "not matured (status pending)"},
+            {"cell": 91, "ticker": "BBB", "as_of": "2026-01-05", "horizon": "day", "reason": "dividend gap inside the horizon"}]
+    def fake_build(caps, ref=None, dropped=None):
+        seen["dropped"] = dropped
+        if dropped is not None:
+            dropped.extend(dict(x) for x in drop)
+        return [{"r": 1}], ["g1"]
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "fit.json")
+        frz = os.path.join(d, "frozen.json")
+        _j.dump({"frozen": {"k": 1}}, open(frz, "w"))
+        sj = os.path.join(d, "score.json")
+        with um.patch.object(R, "build_rows", fake_build), um.patch.object(R.A, "find_captures", lambda c, m: ["capA"]), \
+                um.patch.object(R, "select", lambda rows: ({"k": 1}, [])), um.patch.object(R, "render_fit", lambda f, t: "FIT"), \
+                um.patch.object(R, "score_rows", lambda rows, frozen: rows), um.patch.object(R, "evaluate", lambda p, reps, seed: {"p": p}), \
+                um.patch.object(R, "render_score", lambda *a: "SCORE"), um.patch.object(R, "keep_verdict", lambda res: ("v", [])):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = R.main(["fit", "--captures", d, "--out", out])
+            fit_out = buf.getvalue()
+            check("995l l-1: fit passes a dropped list to build_rows (not None)", isinstance(seen["dropped"], list))
+            check("995l l-1: fit prints every dropped row with its reason",
+                  "dropped: cell 91 AAA 2026-01-05 day: not matured (status pending)" in fit_out
+                  and "dropped: cell 91 BBB 2026-01-05 day: dividend gap inside the horizon" in fit_out and rc == 0, fit_out)
+            check("995l l-1: fit JSON carries the dropped rows", _j.load(open(out))["dropped"] == drop)
+            seen.clear()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                R.main(["score", "--frozen", frz, "--captures", d, "--json", sj])
+            sc_out = buf.getvalue()
+            check("995l l-1: score passes a dropped list to build_rows (not None)", isinstance(seen["dropped"], list))
+            check("995l l-1: score prints every dropped row with its reason",
+                  "dropped: cell 91 AAA 2026-01-05 day: not matured (status pending)" in sc_out
+                  and "dropped: cell 91 BBB 2026-01-05 day: dividend gap inside the horizon" in sc_out, sc_out)
+            check("995l l-1: score JSON carries the dropped rows and the unchanged results",
+                  _j.load(open(sj))["dropped"] == drop and _j.load(open(sj))["results"] == {"p": [{"r": 1}]})
+
+def test_995m_f1_inverted_bound_is_for_cell_scoring_only():
+    """995m F1: the ledger source ignores both cell bounds, so --max-cell 90 with the default
+    minimum 91 must reach ledger discovery (run), not return 2; cell scoring keeps the refusal."""
+    class _Reached(Exception):
+        pass
+    calls = []
+    orig = E.run
+    def stub(captures, source, min_cell, max_cell, *a, **k):
+        calls.append((source, min_cell, max_cell))
+        raise _Reached()
+    E.run = stub
+    d = tempfile.mkdtemp()
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                rc = E.main(["score", "--captures", d, "--source", "ledger", "--max-cell", "90"])
+            except _Reached:
+                rc = "reached"
+            calls_ledger = list(calls)
+            del calls[:]
+            rc_cells = E.main(["score", "--captures", d, "--max-cell", "90"])
+    finally:
+        E.run = orig
+    check("995m F1: a ledger score with --max-cell 90 proceeds to discovery (run is reached)",
+          rc == "reached" and calls_ledger == [("ledger", 91, 90)], str((rc, calls_ledger)))
+    check("995m F1: cell scoring with an inverted pair is still refused (2) and reads nothing",
+          rc_cells == 2 and calls == [], str((rc_cells, calls)))
+    # the boundary: min == max is one cell and is valid
+    calls[:] = []
+    E.run = stub
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                rc_eq = E.main(["score", "--captures", d, "--min-cell", "91", "--max-cell", "91"])
+            except _Reached:
+                rc_eq = "reached"
+    finally:
+        E.run = orig
+    check("995m F1: min-cell equal to max-cell is accepted for cell scoring", rc_eq == "reached" and calls == [("cells", 91, 91)], str((rc_eq, calls)))
+    check("995m F1: the refusal text is kept", "above --max-cell" in buf.getvalue(), buf.getvalue())
+
+def test_995o_incomplete_captures_and_staging_failures():
+    import json
+    import stat
+    # 1: manifest + digest/ensemble.json, no realised.json: listed with the reason, filters and dedup kept
+    d = tempfile.mkdtemp()
+    def cap(name, cutoff, tk, files=("manifest.json", "realised.json")):
+        p = os.path.join(d, name, cutoff, tk)
+        os.makedirs(os.path.join(p, "digest"))
+        for f in files:
+            open(os.path.join(p, f), "w").write("{}")
+        open(os.path.join(p, "digest", "ensemble.json"), "w").write("{}")
+        return p
+    inc = cap("x-cell91", "2026-01-05", "AAA", files=("manifest.json",))
+    good = cap("x-cell91", "2026-01-05", "BBB")
+    inc_hi = cap("x-cell95", "2026-01-06", "CCC", files=("manifest.json",))       # above max-cell 92
+    inc_lo = cap("x-cell70", "2026-01-07", "DDD", files=("manifest.json",))       # below min-cell 91
+    inc_un = cap("x-nocell", "2026-01-08", "EEE", files=("manifest.json",))       # unnumbered
+    inc_old = cap("x-cell91", "2023-06-01", "FFF", files=("manifest.json",))      # not after the holdout bound
+    inc_tmp = os.path.join(d, ".tmp-x-cell91", "2026-01-09", "GGG")
+    os.makedirs(os.path.join(inc_tmp, "digest")); open(os.path.join(inc_tmp, "manifest.json"), "w").write("{}"); open(os.path.join(inc_tmp, "digest", "ensemble.json"), "w").write("{}")
+    nodate = os.path.join(d, "x-cell91", "notadate", "HHH")
+    os.makedirs(os.path.join(nodate, "digest")); open(os.path.join(nodate, "manifest.json"), "w").write("{}"); open(os.path.join(nodate, "digest", "ensemble.json"), "w").write("{}")
+    kept, excl = E.select_captures([d], 91, 92, E.HOLDOUT_AFTER)
+    why = dict(excl)
+    check("995o 1: the incomplete in-scope capture is listed as missing realised.json and not kept",
+          why.get(inc) == "missing realised.json" and inc not in kept and good in kept, str((kept, excl)))
+    check("995o 1: cell and date filters still apply first (reasons unchanged for out-of-range, unnumbered, pre-bound)",
+          "above max-cell" in why[inc_hi] and "below min-cell" in why[inc_lo] and why[inc_un] == "unnumbered capture"
+          and "on or before 2023-12-28" in why[inc_old], str(why))
+    check("995o 1: a .tmp- path and a non-dated parent are not capture-shaped and stay unlisted", inc_tmp not in why and nodate not in why, str(why))
+    # dedup: an incomplete later rerun neither displaces nor supersedes the complete capture
+    rr = cap("z-cell91", "2026-01-05", "BBB", files=("manifest.json",))
+    kept2, excl2 = E.select_captures([d], 91, 92, E.HOLDOUT_AFTER)
+    check("995o 1: an incomplete later rerun does not displace the complete capture, and is listed",
+          good in kept2 and dict(excl2).get(rr) == "missing realised.json" and not any("superseded" in w for _, w in excl2), str((kept2, excl2)))
+    # 2: per-sweep staging failure
+    d2 = tempfile.mkdtemp()
+    s1 = _mk_sweep(d2, "2026-11-21", "r1", "AAA.CA", cutoff="2026-11-21")
+    s2 = _mk_sweep(d2, "2026-11-22", "r2", "BBB.CA", cutoff="2026-11-22")
+    s3 = _mk_sweep(d2, "2026-11-23", "r3", "CCC.CA", cutoff="2026-11-23")
+    os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))   # a directory where a file belongs
+    sweeps, ex0 = E.select_ledger_sweeps([d2])
+    check("995o 2: discovery still accepts the sweep whose realised.json is a directory", len(sweeps) == 3 and ex0 == [], str((sweeps, ex0)))
+    tmp = tempfile.mkdtemp()
+    fails = []
+    staged = E.stage_ledger(sweeps, tmp, fails)
+    check("995o 2: the bad sweep is recorded with its path and a reason, the others are staged",
+          len(staged) == 2 and len(fails) == 1 and fails[0][0] == s2 and fails[0][1].startswith("staging failed:"), str((staged, fails)))
+    check("995o 2: the partial staged directory of the failed sweep is removed", not os.path.exists(os.path.join(tmp, "2026-11-22", "BBB.CA")), str(os.listdir(tmp)))
+    raised = False
+    try:
+        E.stage_ledger(sweeps, tempfile.mkdtemp())
+    except OSError:
+        raised = True
+    check("995o 2: without a failures list the error still propagates (existing contract)", raised)
+    # an unreadable file (copy raises PermissionError) is handled the same way
+    os.rmdir(os.path.join(s2, "realised.json")); open(os.path.join(s2, "realised.json"), "w").write("{}")
+    real_copy = E.shutil.copy
+    def flaky(src, dst, *a, **k):
+        if os.sep + "r1" + os.sep in src and src.endswith("realised.json"):
+            raise PermissionError("denied")
+        return real_copy(src, dst, *a, **k)
+    E.shutil.copy = flaky
+    try:
+        fails2 = []
+        staged2 = E.stage_ledger(sweeps, tempfile.mkdtemp(), fails2)
+    finally:
+        E.shutil.copy = real_copy
+    check("995o 2: an unreadable realised.json (PermissionError) is recorded and the rest staged",
+          len(staged2) == 2 and len(fails2) == 1 and fails2[0][0] == s1 and "PermissionError" in fails2[0][1], str(fails2))
+    # run(): the failed sweep is listed among the excluded captures, counted, and run does not raise
+    os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))
+    saved = E.R.build_rows
+    E.R.build_rows = lambda caps, caps2, dropped=None: ([], [])
+    # 995p F3: run() stages into THIS test's own temp root (tempfile.tempdir is pointed at it for the call), and the
+    # cleanup assertion below looks only there, never at other ledger-sweeps-* directories of the system tempdir
+    own_root = tempfile.mkdtemp()
+    old_tempdir, staged_made = tempfile.tempdir, []
+    real_mkdtemp = tempfile.mkdtemp
+    def spy_mkdtemp(*a, **k):
+        d_ = real_mkdtemp(*a, **k)
+        if str(k.get("prefix", "")).startswith("ledger-sweeps-"):
+            staged_made.append(d_)
+        return d_
+    tempfile.tempdir = own_root
+    tempfile.mkdtemp = spy_mkdtemp
+    try:
+        c, excluded, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
+    finally:
+        tempfile.mkdtemp = real_mkdtemp
+        tempfile.tempdir = old_tempdir
+        E.R.build_rows = saved
+    check("995o 2: run reports the staging failure as an excluded capture with the reason and counts it",
+          (s2, "staging failed: IsADirectoryError") in info["excluded"] and info["found"] == 3 and info["kept"] == 2, str(info))
+    check("995o 2 (995p F3): this run's staging directory was created under its own root and is gone after run",
+          len(staged_made) == 1 and os.path.dirname(staged_made[0]) == own_root and not os.path.exists(staged_made[0])
+          and not [n for n in os.listdir(own_root) if n.startswith("ledger-sweeps-")], str((staged_made, os.listdir(own_root))))
+    shutil.rmtree(own_root, ignore_errors=True)
+    # 3: the corrected provenance wording is in the prereg
+    pr = open(os.path.join(ROOT, "docs", "ewma94_day_challenger_prereg.md"), encoding="utf-8").read()
+    check("995o 3: the prereg states both sigma sources and that the histories may differ",
+          "A._sigma60" in pr and "sigma60_daily" in pr and "R.read_ohlc" in pr and "may therefore differ" in pr, "")
+    check("995o 3: the false common-source claims are gone",
+          "same OHLC history source as the scorers use for the v2 sigma" not in pr and "same OHLC source as v2's sigma" not in pr)
+
+def test_995b_scorer_gaps_propagate():
+    """995b: a capture the scorer rejects (identity mismatch) shows the scorer's reason in the
+    report text and in the JSON gaps; a capture that scores is unchanged."""
+    import json
+    d = tempfile.mkdtemp()
+    bad = _mk_capture(d, "a", 91, "2026-01-05", "ETEL")
+    good = _mk_capture(d, "b", 92, "2026-01-06", "COMI")
+    why = "ETEL: realised ticker 'COMI' != ensemble ticker 'ETEL' - skipped"
+    naive = {"entrant": "naive-range", "status": "matured", "dividend_gap": None, "ticker": "COMI",
+             "as_of": "2026-01-06", "horizon": "day", "realized_move_pct": 1.0,
+             "range_low_pct": -2.0, "range_high_pct": 2.0}
+    def fake_score(staged):
+        if os.sep + "ETEL" in staged or staged.rstrip(os.sep).endswith("ETEL") or "ETEL" in staged:
+            return [], [why]
+        return [dict(naive)], ["noise on a valid capture"]
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json)
+    R.bs.score_capture = fake_score
+    R.A._stage = lambda cap, mode, tmp: cap
+    R._extend_realised = lambda staged, px: False
+    R.sigmas = lambda ohlc: {"s60": 0.01, "ewma94": 0.011}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01", "sigma60_daily": 0.01}
+    try:
+        rows, gaps = R.build_rows([bad, good], [])
+        c, ex, other, res, cond, info = E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json = saved
+    check("995b: the rejected capture's reason is in the build_rows gaps", why in gaps, str(gaps))
+    check("995b: a capture that scores adds no scorer gap and keeps its row",
+          "noise on a valid capture" not in gaps and [r["ticker"] for r in rows] == ["COMI"], str((gaps, rows)))
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("995b: the text report shows the reason for the rejected capture", "capture gap: " + why in out, out)
+    check("995b: the JSON gaps carry it", why in info["gaps"] and why in json.dumps({"gaps": info["gaps"]}), str(info["gaps"]))
+
+def test_995k_dropped_rows_accounted():
+    """995k k-2: a day row build_rows drops after scoring (pending, invalid, dividend gap) is listed as an
+    excluded row with its reason, even when the capture kept other rows; other horizons and other
+    entrants are not day rows; build_rows without a dropped list is unchanged."""
+    d = tempfile.mkdtemp()
+    cap = _mk_capture(d, "a", 91, "2026-01-06", "COMI")
+    def nr(**k):
+        r = {"entrant": "naive-range", "status": "matured", "dividend_gap": None, "ticker": "COMI",
+             "as_of": "2026-01-06", "horizon": "day", "realized_move_pct": 1.0,
+             "range_low_pct": -2.0, "range_high_pct": 2.0}
+        r.update(k)
+        return r
+    scored = [nr(),
+              nr(status="pending", as_of="2026-01-07"),
+              nr(dividend_gap="2026-01-08", as_of="2026-01-08"),
+              nr(status="invalid", invalid_reason="split inside the horizon", as_of="2026-01-09"),
+              nr(status="pending", horizon="week", as_of="2026-01-10"),
+              nr(entrant="other", status="pending", as_of="2026-01-11")]
+    saved = (R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json)
+    R.bs.score_capture = lambda staged: ([dict(x) for x in scored], [])
+    R.A._stage = lambda c, mode, tmp: c
+    R._extend_realised = lambda staged, px: False
+    R.sigmas = lambda ohlc: {"s60": 0.01, "ewma94": 0.011}
+    R.bs.load_json = lambda path: {"base_date": "2026-01-01", "sigma60_daily": 0.01}
+    try:
+        rows0, gaps0 = R.build_rows([cap], [])
+        lst = []
+        rows1, gaps1 = R.build_rows([cap], [], dropped=lst)
+        c, ex, other, res, cond, info = E.run([d], "cells", 91, None, False, 10, 1)
+    finally:
+        R.bs.score_capture, R.A._stage, R._extend_realised, R.sigmas, R.bs.load_json = saved
+    check("k-2: build_rows without a list: same rows and gaps as with one", rows0 == rows1 and gaps0 == gaps1, str((rows0, rows1)))
+    check("k-2: build_rows lists the pending, dividend-gap, invalid and week rows (4), not the other entrant",
+          sorted((x["as_of"], x["horizon"]) for x in lst) == [("2026-01-07", "day"), ("2026-01-08", "day"),
+                                                              ("2026-01-09", "day"), ("2026-01-10", "week")], str(lst))
+    day = {e["as_of"]: e["reason"] for e in ex}
+    check("k-2: run reports exactly the three dropped DAY rows as excluded rows, with reasons",
+          sorted(day) == ["2026-01-07", "2026-01-08", "2026-01-09"]
+          and "not matured (status pending)" == day["2026-01-07"]
+          and "dividend gap" in day["2026-01-08"]
+          and day["2026-01-09"] == "not matured (status invalid: split inside the horizon)", str(ex))
+    check("k-2: the kept matured row is still scored", c["rows"] == 1, str(c))
+    # the ledger path passes the same list
+    dl = tempfile.mkdtemp()
+    _mk_sweep(dl, "2026-11-21", "r1", "AAA.CA")
+    orig = E.R.build_rows
+    def stub(caps, refs=None, dropped=None):
+        if dropped is not None:
+            dropped.append({"cell": None, "ticker": "AAA.CA", "as_of": "2026-11-21", "horizon": "day", "reason": "not matured (status pending)"})
+        return [], []
+    E.R.build_rows = stub
+    try:
+        _c, exl, _o, _r, _cd, _i = E.run([dl], "ledger", 1, None, False, 10, 1)
+    finally:
+        E.R.build_rows = orig
+    check("k-2: the ledger path reports the dropped day row too", [e["reason"] for e in exl] == ["not matured (status pending)"], str(exl))
+    out = E.render("cells", False, info, c, ex, other, res, cond)
+    check("k-2: the text report counts and lists them", "day rows excluded 3" in out and out.count("excluded row: COMI") == 3, out)
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
-              test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings):
+              test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
+              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

@@ -41,11 +41,14 @@ Usage:
       --captures DIR ... --min-cell 48 --max-cell 90
 """
 import argparse
+import datetime
 import json
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +66,9 @@ CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
 SEEN_MIN_CELL = 0     # 991j F2: descriptive lower bound when --min-cell is not given (every numbered seen cell)
 CLEAN_AFTER = "2023-12-28"   # 991b: the pre-registered 91+ evaluation scores cutoffs AFTER this date
+HOLDOUT_AFTER = CLEAN_AFTER   # 995i name for the same registered bound (ported on the 991 merge)
+LEDGER_NEEDS = ("manifest.json", "realised.json")   # 995i (ported on the 991 merge)
+LEDGER_OHLC = (("collected", "pandas-ta", "indicators.csv"), ("collected", "talib", "indicators.csv"))
 
 
 def _finite(x):
@@ -81,6 +87,16 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
+def _is_incomplete_capture(dp, fn):
+    """995o 1: a capture-shaped directory (dated cutoff parent, outside .tmp-/.old-) that holds
+    manifest.json and digest/ensemble.json but no realised.json: an interrupted capture."""
+    if ".tmp-" in dp or ".old-" in dp:
+        return False
+    return ("manifest.json" in fn and "realised.json" not in fn
+            and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))
+            and bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp)))))
+
+
 def select_captures(roots, min_cell, max_cell=None, after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
@@ -94,11 +110,14 @@ def select_captures(roots, min_cell, max_cell=None, after=None):
     cutoff directory is on or before it, listed with its reason, BEFORE the dedup like the cell
     bounds. The caller passes CLEAN_AFTER for the pre-registered (non-descriptive) evaluation and
     None for the descriptive mode (my choice of the mode boundary)."""
-    kept, excl, found = {}, [], []
+    kept, excl, found, incomplete = {}, [], [], set()
     for root in roots:
         for dp, _dn, fn in os.walk(root):
             if _is_capture(dp, fn):
                 found.append(dp)
+            elif _is_incomplete_capture(dp, fn):
+                found.append(dp)
+                incomplete.add(dp)
     for dp in sorted(set(found)):
         n = A.cell_number(dp)
         if n is None:
@@ -109,6 +128,9 @@ def select_captures(roots, min_cell, max_cell=None, after=None):
             excl.append((dp, "cell %d above max-cell %d" % (n, max_cell)))
         elif after is not None and os.path.basename(os.path.dirname(dp)) <= after:
             excl.append((dp, "cutoff %s on or before %s" % (os.path.basename(os.path.dirname(dp)), after)))
+        elif dp in incomplete:
+            # 995o 1: in scope but not scorable: listed, never kept, never entering the dedup
+            excl.append((dp, "missing realised.json"))
         else:
             key = (os.path.basename(os.path.dirname(dp)), os.path.basename(dp).upper())
             if key in kept:      # sorted ascending: the later path wins
@@ -222,6 +244,117 @@ def load_ledger_rows(ledger_path, archive):
     return rows, excluded, gaps, other
 
 
+def _unsafe_ticker(tk):
+    """995j j-1: a ticker is later used as a staging directory name, so a path separator, an absolute
+    path (POSIX or Windows) or a '..' component is refused. Ordinary symbols such as AAA.CA are safe."""
+    import ntpath
+    if "/" in tk or "\\" in tk or "\x00" in tk:
+        return True
+    if ntpath.splitdrive(tk)[0]:    # 'C:x' has no separator; a rooted path always has one, caught above
+        return True
+    return ".." in tk.replace("\\", "/").split("/") or tk in (".", "..")
+
+
+def _manifest_cutoff(dp):
+    """995k k-1: (manifest cutoff as YYYY-MM-DD, None) or (None, reason). The cutoff is the first 10
+    characters of manifest.json "cutoff", the same slice bs.score_capture compares to the directory."""
+    mp = os.path.join(dp, "manifest.json")
+    try:
+        with open(mp, encoding="utf-8") as fh:
+            man = json.load(fh)
+    except (OSError, ValueError) as e:
+        return None, "unreadable manifest.json: %s" % type(e).__name__
+    c = man.get("cutoff") if isinstance(man, dict) else None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(c)[:10])   # canonical text only, on every Python version
+    try:
+        if m:
+            return datetime.date(*(int(g) for g in m.groups())).isoformat(), None
+    except ValueError:
+        pass
+    return None, "manifest.json has no valid forecast cutoff"
+
+
+def select_ledger_sweeps(roots):
+    """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
+    at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
+    (kept[(date, TICKER, path)], excluded[(path, reason)]). A sweep that lacks a field the scorer
+    needs is excluded with the missing names, never dropped silently. Latest path wins per
+    (date, ticker), the loser is listed as superseded. Nothing is read from a sweep that is not
+    a dated sweep directory with a root ensemble.json."""
+    found = []
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp or "ensemble.json" not in fn:
+                continue
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))):
+                found.append(dp)
+    kept, excl = {}, []
+    for dp in sorted(set(found)):
+        date = os.path.basename(os.path.dirname(dp))
+        try:
+            with open(os.path.join(dp, "ensemble.json"), encoding="utf-8") as fh:
+                ens = json.load(fh)
+        except (OSError, ValueError) as e:
+            excl.append((dp, "unreadable ensemble.json: %s" % type(e).__name__))
+            continue
+        tk = ens.get("ticker") if isinstance(ens, dict) else None
+        if not isinstance(tk, str) or not tk.strip():
+            excl.append((dp, "ensemble.json has no ticker"))
+            continue
+        if _unsafe_ticker(tk.strip()):
+            excl.append((dp, "ensemble.json ticker is not a safe path component (separator, absolute path or '..')"))
+            continue
+        missing = [n for n in LEDGER_NEEDS if not os.path.exists(os.path.join(dp, n))]
+        if not any(os.path.exists(os.path.join(dp, *o)) for o in LEDGER_OHLC):
+            missing.append("collected/pandas-ta|talib/indicators.csv")
+        if missing:
+            excl.append((dp, "sweep lacks %s (not scorable: the realised outcome is not stored in the sweep)"
+                         % ", ".join(missing)))
+            continue
+        # 995k k-1: the scoring identity is the sweep's MANIFEST forecast cutoff, not the archive
+        # directory date. bs.score_capture requires manifest cutoff == the staged directory name, so a
+        # sweep finished after midnight UTC (directory date = the next day) must be staged and keyed
+        # under its manifest cutoff, or it is skipped as a mismatch and never scored.
+        date, why = _manifest_cutoff(dp)
+        if date is None:
+            excl.append((dp, why))
+            continue
+        key = (date, tk.strip().upper())
+        if key in kept:
+            excl.append((kept[key], "superseded by a later sweep %s" % dp))
+        kept[key] = dp
+    return [(k[0], k[1], kept[k]) for k in sorted(kept)], excl
+
+
+def stage_ledger(sweeps, tmp, failures=None):
+    """Copy each kept sweep into the numbered-capture-free layout <tmp>/<date>/<TICKER>/ that
+    the shared scorer reads (root ensemble.json becomes digest/ensemble.json).
+    995o 2: a staging failure on one sweep (an unreadable file, a directory where a file should be)
+    removes that sweep's partial staged directory and records (sweep path, reason) in `failures`
+    when given; the remaining sweeps are still staged."""
+    out = []
+    for date, tk, sp in sweeps:
+        dst = os.path.join(tmp, date, tk)
+        try:
+            os.makedirs(os.path.join(dst, "digest"))
+            for n in LEDGER_NEEDS:
+                shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
+            shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
+            for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
+                src = os.path.join(sp, *rel)
+                if os.path.exists(src):
+                    os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
+                    shutil.copy(src, os.path.join(dst, *rel))
+        except OSError as e:
+            shutil.rmtree(dst, ignore_errors=True)
+            if failures is None:
+                raise
+            failures.append((sp, "staging failed: %s" % type(e).__name__))
+            continue
+        out.append(dst)
+    return out
+
+
 def cov_overlaps(ci, band=COV_BAND):
     """991c c-1 (port of 995a): the registered rule for this challenger is overlap only: the
     cutoff-clustered coverage CI overlaps [0.75, 0.85]. R.coverage_ci_ok also rejects a CI wider
@@ -270,7 +403,7 @@ def score_rows(rows):
             # 991h h-2: a finite realised move can still overflow the Winkler score to inf
             excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
                              "cell": r.get("cell"),
-                             "reason": "non-finite interval score (overflow)"})
+                             "reason": "non-finite interval score"})
             continue
         pairs.append(pair)
         if r.get("pub_lo") is not None and r.get("pub_hi") is not None:
@@ -378,18 +511,33 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond,
 def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         ledger=None, archive=None, counts_only=False):
     pre_excl = []
+    dropped = []
     if source == "ledger" and ledger:
         rows, pre_excl, gaps, other0 = load_ledger_rows(ledger, archive)
         kept, excl = [], []
         allc = 0
+    elif source == "ledger":
+        # 995i/995o (ported on the 991 merge): the forward-ledger sweep layout read from --captures
+        other0 = 0
+        sweeps, excl = select_ledger_sweeps(captures)
+        tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
+        try:
+            stage_fail = []
+            kept = stage_ledger(sweeps, tmp, stage_fail)
+            excl = excl + stage_fail
+            allc = len(kept) + len(excl)
+            rows, gaps = R.build_rows(kept, kept, dropped=dropped)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     else:
         kept, excl = select_captures(captures, min_cell, max_cell,
                                      None if descriptive else CLEAN_AFTER)
         allc = len(kept) + len(excl)
-        rows, gaps = R.build_rows(kept, kept)
+        rows, gaps = R.build_rows(kept, kept, dropped=dropped)
         other0 = 0
     pairs, excluded, other = score_rows(rows)
-    excluded = pre_excl + excluded
+    # 995k k-2: a day row R.build_rows dropped after scoring is an excluded row too, listed with its reason
+    excluded = pre_excl + [d for d in dropped if d.get("horizon") == HORIZON] + excluded
     other += other0
     c = counts(pairs)
     res = cond = None
@@ -443,9 +591,14 @@ def main(argv=None):
             print("refusing: --descriptive reads cells up to %d only"
                   % SEEN_MAX_CELL)
             return 2
-    elif a.min_cell < CLEAN_MIN_CELL:
+    elif a.source == "cells" and a.min_cell < CLEAN_MIN_CELL:   # 995m (ported): the ledger source ignores cell bounds
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
+        return 2
+    if a.source == "cells" and a.max_cell is not None and a.min_cell > a.max_cell:
+        # 995m F1 (ported): the ledger source ignores both cell bounds, so an inverted pair is refused for cells only
+        print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
+              % (a.min_cell, a.max_cell))
         return 2
     if a.source == "ledger" and a.ledger and not a.archive:
         print("refusing: --ledger needs --archive")

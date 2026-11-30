@@ -1,0 +1,16 @@
+{
+ "counts": {
+  "rows": 863,
+  "clusters": 325,
+  "tickers": 36
+ },
+ "excluded": 0,
+ "rs_ch": 0.03405677233622095,
+ "rs_v2": 0.015126571909321096,
+ "draw_clusters": 8,
+ "draws": 2000,
+ "draws_negative": 511,
+ "draw_min": -0.17750494794576732,
+ "draw_max": 0.2127209086160472,
+ "seed": 20261125
+}
