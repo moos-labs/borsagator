@@ -34,8 +34,39 @@ def test_991l_overflowing_json_integers():
     check("991l F1: ordinary integer and float inputs still classify", ordinary is not None and ordinary["published_half"] == 2.0)
 
 
+def test_991m_huge_endpoint_pair_does_not_escape():
+    big = 2 ** 1023
+    for lo, hi in ((-big, big), (big, big), (-big, -big + 1)):
+        try:
+            c, why = D.classify(row(lo, hi), ens(sigma_daily=0.02))
+        except Exception as exc:
+            c, why = "RAISED", repr(exc)
+        check("991m F1: endpoints %d..%d classify without raising" % (lo.bit_length(), hi.bit_length()),
+              c != "RAISED", str((c, why)))
+    c, why = D.classify(row(-big, big), ens(sigma_daily=0.02))
+    check("991m F1: +/-2**1023 endpoints are excluded with a reason", c is None and "non-finite" in (why or ""), str((c, why)))
+    check("991m F1: ordinary pair still classifies", D.classify(row(-1, 3), ens(sigma_daily=0.02))[0] is not None)
+    # the whole path: a ledger row with the two huge endpoints must not escape main()
+    import json as _j, tempfile, io, contextlib
+    with tempfile.TemporaryDirectory() as base:
+        arch = os.path.join(base, "arch"); os.makedirs(os.path.join(arch, "ok"))
+        _j.dump({"sigma_daily": 0.02}, open(os.path.join(arch, "ok", "ensemble.json"), "w"))
+        lp = os.path.join(base, "l.json")
+        _j.dump({"forecasts_detail": [{"ticker": "BIG", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
+                                       "sweep": "ok", "range_low_pct": -big, "range_high_pct": big}]}, open(lp, "w"))
+        out = os.path.join(base, "o.json")
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
+        except Exception as exc:
+            rc = "RAISED " + repr(exc)
+        check("991m F1: main() survives a ledger row with +/-2**1023 endpoints", not isinstance(rc, str), str(rc))
+
+
 def main():
     test_991l_overflowing_json_integers()
+    test_991m_huge_endpoint_pair_does_not_escape()
     K = D.K
     c, _ = D.classify(row(-2.0, 2.0), ens(sigma60_daily=0.02, sigma_daily=0.5, formula="v2-594"))
     check("recomputed uses sigma60 first", abs(c["recomputed_half"] - K * 0.02 * 100) < 1e-9, str(c))

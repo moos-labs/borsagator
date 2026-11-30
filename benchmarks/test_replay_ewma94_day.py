@@ -102,6 +102,28 @@ def test_conditions():
     check("9 clusters is below the minimum", E.conditions(dict(base, cutoffs=9))["clusters_ge_10"] is False)
 
 
+_ROOTS = []
+
+
+def _tmp():
+    """991m F2: a temporary root owned by a TemporaryDirectory; _cleans_roots removes it when the test ends."""
+    td = tempfile.TemporaryDirectory()
+    _ROOTS.append(td)
+    return td.name
+
+
+def _cleans_roots(fn):
+    def wrapper(*a, **k):
+        mark = len(_ROOTS)
+        try:
+            return fn(*a, **k)
+        finally:
+            while len(_ROOTS) > mark:
+                _ROOTS.pop().cleanup()
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
 def _fake_rows(n_clusters, per=2):
     rows = []
     for i in range(n_clusters):
@@ -206,6 +228,23 @@ def test_991l_temporary_directories_are_cleaned():
         tempfile.tempdir = old_tempdir
 
 
+def test_991m_f2_pr_roots_are_cleaned():
+    """991m F2: every ledger/capture test this PR added removes its temporary roots (none left under tempdir)."""
+    names = ("test_991d_sessions_not_one_excluded", "test_ledger_loader", "test_991a_bounds_before_dedup",
+             "test_991a_render_counts_only", "test_991b_naive_and_finite", "test_991b_cutoff_after",
+             "test_991h_gaps_and_nonfinite", "test_991k_ledger_loader_findings")
+    old_tempdir = tempfile.tempdir
+    try:
+        for nm in names:
+            with tempfile.TemporaryDirectory() as root:
+                tempfile.tempdir = root
+                globals()[nm]()
+                tempfile.tempdir = old_tempdir
+                check("991m F2: %s leaves no temporary root behind" % nm, os.listdir(root) == [], str(os.listdir(root)))
+    finally:
+        tempfile.tempdir = old_tempdir
+
+
 def test_991j_f2_descriptive_default_min_cell():
     with tempfile.TemporaryDirectory() as d:
         for cell, ct in ((60, "2026-01-05"), (91, "2026-01-06")):
@@ -270,9 +309,10 @@ def _lrow(ticker, sweep, **kw):
     return r
 
 
+@_cleans_roots
 def test_991d_sessions_not_one_excluded():
     import json
-    d = tempfile.mkdtemp()
+    d = _tmp()
     _mk_archive(d, "sw1")
     det = [_lrow("A", "sw1"), _lrow("B", "sw1", sessions=2), _lrow("C", "sw1", sessions=0),
            _lrow("D", "sw1", sessions="1"), _lrow("E", "sw1", sessions=True), _lrow("F", "sw1", sessions=1.0)]
@@ -288,9 +328,10 @@ def test_991d_sessions_not_one_excluded():
           sorted(why) == ["B", "C", "D", "E", "G"] and all("not 1" in w for w in why.values()) and "2" in why["B"] and "None" in why["G"], str(why))
 
 
+@_cleans_roots
 def test_ledger_loader():
     import json
-    d = tempfile.mkdtemp()
+    d = _tmp()
     _mk_archive(d, "sw1")
     det = [_lrow("A", "sw1"), _lrow("B", "sw1", status="pending"),
            _lrow("C", "sw1", dividend_gap=True), _lrow("D", "sw1", horizon="week"),
@@ -352,30 +393,31 @@ def _mk_capture(d, root, cell, cutoff, ticker):
     return p
 
 
+@_cleans_roots
 def test_991a_bounds_before_dedup():
     """991a: an out-of-range rerun of the same (cutoff, ticker) must not displace the in-range
     capture. Paths sort so the OUT-of-range one is lexically later (it would win the dedup)."""
-    d = tempfile.mkdtemp()
+    d = _tmp()
     p91 = _mk_capture(d, "a", 91, "2026-01-05", "AAA")
     p90 = _mk_capture(d, "z", 90, "2026-01-05", "AAA")
     kept, excl = E.select_captures([d], 91)
     check("min-cell: the cell91 capture is kept though the cell90 path sorts later", kept == [p91], str(kept))
     check("min-cell: the cell90 capture is listed with its reason", len(excl) == 1 and excl[0][0] == p90 and "below min-cell 91" in excl[0][1], str(excl))
-    d2 = tempfile.mkdtemp()
+    d2 = _tmp()
     p90b = _mk_capture(d2, "a", 90, "2026-01-05", "BBB")
     p91b = _mk_capture(d2, "z", 91, "2026-01-05", "BBB")
     kept2, excl2 = E.select_captures([d2], 48, 90)
     check("max-cell: the cell90 capture is kept though the cell91 rerun sorts later", kept2 == [p90b], str(kept2))
     check("max-cell: the cell91 rerun is listed with its reason", len(excl2) == 1 and excl2[0][0] == p91b and "above max-cell 90" in excl2[0][1], str(excl2))
     # dedup among eligible reruns is preserved: the later in-range path wins, the loser is listed
-    d3 = tempfile.mkdtemp()
+    d3 = _tmp()
     q1 = _mk_capture(d3, "a", 60, "2026-01-05", "CCC")
     q2 = _mk_capture(d3, "z", 70, "2026-01-05", "CCC")
     kept3, excl3 = E.select_captures([d3], 48, 90)
     check("991a eligible reruns: the later path wins", kept3 == [q2], str(kept3))
     check("991a eligible reruns: the loser is listed as superseded", len(excl3) == 1 and excl3[0][0] == q1 and "superseded" in excl3[0][1], str(excl3))
     # one capture per (cutoff, ticker) across different keys is untouched; non-dated and .tmp- paths ignored
-    d4 = tempfile.mkdtemp()
+    d4 = _tmp()
     k1 = _mk_capture(d4, "a", 60, "2026-01-05", "DDD")
     k2 = _mk_capture(d4, "a", 61, "2026-01-12", "DDD")
     _mk_capture(d4, "a", 62, "not-a-date", "DDD")
@@ -384,6 +426,7 @@ def test_991a_bounds_before_dedup():
     check("distinct keys all kept, bad cutoff names ignored", kept4 == [k1, k2] and excl4 == [], str((kept4, excl4)))
 
 
+@_cleans_roots
 def test_991a_render_counts_only():
     info = {"found": 0, "kept": 0, "excluded": [], "gaps": []}
     t10 = E.render("cells", False, info, {"rows": 10, "clusters": 10, "tickers": 1}, [], 0, None, None, counts_only=True)
@@ -399,16 +442,17 @@ def test_991a_render_counts_only():
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            E.main(["score", "--captures", tempfile.mkdtemp(), "--counts-only"])
+            E.main(["score", "--captures", _tmp(), "--counts-only"])
     finally:
         E.run = orig
     check("991a: main() passes the flag: the printed report names --counts-only, not a threshold shortfall",
           "--counts-only" in buf.getvalue() and "10 cutoff clusters < 10" not in buf.getvalue(), buf.getvalue())
 
 
+@_cleans_roots
 def test_991b_naive_and_finite():
     import json
-    d = tempfile.mkdtemp()
+    d = _tmp()
     _mk_archive(d, "sw1")
     _mk_archive(d, "sw2", sigma60=None)
     ej = os.path.join(d, "sw2", "ensemble.json")
@@ -445,8 +489,9 @@ def test_991b_naive_and_finite():
           len(pairs) == 3 and pairs[0]["in_naive"] == (abs(1.0) <= got["A"]), str(pairs[0]))
 
 
+@_cleans_roots
 def test_991b_cutoff_after():
-    d = tempfile.mkdtemp()
+    d = _tmp()
     a = _mk_capture(d, "a", 95, "2023-12-28", "AAA")
     b = _mk_capture(d, "a", 95, "2023-12-29", "AAA")
     c = _mk_capture(d, "a", 95, "2023-12-27", "BBB")
@@ -469,12 +514,13 @@ def test_991b_cutoff_after():
           seen == [["2023-12-29"], ["2023-12-27", "2023-12-28", "2023-12-29"]], str(seen))
 
 
+@_cleans_roots
 def test_991h_gaps_and_nonfinite():
     import json
     import tempfile as _t
     # h-1: a capture whose manifest names another ticker is rejected by the real score_capture;
     # the real build_rows -> run chain must report the reason, not count it as kept silently
-    d = _t.mkdtemp()
+    d = _tmp()
     cap = os.path.join(d, "x-cell91", "2026-01-05", "AAA")
     os.makedirs(os.path.join(cap, "digest"))
     json.dump({"ticker": "ZZZ", "cutoff": "2026-01-05"}, open(os.path.join(cap, "manifest.json"), "w"))
@@ -560,9 +606,10 @@ def test_991h_gaps_and_nonfinite():
           and json.loads(txt, parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))["stats"]["ch"]["range_skill"] is None, txt[:300])
 
 
+@_cleans_roots
 def test_991k_ledger_loader_findings():
     import json
-    d = tempfile.mkdtemp()
+    d = _tmp()
     _mk_archive(d, "sw1")
     # F3: a non-object ensemble is excluded with a reason and the loop continues
     os.makedirs(os.path.join(d, "swlist"))
@@ -606,7 +653,7 @@ def test_991k_ledger_loader_findings():
     check("991k F4: an unparseable cutoff excludes the row with a reason",
           not rows and len(ex) == 1 and "ISO" in ex[0]["reason"], str((rows, ex)))
     # F5: the sweep stays inside the archive
-    outside = tempfile.mkdtemp()
+    outside = _tmp()
     _mk_archive(outside, "esc")
     arch = os.path.join(d, "arch")
     os.makedirs(arch)
@@ -1151,7 +1198,7 @@ def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
-              test_991l_temporary_directories_are_cleaned,
+              test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
               test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files):

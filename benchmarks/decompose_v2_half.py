@@ -64,7 +64,12 @@ def classify(row, ens):
         # 991c F1: an inverted band has no valid half-width (a negative published half and ratio would enter the
         # statistics); ordered asymmetric and zero-width bands stay valid
         return None, "published band inverted (range_high_pct below range_low_pct)"
-    pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
+    try:
+        pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
+    except OverflowError:
+        # 991m F1: two endpoints that are each finite (huge ints such as +/-2**1023) can still overflow the
+        # half-width or centre arithmetic; the row is excluded with a reason and nothing escapes main()
+        return None, "non-finite derived measurement (published half, centre, recomputed half or their ratio)"
     rec = K * sig * mult * 100.0
     # rec cannot be 0 here (sig is finite and non-zero, K and mult are positive, and the smallest product is
     # about 5.7e-322), so no ZeroDivisionError path exists. A non-finite pub makes ratio non-finite as well
