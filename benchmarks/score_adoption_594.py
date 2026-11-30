@@ -323,9 +323,18 @@ def range_skill(pairs, name):
     if not pairs:
         return None
     n = sum(p["is_naive"] for p in pairs)
+    m = sum(p["is_" + name] for p in pairs)
+    # 995g g-1: every row can be finite and the TOTAL still overflow. A non-finite candidate sum m
+    # (n finite and > 0) makes m / n non-finite (+-inf or nan), so the final finiteness guard returns
+    # None for it: a separate isfinite(m) check was provably redundant (995j g-1 survivor proof) and is
+    # removed. Only the naive sum needs its own guard: inf / inf would be nan, but an overflowed naive
+    # total over a finite m gives m / inf = 0 and a finite, misleading skill of 1.0.
+    if not math.isfinite(n):
+        return None
     if n <= 0:
         return None
-    return 1.0 - sum(p["is_" + name] for p in pairs) / n
+    skill = 1.0 - m / n
+    return skill if math.isfinite(skill) else None
 
 
 def block_bootstrap(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED,
@@ -426,12 +435,21 @@ def evaluate(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED):
         cell["cutoff_cluster"]["v2_minus_v1_ci"] = [dlo, dhi]
         lo, hi = percentile_ci(draws["diff"])
         cell["v2_minus_v1_skill"] = {
-            "point": (None if not hp else
-                      (range_skill(hp, "v2") or 0) -
-                      (range_skill(hp, "v1") or 0)),
+            "point": _skill_diff(hp),
             "ci": [lo, hi], "draws": len(draws["diff"])}
         res[h] = cell
     return res
+
+
+def _skill_diff(hp):
+    """995l l-2: v2 minus v1 RangeSkill, or None when there are no pairs or EITHER skill is undefined
+    (an undefined skill must not become a measured-looking 0 difference). A defined 0.0 stays 0.0."""
+    if not hp:
+        return None
+    v2, v1 = range_skill(hp, "v2"), range_skill(hp, "v1")
+    if v2 is None or v1 is None:
+        return None
+    return v2 - v1
 
 
 # --------------------------------------------------------------- output

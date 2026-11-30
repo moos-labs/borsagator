@@ -1,0 +1,5 @@
+COUNTS
+  canonical-scored screen post day rows 863, clusters 325, tickers 36, excluded 0
+  RS_ch 0.0341  RS_v2 0.0151
+SMALL-SAMPLE SPREAD (8 clusters per draw, 2000 draws, seed 20261125)
+  draws with RS_ch < 0: 511 of 2000  min -0.1775  max 0.2127

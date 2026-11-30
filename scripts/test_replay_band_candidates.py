@@ -336,7 +336,31 @@ def test_986h_h1_capture_level_gaps():
     check("986k k-2: one entry per invalidated row", len(gaps) == 2, str(gaps))
 
 
+def test_995m_f2_overflow_draw_keeps_its_coverage():
+    """995m F2: range_skill is None on an aggregate overflow with all-finite rows; the draw's
+    coverage is still recorded (skill list unchanged: the undefined draw is dropped)."""
+    big = 1e308
+    pairs = [{"as_of": "c1", "ticker": "A", "in_ch": 1, "is_naive": big, "is_ch": 1.0},
+             {"as_of": "c1", "ticker": "B", "in_ch": 0, "is_naive": big, "is_ch": 1.0},
+             {"as_of": "c2", "ticker": "C", "in_ch": 1, "is_naive": big, "is_ch": 1.0}]
+    check("995m F2 premise: the aggregate overflows and the skill is undefined", R.A.range_skill(pairs, "ch") is None)
+    sk, cv = R._boot(pairs, "as_of", 20, 7)
+    check("995m F2: every draw contributes a coverage and none a skill", len(cv) == 20 and sk == [], str((len(cv), sk)))
+    check("995m F2: coverage values are the draw's real in-band share", all(0.0 <= c <= 1.0 for c in cv) and any(0.0 < c < 1.0 for c in cv), str(cv))
+    # an all-coverage-0 overflow draw reports coverage 0, not [None, None]
+    z = [dict(p, in_ch=0) for p in pairs]
+    sk, cv = R._boot(z, "as_of", 20, 7)
+    ci = R.A.percentile_ci(cv)
+    check("995m F2: an all-coverage-0 overflowing sample reports coverage CI [0.0, 0.0]", tuple(ci) == (0.0, 0.0), str(ci))
+    # unchanged: a defined-skill draw contributes to both
+    ok = [{"as_of": "c1", "ticker": "A", "in_ch": 1, "is_naive": 2.0, "is_ch": 1.0},
+          {"as_of": "c2", "ticker": "B", "in_ch": 0, "is_naive": 2.0, "is_ch": 1.0}]
+    sk, cv = R._boot(ok, "as_of", 10, 7)
+    check("995m F2: defined draws still contribute skill (0.5) and coverage", len(sk) == 10 and all(abs(x - 0.5) < 1e-12 for x in sk) and len(cv) == 10, str((sk, cv)))
+
+
 if __name__ == "__main__":
+    test_995m_f2_overflow_draw_keeps_its_coverage()
     test_986_1_identity_skip_gaps_kept()
     test_986h_h1_capture_level_gaps()
     test_estimators()
