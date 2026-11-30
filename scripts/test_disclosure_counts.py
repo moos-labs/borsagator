@@ -593,13 +593,32 @@ def test_1006y_f1_arch1():
         check("1006y ARCH-1: control: a completed stop is measured", "AAA.CA" in DC.load_counts(d))
 
 
+def test_1006z_f1_end_overflow():
+    # 1006z F1: an acquired_from near datetime.max overflows the +2h Cairo shift. That is no end, not an
+    # exception escaping load_counts() and aborting every ticker.
+    raw = json.dumps({"since": "2022-01-01", "acquired_from": "9999-12-31T23:00:00+00:00"}).encode()
+    check("1006z F1: an end that overflows the Cairo shift has no end", DC._end_from(raw) is None)
+    d = _tmp()
+    os.makedirs(os.path.join(d, "_state"))
+    with open(os.path.join(d, "_state", "POUL.json"), "wb") as f:
+        f.write(raw)
+    open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
+    per = DC.load_counts(d)["POUL.CA"]      # must not raise
+    check("1006z F1: load_counts falls through to unknown coverage, not an exception",
+          per.end is None and per.end_unknown is True, str((per.end, per.end_unknown)))
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-10"}]
+    check("1006z F1: and the ticker's rows stay unannotated (never a measured zero)",
+          DC.annotate_rows(rows, {"POUL.CA": per}) == 0 and "news_count" not in rows[0], str(rows))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated,
                test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated,
-               test_1006u_f1_f2_unreadable_and_empty_fallback, test_1006v_f1_f2_present_empty_and_invalid_since):
+               test_1006u_f1_f2_unreadable_and_empty_fallback, test_1006v_f1_f2_present_empty_and_invalid_since,
+               test_1006z_f1_end_overflow):
         fn()
     test_1006y_f1_arch1()
     for t in _TMPS:

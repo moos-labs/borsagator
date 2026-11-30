@@ -252,7 +252,12 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         meta["stopped"] = "no CASE company id"
         return {}, meta
     rows, prev_min = FetchedRows(), None
-    items_read = 0      # items that became a row so far (dated or not, before or after --since); id-less items excluded
+    # 1006z F2: DISTINCT ids that became a row so far (dated or not, before or after --since); id-less
+    # items excluded. rows[id] stores one row per id, so an id the feed repeats across pages must not
+    # advance the count: otherwise items_read can reach totalElements with an announcement missing and
+    # the isLast branch marks the ticker complete.
+    items_read = 0
+    _read_ids = set()
     for p in range(max_pages):
         response = get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                        % (base, cid, size, p))
@@ -308,7 +313,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             r = to_row(it)
             if r is None:
                 continue
-            items_read += 1     # 1006u F5: only items that survive to_row count toward completion
+            if r["id"] not in _read_ids:
+                # 1006u F5: only items that survive to_row count toward completion; 1006z F2: once each.
+                _read_ids.add(r["id"])
+                items_read += 1
             t = parse_date(r["date"])
             if t is None:
                 meta["undated"] += 1
@@ -354,6 +362,11 @@ def _fsync_dir(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+class ArchiveEncodingError(OSError):
+    """1006z F3: the archive body cannot be encoded as UTF-8 (a lone surrogate in a headline). It is a
+    per-ticker failure like a write error, so main() marks the ticker incomplete and keeps going."""
 
 
 class StaleCoverage(OSError):
@@ -519,7 +532,13 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
               if (parse_date(r.get("date")) or effective_since) >= effective_since}
     ordered = sorted(merged.values(), key=lambda r: _id_sort_key(r["id"]), reverse=True)
     body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered)
-    body.encode("utf-8")
+    try:
+        body.encode("utf-8")
+    except UnicodeEncodeError as e:
+        # 1006z F3: the UTF-8 check stays here, before anything is published, but the error is raised as an
+        # OSError so main()'s per-ticker handler marks this ticker incomplete and goes on to the later ones.
+        # It used to escape that OSError-only catch and stop the CLI before every remaining ticker.
+        raise ArchiveEncodingError("archive is not UTF-8 encodable: %s" % e)
     # 1006a F1: the old completion state is removed (durably) BEFORE the archive
     # is replaced. An interruption between the two steps then leaves no state
     # claiming a --since the archive no longer holds, so the next run with the
@@ -594,11 +613,22 @@ def _resume_still_valid(out_dir, sym, sp, st_before, since):
         if os.path.exists(marker):
             return False
         st_now, _why = read_state(sp)
-        if st_now != st_before or st_now.get("stopped") in INCOMPLETE_STOPS:
+        if st_now != st_before or stop_is_unfinished(st_now):
+            # 1006z F4: any non-completion stop is unfinished here too. Testing INCOMPLETE_STOPS alone let
+            # stopped:null pass a skip while disclosure_counts treats the same state as unmeasured.
             return False
-        rows = load_existing(os.path.join(out_dir, sym + ".jsonl"), strict=True).values()
+        rows = list(load_existing(os.path.join(out_dir, sym + ".jsonl"), strict=True).values())
         floor = dt.datetime.strptime(str(st_now.get("since"))[:10], "%Y-%m-%d")
         if any((parse_date(r.get("date")) or floor) < floor for r in rows):
+            return False
+        # 1006z U1: a managed state records how many rows it published (`rows`). An archive that lost a
+        # line (a truncated write, a hand edit) no longer matches it, and skipping the ticker would leave
+        # its counts short for good: refetch instead, and say why. A legacy state with no recorded count
+        # keeps the checks above only.
+        recorded = st_now.get("rows")
+        if isinstance(recorded, int) and not isinstance(recorded, bool) and recorded != len(rows):
+            print("  %s: resume refused: state records %d rows, archive holds %d"
+                  % (sym, recorded, len(rows)))
             return False
         return not os.path.exists(marker)
     except (OSError, ValueError, AttributeError):
@@ -785,7 +815,9 @@ def main(argv=None):
                 _st = None     # 1006r 4735943559: a marker appeared during read_state: never skip
             # 981 F2: a state that stopped at max_pages (or store-pending, 1006p A1) is incomplete
             # history and never counts as done.
-            if _st is not None and _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS \
+            # 1006z F4: the skip needs a completion stop, not merely a stop outside INCOMPLETE_STOPS:
+            # stopped:null used to pass here while disclosure_counts read the same state as unmeasured.
+            if _st is not None and _st.get("since") == a.since and not stop_is_unfinished(_st) \
                     and _resume_still_valid(a.out, sym, sp, _st, since):
                 print("  %s: skipped (state exists for this --since)" % sym)
                 continue

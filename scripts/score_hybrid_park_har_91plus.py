@@ -105,7 +105,11 @@ def valid_cutoff_caps(caps):
                 # 1006y F6: the cutoff may be written in basic form (20250815) or as an ISO week date
                 # (2025-W33-5); the old canonical round-trip test read those as "no cutoff" and skipped the
                 # late check. Normalise to YYYY-MM-DD first; text that is not a date at all is not a cutoff.
-                dd_n = _canon_date(dd)
+                # 1006z F5: check the same ten characters scoring uses (score_capture's
+                # as_of = str(ens.date or realised.cutoff)[:10]). Passing the whole string to _canon_date
+                # made "2025-08-150" normalise to None, so the late check was skipped while scoring still
+                # scored on its first ten characters.
+                dd_n = _canon_date(dd[:10])
                 if dd_n is not None:
                     dd = dd_n
                     late = bd[:10] > dd

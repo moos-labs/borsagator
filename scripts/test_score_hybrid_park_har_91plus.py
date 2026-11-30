@@ -110,6 +110,11 @@ def test_1006y_f6_cutoff_forms():
         kept, ex = H.valid_cutoff_caps([basic, week, ok_basic, ok_week])
         check("1006y F6: a base_date after a basic-form or week-date cutoff is excluded", kept == [ok_basic, ok_week] and len(ex) == 2, str((kept, ex)))
         check("1006y F6: the exclusion names the normalised cutoff", all("2025-08-15" in e for e in ex), str(ex))
+        longd = cap("LONG", "2025-08-20", "2025-08-150")      # 1006z F5: an 11-character date
+        long_ok = cap("LONGB", "2025-08-15", "2025-08-150")
+        kept, ex = H.valid_cutoff_caps([longd, long_ok])
+        check("1006z F5: the late check reads the same ten characters scoring uses",
+              kept == [long_ok] and len(ex) == 1, str((kept, ex)))
         check("1006y F6: _canon_date forms", H._canon_date("20250815") == "2025-08-15" and H._canon_date("2025-W33-5") == "2025-08-15"
               and H._canon_date("2025W335T00:00") == "2025-08-15" and H._canon_date("2025-227") == "2025-08-15" and H._canon_date("nope") is None)
 

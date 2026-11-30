@@ -141,7 +141,11 @@ def _end_from(raw):
         if t.tzinfo is None:
             return None
         return t.astimezone(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(hours=2)
-    except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
+    except (ValueError, TypeError, AttributeError, UnicodeDecodeError, OverflowError):
+        # 1006z F1: `+ timedelta(hours=2)` raises OverflowError for an acquired_from near datetime.max
+        # (9999-12-31T23:00Z). OverflowError is not a ValueError, so it escaped load_counts() and aborted
+        # every ticker. No end is the answer an unparseable one already gives: the managed state's
+        # coverage is unknown (end_unknown), never unbounded.
         return None
 
 

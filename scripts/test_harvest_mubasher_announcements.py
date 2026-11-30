@@ -1334,15 +1334,115 @@ def test_1006y_findings():
         r = H.count_row(d, "POUL")
         check("1006y F4: since %s -> %s" % (sn, "counted" if ok else "refused"),
               (r.get("rows_since_2022") == 1) if ok else (r.get("rows_since_2022") is None and "since" in str(r.get("stop_reason"))), str(r))
+    # 1006z F6: since 2022-06-01 was refused by the since rule (a stored since after 2022-01-01) before the
+    # row-date check was reached, so the test proved nothing about the range match. Use a since that
+    # supports these counts and a record dated before it.
     d = tempdir()
     os.makedirs(os.path.join(d, "_state"))
-    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Jan-2022 09:00"))) + "\n")
-    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": "2022-06-01", "stopped": "isLast"}))
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Dec-2021 09:00"))) + "\n")
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": "2022-01-01", "stopped": "isLast"}))
     r = H.count_row(d, "POUL")
-    check("1006y F4: an archive row before the stored since is refused", r.get("rows_since_2022") is None, str(r))
+    check("1006y F4: an archive row before the stored since is refused",
+          r.get("rows_since_2022") is None
+          and r.get("stop_reason") == "unavailable (archive holds rows before the stored since)", str(r))
+
+
+def test_1006z_findings():
+    since = dt.datetime(2022, 1, 1)
+    orig_get = H.http_get
+    # F2: a repeated id must not count twice toward totalElements
+    def dup_get(repeat):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            pg = int(url.rsplit("page=", 1)[1])
+            if pg == 0:
+                return {"data": {"content": [item(1, "03-Jan-2023 09:00"), item(2, "02-Jan-2023 09:00")],
+                                 "totalElements": 3, "isLast": False}}
+            return {"data": {"content": ([item(1, "03-Jan-2023 09:00")] if repeat
+                                         else [item(3, "01-Jan-2023 09:00")]),
+                             "totalElements": 3, "isLast": True}}
+        return get
+    _, m = H.harvest_ticker("POUL", H.BASE, since, dup_get(True), sleep=lambda s: None)
+    check("1006z F2: a repeated id does not make the list look complete",
+          m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, dup_get(False), sleep=lambda s: None)
+    check("1006z F2: control: three distinct ids reach totalElements and stop at isLast",
+          m["stopped"] == "isLast" and sorted(rows) == ["1", "2", "3"], str(m))
+
+    # F3: a lone surrogate in a headline fails this ticker, not the whole run
+    bad = item(1, "03-Jan-2023 09:00")
+    bad["headline"] = "POUL \ud800 reports"
+
+    def sur_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [
+                {"id": 62, "symbol": "POUL", "market": "CASE"},
+                {"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        content = [bad] if "/companyProfiles/62/" in url else [item(1, "03-Jan-2023 09:00")]
+        return {"data": {"content": content if pg == 0 else [], "totalElements": 1, "isLast": pg == 0}}
+    d = tempdir()
+    H.http_get = lambda url, **k: sur_get(url)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = orig_get
+    out = buf.getvalue()
+    check("1006z F3: the encoding failure is this ticker's, and the run continues",
+          rc == 3 and "POUL: store failed" in out and "UTF-8" in out
+          and os.path.exists(os.path.join(d, "FAIT.jsonl")), out)
+    check("1006z F3: nothing was published for the failed ticker",
+          not os.path.exists(os.path.join(d, "POUL.jsonl"))
+          and not os.path.exists(os.path.join(d, "_state", "POUL.json")), out)
+
+    # F4: stopped:null is not a completion, so the ticker is not skipped
+    def one_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        return {"data": {"content": [item(1, "03-Jan-2023 09:00")] if pg == 0 else [],
+                         "totalElements": 1, "isLast": pg == 0}}
+    for stopped, want_skip in ((None, False), ("isLast", True)):
+        d = tempdir()
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "03-Jan-2023 09:00"))) + "\n")
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps(
+            {"cid": 62, "since": "2022-01-01", "stopped": stopped, "rows": 1}))
+        H.http_get = lambda url, **k: one_get(url)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.http_get = orig_get
+        check("1006z F4: stopped %r -> %s" % (stopped, "skipped" if want_skip else "refetched"),
+              ("skipped (state exists" in buf.getvalue()) is want_skip, buf.getvalue())
+
+    # U1: a recorded rows count the archive does not match refuses the resume, and says so
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    jp = os.path.join(d, "POUL.jsonl")
+    sp = os.path.join(d, "_state", "POUL.json")
+    H.write_atomic(jp, json.dumps(H.to_row(item(1, "03-Jan-2023 09:00"))) + "\n")
+    st = {"cid": 62, "since": "2022-01-01", "stopped": "isLast", "rows": 2}
+    H.write_atomic(sp, json.dumps(st))
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        ok_mismatch = H._resume_still_valid(d, "POUL", sp, st, since)
+    check("1006z U1: a lost archive line refuses the resume and says so",
+          ok_mismatch is False and "state records 2 rows, archive holds 1" in buf.getvalue(), buf.getvalue())
+    st_ok = {"cid": 62, "since": "2022-01-01", "stopped": "isLast", "rows": 1}
+    H.write_atomic(sp, json.dumps(st_ok))
+    check("1006z U1: control: a matching rows count still skips",
+          H._resume_still_valid(d, "POUL", sp, st_ok, since) is True)
+    legacy = {"cid": 62, "since": "2022-01-01", "stopped": "isLast"}
+    H.write_atomic(sp, json.dumps(legacy))
+    check("1006z U1: a legacy state with no recorded count keeps the older path",
+          H._resume_still_valid(d, "POUL", sp, legacy, since) is True)
 
 
 def main():
+    test_1006z_findings()
     test_1006y_findings()
     test_1006u_findings()
     test_1006t_findings()
