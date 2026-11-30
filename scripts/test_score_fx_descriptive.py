@@ -393,10 +393,30 @@ def test_990x_f10_atomic_report():
     assert FAIL == fails0, "test_990x_f10_atomic_report: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
+def test_f8_log_ratio():
+    """F8: a ratio that underflows or overflows must not crash a return."""
+    check("F8: 1e300 -> 1e-300 is a finite return, not 0.0 / ValueError", abs(S.log_ratio(1e300, 1e-300) - (math.log(1e-300) - math.log(1e300))) < 1e-9)
+    check("F8: 1e-300 -> 1e300 is finite", S.log_ratio(1e-300, 1e300) > 0)
+    check("F8: ordinary ratio is bit-identical to math.log(b / a)", S.log_ratio(2.0, 3.0) == math.log(3.0 / 2.0))
+    try:
+        S.log_ratio(0.0, 1.0); bad = False
+    except S.DataError:
+        bad = True
+    check("F8: non-positive close is a DataError", bad)
+    sess = [("2024-%02d-%02d" % (1 + i // 28, 1 + i % 28), 1e300 if i == 70 else 1.0) for i in range(80)]
+    sess.append(("2025-01-01", 1e-300))
+    try:
+        S.build_rows(sess, 1, False, False); ok = True
+    except Exception:   # noqa: BLE001
+        ok = False
+    check("F8: build_rows survives a 1e300 -> 1e-300 pair", ok)
+
+
 if __name__ == "__main__":
     test_990x_f10_atomic_report()
     test_990b()
     test_990s_mature_bounds()
+    test_f8_log_ratio()
     test_990t_stranded_store()
     test_990t_other_readers_pinned()
     rc = run()

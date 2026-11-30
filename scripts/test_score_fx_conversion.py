@@ -381,7 +381,45 @@ def test_990p_f1_f2():
           "Grid-eligible cells where the grid value abstains" in md and "Scored cells where the grid value abstains" not in md)
 
 
+def test_f7_atomic_outputs():
+    """F7: a serialisation failure leaves the previous JSON (and MD) intact, no temp file left."""
+    import tempfile
+    import render_fx_conversion_md as R
+    with tempfile.TemporaryDirectory() as d:
+        oj = os.path.join(d, "r.json")
+        open(oj, "w").write('{"prev": 1}')
+        real = C.run
+        C.run = lambda data, asof, reps, seed=None: {"x": float("nan")}
+        try:
+            try:
+                C.main(["--data", d, "--asof", "2026-01-02", "--out-json", oj])
+                err = None
+            except ValueError as e:
+                err = e
+        finally:
+            C.run = real
+        check("F7: NaN result raises during serialisation", err is not None, str(err))
+        check("F7: previous conversion JSON intact, no temp file", open(oj).read() == '{"prev": 1}' and os.listdir(d) == ["r.json"], str(os.listdir(d)))
+        om = os.path.join(d, "r.md")
+        open(om, "w").write("previous md")
+        src = os.path.join(d, "in.json")
+        open(src, "w").write("{}")
+        real_r = R.render
+        def bad(j):
+            raise KeyError("boom")
+        R.render = bad
+        try:
+            try:
+                R.main(["x", src, om]); e2 = None
+            except KeyError as e:
+                e2 = e
+        finally:
+            R.render = real_r
+        check("F7: renderer failure keeps the previous MD", e2 is not None and open(om).read() == "previous md" and sorted(os.listdir(d)) == ["in.json", "r.json", "r.md"], str(os.listdir(d)))
+
+
 def main():
+    test_f7_atomic_outputs()
     test_990p_f1_f2()
     test_990l_grid_and_artifacts()
     test_990g_load_counts()

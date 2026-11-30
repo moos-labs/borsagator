@@ -107,8 +107,8 @@ FROZEN_DEFINITIONS = {
                                "ch.112 silver); first notice = last business "
                                "day of the preceding month (third-party "
                                "sources; consistent with GC=F switching "
-                               "contract on 2025-11-28, the Nov-2025 first "
-                               "notice date). Business day = a weekday that "
+                               "contract on 2025-11-28, the first notice "
+                               "date of the December 2025 delivery). Business day = a weekday that "
                                "is not in exchange_holidays() (New Year, MLK, "
                                "Presidents, Good Friday, Memorial, Juneteenth "
                                "from 2022, Independence, Labor, Thanksgiving, "
@@ -232,8 +232,8 @@ def parse_fx(payload, invalid_dates=None):
     when its close is null, zero, negative or non-finite; a positive-close bar with a missing high or low is kept with those fields empty.
     fetch_ohlcv_store.parse_chart itself is shared with the equity harvest and is not changed."""
     def day(r, t):
-        off = (r.get("meta") or {}).get("gmtoffset") or 0
-        return datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc).strftime("%Y-%m-%d")
+        # F2: the bar stays on its own UTC day; meta.gmtoffset is not added (23:00 UTC with +3600 is still that UTC day)
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d")
     return _bars_keep_close(payload, day, invalid_dates)
 
 
@@ -247,8 +247,13 @@ def utc_today(now=None):
 
 
 def today_boundary(given=None, now=None):
-    """--today when given (an explicit override is kept verbatim), otherwise the UTC date of the run."""
-    return given or utc_today(now)
+    """--today when given (an explicit override is normalised to YYYY-MM-DD), otherwise the UTC date of the run."""
+    if not given:
+        return utc_today(now)
+    try:                    # F3: normalise to the ISO date so string comparison with bar dates is sound (20250103 -> 2025-01-03)
+        return datetime.date.fromisoformat(str(given)).isoformat()
+    except ValueError:
+        raise SystemExit("refused: --today %r is not a valid date" % (given,))
 
 
 def drop_final_partial(rows, today):
@@ -505,6 +510,12 @@ def _cleanup_after_publish(fn):
     return None
 
 
+def _join_warnings(*ws):
+    """F5: combine cleanup warnings (None when all are clean) so a failed live-record write is surfaced, not dropped."""
+    ws = [w for w in ws if w]
+    return "; ".join(ws) if ws else None
+
+
 def _read_record(lockp):
     """990z: the publication record kept in <final>.publish.lock: {"seq", "state": "moving"|"live", "old"?}.
     None when absent, empty (a lock file from before records existed) or unreadable."""
@@ -553,15 +564,14 @@ def publish_dir(stage, final):
         seq = (prev["seq"] if prev else 0) + 1
         if not os.path.lexists(final):
             os.rename(stage, final)
-            _write_record(lf, {"seq": seq, "state": "live"})
-            return
+            return _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # F4/F5
         if not looks_like_store(final):
             raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
                                % (final, STORE_MARKER))
         if _exchange(stage, final):
             # the exchanged-out previous generation (990x A3: failure here is a warning, final is already the new one)
-            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
-            return _cleanup_after_publish(lambda: _discard_generation(stage, final))
+            w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
+            return _join_warnings(w1, _cleanup_after_publish(lambda: _discard_generation(stage, final)))
         old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
         # 990z: the record naming the generation about to be moved aside is written (and synced) BEFORE the first
         # rename, under the exclusive lock, so a kill between the two renames leaves proof of which directory is the
@@ -572,15 +582,15 @@ def publish_dir(stage, final):
             os.rename(stage, final)
         except BaseException:
             os.rename(old, final)
-            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
+            _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # publish failed; the original exception propagates
             raise
-        _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
+        w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
         trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
 
         def _cleanup():
             os.rename(old, trash)
             _discard_generation(trash, final)
-        return _cleanup_after_publish(_cleanup)
+        return _join_warnings(w1, _cleanup_after_publish(_cleanup))
     finally:
         # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
         # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
@@ -604,19 +614,23 @@ def _stranded_olds(final):
     return sorted(olds, key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
 
 
+def _pick_stranded(final, olds):
+    """The stranded generation that would be restored as `final`, or None (same rules as _restore_stranded_locked)."""
+    rec = _read_record(final + ".publish.lock")
+    cands = [p for p in olds if not os.path.lexists(p + ".publish.lock") and looks_like_store(p)]
+    if rec is not None:
+        named = os.path.join(os.path.dirname(final), rec.get("old") or "")
+        return named if rec.get("state") == "moving" and named in cands else None
+    return cands[0] if cands else None      # legacy store: no record, mtime heuristic (see comment above)
+
+
 def _restore_stranded_locked(final, olds):
     """Put the last live generation back as `final` when `final` is absent. The caller holds the publish lock.
     990z: the generation comes from the publication record; a sibling that has its own .publish.lock is a separately
     published store and is never adopted. Returns the report lines and drops the moved directory from `olds`."""
     if os.path.lexists(final):
         return []
-    rec = _read_record(final + ".publish.lock")
-    cands = [p for p in olds if not os.path.lexists(p + ".publish.lock") and looks_like_store(p)]
-    if rec is not None:
-        named = os.path.join(os.path.dirname(final), rec.get("old") or "")
-        pick = named if rec.get("state") == "moving" and named in cands else None
-    else:
-        pick = cands[0] if cands else None      # legacy store: no record, mtime heuristic (see comment above)
+    pick = _pick_stranded(final, olds)
     if pick is None:
         return []
     os.rename(pick, final)
@@ -638,6 +652,19 @@ def _open_pin_lock(lockp):
         return open(lockp, "r"), False
     except OSError:
         return None, False
+
+
+def _read_only_fallback(final, olds, why):
+    """ARCH-3: `final` is absent and could not be restored (%s). Returns the stranded generation to read in place
+    (with a warning on stderr), or raises FileNotFoundError naming what to do."""
+    pick = _pick_stranded(final, olds)
+    if pick is None:
+        raise FileNotFoundError("store %s is absent and no stranded generation can be identified (%s); run the harvest "
+                                "or restore the store from a writable location" % (final, why))
+    sys.stderr.write("warning: store %s is absent (a publish was killed between its renames); %s; reading the "
+                     "stranded previous generation %s in place. Run the harvest or a writable scorer to restore it.\n"
+                     % (final, why, pick))
+    return pick
 
 
 @contextlib.contextmanager
@@ -667,10 +694,20 @@ def pinned_store(final):
                               % (final, final))
     try:
         fcntl.flock(lf, fcntl.LOCK_EX if writable else fcntl.LOCK_SH)   # waits out a publisher in flight
+        target = final
         if writable:
             olds = _stranded_olds(final)
-            _restore_stranded_locked(final, olds)
-        yield final
+            try:
+                _restore_stranded_locked(final, olds)
+            except OSError as e:
+                if os.path.lexists(final):
+                    raise
+                target = _read_only_fallback(final, olds, "restore failed: %s" % e)
+        elif not os.path.lexists(final):
+            # ARCH-3: read-only pin, final absent (a publish was killed between its renames). Never skip silently:
+            # read the stranded generation in place with a warning, or fail with a diagnostic.
+            target = _read_only_fallback(final, _stranded_olds(final), "the lock is read-only, so it cannot be restored")
+        yield target
     finally:
         lf.close()
 
@@ -850,6 +887,9 @@ def main(argv=None):
         m_start = years_back(a.today, a.metal_years)
         fails, store, bad_dates = 0, {}, {}
 
+        def _cut(dates):    # F6: the same score-run cutoff the rows get (dates on or after today are dropped)
+            return {d for d in dates if d < a.today} if a.score_run else dates
+
         def finish(rows):
             return drop_final_partial(rows, a.today) if a.score_run else (rows, 0)
 
@@ -894,7 +934,7 @@ def main(argv=None):
             print("XAUEGP_FUTURES_PROXY   derived %d rows [%s]" % (len(rows), PROXY_LABEL))
         for dname, (nn, dd) in DERIVED_CROSS.items():
             if nn in store and dd in store:
-                rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd], bad_dates.get(nn, ()), bad_dates.get(dd, ()))
+                rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd], _cut(bad_dates.get(nn, ())), _cut(bad_dates.get(dd, ())))
                 write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
                 print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
                     dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",
@@ -927,7 +967,7 @@ def main(argv=None):
             print("refusing: %s" % e)
             return 2
         if warn:                                      # 990x A3: the new generation IS live; only cleanup failed
-            print("published with cleanup warning: %s is the new generation; previous generation cleanup failed (%s)"
+            print("published with cleanup warning: %s is the new generation; cleanup or live-record write failed (%s)"
                   % (final_out, warn))
         return 0
     finally:                                          # 990v F6: every exit removes this run's stage dir

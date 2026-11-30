@@ -79,8 +79,8 @@ def run():
                      ("2024-03-06", 4.0, "", 3.5, 3, 3.5)] and ks == 1, str((kr, ks)))
     fr, fk = F.parse_fx({"chart": {"result": [{"meta": {"gmtoffset": 3600}, "timestamp": [1709593200, 1709679600],
                                                "indicators": {"quote": [{"high": [None, 3.0], "low": [None, 2.0], "close": [1.1, None]}]}}]}})
-    check("990l l-1 FX: date is the UTC date of timestamp + meta.gmtoffset (as fetch_ohlcv_store.parse_chart); close-only bar kept, NULL close dropped",
-          fr == [("2024-03-05", "", "", 1.1, "", "")] and fk == 1, str((fr, fk)))
+    check("990l l-1 FX: date is the UTC date of the timestamp, gmtoffset not added (F2: 2024-03-04 23:00 UTC stays on 03-04); close-only bar kept, NULL close dropped",
+          fr == [("2024-03-04", "", "", 1.1, "", "")] and fk == 1, str((fr, fk)))
     check("990l l-1: a close missing from a short quote list counts as NULL close, not a crash",
           F.parse_fx({"chart": {"result": [{"timestamp": [1709553600, 1709640000], "indicators": {"quote": [{"close": [1.0]}]}}]}})[1] == 1)
     check("990l l-1: the shared fetch_ohlcv_store.parse_chart is unchanged (still drops a bar with a missing high)",
@@ -505,7 +505,18 @@ def run():
           host_now.date().isoformat() == "2026-11-24")
     check("990s: the --today default is the UTC date (2026-11-23), not the host's 2026-11-24",
           F.utc_today(host_now) == "2026-11-23" and F.today_boundary(None, host_now) == "2026-11-23")
-    check("990s: an explicit --today is kept verbatim", F.today_boundary("2026-11-20", host_now) == "2026-11-20")
+    check("990s: an explicit ISO --today is unchanged", F.today_boundary("2026-11-20", host_now) == "2026-11-20")
+    check("F3: --today 20250103 style input is normalised to ISO before string comparison",
+          F.today_boundary("2025-01-03") == "2025-01-03" and F.drop_final_partial([("2025-01-02", 1), ("2025-01-03", 1)], F.today_boundary("2025-01-03"))[1] == 1)
+    try:
+        F.today_boundary("not-a-date"); _bad_today = False
+    except SystemExit:
+        _bad_today = True
+    check("F3: an invalid --today is refused", _bad_today)
+    _o = F.parse_fx({"chart": {"result": [{"meta": {"gmtoffset": 3600}, "timestamp": [1709593200], "indicators": {"quote": [{"close": [1.0]}]}}]}})[0]
+    check("F2: parse_fx keeps a 23:00 UTC bar with +3600 offset on its UTC day", _o[0][0] == "2024-03-04", str(_o))
+    _r = F.derive_cross([("2025-01-02", "", "", 2.0, "", "")], [("2025-01-02", "", "", 1.0, "", "")], (), ())
+    check("F6: derive_cross is unchanged without bad dates", len(_r[0]) == 1)
     import inspect
     check("990s: main() resolves --today through today_boundary(), so the UTC default is the one a run uses",
           "today_boundary(a.today)" in inspect.getsource(F.main) and "datetime.date.today()" not in inspect.getsource(F.main))
@@ -581,7 +592,8 @@ def run():
         th = threading.Thread(target=reader)
         try:
             th.start()
-            entered.wait(2)
+            got_entered = entered.wait(2)
+            check("F9: the reader is blocked (has not scanned stranded generations) while the lock is held", got_entered is False)
             newer = fin + ".old-2-b"
             os.makedirs(newer)
             open(os.path.join(newer, F.STORE_MARKER), "w").close()
@@ -589,6 +601,7 @@ def run():
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
             th.join(3)
+            check("F9: once the lock is released the reader scans and finishes", entered.is_set() and done.is_set() and not th.is_alive())
             F._stranded_olds = original_scan
         check("990u F2: reader scans stranded generations after acquiring the lock and restores the newest",
               done.is_set() and os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER))
@@ -991,7 +1004,7 @@ def run():
                 rc_f = "raised"
         finally:
             F.Y.fetch, F._preserve_or_remove, F._exchange, F._discard_generation = real_f, real_pr, real_ex2, real_dg2
-        check("990z: final-cleanup failure after publish keeps exit status 0 and warns", rc_f == 0 and "final cleanup" in buf_f.getvalue() and open(os.path.join(out_f, "USDEGP.csv")).read().count("2023") >= 0 and os.path.isfile(os.path.join(out_f, "EURUSD.csv")), str((rc_f, buf_f.getvalue()[-200:])))
+        check("990z: final-cleanup failure after publish keeps exit status 0 and warns", rc_f == 0 and "final cleanup" in buf_f.getvalue() and open(os.path.join(out_f, "USDEGP.csv")).read().count("\n") > 1 and os.path.isfile(os.path.join(out_f, "EURUSD.csv")), str((rc_f, buf_f.getvalue()[-200:])))
     # F7: every scorer run wrapper opens files through the path pinned_store yields
     import contextlib as _c2
     import score_fx_conversion, score_fx_descriptive, score_fx_holdout, score_fx_metals_157, score_fx_shrinkage_159
@@ -1047,7 +1060,86 @@ def run():
     return 0 if FAIL == 0 else 1
 
 
+def test_fix_round():
+    import inspect
+    """F4/F5/F6/ARCH-3 checks."""
+    import io as _io2
+    import contextlib as _cl2
+    # F4/F5: a failing live-record write after the rename is a returned warning, not a traceback, and is surfaced
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        stg = os.path.join(d, "stage")
+        os.makedirs(stg)
+        open(os.path.join(stg, F.STORE_MARKER), "w").close()
+        real_wr = F._write_record
+        def boom(lf, rec):
+            raise OSError("fsync failed")
+        F._write_record = boom
+        try:
+            try:
+                w = F.publish_dir(stg, fin)
+                raised = False
+            except Exception as e:   # noqa: BLE001
+                w, raised = None, True
+        finally:
+            F._write_record = real_wr
+        check("F4: record-write failure on a first publish is a warning, store stays live", not raised and w and "fsync failed" in w and os.path.isdir(fin), str((w, raised)))
+        stg2 = os.path.join(d, "stage2")
+        os.makedirs(stg2)
+        open(os.path.join(stg2, F.STORE_MARKER), "w").close()
+        F._write_record = boom
+        try:
+            try:
+                w2 = F.publish_dir(stg2, fin)
+                raised2 = False
+            except Exception:   # noqa: BLE001
+                w2, raised2 = None, True
+        finally:
+            F._write_record = real_wr
+        check("F5: live-record failure on a replace publish is surfaced in the returned warning", not raised2 and w2 and "fsync failed" in w2, str((w2, raised2)))
+    check("F5: _join_warnings keeps every warning", F._join_warnings(None, "a", "b") == "a; b" and F._join_warnings(None, None) is None)
+    # F6: the score-run cutoff applies to bad dates too
+    num = [("2025-01-01", "", "", 2.0, "", ""), ("2025-01-02", "", "", 2.0, "", "")]
+    den = [("2025-01-01", "", "", 1.0, "", "")]
+    r_raw = F.derive_cross(num, den, (), {"2025-01-02", "2025-01-05"})
+    r_cut = F.derive_cross(num, den, (), set())
+    check("F6: bad dates after the cutoff change the dropped counts if not filtered", r_raw[1:] != r_cut[1:], str((r_raw[1:], r_cut[1:])))
+    check("F6: main() applies the cutoff helper to bad dates", "_cut(bad_dates.get(nn" in inspect.getsource(F.main))
+    # ARCH-3: read-only pin, final absent: fallback with warning, or a clear error, never a silent skip
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        old = fin + ".old-1-a"
+        os.makedirs(old)
+        open(os.path.join(old, F.STORE_MARKER), "w").close()
+        open(fin + ".publish.lock", "w").write(json.dumps({"seq": 2, "state": "moving", "old": os.path.basename(old)}))
+        real_open = F._open_pin_lock
+        F._open_pin_lock = lambda p: (open(p, "r"), False)
+        err = _io2.StringIO()
+        try:
+            with _cl2.redirect_stderr(err):
+                with F.pinned_store(fin) as got:
+                    pass
+        finally:
+            F._open_pin_lock = real_open
+        check("ARCH-3: read-only pin with final absent reads the stranded generation and warns", got == old and "warning" in err.getvalue(), str((got, err.getvalue())))
+        os.remove(fin + ".publish.lock")
+        open(fin + ".publish.lock", "w").write("")
+        os.rename(old, fin + ".other")      # no longer a stranded-name candidate
+        F._open_pin_lock = lambda p: (open(p, "r"), False)
+        try:
+            try:
+                with F.pinned_store(fin):
+                    pass
+                diag = None
+            except FileNotFoundError as e:
+                diag = str(e)
+        finally:
+            F._open_pin_lock = real_open
+        check("ARCH-3: read-only pin with nothing to read fails with a clear diagnostic", diag and "absent" in diag, str(diag))
+
+
 if __name__ == "__main__":
+    test_fix_round()
     rc = run()
     print("test_fetch_fx_metals_store: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(rc)

@@ -256,8 +256,14 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
-    with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+    tmp = "%s.tmp-%d" % (a.out_json, os.getpid())    # F7: serialise first, then rename, so a failure leaves the old file intact
+    try:
+        with open(tmp, "w") as f:
+            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
+        os.replace(tmp, a.out_json)
+    finally:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
     return 0
 
 

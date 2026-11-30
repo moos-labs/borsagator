@@ -53,7 +53,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "short_history_rows": []
     },
@@ -81,7 +81,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "short_history_rows": []
     },
@@ -135,7 +135,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "short_history_rows": []
     }
@@ -303,7 +303,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "short_history_rows": []
     },
@@ -331,7 +331,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "short_history_rows": []
     },
@@ -385,7 +385,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "short_history_rows": []
     }
@@ -449,7 +449,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 1,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "short_history_rows": []
     },
@@ -477,7 +477,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "short_history_rows": []
     },
@@ -531,7 +531,7 @@
      "keep_rule": "COUNTS ONLY (fewer than 10 mature clusters)",
      "n": 0,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "short_history_rows": []
     }

@@ -2,6 +2,7 @@
 990l l-2). Numbers only. Stdlib only. Usage: render_fx_conversion_md.py RUN.json OUT.md
 Counts are derived from the JSON, so the .md cannot drift from the scorer output."""
 import json
+import os
 import sys
 
 CAVEATS = (
@@ -66,8 +67,15 @@ def render(j):
 def main(argv):
     with open(argv[1]) as f:
         j = json.load(f)
-    with open(argv[2], "w") as f:
-        f.write(render(j))
+    text = render(j)                                   # F7: render fully, then replace atomically
+    tmp = "%s.tmp-%d" % (argv[2], os.getpid())
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.replace(tmp, argv[2])
+    finally:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
     return 0
 
 

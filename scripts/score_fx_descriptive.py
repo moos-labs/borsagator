@@ -115,9 +115,23 @@ def load_sessions(path, holdout=HOLDOUT_START, start=TRAIN_START):
                                    "null_close_rows_dropped_in_window": null_close}
 
 
+def log_ratio(a, b):
+    """F8: math.log(b / a) that survives a ratio that under/overflows (1e300 -> 1e-300 gives 0.0): falls back to
+    log(b) - log(a). A non-positive input raises DataError instead of a bare ValueError."""
+    try:
+        r = b / a
+        if 0.0 < r < math.inf:
+            return math.log(r)
+    except (ZeroDivisionError, OverflowError):
+        pass
+    if not (a > 0 and b > 0):
+        raise DataError("non-positive close in a return (%r, %r)" % (a, b))
+    return math.log(b) - math.log(a)
+
+
 def jump_flags(closes):
     """flag[j] True when |ret j| > 5 x median |ret| of the prior 60 returns."""
-    rets = [math.log(closes[j] / closes[j - 1]) for j in range(1, len(closes))]
+    rets = [log_ratio(closes[j - 1], closes[j]) for j in range(1, len(closes))]
     flags = [False] * len(closes)
     for j in range(1, len(closes)):
         prior = [abs(x) for x in rets[max(0, j - 1 - JUMP_WINDOW):j - 1]]
@@ -136,10 +150,10 @@ def build_rows(sessions, h, egp, drop_jumps):
     rows, excluded_jump = [], 0
     i = SIGMA_WINDOW
     while i + h < len(closes):
-        rets = [math.log(closes[j] / closes[j - 1]) for j in range(i - SIGMA_WINDOW + 1, i + 1)]
+        rets = [log_ratio(closes[j - 1], closes[j]) for j in range(i - SIGMA_WINDOW + 1, i + 1)]
         mean = sum(rets) / len(rets)
         sigma = math.sqrt(sum((x - mean) ** 2 for x in rets) / (len(rets) - 1))
-        real = math.log(closes[i + h] / closes[i]) * 100
+        real = log_ratio(closes[i], closes[i + h]) * 100
         if drop_jumps and any(flags[i - SIGMA_WINDOW + 1:i + h + 1]):
             excluded_jump += 1
         else:
