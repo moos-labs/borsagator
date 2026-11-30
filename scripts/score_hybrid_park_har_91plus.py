@@ -171,16 +171,17 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    # 1006o caps_in: find_captures already applies both cell bounds BEFORE the rerun dedup, so
-    # the caps_in call site is reverted to main's call; both bounds are still passed.
-    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in: the call site returns to caps_in (the 05:11 decision), carrying the rejects
+    # list main passes (1005v v-1), so an incomplete in-range capture is named.
+    rejects = []
+    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)
     caps_all = caps
     caps, no_cutoff = valid_cutoff_caps(caps)   # 1006j j-3: before any HAR enrichment
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
     dropped = dedupe_har_rows(no_cutoff + dropped, gaps)   # 1006o o-12: one line per missing-HAR row
     repairs, excl = AS.split_gaps(gaps)    # 1006d d-3: a rebuilt window is a repair, its rows are still scored
-    ex = ["excluded: %s" % g for g in excl] + dropped
+    ex = ["excluded: %s" % r for r in rejects] + ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"

@@ -143,7 +143,14 @@ def test_1006j_j3_cutoff_required():
             H.L.build_rows = o
         out = buf.getvalue()
         check("1006j j-3: build_rows (and so HAR enrichment) never sees a capture without a cutoff", seen and all(c in (good, stamp) for c in seen[0]), str(seen))
-        check("1006j j-3: the exclusions appear in the printed report and are counted", "no valid ensemble.base_date" in out and "exclusions=7" in out and "captures=9 " in out, out[-600:])
+        # 1006o caps_in: caps_in now forwards a rejects list, so the count also carries the
+        # incomplete captures find_captures refused. The contract checked here is that the printed
+        # count equals the number of "excluded: " lines and that the no-cutoff reasons are listed.
+        _n = out.split("exclusions=")[1].split()[0] if "exclusions=" in out else ""
+        _lines = [l for l in out.splitlines() if l.startswith("excluded")]
+        check("1006j j-3: the exclusions appear in the printed report and are counted",
+              "no valid ensemble.base_date" in out and "captures=9 " in out
+              and _n.isdigit() and int(_n) == len(_lines), out[-600:])
         # 1006m m-5: base_date must not be later than the scoring cutoff ensemble.date
         later = cap("LATER", '{"base_date": "2025-08-18", "date": "2025-08-15"}')
         earlier = cap("EARLIER", '{"base_date": "2025-08-14", "date": "2025-08-15"}')
@@ -167,7 +174,7 @@ def test_1006d_d3_repairs_apart():
     capdir = os.path.join(tempfile.mkdtemp(), "cell91", "2025-08-15", "AAA")   # 1006j j-3: a capture needs a real cutoff
     os.makedirs(os.path.join(capdir, "digest"))
     open(os.path.join(capdir, "digest", "ensemble.json"), "w").write('{"base_date": "2025-08-15"}')
-    H.AS.caps_in = lambda roots, lo, hi: [capdir]
+    H.AS.caps_in = lambda roots, lo, hi, rejects=None: [capdir]   # 1006o caps_in: the rejects list is forwarded
     H.L.build_rows = lambda caps, c2: ([], gaps)
     res = {h: {"n": 0, "cutoffs": 0, "tickers": 0, "cov_qrf": None, "cov_qrf_ci_cutoff": [None, None],
                "rs_qrf": None, "rs_qrf_ci_cutoff": [None, None], "cov_v2": None, "rs_v2": None,

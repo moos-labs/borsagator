@@ -168,11 +168,9 @@ def main(argv=None):
     decisions, _rej = S.RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = S.DC.load_counts(a.harvest)
-    # 1006o caps_in: find_captures already applies min_cell/max_cell BEFORE the per-(cutoff,ticker)
-    # winner is chosen (986d P3/P4, 1005a-11), so the caps_in call sites added nothing and are
-    # reverted to main's call. Both bounds are still passed here.
-    tcaps = S.A.find_captures(a.captures, a.min_cell, a.max_cell)
-    hcaps = S.A.find_captures(a.hist_captures, 1, HIST_MAX_CELL)
+    # 1006o caps_in: the call sites return to caps_in (the 05:11 decision).
+    tcaps = AS.caps_in(a.captures, a.min_cell, a.max_cell)
+    hcaps = AS.caps_in(a.hist_captures, 1, HIST_MAX_CELL)
     trows_all, tgaps = R.build_rows(tcaps, tcaps)
     hrows, hgaps = R.build_rows(hcaps, hcaps)
     targets = [r for r in trows_all if key3(r) in want and r.get("v2_sigma")]

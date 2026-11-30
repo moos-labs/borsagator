@@ -207,7 +207,7 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
-def caps_in(roots, lo, hi):
+def caps_in(roots, lo, hi, rejects=None):
     """1006g g-1/g-2: captures of cells lo..hi, with BOTH cell bounds applied before
     A.find_captures keeps one path per (cutoff, ticker). find_captures has no upper bound, so a
     lexically later cell (say cell 103) could win the dedup and then be filtered out, hiding the
@@ -227,7 +227,7 @@ def caps_in(roots, lo, hi):
                 if os.path.isdir(p2):
                     runs.append(p2)
     sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
-    return [c for c in A.find_captures(sel, None)
+    return [c for c in A.find_captures(sel, None, None, rejects)
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
@@ -373,8 +373,7 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    # 1006o caps_in: find_captures applies both cell bounds BEFORE the dedup already (986d P3/P4).
-    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
+    caps = caps_in(a.captures, a.min_cell, a.max_cell)   # 1006o caps_in: the 05:11 decision
     rows, gaps = R.build_rows(caps, caps)
     pool, tinfo = training_pool(a.store, counts, decisions, cpi)
     cache = {}

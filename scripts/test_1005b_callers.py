@@ -46,16 +46,18 @@ def capture(root, cell, cutoff="2025-10-31", ticker="CCC.CA", later=False):
     return d
 
 
-def run_main(mod_main, argv, A, stop_after_roots=None):
-    """Run main with the real A.find_captures recording every call; stop after
-    the last expected call. Returns the list of (min_cell, max_cell, result)."""
+def run_main(mod_main, argv, A, stop_after_calls=1):
+    """Run main with the real A.find_captures recording every call; stop after the
+    expected number of calls. Returns (min_cell, max_cell, result, roots) per call.
+    The roots matter under the caps_in contract: caps_in selects the in-range run
+    directories itself and hands find_captures only those, with no cell bounds."""
     calls = []
     real = A.find_captures
 
     def rec(roots, min_cell=None, max_cell=None, rejects=None):   # 1005v v-1: the callers now pass a rejects list
         res = real(roots, min_cell, max_cell, rejects)
-        calls.append((min_cell, max_cell, res))
-        if stop_after_roots is None or list(roots) == list(stop_after_roots):
+        calls.append((min_cell, max_cell, res, list(roots)))
+        if stop_after_calls is not None and len(calls) >= stop_after_calls:
             raise Stop()
         return res
     A.find_captures = rec
@@ -87,21 +89,29 @@ def main():
             capture(tmp, 91)
             capture(tmp, 103, later=True)       # lexically later, out of range
             extra = ["--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"]
+            # 1006o caps_in (05:11 decision): ASYM, HPH, WID and RLS go through caps_in,
+            # which selects the in-range run directories first and passes no cell bounds to
+            # find_captures; HQA, HQP and SPA still call find_captures with both bounds.
             cases = [
-                ("1005b-2 asymmetric band", ASYM.main, ["--captures", tmp], ASYM.A),
-                ("1005b-6 hybrid park-har", HPH.main, ["--captures", tmp], HPH.A),
-                ("1005d-8 hybrid qrf parkinson", HQP.main, ["--captures", tmp], HQP.A),
-                ("1005d-8 hybrid qrf asymmetric", HQA.main, ["--captures", tmp], HQA.A),
-                ("1005b-8 qrf width", WID.main, ["--captures", tmp] + extra, WID.A),
-                ("1005b-9 range location shift", RLS.main, ["--captures", tmp], RLS.A),
-                ("1005b-9 shift plus asymmetric", SPA.main, ["--captures", tmp], SPA.SH.A),
+                ("1005b-2 asymmetric band", ASYM.main, ["--captures", tmp], ASYM.A, True),
+                ("1005b-6 hybrid park-har", HPH.main, ["--captures", tmp], HPH.A, True),
+                ("1005d-8 hybrid qrf parkinson", HQP.main, ["--captures", tmp], HQP.A, False),
+                ("1005d-8 hybrid qrf asymmetric", HQA.main, ["--captures", tmp], HQA.A, False),
+                ("1005b-8 qrf width", WID.main, ["--captures", tmp] + extra, WID.A, True),
+                ("1005b-9 range location shift", RLS.main, ["--captures", tmp], RLS.A, True),
+                ("1005b-9 shift plus asymmetric", SPA.main, ["--captures", tmp], SPA.SH.A, False),
             ]
-            for name, fn, argv, A in cases:
+            for name, fn, argv, A, via_caps_in in cases:
                 calls = run_main(fn, argv, A)
                 ok = len(calls) == 1 and cells(calls[0][2]) == [91]
                 check("%s: discovery keeps the in-range cell 91 over the out-of-range cell 103" % name, ok, str(calls))
-                ok2 = bool(calls) and calls[0][1] == 102
-                check("%s: max_cell (default 102) is passed to discovery" % name, ok2, str(calls))
+                if via_caps_in:
+                    check("%s: caps_in hands find_captures only the in-range roots (cell 103 never offered)" % name,
+                          bool(calls) and calls[0][0] is None and calls[0][1] is None
+                          and all("-cell103" not in r for r in calls[0][3]), str(calls))
+                else:
+                    check("%s: max_cell (default 102) is passed to discovery" % name,
+                          bool(calls) and calls[0][1] == 102, str(calls))
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as hist:
             capture(tmp, 91)
             capture(tmp, 103, later=True)
@@ -109,12 +119,15 @@ def main():
             capture(hist, 95, later=True)       # above HIST_MAX_CELL (90), lexically later
             argv = ["--captures", tmp, "--hist-captures", hist, "--store", "x", "--harvest", "x",
                     "--decisions", "x", "--cpi", "x"]
-            calls = run_main(CONF.main, argv, CONF.A, stop_after_roots=[hist])
+            calls = run_main(CONF.main, argv, CONF.A, stop_after_calls=2)
             check("1005b-4 conformal: two discovery calls", len(calls) == 2, str(calls))
             if len(calls) == 2:
-                check("1005b-4 conformal: target discovery (tcaps) keeps cell 91 over 103", cells(calls[0][2]) == [91], str(calls[0]))
+                # 1006o caps_in: both conformal call sites go through caps_in, so each call is
+                # handed pre-filtered roots and no cell bounds.
+                check("1005b-4 conformal: target discovery (tcaps) keeps cell 91 over 103",
+                      cells(calls[0][2]) == [91] and all("-cell103" not in r for r in calls[0][3]), str(calls[0]))
                 check("1005b-4 conformal: history discovery (hcaps) keeps cell 80 over 95 (HIST_MAX_CELL)",
-                      cells(calls[1][2]) == [80] and calls[1][1] == CONF.HIST_MAX_CELL, str(calls[1]))
+                      cells(calls[1][2]) == [80] and all("-cell95" not in r for r in calls[1][3]), str(calls[1]))
     finally:
         for obj, name, orig in stubs:
             setattr(obj, name, orig)

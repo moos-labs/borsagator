@@ -156,12 +156,15 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
-def caps_in(roots, lo, hi):
+def caps_in(roots, lo, hi, rejects=None):
     """1006a F4: captures of cells lo..hi. find_captures dedups by (cutoff,
     ticker) with no upper cell bound, so a later cell's rerun (say cell 103)
     could win the dedup and then be filtered out, hiding the in-range capture.
     Only run directories whose own cell number is in range are searched, so
-    the dedup runs inside the range (as score_day_k_calibration_190.caps_in)."""
+    the dedup runs inside the range (as score_day_k_calibration_190.caps_in).
+    1006o caps_in: the in-range selection runs first and find_captures then
+    dedups inside it. A rejects list (the 1005v v-1 contract main passes) is
+    forwarded, so an incomplete in-range capture is named with its reason."""
     runs = []
     for root in roots:
         if A.cell_number(root) is not None:
@@ -176,7 +179,7 @@ def caps_in(roots, lo, hi):
                 if os.path.isdir(p2):
                     runs.append(p2)
     sel = [r for r in runs if A.cell_number(r) is not None and lo <= A.cell_number(r) <= hi]
-    return [c for c in A.find_captures(sel, None)
+    return [c for c in A.find_captures(sel, None, None, rejects)
             if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
@@ -197,13 +200,14 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    # 1006o caps_in: find_captures applies both cell bounds BEFORE the dedup already (986d P3/P4),
-    # so the caps_in call site is reverted to main's call.
-    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in: the call site returns to caps_in (the 05:11 decision), and it carries the
+    # rejects list main passes (1005v v-1), so an incomplete in-range capture is named.
+    rejects = []
+    caps = caps_in(a.captures, a.min_cell, a.max_cell, rejects)
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
     repairs, excl = split_gaps(gaps)   # 1006b-4: rebuilt-window notices are repairs, not exclusions
-    ex = ["excluded: %s" % g for g in excl] + dropped
+    ex = ["excluded: %s" % r for r in rejects] + ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
