@@ -276,7 +276,41 @@ def run_arms(arms, reps, seed):
     return {name: S.evaluate(pairs, reps, seed) for name, pairs in arms.items()}
 
 
+def json_target_refusal(a):
+    """1009e: --json may not name any input or the registry. Compared by realpath so a symlink or a
+    relative spelling of the same file is caught. Runs before anything is read or written."""
+    if not a.json:
+        return None
+    protected = [REGISTRY_JSON, ASYM_JSON, HYBRID_JSON, SHIFT_JSON, a.asym_json, a.hybrid_json, a.shift_json]
+    protected += list(a.captures or [])
+    target = os.path.realpath(a.json)
+    if any(os.path.realpath(p) == target for p in protected):
+        return "refusing: --json would overwrite an input or the registry (%s)" % a.json
+    return None
+
+
+def write_json_atomic(path, obj):
+    """1009e: serialise to a temp file in the target directory, then os.replace, so a failed or
+    interrupted write keeps the previous report and leaves no partial file."""
+    import tempfile
+    path = os.path.realpath(path)
+    fd, tmp = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, indent=1, allow_nan=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def refuse_args(a):
+    msg = json_target_refusal(a)
+    if msg:
+        return msg
     if a.mode == "fit":
         if not (FIT_CELLS[0] <= a.min_cell <= a.max_cell <= FIT_CELLS[1]):
             return "refusing: a fit covers cells %d-%d only" % FIT_CELLS
@@ -379,11 +413,10 @@ def main(argv=None):
     else:
         print("LOOP BAR: %s%s" % (verdict, "".join("; " + r for r in reasons)))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
+        write_json_atomic(a.json, {"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
                        "inputs": inputs, "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
-                       "rows": {n: p for n, p in arms.items()}}, fh, indent=1, allow_nan=False)
+                       "rows": {n: p for n, p in arms.items()}})
     return 0
 
 

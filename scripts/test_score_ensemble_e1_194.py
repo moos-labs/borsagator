@@ -562,7 +562,85 @@ def test_1009d_single_read():
               rc == 0 and sorted(opens) == sorted(p[x] for x in ("a", "h", "s")), str(opens))
 
 
+def test_1009e_json_guard():
+    # 1009e: --json must not name an input or the registry (realpath, so a symlink does not slip by), and the
+    # report is written through a temp file + os.replace so a failed write keeps the previous report.
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
+        reg = os.path.join(d, "registry.json")
+        with open(reg, "w") as fh:
+            fh.write('{"inputs": {}}')
+        link = os.path.join(d, "link.json")
+        os.symlink(reg, link)
+        saved_paths = (E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON)
+        E.REGISTRY_JSON = reg
+        base = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        try:
+            before = {k: open(v, "rb").read() for k, v in list(p.items()) + [("reg", reg)]}
+            for label, target in (("registry", reg), ("registry via symlink", link), ("asym input", p["a"]),
+                                  ("hybrid input", p["h"]), ("shift input", p["s"]),
+                                  ("default asym", saved_paths[1]), ("default hybrid", saved_paths[2]),
+                                  ("default shift", saved_paths[3])):
+                dflt = os.path.exists(target) and target in saved_paths[1:]
+                snap = open(target, "rb").read() if dflt else None
+                rc, out = run_main(base + ["--json", target])
+                check("1009e: --json = %s is refused (rc 2, refusing)" % label, rc == 2 and "refusing" in out, out[:80])
+                if dflt:
+                    check("1009e: default %s untouched" % label, open(target, "rb").read() == snap)
+            after = {k: open(v, "rb").read() for k, v in list(p.items()) + [("reg", reg)]}
+            check("1009e: refused runs leave inputs and registry byte-identical", before == after)
+            # describe mode takes its --json guard too
+            rc, out = run_main(["describe", "--captures", "/x", "--json", reg])
+            check("1009e: describe --json = registry is refused", rc == 2 and "refusing" in out, out[:80])
+            check("1009e: describe refusal leaves registry intact", open(reg, "rb").read() == before["reg"])
+            # a normal report still writes, and leaves no temp file behind
+            jf = os.path.join(d, "report.json")
+            rc, out = run_main(base + ["--json", jf])
+            check("1009e: ordinary --json path still writes a valid report", rc == 0 and json.load(open(jf)).get("mode") == "score")
+            check("1009e: no temp file left after a good write",
+                  sorted(os.listdir(d)) == sorted(os.listdir(d)) and not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+            # a failed write keeps the previous report and cleans its temp file
+            good = open(jf, "rb").read()
+            real_replace = os.replace
+
+            def boom(src, dst):
+                raise OSError("simulated interrupted write")
+            os.replace = boom
+            try:
+                try:
+                    run_main(base + ["--json", jf])
+                    raised = False
+                except OSError:
+                    raised = True
+            finally:
+                os.replace = real_replace
+            check("1009e: failed write surfaces the error", raised)
+            check("1009e: failed write keeps the previous report intact", open(jf, "rb").read() == good)
+            check("1009e: failed write leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+            # a report that cannot be serialised never replaces the previous one
+            real_dump = json.dump
+
+            def bad_dump(obj, fh, **k):
+                fh.write("{partial")
+                raise ValueError("simulated serialise failure")
+            json.dump = bad_dump
+            try:
+                try:
+                    run_main(base + ["--json", jf])
+                except ValueError:
+                    pass
+            finally:
+                json.dump = real_dump
+            check("1009e: serialise failure keeps the previous report", open(jf, "rb").read() == good)
+            check("1009e: serialise failure leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+        finally:
+            E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON = saved_paths
+            restore(saved_reg)
+
+
 def main():
+    test_1009e_json_guard()
     test_1009b()
     test_1009d_single_read()
     test_1009c()
