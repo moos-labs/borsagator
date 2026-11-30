@@ -965,6 +965,40 @@ def daily_counts(rows, key_fn, day_fn=day_key):
     return counts
 
 
+class GeoEvidenceUnresolved(ValueError):
+    """A row's geo_core bit cannot be decided from the evidence it carries."""
+
+
+_GEO_POS = ("1", "true")
+_GEO_NEG = ("0", "false")
+
+
+def row_geo_core(r):
+    """1 confirmed core, 0 confirmed non-core, None unresolved.
+
+    A carried flag (computed from the full location field) is authoritative
+    when it parses. Without one, a core name in the capped geo list still
+    proves a hit, but its absence proves nothing: the list is capped at 5."""
+    flag = r.get("geo_core")
+    if flag is not None and not isinstance(flag, float):
+        f = str(flag).strip().lower()
+        if f in _GEO_POS:
+            return 1
+        if f in _GEO_NEG:
+            confirmed_neg = True
+        else:
+            confirmed_neg = False
+    elif isinstance(flag, float) and flag in (0.0, 1.0):
+        return int(flag)
+    else:
+        confirmed_neg = False
+    for g in _as_list(r.get("geo")):
+        gl = str(g).lower()
+        if any(name in gl for name in CORE_GEO_NAMES):
+            return 1
+    return 0 if confirmed_neg else None
+
+
 def instance_signals(inst, ctx):
     """The 12 frozen binary columns for one bag instance.
 
@@ -1021,21 +1055,21 @@ def instance_signals(inst, ctx):
     sev = [float(r.get("llm_severity") or 0) for r in flagged]
     sig["llm_severity_high"] = 1 if (sev and max(sev) >= LLM_SEVERITY_HIGH_MIN) else 0
 
-    geo_hit = False
-    for r in rows:
-        # core flag carried from the full location field (F3); the capped
-        # geo list alone can miss a core location listed after five others
-        if str(r.get("geo_core") or "0").strip() in ("1", "True", "true"):
-            geo_hit = True
-            break
-        for g in _as_list(r.get("geo")):
-            gl = str(g).lower()
-            if any(name in gl for name in CORE_GEO_NAMES):
-                geo_hit = True
-                break
-        if geo_hit:
-            break
-    sig["geo_core"] = 1 if geo_hit else 0
+    # geo_core is 1 on any confirmed positive and 0 only when EVERY member row
+    # carries a confirmed negative. A legacy row has only the geo list capped
+    # at 5, so a missing flag with no core name is unresolved, never a 0.
+    states = [row_geo_core(r) for r in rows]
+    if 1 in states:
+        sig["geo_core"] = 1
+    elif any(s is None for s in states):
+        raise GeoEvidenceUnresolved(
+            "instance_signals: %d of %d member rows have unresolved geo_core "
+            "evidence (legacy row without a carried flag, geo list capped at "
+            "5); replay the source day with the corrected filter or rebuild "
+            "and re-finalize the archive so geo_core is carried"
+            % (sum(1 for s in states if s is None), len(states)))
+    else:
+        sig["geo_core"] = 0
 
     sig["singleton"] = 1 if inst.get("singleton") else 0
     sig["large_instance"] = 1 if inst["count"] >= LARGE_INSTANCE_MIN else 0
@@ -1182,6 +1216,17 @@ def walk_forward(cutoffs, instances_by_day, signal_ctx_by_day=None,
     """Feature-side scaffolding only: one row per cutoff with its bag and the
     12-column signal matrix per instance. No label is computed here."""
     folds = []
+    # refuse unresolved geo evidence before any row of the matrix is built
+    for day_insts in instances_by_day.values():
+        for inst in day_insts:
+            for r in inst.get("rows", []):
+                if row_geo_core(r) is None:
+                    raise GeoEvidenceUnresolved(
+                        "walk_forward: day %s has rows with unresolved "
+                        "geo_core evidence (legacy rows, geo list capped at "
+                        "5); replay the source day with the corrected filter "
+                        "or rebuild and re-finalize the archive"
+                        % (inst.get("day"),))
     for t in cutoffs:
         bag = bag_for_cutoff(instances_by_day, t, window)
         features = []

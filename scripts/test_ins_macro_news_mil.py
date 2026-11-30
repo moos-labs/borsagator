@@ -986,5 +986,42 @@ _insts, _ = mil.build_daily_instances(
     url_seen=_h_u, emb_seen=_h_e)
 check("38-ticker build still commits", len(tickers) == 38 and _h_u and _h_e, (_h_u, _h_e))
 
+# F1 (1045 review): geo_core=0 needs a confirmed negative on every member row.
+# A legacy row carries only the geo list capped at 5, so a missing flag with a
+# non-core list is unresolved evidence, never a false 0.
+def _geo_sig(rows_):
+    return dict(zip(mil.SIGNAL_COLUMNS,
+                    mil.instance_signals(dict(inst, rows=rows_), {})))["geo_core"]
+
+
+_capped = ["P%d" % i for i in range(5)]
+_legacy = row("20240501000000", geo=_capped)          # no geo_core key
+_neg = dict(row("20240501000000", geo=_capped), geo_core=0)
+_negs = dict(row("20240501000000", geo=_capped), geo_core="0")
+_pos = dict(row("20240501000000", geo=_capped), geo_core=1)
+_blank = dict(row("20240501000000", geo=_capped), geo_core="")
+check("geo_core unresolved legacy row is rejected, not 0",
+      _raises(lambda: _geo_sig([_legacy])))
+check("geo_core blank flag is rejected, not 0",
+      _raises(lambda: _geo_sig([_blank])))
+check("geo_core mixed confirmed-negative and legacy rows is rejected",
+      _raises(lambda: _geo_sig([_neg, _legacy])))
+check("geo_core all confirmed negatives (int and str) emit 0",
+      _geo_sig([_neg, _negs]) == 0)
+check("geo_core one confirmed positive wins over an unresolved row",
+      _geo_sig([_legacy, _pos]) == 1)
+check("geo_core core name in list is positive without a flag",
+      _geo_sig([row("20240501000000", geo=["Suez Canal"])]) == 1)
+_f1_ok = True
+try:
+    mil.walk_forward([110], {109: [dict(inst, day=109, rows=[_legacy])]})
+    _f1_ok = False
+except ValueError as exc:
+    _f1_ok = "rebuild" in str(exc) or "replay" in str(exc)
+except Exception:
+    _f1_ok = False
+check("walk_forward refuses unresolved geo evidence with a replay/rebuild hint",
+      _f1_ok)
+
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)
