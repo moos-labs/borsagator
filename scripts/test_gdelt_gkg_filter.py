@@ -2021,7 +2021,7 @@ def test_959z_filter_n1_n2():
     src = open(G.__file__, encoding="utf-8").read()
     check("959z N1: the macro refusals and the docstring name absent_urls.txt too",
           "macro_done.txt, absent.txt, transient" not in src and "macro_done.txt, absent.txt and transient" not in src
-          and src.count("macro_done.txt, absent.txt, absent_urls.txt") == 2 and "absent.txt + absent_urls.txt" in G.__doc__)
+          and src.count("macro_done.txt, macro_done.txt.unreconciled, absent.txt, absent_urls.txt") == 2 and "absent.txt + absent_urls.txt" in G.__doc__)
     # N2: one normalisation for eff_url, fetch and the absence lookup
     check("959z N2: eff_url upgrades HTTP:// and lowercases HTTPS://",
           G.eff_url("HTTP://h/x") == "https://h/x" and G.eff_url("Http://h/x") == "https://h/x"
@@ -4517,15 +4517,26 @@ def test_959df_filter_findings():
         raise PermissionError(13, "refused")
     os.listdir = _eio
     code = None
+    _buf = io.StringIO()
     try:
-        G._JoinedJsonl(base)
+        with contextlib.redirect_stdout(_buf):
+            G._JoinedJsonl(base)
     except SystemExit as e:
-        code = str(e.code)
+        code = e.code
     finally:
         os.listdir = _orig_ld
-    check("959df R244-03: _JoinedJsonl refuses (SystemExit) when the directory cannot be enumerated",
-          code is not None and "refusing" in code, str(code))
-    # the same refusal stops --finalize before any company export is written
+    # 959dh F1: a transient enumeration failure is RETRYABLE checkpoint I/O (exit 75 with the
+    # safe=0 record), never a string refusal: the worker reads rc 1 plus the refusal marker as a
+    # terminal 'refused' and retired a job whose directory merely failed one readdir.
+    _recs = [l for l in _buf.getvalue().split("\n") if l.startswith("gkg-filter-checkpoint-error safe=")]
+    check("959dh F1: _JoinedJsonl stops with CHECKPOINT_IO_EXIT (retryable) when the directory cannot be enumerated",
+          code == G.CHECKPOINT_IO_EXIT, repr(code))
+    check("959dh F1: the enumeration failure records safe=0 and no refusal marker",
+          _recs == ["gkg-filter-checkpoint-error safe=0 setup PermissionError part_files %s"
+                    % os.path.basename(d)]
+          and "refusing" not in _buf.getvalue() and "gkg-filter-refusal" not in _buf.getvalue(),
+          repr(_buf.getvalue()))
+    # the same retryable stop prevents --finalize from writing any company export
     d2 = os.path.realpath(_mkd())
     out2 = os.path.join(d2, "out")
     os.makedirs(out2)
@@ -4537,17 +4548,19 @@ def test_959df_filter_findings():
     fa.state = os.path.join(d2, "st")
     os.listdir = _eio
     code = None
+    _buf2 = io.StringIO()
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(_buf2):
             G.run_finalize(fa)
     except SystemExit as e:
-        code = str(e.code)
-    except Exception as e:   # any other failure is not the surfaced refusal
+        code = e.code
+    except Exception as e:   # any other failure is not the surfaced stop
         code = "other: %r" % (e,)
     finally:
         os.listdir = _orig_ld
-    check("959df R244-03: --finalize refuses on an enumeration error and writes no company export",
-          code is not None and "refusing" in code and not any(n.startswith("matches.csv") for n in os.listdir(out2)), str(code))
+    check("959dh F1: --finalize stops with CHECKPOINT_IO_EXIT on an enumeration error and writes no company export",
+          code == G.CHECKPOINT_IO_EXIT and "gkg-filter-checkpoint-error safe=0" in _buf2.getvalue()
+          and not any(n.startswith("matches.csv") for n in os.listdir(out2)), repr((code, _buf2.getvalue())))
 
 
 def test_959de_filter_findings():
@@ -4652,6 +4665,118 @@ def test_959de_filter_findings():
           released_dead == [True], str(released_dead))
 
 
+def test_959dh_filter_findings():
+    """959dh (PR #959 review, INS-FIX-959dh): F1 a transient part-enumeration error is retryable
+    checkpoint I/O, never a terminal string refusal; F2 the in-place rebuild guidance clears the
+    channel's .unreconciled marker; F3 a failed whole-file stat is not proof that only parts
+    exist."""
+    import re
+    import zipfile
+
+    # ---- F1: part enumeration failure is exit 75 with the checkpoint record ----
+    d1 = os.path.realpath(_mkd())
+    _o_ld = os.listdir
+
+    def _eio(p="."):
+        raise OSError(5, "Input/output error")
+    os.listdir = _eio
+    _buf = io.StringIO()
+    code = None
+    try:
+        with contextlib.redirect_stdout(_buf):
+            G.part_files(os.path.join(d1, "matches.jsonl"))
+    except SystemExit as e:
+        code = e.code
+    finally:
+        os.listdir = _o_ld
+    check("959dh F1: part_files stops with CHECKPOINT_IO_EXIT on a transient enumeration error",
+          code == G.CHECKPOINT_IO_EXIT, repr(code))
+    check("959dh F1: the record is safe=0 and no refusal marker is printed",
+          _buf.getvalue().split("\n")[0].startswith("gkg-filter-checkpoint-error safe=0 ")
+          and "gkg-filter-refusal" not in _buf.getvalue(), repr(_buf.getvalue()))
+
+    # ---- F2: the rebuild guidance clears the channel's OWN .unreconciled marker ----
+    def _named(msg):
+        return set(re.findall(r"([A-Za-z_]+\.(?:txt|json|jsonl)(?:\.unreconciled)?)", msg))
+    with tempfile.TemporaryDirectory() as d:
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["a"], lambda u: b"")
+        with open(os.path.join(st, "config.json"), "w") as f:
+            f.write("{not json")
+        msg = ""
+        try:
+            _run_fetch_with(st, out, ["a"], lambda u: b"")
+        except SystemExit as e:
+            msg = str(e.code)
+        named = _named(msg)
+        check("959dh F2: the company rebuild guidance names done.txt.unreconciled",
+              "done.txt.unreconciled" in named, msg)
+        check("959dh F2: ... and leaves the other channel's marker out of it",
+              "macro_done.txt.unreconciled" not in named, msg)
+        st2, out2 = os.path.join(d, "st2"), os.path.join(d, "out2")
+        os.makedirs(out2)
+        _run_fetch_with(st2, out2, ["a"], lambda u: b"", themes=THEMES_CSV)
+        with open(os.path.join(st2, "macro_config.json"), "w") as f:
+            f.write("{not json")
+        msgm = ""
+        try:
+            _run_fetch_with(st2, out2, ["a"], lambda u: b"", themes=THEMES_CSV)
+        except SystemExit as e:
+            msgm = str(e.code)
+        namedm = _named(msgm)
+        check("959dh F2: the macro rebuild guidance names macro_done.txt.unreconciled",
+              "macro_done.txt.unreconciled" in namedm, msgm)
+        check("959dh F2: ... and leaves the company marker out of it",
+              "done.txt.unreconciled" not in namedm, msgm)
+        # the marker's effect: while it exists the next resume keeps rows with no completion
+        # mark; clearing it (what the guidance now says) reconciles them.
+        zb = io.BytesIO()
+        with zipfile.ZipFile(zb, "w") as z:
+            z.writestr("b.gkg.csv", b"")
+        good = zb.getvalue()
+        st3, out3 = os.path.join(d, "st3"), os.path.join(d, "out3")
+        os.makedirs(out3)
+        _run_fetch_with(st3, out3, ["a"], lambda u: good)
+        m3 = os.path.join(out3, "matches.jsonl")
+        with open(m3, "a") as f:
+            f.write(json.dumps({"file": "zzz.gkg.csv.zip", "gkg_record_id": "R1"}) + "\n")
+        open(os.path.join(st3, "done.txt.unreconciled"), "w").close()
+        _run_fetch_with(st3, out3, ["b"], lambda u: good)
+        kept = open(m3).read()
+        os.remove(os.path.join(st3, "done.txt.unreconciled"))
+        _run_fetch_with(st3, out3, ["b"], lambda u: good)
+        dropped = open(m3).read()
+        check("959dh F2: while the marker exists a resume keeps the unmarked row", "zzz" in kept, kept)
+        check("959dh F2: clearing the marker reconciles the unmarked row away", "zzz" not in dropped, dropped)
+
+    # ---- F3: a failed whole-file stat is not "the whole file is absent" ----
+    d4 = os.path.realpath(_mkd())
+    base = os.path.join(d4, "matches.jsonl")
+    open(base, "w").close()
+    open(base + ".part0000", "w").close()
+    _o_stat = os.stat
+
+    def _eio_stat(p, *a, **k):
+        if str(p) == base:
+            raise OSError(5, "Input/output error")
+        return _o_stat(p, *a, **k)
+    os.stat = _eio_stat
+    msg3 = ""
+    try:
+        G._JoinedJsonl(base).validate()
+    except SystemExit as e:
+        msg3 = str(e.code)
+    finally:
+        os.stat = _o_stat
+    check("959dh F3: validate() refuses when the whole file's stat fails instead of validating the parts",
+          "cannot determine whether" in msg3 and "both " not in msg3, msg3)
+    # control: a genuinely absent whole file still validates as a parts-only layout
+    os.remove(base)
+    G._JoinedJsonl(base).validate()
+    check("959dh F3: control: a FileNotFoundError whole file still validates the parts-only layout", True)
+
+
 def main():
     try:
         _main_tests()
@@ -4674,7 +4799,8 @@ def _main_tests():
                test_959dd_filter_findings,
                test_959cc_filter_findings,
                test_959bb_filter_findings,
-               test_959df_filter_findings):
+               test_959df_filter_findings,
+               test_959dh_filter_findings):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

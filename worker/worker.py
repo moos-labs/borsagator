@@ -851,6 +851,7 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
             _r_att, _r_rec = None, False
         except AttributeError:   # 959de: JSON null / non-object receipt cannot name an attempt
             _r_att, _r_rec = None, False
+        _reaped = False
         if isinstance(_r_att, str) and _r_att and job_id not in _VERIFIED_DONE:
             try:
                 _owned = _claim_still_owned_remote(job_id, want=_r_att, allow_absent=_r_rec)
@@ -861,19 +862,28 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
                 _REMOTE_CLAIM_VERDICT[job_id] = "unverifiable"
                 continue
             if not _owned:
-                if _REMOTE_CLAIM_VERDICT.get(job_id) == "absent":
-                    # 959df R244-06: the claim was reaped, nobody else holds it. This receipt is
-                    # the only record of a completed archive publication: keep it (and its
-                    # intent) rather than treating the absence as a supersede.
+                _verdict = _REMOTE_CLAIM_VERDICT.get(job_id)
+                if _verdict == "absent":
+                    # 959dh F8 (supersedes the 959df R244-06 no-publish rule): the claim was reaped
+                    # and nobody holds the job, so this receipt is both the only record of a
+                    # completed archive publication and publishable. It used to be kept forever and
+                    # never delivered, and an identical done record already on origin was never
+                    # noticed either. Fall through to the delivery path below: it accepts a
+                    # verified-absent claim (allow_absent) and _publish_done re-checks the claim on
+                    # the revision it commits onto, so a peer that claimed meanwhile still blocks
+                    # the marker.
+                    _reaped = True
                     print(f"flush_pending_done {job_id}: claim absent on origin/queue (reaped); "
-                          "receipt kept, not dropped", file=sys.stderr, flush=True)
-                if _REMOTE_CLAIM_VERDICT.get(job_id) == "superseded":
+                          "recovering the receipt's delivery", file=sys.stderr, flush=True)
+                elif _verdict == "superseded":
                     print(f"flush_pending_done {job_id}: claim superseded; receipt dropped "
                           "without publishing", file=sys.stderr, flush=True)
                     _UNDELIVERED.discard(job_id)
                     _forget_completion(f, job_id)
                     _VERIFIED_DONE.discard(job_id)
-                continue
+                    continue
+                else:
+                    continue
         try:
             if not (_ensure_pub_clone()
                     and _pub_ok("fetch origin queue", timeout=120)):
@@ -896,7 +906,7 @@ def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
             continue
         if _publish_done(job_id, record, attempts=attempts,
                          attempt=_r_att if isinstance(_r_att, str) and _r_att else None,
-                         allow_absent=_r_rec):
+                         allow_absent=(_r_rec or _reaped)):
             _UNDELIVERED.discard(job_id)
             _forget_completion(f, job_id)
 
@@ -4930,7 +4940,17 @@ class GdeltRestoreMismatch(Exception):
     """The predecessor run recorded a different mode than this job."""
 
 
+class GdeltArtifactInvalid(Exception):
+    """959dh F9: a published run's STORED ARTIFACT is confirmed unusable (a manifest-listed part
+    is missing or altered, an archive does not carry the files the tree lists). Distinct from a
+    GdeltRestoreMismatch (the run is not for this job) and from a Git read error (the run may be
+    fine): only this class lets the restore fall through to the next-ranked candidate."""
+
+
 GDELT_BINDING = "restored-from.json"
+# 959dh F10: the mode that produced this local checkpoint. Written once per state dir and never
+# overwritten, so a re-queued job of another mode cannot reuse (or relabel) the checkpoint.
+GDELT_STATE_MODE = "mode.json"
 
 
 # 959az A1: upper bound for --workers (thread pool and download batch).
@@ -5303,15 +5323,18 @@ def _gdelt_run_progress(arch, run_path):
     return n
 
 
-def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests=None):
-    """The latest PUBLISHED run for src_id on the fetched origin/archive tree
-    (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as
-    (run_path, names), or None when there is none. The run's recorded mode
+def _gdelt_pick_published_ranked(arch, src_id, mode, strict=False, window=None, digests=None):
+    """The PUBLISHED runs for src_id on the fetched origin/archive tree
+    (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as a list of
+    (run_path, names) BEST FIRST, or [] when there is none. The run's recorded mode
     (gdelt/gdelt_fetch.json) must equal `mode`: a different recorded mode
     raises GdeltRestoreMismatch, so a live job never restores fixture
     state (or the reverse). A run with no recorded mode is accepted for
     the job's own id (same plan) and rejected when strict (a
-    --resume-from predecessor)."""
+    --resume-from predecessor).
+    959dh F9: the whole ranking is returned so a candidate whose stored artifact turns out to be
+    unusable can fall through to the next one; _gdelt_pick_published keeps the single-best shape
+    every other caller uses."""
     runs = _gdelt_job_runs(arch, src_id)
     # 959ag-9: restore-point selection by checkpoint PROGRESS. Completed-file
     # sets are append-only, so a stale attempt whose publication landed late
@@ -5408,6 +5431,27 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests
             if _stale is not None:
                 _incompat = (run_path, "digest", _stale)
                 continue
+        # 959dh F6: _gdelt_restore_remote refuses a channel that lists completed files without its
+        # own config (a non-empty macro_done.txt with no macro_config.json, and the company
+        # channel's mirror). The caller picks ONE candidate, so a run restore would refuse must not
+        # win on progress: apply the same per-channel rule BEFORE ranking and let a compatible
+        # lower-progress run be selected. The listing above already names every state file, so this
+        # costs a read only for a channel whose config is missing.
+        _no_cfg = None
+        for _cfg, _done in (("config.json", "done.txt"),
+                            ("macro_config.json", "macro_done.txt")):
+            if "%s/gdelt-state/%s" % (run_path, _cfg) in names:
+                continue
+            _dp = "%s/gdelt-state/%s" % (run_path, _done)
+            if _dp not in names:
+                continue
+            if _git_out(arch, "show", "%s:%s" % (GDELT_RESTORE_REF, _dp)
+                        ).decode("utf-8", "replace").split():
+                _no_cfg = (_cfg, _done)
+                break
+        if _no_cfg is not None:
+            _incompat = (run_path, "channel", _no_cfg)
+            continue
         _cands.append((_gdelt_run_progress(arch, run_path), run_path, names))
     if not _cands:
         # 959cc F15: GdeltRestoreMismatch is raised only when state-bearing runs
@@ -5423,16 +5467,25 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests
                 raise GdeltRestoreMismatch(
                     "predecessor %s %s (%s) differs from the current filter input digest"
                     % (_rp, _val[0], _val[1]))
+            if _kind == "channel":
+                raise GdeltRestoreMismatch(
+                    "predecessor %s lists completed files in %s but has no %s"
+                    % (_rp, _val[1], _val[0]))
             raise GdeltRestoreMismatch(
                 "predecessor %s recorded mode %r, job mode %r"
                 % (_rp, _val, mode))
-        return None
-    _best = _cands[0]
-    for _c in _cands[1:]:
-        if _c[0] > _best[0]:
-            _best = _c
-    _prog, run_path, names = _best
-    return run_path, names
+        return []
+    # 959ag-9 ranking, then 959dh F9: equal progress keeps the publication order above (newest
+    # first), exactly as the single-best pick chose it.
+    _cands.sort(key=lambda c: -c[0])
+    return [(c[1], c[2]) for c in _cands]
+
+
+def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests=None):
+    """The best-ranked published run for src_id (see _gdelt_pick_published_ranked), or None."""
+    _ranked = _gdelt_pick_published_ranked(arch, src_id, mode, strict=strict,
+                                           window=window, digests=digests)
+    return _ranked[0] if _ranked else None
 
 
 def _gdelt_binding(state_dir):
@@ -5442,6 +5495,22 @@ def _gdelt_binding(state_dir):
         return d.get("run") if isinstance(d, dict) else None
     except Exception:
         return None
+
+
+def _gdelt_state_mode(state_dir):
+    """959dh F10: the mode recorded for this local checkpoint, or None when the record is absent
+    (a legacy checkpoint written before the record existed). Raises OSError/ValueError when the
+    record is present but unreadable: only absence is legacy, so a corrupt record is never
+    silently treated as "no record" and overwritten."""
+    p = Path(state_dir) / GDELT_STATE_MODE
+    try:
+        raw = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    d = json.loads(raw)
+    if not isinstance(d, dict) or not isinstance(d.get("mode"), str) or not d.get("mode"):
+        raise ValueError("%s carries no mode" % GDELT_STATE_MODE)
+    return d["mode"]
 
 
 def _fsync_tree(root):
@@ -5480,7 +5549,7 @@ def _gdelt_input_digests():
             "macro_config.json": ("themes_sha256", t_sha)}
 
 
-def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
+def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None, mode=None):
     """959x F8: True when every config present in the local checkpoint
     carries the job window and the current input digest. Unreadable or
     malformed config is incompatible. No config at all is compatible (the
@@ -5488,7 +5557,18 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None):
     959z N6: with out_dir given, every present config's `out` must also
     resolve (os.path.realpath) to that output directory, the one the filter
     binds; the filter refuses any other out, and that refusal would be
-    published as done. A config with no string `out` is incompatible."""
+    published as done. A config with no string `out` is incompatible.
+    959dh F10: with mode given, a checkpoint that records ANOTHER producing mode is incompatible
+    (the same state/output directories are reused per job id, so a job re-queued with a different
+    mode would otherwise resume the other mode's rows). An absent record is a legacy checkpoint and
+    stays compatible; an unreadable one is incompatible."""
+    if mode is not None:
+        try:
+            _pm = _gdelt_state_mode(state_dir)
+        except (OSError, ValueError):
+            return False
+        if _pm is not None and _pm != mode:
+            return False
     found = True
     for name, (dkey, dwant) in digests.items():
         cp = Path(state_dir) / name
@@ -5587,10 +5667,41 @@ def _gdelt_unbound_rows(state_dir, out_dir):
 
 def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
                           strict=False, picked=None, window=None,
-                          digests=None):
-    """Restore the latest published run for src_id (its gdelt-state/ plus
-    gdelt/matches.jsonl and gdelt/macro_matches.jsonl) into state_dir /
-    out_dir as ONE snapshot. State records files as done, so the matches
+                          digests=None, candidates=None):
+    """Restore the best published run for src_id into state_dir / out_dir as ONE snapshot,
+    falling through to the next-ranked candidate when a candidate's stored artifact is confirmed
+    unusable (see _gdelt_restore_candidate and GdeltArtifactInvalid).
+
+    959dh F9: a manifest-listed part missing from the highest-ranked checkpoint used to raise a
+    RuntimeError that the caller's generic handler turned into archive-check-failed, although a
+    compatible lower-ranked checkpoint was restorable. Only GdeltArtifactInvalid falls through: a
+    GdeltRestoreMismatch (refused before install), a Git read error and an unconfirmed rollback
+    still stop the restore."""
+    if candidates is None:
+        if picked is not None:
+            candidates = [picked]
+        else:
+            candidates = _gdelt_pick_published_ranked(arch, src_id, mode, strict=strict,
+                                                      window=window, digests=digests)
+    if not candidates:
+        return None
+    _invalid = None
+    for _cand in candidates:
+        try:
+            return _gdelt_restore_candidate(arch, state_dir, out_dir, _cand,
+                                            mode=mode, window=window, digests=digests)
+        except GdeltArtifactInvalid as e:
+            _invalid = e
+            print(f"_gdelt_restore_remote: checkpoint {_cand[0]} is unusable ({e}); "
+                  "trying the next ranked candidate", file=sys.stderr, flush=True)
+    raise _invalid
+
+
+def _gdelt_restore_candidate(arch, state_dir, out_dir, picked, mode=None,
+                             window=None, digests=None):
+    """Restore ONE published run (picked = (run_path, names)) into state_dir / out_dir.
+
+    State records files as done, so the matches
     for those files must come back with it or the published output would
     omit them. The restore is STAGED: everything is extracted into a
     scratch directory, validated (every listed file extracted, every
@@ -5605,8 +5716,6 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
     Returns the run path, or None when nothing was published."""
     import tarfile
     import tempfile
-    if picked is None:
-        picked = _gdelt_pick_published(arch, src_id, mode, strict)
     if picked is None:
         return None
     run_path, names = picked
@@ -5646,10 +5755,18 @@ def _gdelt_restore_remote(arch, src_id, state_dir, out_dir, mode=None,
         tar_path.unlink()   # scratch, never part of the installed snapshot
         want = {n for n in names if ".." not in Path(n).parts}
         if got != want:
-            raise RuntimeError("restore incomplete: %d of %d files"
-                               % (len(got), len(want)))
+            # 959dh F9: the archive does not carry the files its own tree lists: this candidate's
+            # artifact is unusable (not a Git read error - the git command succeeded), so the
+            # restore may fall through to the next-ranked candidate.
+            raise GdeltArtifactInvalid("restore incomplete: %d of %d files"
+                                       % (len(got), len(want)))
         for fn in ("matches.jsonl", "macro_matches.jsonl"):
-            _gdelt_join_parts(out_stage, fn)
+            try:
+                _gdelt_join_parts(out_stage, fn)
+            except RuntimeError as e:
+                # 959dh F9: a missing/altered/gapped part set is a confirmed artifact failure of
+                # THIS candidate, never a reason to abandon every candidate.
+                raise GdeltArtifactInvalid(str(e)) from e
         cfg_bounds = []
         for cfg_name in ("config.json", "macro_config.json"):
             cp = st_stage / cfg_name
@@ -6262,18 +6379,22 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                     _pk_dg = _gdelt_input_digests()   # 959dd F11: stale-digest runs are not candidates
                 except OSError:
                     _pk_dg = None   # unreadable inputs: the existing digest handling below reports it
-                src, picked = job["id"], _gdelt_pick_published(
+                # 959dh F9: the whole ranking is taken here so the restore can fall through to the
+                # next-ranked candidate when the best one's stored artifact is unusable.
+                src, _cands = job["id"], _gdelt_pick_published_ranked(
                     arch, job["id"], mode, window=(start, end), digests=_pk_dg)
+                picked = _cands[0] if _cands else None
                 if picked is None and plan["resume_from"]:
                     src = plan["resume_from"]
-                    picked = _gdelt_pick_published(arch, src, mode,
-                                                   strict=True,
-                                                   window=(start, end), digests=_pk_dg)
+                    _cands = _gdelt_pick_published_ranked(arch, src, mode,
+                                                          strict=True,
+                                                          window=(start, end), digests=_pk_dg)
+                    picked = _cands[0] if _cands else None
                     if picked is None:
                         missing_pred = True
             except GdeltRestoreMismatch as e:
                 mismatch = str(e)
-                picked = None
+                picked, _cands = None, []
             if picked is not None:
                 # 959af-7: a completed marker alone is not a checkpoint; the
                 # matches file (zero bytes is valid) must exist with it.
@@ -6304,15 +6425,17 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                 # refusal is published and marked done. A stale local pair
                 # falls through to the published snapshot, whose restore
                 # applies the same checks (mismatch: no publish).
+                # 959dh F10: the local checkpoint must also have been produced by THIS mode.
                 if local and not _gdelt_local_state_compatible(
                         state_dir, (start, end), _gdelt_input_digests(),
-                        out_dir):
+                        out_dir, mode=mode):
                     local = False
                 if not (local and _gdelt_binding(state_dir) == picked[0]):
                     _gdelt_restore_remote(arch, src, state_dir, out_dir,
                                           mode=mode, picked=picked,
                                           window=(start, end),
-                                          digests=_gdelt_input_digests())
+                                          digests=_gdelt_input_digests(),
+                                          candidates=_cands)
         except GdeltRestoreRollbackFailed:
             rollback_failed = True
         except GdeltRestoreMismatch as e:
@@ -6344,6 +6467,22 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             pass
         return {"gdelt-fetch": status}
 
+    # 959dh F10: bind the local checkpoint to the MODE that produced it. state_dir/out_dir are
+    # fixed per job id so a re-queued job resumes, but nothing recorded which mode wrote them, so a
+    # job re-queued with another mode (fixtures -> live, or the reverse) reused the other mode's
+    # checkpoint and its rows. The record is written ONCE and never overwritten: a checkpoint
+    # already bound to a different mode is refused by the check below (local-state-mismatch,
+    # nothing published) instead of being relabelled for the new mode.
+    try:
+        _state_mode = _gdelt_state_mode(state_dir)
+    except (OSError, ValueError):
+        _state_mode = _UNSET   # unreadable record: the compatibility check below refuses
+    if _state_mode is None:
+        try:
+            _write_receipt(Path(state_dir) / GDELT_STATE_MODE, json.dumps({"mode": mode}))
+        except OSError:
+            return {"gdelt-fetch": "setup-io-failed"}
+
     # 959y F8: whatever state_dir holds NOW (a restored snapshot, a kept local
     # checkpoint, or a local-only one when no run was published) must match
     # the job window and the current input digests BEFORE any download or the
@@ -6351,7 +6490,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # published and marked done. Fresh starts (no config) stay valid.
     try:
         _local_ok = _gdelt_local_state_compatible(
-            state_dir, (start, end), _gdelt_input_digests(), out_dir)
+            state_dir, (start, end), _gdelt_input_digests(), out_dir, mode=mode)
         _local_err = None
     except OSError as e:
         _local_ok, _local_err = False, e
@@ -6468,7 +6607,11 @@ def _run_gdelt_fetch(job, workdir, master_dir):
             # Same guard as the timeout path: a state dir that holds files
             # but no window-bound config is never published.
             try:
-                _st_has_files = state_dir.is_dir() and any(state_dir.iterdir())
+                # 959dh F10: the mode record is not checkpoint state (a fresh run writes it
+                # before the download); counting it here turned every master-download failure
+                # into master-download-unbound.
+                _st_has_files = state_dir.is_dir() and any(
+                    p.name != GDELT_STATE_MODE for p in state_dir.iterdir())
             except OSError:
                 _st_has_files = True
             if _st_has_files and not _gdelt_state_window_bound(
@@ -9337,6 +9480,20 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
         _ident = _gdelt_intent_identity(job_id)
         if _ident is None:
             return False
+        # 959dh F11: the attempt is the one ADMITTED for this job in this process, never a fresh
+        # read of the claim file. _local_claim_attempt() returns None when the file is unreadable
+        # and this function still returned True, so the caller pushed a candidate whose
+        # claim_attempt was null and the reconcile path after a restart could not bind it.
+        if job_id in _ADMITTED_ATTEMPT:
+            _att = _ADMITTED_ATTEMPT.get(job_id)
+            if not (isinstance(_att, str) and _att):
+                # admitted with a claim but no UUID captured: the record could never be bound to a
+                # claim, so it is not written and the caller does not push.
+                return False
+        else:
+            # legacy: this process never admitted the job, so there is no captured UUID and the
+            # claim file is the only identity available (unchanged behaviour).
+            _att = _local_claim_attempt(job_id)
         d = _gdelt_candidate_path(job_id)
         _ensure_durable_dir(d.parent)
         _write_receipt(d, json.dumps({
@@ -9345,7 +9502,7 @@ def _gdelt_candidate_retain(job_id, workdir, status, mode, publication_id=None):
             # 959ad-9: the unique id of THIS attempt's publication
             "publication_id": publication_id,
             "intent": _ident,
-            "claim_attempt": _local_claim_attempt(job_id)}))
+            "claim_attempt": _att}))
         _gdelt_prepub_clear(job_id)   # 959ap-10: the candidate now carries recovery
         return True
     except (OSError, TypeError, ValueError):
@@ -9720,6 +9877,55 @@ def _gdelt_candidate_is_earlier_attempt(job_id):
     return isinstance(cand, str) and bool(cand) and ident is not None and cand != ident
 
 
+def _gdelt_reconcile_landed(job_id, jobtext, rec_claim, r):
+    """959ag-8 (+959dh F12): reconcile a LANDED candidate (r from _gdelt_candidate_probe): a final
+    status completes the job, an incomplete one records progress, and the candidate is cleared only
+    after durable evidence exists. Shared by the admission path's first probe and its pre-cleanup
+    re-probe."""
+    _st, tip, total = r[1], r[2], r[3]
+    if _st in GDELT_INCOMPLETE:
+        if _gdelt_note_incomplete(job_id, total, pub_id=r[4]) is None:
+            return ("unknown",)   # 959ax ax-12: the progress is not durable: keep intent and candidate
+        if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+            return ("unknown",)
+        if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
+            return ("unknown",)
+        # 959ai-17: hand off the PRODUCING attempt's claim (a replacement
+        # claim is never touched), then drop the candidate.
+        if not _gdelt_hand_off_claim(job_id, rec_claim):
+            return ("unknown",)
+        _gdelt_candidate_clear(job_id)
+    else:
+        # 959ai-16: the candidate is the only reconcile record until a
+        # durable completion receipt exists: clear it only after that.
+        if not _gdelt_persist_claim_obligation(job_id, rec_claim):
+            return ("unknown",)
+        # 959df R244-11: the same command check as the deferred path (the intent-identity gate
+        # above only partially guards a replaced entry): never complete this entry with a
+        # publication whose manifest names another command.
+        if _gdelt_probe_job_mismatch(job_id, jobtext):
+            print(f"_gdelt_reconcile {job_id}: archived publication is for a different job "
+                  "command; not marked done", file=sys.stderr, flush=True)
+            # the stale candidate and its intent are dropped so the entry runs as itself
+            # (the claim is the replacement's: no obligation, nothing handed off)
+            if not _gdelt_release_intent(job_id):
+                return ("unknown",)
+            _gdelt_candidate_clear(job_id)
+            _gdelt_progress_clear(job_id)
+            return ("mismatch",)
+        # 959dd F19: bind the completion to the PRODUCING claim read from the retained candidate
+        _ok = _mark_done({"id": job_id, "job": jobtext}, tip,
+                         attempt=rec_claim if isinstance(rec_claim, str) and rec_claim else None,
+                         recover=True)
+        # 959bb F-959-3: a visible receipt is not durable evidence; see
+        # _gdelt_durable_completion. Without durable evidence the candidate stays.
+        if not (_ok or _gdelt_durable_completion(job_id)):
+            return ("unknown",)
+        _gdelt_candidate_clear(job_id)
+        _gdelt_progress_clear(job_id)
+    return r
+
+
 def _gdelt_reconcile_at_admission(job_id):
     """959ag-8: a candidate recorded before the push and an intent still on
     disk mean the worker stopped somewhere between the push and the intent
@@ -9768,49 +9974,22 @@ def _gdelt_reconcile_at_admission(job_id):
     _GDELT_PROBE_JOB.pop(job_id, None)   # 959df R244-11: only THIS probe's record is judged
     r = _gdelt_candidate_probe(job_id)
     if r[0] == "landed":
-        _st, tip, total = r[1], r[2], r[3]
-        if _st in GDELT_INCOMPLETE:
-            if _gdelt_note_incomplete(job_id, total, pub_id=r[4]) is None:
-                return ("unknown",)   # 959ax ax-12: the progress is not durable: keep intent and candidate
-            if not _gdelt_persist_claim_obligation(job_id, rec_claim):
-                return ("unknown",)
-            if not _gdelt_release_intent(job_id, tip, claim_attempt=rec_claim, drop_marker=False):
-                return ("unknown",)
-            # 959ai-17: hand off the PRODUCING attempt's claim (a replacement
-            # claim is never touched), then drop the candidate.
-            if not _gdelt_hand_off_claim(job_id, rec_claim):
-                return ("unknown",)
-            _gdelt_candidate_clear(job_id)
-        else:
-            # 959ai-16: the candidate is the only reconcile record until a
-            # durable completion receipt exists: clear it only after that.
-            if not _gdelt_persist_claim_obligation(job_id, rec_claim):
-                return ("unknown",)
-            # 959df R244-11: the same command check as the deferred path (the intent-identity gate
-            # above only partially guards a replaced entry): never complete this entry with a
-            # publication whose manifest names another command.
-            if _gdelt_probe_job_mismatch(job_id, jobtext):
-                print(f"_gdelt_reconcile {job_id}: archived publication is for a different job "
-                      "command; not marked done", file=sys.stderr, flush=True)
-                # the stale candidate and its intent are dropped so the entry runs as itself
-                # (the claim is the replacement's: no obligation, nothing handed off)
-                if not _gdelt_release_intent(job_id):
-                    return ("unknown",)
-                _gdelt_candidate_clear(job_id)
-                _gdelt_progress_clear(job_id)
-                return ("mismatch",)
-            # 959dd F19: bind the completion to the PRODUCING claim read from the retained candidate
-            _ok = _mark_done({"id": job_id, "job": jobtext}, tip,
-                             attempt=rec_claim if isinstance(rec_claim, str) and rec_claim else None,
-                             recover=True)
-            # 959bb F-959-3: a visible receipt is not durable evidence; see
-            # _gdelt_durable_completion. Without durable evidence the candidate stays.
-            if not (_ok or _gdelt_durable_completion(job_id)):
-                return ("unknown",)
-            _gdelt_candidate_clear(job_id)
-            _gdelt_progress_clear(job_id)
-        return r
+        return _gdelt_reconcile_landed(job_id, jobtext, rec_claim, r)
     if r[0] == "absent":
+        # 959dh F12: "absent" is ONE read of the remote, and the push that produced this candidate
+        # may still land after it. _gdelt_note_incomplete() probes again at the stall limit and
+        # throws the verdict away, so this cleanup could clear the candidate of a publication that
+        # HAD landed, and the job would then re-run and republish. Re-probe before any cleanup: an
+        # observed landing takes the landed branch, and an unverifiable read retains the candidate
+        # and the intent (the documented "unknown" outcome) rather than clearing them.
+        try:
+            _re = _gdelt_candidate_probe(job_id)
+        except Exception:   # noqa: BLE001 - a probe failure is not proof of absence
+            _re = ("unknown",)
+        if _re[0] == "landed":
+            return _gdelt_reconcile_landed(job_id, jobtext, rec_claim, _re)
+        if _re[0] == "unknown":
+            return ("unknown",)
         # 959ap-5: key the stall by the retained attempt's publication id, so a retry
         # of THIS cleanup (marker write failed, intent and candidate kept) counts the
         # same failed attempt once; a distinct failed attempt has its own id and counts.
@@ -10077,8 +10256,16 @@ def _gdelt_retry_cleanup(job_id):
                 # never unlink one. Drop the unusable marker.
                 mp.unlink(missing_ok=True)
                 return
+            # 959dh F4: the marker's RECORDED attempt is carried through the retry. Without it the
+            # failure path of _gdelt_release_intent rewrote the marker with _local_claim_attempt(),
+            # which after a reclaim names whatever attempt this host holds NOW: the cleanup then
+            # kept or released a claim on an identity that never produced the publication.
+            _rec_att = data.get("claim_attempt")
+            if not isinstance(_rec_att, str) or not _rec_att:
+                _rec_att = _UNSET   # legacy marker without an attempt: unchanged behaviour
             if _gdelt_release_intent(job_id, expect=expect,
-                                     drop_marker=False) \
+                                     drop_marker=False,
+                                     claim_attempt=_rec_att) \
                     and not _intent_path(job_id).exists():
                 # Our intent is gone (not a mismatch that left a later
                 # attempt's intent in place): release the claim.

@@ -989,14 +989,21 @@ def part_files(path):
     """959df R244-03: the <path>.partNNNN siblings, sorted. glob.glob swallows a scandir OSError
     and yields nothing, so a directory that refuses enumeration read as "no parts" (and, with
     no whole file or manifest, as "no macro input"). Here only a missing directory is empty;
-    any other enumeration error is refused loudly, like _JoinedJsonl.exists's stat policy."""
+    any other enumeration error stops the run as retryable I/O, like _JoinedJsonl.exists's stat
+    policy.
+    959dh F1: a transient readdir failure is exit 75 with the checkpoint-error record (safe=0,
+    no refusal marker), never a string refusal. The worker reads rc 1 plus the refusal marker as
+    TERMINAL ('refused'), so a one-off EIO on the output directory retired the job instead of
+    retrying it."""
     d, base = os.path.split(path)
     try:
         names = os.listdir(d or ".")
     except FileNotFoundError:
         return []
     except OSError as e:
-        sys.exit(f"cannot enumerate {d or '.'} for part files of {path} ({e}); refusing")
+        print(f"gkg-filter-checkpoint-error safe=0 setup {type(e).__name__} part_files "
+              f"{os.path.basename(d or '.')}", flush=True)
+        sys.exit(CHECKPOINT_IO_EXIT)
     return sorted(os.path.join(d, n) for n in names
                   if n.startswith(base) and _PART_RE.fullmatch(n[len(base):]))
 
@@ -1050,13 +1057,13 @@ def run_fetch(a):
         except ValueError as e:
             sys.exit(f"state config unreadable ({e}); rebind with a fresh --out "
                      f"directory AND a fresh --state (the other channel's config still names the old out dir), "
-                     f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, absent.txt, absent_urls.txt, transient.txt and matches.jsonl")
+                     f"or rebuild only this channel in the existing out dir: delete {config_path}, done.txt, done.txt.unreconciled, absent.txt, absent_urls.txt, transient.txt and matches.jsonl")
         with ck_setup():   # 959ab B: a transient done.txt read failure is retryable (exit 75), not "no marks"
             rebound = _rebind_out(old, os.path.join(a.state, "done.txt"), "state config")
         if rebound != config:
             sys.exit(f"state config mismatch: {old} vs {config}; rebind with a "
                      f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
-                     f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, absent.txt, absent_urls.txt and transient.txt, "
+                     f"or rebuild only this channel in the existing out dir (delete {config_path}, done.txt, done.txt.unreconciled, absent.txt, absent_urls.txt and transient.txt, "
                      f"and matches.jsonl)")
         if old.get("out") != config["out"]:
             # 959ac-2: a legacy binding through a symlink was accepted (no
@@ -1162,13 +1169,13 @@ def run_fetch(a):
             except ValueError as e:
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory AND a fresh --state (the other channel's config still names the old out dir), "
-                         f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt, transient.txt and macro_matches.jsonl")
+                         f"or rebuild only this channel in the existing out dir: delete {mcfg_path}, macro_done.txt, macro_done.txt.unreconciled, absent.txt, absent_urls.txt, transient.txt and macro_matches.jsonl")
             with ck_setup():   # 959ab B
                 rebound_m = _rebind_out(oldm, md_path, "macro state config")
             if rebound_m != mcfg:
                 sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
                          f"fresh --out directory AND a fresh --state (the other channel's config still names the old out dir), "
-                         f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, absent.txt, absent_urls.txt and transient.txt, "
+                         f"or rebuild only this channel in the existing out dir (delete {mcfg_path}, macro_done.txt, macro_done.txt.unreconciled, absent.txt, absent_urls.txt and transient.txt, "
                          f"and macro_matches.jsonl)")
             if oldm.get("out") != mcfg["out"]:
                 with ck_setup():   # 959ac-2: same write-back on the macro channel
@@ -1634,7 +1641,18 @@ class _JoinedJsonl:
     def validate(self):
         """959ay F5: the layout checks alone (whole file and parts, part contiguity), so --finalize can
         refuse a bad input layout before it writes any artifact."""
-        if self.parts and os.path.exists(self.path):
+        # 959dh F3: only FileNotFoundError is absence, the same strict policy exists() applies
+        # through _present(). os.path.exists() swallowed every OSError, so an existing whole file
+        # whose stat failed (EIO) read as absent and a parts-only layout validated and exported
+        # over it.
+        try:
+            os.stat(self.path)
+            _whole = True
+        except FileNotFoundError:
+            _whole = False
+        except OSError as e:
+            sys.exit(f"cannot determine whether {self.path} exists ({e}); refusing")
+        if self.parts and _whole:
             sys.exit(f"both {self.path} and its parts are present; refusing")
         # 959aq-3: the worker numbers parts consecutively from zero; a missing index
         # would export a normal-looking file without those rows, so refuse the gap.

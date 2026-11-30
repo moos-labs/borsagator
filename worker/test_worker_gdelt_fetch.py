@@ -2306,19 +2306,20 @@ def test_959j_durability_and_failures():
     check("_fsync_tree syncs 2 files and 2 directories (a, root)", len(n) == 4)
     # 2: a failing explicit --resume-from lookup after the own-ID lookup bound picked stops the run
     calls = []
-    o_pick = worker._gdelt_pick_published
+    o_pick = worker._gdelt_pick_published_ranked
     def pick(arch, src, mode, strict=False, window=None, digests=None):
         # 959n F5: production passes window=(start, end); without the kwarg
         # the stub raised TypeError first and the check passed vacuously.
+        # 959dh F9: the run path now takes the whole ranking, so the stub returns one.
         calls.append((src, window))
         if len(calls) == 1:
-            return None
+            return []
         raise RuntimeError("git failed")
-    worker._gdelt_pick_published = pick
+    worker._gdelt_pick_published_ranked = pick
     try:
         res, seen = _run_capture({"id": "j-own", "job": fix + " --resume-from j-pred"}, worker.OUT / "t959j-pred", lambda c: _Res())
     finally:
-        worker._gdelt_pick_published = o_pick
+        worker._gdelt_pick_published_ranked = o_pick
     check("959n F5: the own-ID lookup returned None, then the predecessor lookup was reached with the job window",
           calls == [("j-own", ("20240501000000", "20240501000000")), ("j-pred", ("20240501000000", "20240501000000"))], str(calls))
     check("a failing predecessor lookup is an unknown resume state: nothing runs", res == {"gdelt-fetch": "archive-check-failed"} and "cmd" not in seen)
@@ -3464,16 +3465,16 @@ def test_959p_worker_findings():
     _http2, _restore2 = _block_urlopen()
     try:
         res, _ = _run_capture({"id": "p959-succ", "job": live + " --resume-from p959-pred"}, worker.OUT / "t959p-f3a", lambda c: _Res())
-        o_pick = worker._gdelt_pick_published
+        o_pick = worker._gdelt_pick_published_ranked
         boom_seen = []
         def pick_boom(arch, src, mode, strict=False, window=None, digests=None):   # 959de F-3456: matches the production call
             boom_seen.append(digests)
             raise RuntimeError("git failed")
-        worker._gdelt_pick_published = pick_boom
+        worker._gdelt_pick_published_ranked = pick_boom
         try:
             res2, _ = _run_capture({"id": "p959-own", "job": live + " --resume-from p959-pred"}, worker.OUT / "t959p-f3b", lambda c: _Res())
         finally:
-            worker._gdelt_pick_published = o_pick
+            worker._gdelt_pick_published_ranked = o_pick
     finally:
         Path.write_text = real_wt
         _restore2()
@@ -8054,9 +8055,9 @@ def test_959cc_worker_findings():
         mm = str(e)
     check("959cc F15: GdeltRestoreMismatch is raised only when NO candidate is compatible",
           mm is not None and "cc15" in mm, str(mm))
-    src_pk = inspect.getsource(worker._gdelt_pick_published)
+    src_pk = inspect.getsource(worker._gdelt_pick_published_ranked)
     check("959cc F15: compatibility is decided inside the candidate loop, before ranking",
-          src_pk.index("_incompat") < src_pk.index("_best = _cands[0]"), "pick source")
+          src_pk.index("_incompat") < src_pk.index("_cands.sort("), "pick source")
 
     # ---- F16: a deferred job reconciles its retained candidate without acquisition ----
     jid16 = "cc16-job"
@@ -8167,17 +8168,23 @@ def test_959df_worker_findings():
         worker._mark_done({"id": jid6, "job": fixw}, "sha6")      # queue unreadable: staged receipt, not recovered
         worker._ADMITTED_ATTEMPT.clear()
         rp = d6 / (jid6 + ".json")
+        _rec6 = rp.read_text()
         st6["remote"] = (None, True)                               # verified absent: claim reaped
         check("959df R244-06: the remote check reports 'absent', not 'superseded', for a reaped claim",
               worker._claim_still_owned_remote(jid6, want="A1") is False
               and worker._REMOTE_CLAIM_VERDICT.get(jid6) == "absent", str(worker._REMOTE_CLAIM_VERDICT.get(jid6)))
         worker.flush_pending_done()
-        check("959df R244-06: a verified-absent claim keeps the receipt (the only recovery record) and publishes nothing",
-              rp.exists() and pubs == [], str((rp.exists(), pubs)))
+        # 959dh F8: R244-06's "keep it, publish nothing" left a reaped claim's receipt pending forever.
+        # A verified-absent claim is recovered instead: the receipt's own bytes are delivered with
+        # allow_absent, so _publish_done still refuses a revision that carries another attempt.
+        check("959dh F8: a verified-absent claim recovers the receipt's delivery instead of keeping it forever",
+              not rp.exists() and pubs == [_rec6], str((rp.exists(), pubs)))
         st6["remote"] = ("B1", True)                               # a live replacement attempt
+        rp.write_text(_rec6)                                       # the same pending receipt, again
+        worker._VERIFIED_DONE.discard(jid6)                        # the recovered delivery cleared this gate
         worker.flush_pending_done()
         check("959df R244-06: control: a live replacement claim still drops the receipt without publishing",
-              not rp.exists() and pubs == [], str((rp.exists(), pubs)))
+              not rp.exists() and len(pubs) == 1, str((rp.exists(), pubs)))
     finally:
         (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
          worker._ensure_pub_clone, worker._pub_ok, worker._pub_remote_record) = o[:7]
@@ -8420,9 +8427,11 @@ def test_959dd_worker_findings():
         owned = worker._mark_done({"id": jid19, "job": fixw}, "sha19", attempt="A1")
         check("959dd F19: ... and the producing attempt, still owning the claim, completes normally",
               owned is True and len(pubs19) == 1, str((owned, pubs19)))
-        src_adm = inspect.getsource(worker._gdelt_reconcile_at_admission)
+        src_adm = inspect.getsource(worker._gdelt_reconcile_landed)
         check("959dd F19: admission recovery passes the retained claim attempt into the completion check",
-              "attempt=rec_claim" in src_adm, "admission source")
+              "attempt=rec_claim" in src_adm
+              and "_gdelt_reconcile_landed(" in inspect.getsource(
+                  worker._gdelt_reconcile_at_admission), "admission source")
     finally:
         (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt, worker._publish_done,
          worker._local_claim_attempt) = o[:5]
@@ -8495,25 +8504,42 @@ def test_959dd_worker_findings():
         # commit / push path really runs; it must happen exactly for the owning attempt.
         _cmds = []
         _o_ok = worker._pub_ok
+        _staged = {}
         def _ok_rec(cmd, timeout=60):
-            _cmds.append(cmd.split()[0])
+            _w = cmd.split()[0]
+            _cmds.append(_w)
+            if _w == "add":
+                # 959dh F7: capture what `add` actually staged. First delivery is proven by the
+                # marker BYTES that were staged and then pushed, not by the word "push".
+                try:
+                    _staged["bytes"] = (worker.BUS_PUB / "queue/done/de-job.json").read_text()
+                except OSError:
+                    _staged["bytes"] = None
             return True
         def _pg_first(cmd, timeout=60):
             if cmd.startswith("diff --cached"):
                 return _R2(1, "")          # a real staged change
             return _pg(cmd, timeout)
         def _remote_first(rel):
-            return (True, rec_a1 if "push" in _cmds else None)   # absent until OUR push lands
+            # absent until OUR push, and then exactly the bytes `add` staged: a path that pushed
+            # without staging the done marker leaves this None and cannot pass as a delivery.
+            if "push" not in _cmds:
+                return (True, None)
+            return (True, _staged.get("bytes"))
         worker._pub_ok, worker._pub_git, worker._pub_remote_record = _ok_rec, _pg_first, _remote_first
         st2["claim"] = "A1"
         _ok_first = worker._publish_done("de-job", rec_a1, attempts=1)
         check("959df R244-13: first delivery by the owning attempt runs write, commit and push",
               _ok_first is True and "commit" in _cmds and "push" in _cmds, str((_ok_first, _cmds)))
+        check("959dh F7: first delivery is accepted only for the marker bytes the run staged and pushed",
+              _staged.get("bytes") == rec_a1, str(_staged))
         _cmds.clear()
+        _staged.clear()
         st2["claim"] = "B1"
         _blocked = worker._publish_done("de-job", rec_a1, attempts=1)
         check("959df R244-13: first delivery is refused, with no commit or push, when B1 holds the queue",
               _blocked is False and "commit" not in _cmds and "push" not in _cmds, str((_blocked, _cmds)))
+        check("959dh F7: the refused control staged nothing", _staged == {}, str(_staged))
         worker._pub_ok = _o_ok
         worker._pub_git = _pg
         worker._pub_remote_record = lambda rel: (True, rec_a1)
@@ -8736,6 +8762,8 @@ def test_959bb_worker_findings():
           invalid_ctrl is False, str(invalid_ctrl))
     check("959bb F-959-3: the admission reconcile path uses durable evidence, not visibility",
           "_ok or _gdelt_durable_completion(job_id)" in inspect.getsource(
+              worker._gdelt_reconcile_landed)
+          and "_gdelt_reconcile_landed(" in inspect.getsource(
               worker._gdelt_reconcile_at_admission), "call site")
 
     # ---- F-959-8 ----
@@ -10161,8 +10189,350 @@ def test_959az2_f5_direct_git_tests_are_isolated():
     check("959az2 F5: the wrapped test sees no inherited GIT_INDEX_FILE and the isolated config",
           seen == (None, os.devnull), str(seen))
     check("959az2 F5: the inherited variable is restored after the wrapped test", after == "/nonexistent/index", str(after))
+    test_959dh_worker_findings()
     check("959az2 F5: test_restore_from_dated_dirs is wrapped (direct calls are isolated)",
           getattr(test_restore_from_dated_dirs, "__wrapped__", None) is not None)
+
+
+class _NoUnlinkPath:
+    """A Path stand-in whose unlink always fails (a transient EIO on the intent file)."""
+
+    def __init__(self, p):
+        object.__setattr__(self, "_p", Path(p))
+
+    def __getattr__(self, n):
+        return getattr(object.__getattribute__(self, "_p"), n)
+
+    def unlink(self, missing_ok=False):
+        raise OSError(5, "Input/output error")
+
+
+def test_959dh_worker_findings():
+    """959dh (PR #959 review, INS-FIX-959dh): F4 the cleanup retry keeps the marker's recorded
+    attempt, F5 prune_out continues past a vanished entry, F6 the picker excludes a run restore
+    would refuse, F8 a reaped claim's receipt is recovered, F9 the restore falls through to the
+    next-ranked candidate, F10 local checkpoint reuse is bound to the producing mode, F11 the
+    candidate carries the admitted claim UUID, F12 an observed landing wins over the absent
+    cleanup."""
+    fixw = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    win = ("20240501000000", "20240501000000")
+    _fixtures_env()
+
+    # ---- F4: a failed cleanup retry keeps the marker's RECORDED attempt ----
+    js4 = Path(_test_tmp.mkdtemp())
+    jid4 = "dh04-job"
+    o_js4, o_lca4, o_ip4 = worker.JOB_STATE, worker._local_claim_attempt, worker._intent_path
+    try:
+        worker.JOB_STATE = js4
+        worker._local_claim_attempt = lambda j: "B1"    # a DIFFERENT local attempt holds the job
+        ip4 = js4 / (jid4 + ".intent")
+        ip4.write_text(json.dumps({"job": fixw, "attempt": 1}))
+        ident4 = worker._gdelt_intent_identity(jid4)
+        mp4 = worker._gdelt_cleanup_marker(jid4)
+        mp4.parent.mkdir(parents=True, exist_ok=True)
+        mp4.write_text(json.dumps({"archive_sha": "sha4", "intent": ident4,
+                                   "claim_attempt": "A1"}))
+        worker._intent_path = lambda j: _NoUnlinkPath(ip4)   # every unlink fails: 3 tries, then the marker
+        worker._gdelt_retry_cleanup(jid4)
+        rec4 = json.loads(mp4.read_text())
+    finally:
+        worker.JOB_STATE, worker._local_claim_attempt, worker._intent_path = o_js4, o_lca4, o_ip4
+    check("959dh F4: a failed cleanup retry keeps the marker's recorded attempt, not the current local one",
+          rec4.get("claim_attempt") == "A1", str(rec4))
+
+    # ---- F5: prune_out continues past a vanished directory ----
+    o_out5, o_rm5 = worker.OUT, worker.shutil.rmtree
+    d5 = Path(_test_tmp.mkdtemp())
+    try:
+        worker.OUT = d5
+        a5, b5 = d5 / "dh5-a", d5 / "dh5-b"
+        for q in (a5, b5):
+            q.mkdir()
+            os.utime(q, (1, 1))
+        calls5 = {"n": 0}
+
+        def _rm5(path, *a, **k):
+            calls5["n"] += 1
+            if calls5["n"] == 1:
+                raise FileNotFoundError(path)     # the first expired entry vanished
+            return o_rm5(path, *a, **k)
+        worker.shutil.rmtree = _rm5
+        raised5 = None
+        try:
+            worker.prune_out()
+        except Exception as e:   # noqa: BLE001 - the pass must not raise
+            raised5 = e
+        finally:
+            worker.shutil.rmtree = o_rm5
+        gone5 = [q.name for q in (a5, b5) if not q.exists()]
+    finally:
+        worker.OUT = o_out5
+    check("959dh F5: the fault fired and the pass continued to remove the other expired directory",
+          raised5 is None and calls5["n"] == 2 and len(gone5) == 1,
+          str((raised5, calls5, gone5)))
+
+    # ---- F6: a run restore would refuse cannot win the progress pick ----
+    _ensure_remote()
+    arch6 = worker.ROOT / "archive-push"
+    dg6 = worker._gdelt_input_digests()
+    _make_archive_run("2026-11-26", "090000", "a", "dh06", "f1\nf2\nf3\n", window=win,
+                      config={"config.json": {"start": win[0], "end": win[1]}},
+                      macro_config=False, macro="",
+                      extra_state={"macro_done.txt": "m1\n"})
+    _make_archive_run("2026-11-27", "090000", "b", "dh06", "f1\n", window=win)
+    pk6 = worker._gdelt_pick_published(arch6, "dh06", "fixtures", window=win, digests=dg6)
+    check("959dh F6: the higher-progress run with macro_done.txt but no macro_config.json is excluded; "
+          "the compatible lower-progress run wins",
+          pk6 is not None and pk6[0].endswith("090000__b__dh06"), str(pk6 and pk6[0]))
+    # and the run the picker excluded really is one restore refuses
+    _rp6 = "worker-runs/2026-11-26/090000__a__dh06"
+    names6 = [x for x in worker._git_out(
+        arch6, "ls-tree", "-r", "--name-only", worker.GDELT_RESTORE_REF,
+        _rp6 + "/gdelt-state", _rp6 + "/gdelt/matches.jsonl",
+        _rp6 + "/gdelt/macro_matches.jsonl").decode("utf-8", "replace").splitlines() if x]
+    mm6 = None
+    try:
+        worker._gdelt_restore_remote(arch6, "dh06", Path(_test_tmp.mkdtemp()) / "st",
+                                     Path(_test_tmp.mkdtemp()) / "out", mode="fixtures",
+                                     window=win, digests=dg6,
+                                     candidates=[(_rp6, names6)])
+    except worker.GdeltRestoreMismatch as e:
+        mm6 = str(e)
+    except Exception as e:   # noqa: BLE001 - any other failure means the control proved nothing
+        mm6 = "other: %r" % (e,)
+    check("959dh F6: control: restore refuses that run on its own (so excluding it is not cosmetic)",
+          mm6 is not None and "macro_config.json" in mm6, str(mm6))
+
+    # ---- F8: a reaped claim's receipt is recovered, and an exact done record already on origin counts ----
+    jid8 = "dh08-job"
+    d8, js8 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
+    o8 = (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt,
+          worker._publish_done, worker._ensure_pub_clone, worker._pub_ok,
+          worker._pub_remote_record, dict(worker._ADMITTED_ATTEMPT))
+    pubs8 = []
+    try:
+        worker._completion_dirs = lambda: [d8]
+        worker.JOB_STATE = js8
+        worker._remote_claim_attempt = lambda j: (None, True)      # verified absent: the claim was reaped
+        worker._publish_done = lambda j, rec, attempts=None, **k: pubs8.append(k) or True
+        worker._ensure_pub_clone = lambda: True
+        worker._pub_ok = lambda *a, **k: True
+        rec8 = json.dumps({"worker": "w", "at": "t", "job": fixw, "archive": "s8",
+                           "id": jid8, "attempt": "A1"})
+        rp8 = d8 / (jid8 + ".json")
+        rp8.write_text(rec8)
+        worker._pub_remote_record = lambda rel: (True, rec8)        # the marker already landed
+        worker.flush_pending_done()
+        cleared8 = not rp8.exists()
+        pubs8_first = list(pubs8)
+        worker._VERIFIED_DONE.discard(jid8)
+        # the same receipt, origin empty: the recovery path publishes with allow_absent
+        rp8.write_text(rec8)
+        worker._pub_remote_record = lambda rel: (True, None)
+        worker.flush_pending_done()
+        published8 = list(pubs8)
+    finally:
+        (worker._completion_dirs, worker.JOB_STATE, worker._remote_claim_attempt,
+         worker._publish_done, worker._ensure_pub_clone, worker._pub_ok,
+         worker._pub_remote_record) = o8[:7]
+        worker._ADMITTED_ATTEMPT.clear(); worker._ADMITTED_ATTEMPT.update(o8[7])
+        worker._VERIFIED_DONE.discard(jid8)
+    check("959dh F8: an exact done record already on origin clears a reaped claim's receipt without republishing",
+          cleared8 and pubs8_first == [], str((cleared8, pubs8_first)))
+    check("959dh F8: with origin empty the reaped claim's receipt is published with allow_absent",
+          not rp8.exists() and published8 == [{"attempt": "A1", "allow_absent": True}],
+          str((rp8.exists(), published8)))
+
+    # ---- F9: the restore falls through to the next-ranked candidate ----
+    arch9 = worker.ROOT / "archive-push"
+    dg9 = worker._gdelt_input_digests()
+    _make_archive_run("2026-11-28", "090000", "a", "dh09", "f1\n", window=win)
+    pick9 = worker._gdelt_pick_published(arch9, "dh09", "fixtures", window=win, digests=dg9)
+    o_join9 = worker._gdelt_join_parts
+
+    def _bad_join(d, fn):
+        raise RuntimeError("%s has 1 of 2 recorded parts" % fn)
+    worker._gdelt_join_parts = _bad_join
+    try:
+        art9 = None
+        try:
+            worker._gdelt_restore_candidate(arch9, Path(_test_tmp.mkdtemp()) / "st",
+                                            Path(_test_tmp.mkdtemp()) / "out", pick9,
+                                            mode="fixtures", window=win, digests=dg9)
+        except worker.GdeltArtifactInvalid as e:
+            art9 = str(e)
+    finally:
+        worker._gdelt_join_parts = o_join9
+    check("959dh F9: a confirmed part-layout failure is GdeltArtifactInvalid, not a bare RuntimeError",
+          art9 is not None and "recorded parts" in art9, str(art9))
+    # a Git read error is NOT an artifact failure: it must not fall through
+    o_gtf9 = worker._git_out_to_file
+
+    def _bad_git(arch, dest, *a):
+        raise RuntimeError("git archive failed")
+    worker._git_out_to_file = _bad_git
+    try:
+        git_err9 = None
+        try:
+            worker._gdelt_restore_candidate(arch9, Path(_test_tmp.mkdtemp()) / "st",
+                                            Path(_test_tmp.mkdtemp()) / "out", pick9,
+                                            mode="fixtures", window=win, digests=dg9)
+        except worker.GdeltArtifactInvalid:
+            git_err9 = "artifact"
+        except RuntimeError as e:
+            git_err9 = "runtime"
+    finally:
+        worker._git_out_to_file = o_gtf9
+    check("959dh F9: a Git read error stays a Git read error (no fallback on it)", git_err9 == "runtime", str(git_err9))
+    # the fall-through itself: an invalid first candidate, the next one wins
+    calls9 = []
+    o_rc9 = worker._gdelt_restore_candidate
+
+    def _fake_rc(arch, state_dir, out_dir, cand, mode=None, window=None, digests=None):
+        calls9.append(cand[0])
+        if len(calls9) == 1:
+            raise worker.GdeltArtifactInvalid("matches.jsonl has 1 of 2 recorded parts")
+        return cand[0]
+    worker._gdelt_restore_candidate = _fake_rc
+    try:
+        got9 = worker._gdelt_restore_remote(arch9, "dh09", Path(_test_tmp.mkdtemp()) / "st",
+                                           Path(_test_tmp.mkdtemp()) / "out",
+                                           candidates=[("run/a", []), ("run/b", [])])
+        allbad9 = None
+        def _always_bad(*a, **k):
+            raise worker.GdeltArtifactInvalid("nothing restorable")
+        worker._gdelt_restore_candidate = _always_bad
+        try:
+            worker._gdelt_restore_remote(arch9, "dh09", Path(_test_tmp.mkdtemp()) / "st",
+                                         Path(_test_tmp.mkdtemp()) / "out",
+                                         candidates=[("run/a", [])])
+        except worker.GdeltArtifactInvalid as e:
+            allbad9 = str(e)
+    finally:
+        worker._gdelt_restore_candidate = o_rc9
+    check("959dh F9: an unusable checkpoint falls through to the next-ranked candidate",
+          got9 == "run/b" and calls9 == ["run/a", "run/b"], str((got9, calls9)))
+    check("959dh F9: when every candidate is unusable the last artifact error is raised",
+          allbad9 == "nothing restorable", str(allbad9))
+
+    # ---- F10: local checkpoint reuse is bound to the producing mode ----
+    sd10, od10 = Path(_test_tmp.mkdtemp()), Path(_test_tmp.mkdtemp())
+    dg10 = worker._gdelt_input_digests()
+    akey, a_sha = dg10["config.json"]
+    (sd10 / "config.json").write_text(json.dumps({akey: a_sha, "start": win[0], "end": win[1],
+                                                  "out": str(od10)}))
+    (od10 / "matches.jsonl").write_text("")
+    check("959dh F10: a checkpoint with no recorded mode (legacy) stays compatible",
+          worker._gdelt_local_state_compatible(sd10, win, dg10, od10, mode="live") is True)
+    worker._write_receipt(sd10 / worker.GDELT_STATE_MODE, json.dumps({"mode": "fixtures"}))
+    check("959dh F10: a checkpoint recorded by ANOTHER mode is incompatible",
+          worker._gdelt_local_state_compatible(sd10, win, dg10, od10, mode="live") is False)
+    check("959dh F10: ... and still compatible for its own mode",
+          worker._gdelt_local_state_compatible(sd10, win, dg10, od10, mode="fixtures") is True)
+    # a fixtures run records its mode; a live re-queue of the same job does not reuse it
+    wd10 = worker.OUT / "t959dh10"
+    res10a, _ = _run_capture({"id": "dh10-job", "job": fixw}, wd10, lambda c: _Res())
+    mode10 = worker._gdelt_state_mode(wd10 / "gdelt-state")
+    _block_http10, _restore10 = _block_urlopen()
+    try:
+        res10b, _ = _run_capture({"id": "dh10-job",
+                                  "job": "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode live"},
+                                 wd10, lambda c: _Res())
+    finally:
+        _restore10()
+    check("959dh F10: a fixtures run records its producing mode in the checkpoint",
+          mode10 == "fixtures", str(mode10))
+    check("959dh F10: a live re-queue of that job refuses the fixtures checkpoint instead of reusing it",
+          res10b == {"gdelt-fetch": "local-state-mismatch"}
+          and worker._gdelt_no_publish(res10b["gdelt-fetch"]),
+          str((res10a, res10b)))
+
+    # ---- F11: the candidate carries the admitted claim UUID ----
+    js11 = Path(_test_tmp.mkdtemp())
+    jid11 = "dh11-job"
+    o_js11, o_lca11, o_adm11 = worker.JOB_STATE, worker._local_claim_attempt, dict(worker._ADMITTED_ATTEMPT)
+    wd11 = Path(_test_tmp.mkdtemp())
+    (wd11 / "gdelt-state").mkdir()
+    try:
+        worker.JOB_STATE = js11
+        (js11 / (jid11 + ".intent")).write_text(json.dumps({"job": fixw, "attempt": 1}))
+        worker._local_claim_attempt = lambda j: "B1"       # the claim file now names another attempt
+        worker._ADMITTED_ATTEMPT.clear()
+        worker._ADMITTED_ATTEMPT[jid11] = "A1"             # what this process admitted
+        ok11 = worker._gdelt_candidate_retain(jid11, wd11, "ok", "fixtures", "p11")
+        rec11 = json.loads(worker._gdelt_candidate_path(jid11).read_text())
+        worker._gdelt_candidate_clear(jid11)
+        worker._ADMITTED_ATTEMPT[jid11] = None             # admitted with a claim but no UUID captured
+        ok11b = worker._gdelt_candidate_retain(jid11, wd11, "ok", "fixtures", "p11b")
+        rec11b = worker._gdelt_candidate_path(jid11).exists()
+        worker._ADMITTED_ATTEMPT.clear()                   # legacy: never admitted in this process
+        ok11c = worker._gdelt_candidate_retain(jid11, wd11, "ok", "fixtures", "p11c")
+        rec11c = json.loads(worker._gdelt_candidate_path(jid11).read_text())
+    finally:
+        worker.JOB_STATE = o_js11
+        worker._local_claim_attempt = o_lca11
+        worker._ADMITTED_ATTEMPT.clear(); worker._ADMITTED_ATTEMPT.update(o_adm11)
+        worker._gdelt_candidate_clear(jid11)
+    check("959dh F11: the candidate records the ADMITTED claim UUID, not a fresh read of the claim file",
+          ok11 is True and rec11.get("claim_attempt") == "A1", str((ok11, rec11.get("claim_attempt"))))
+    check("959dh F11: claimed with no UUID captured -> no record and no push",
+          ok11b is False and rec11b is False, str((ok11b, rec11b)))
+    check("959dh F11: a job never admitted in this process keeps the legacy claim-file identity",
+          ok11c is True and rec11c.get("claim_attempt") == "B1", str((ok11c, rec11c.get("claim_attempt"))))
+
+    # ---- F12: an observed landing before cleanup takes the landed branch ----
+    js12 = Path(_test_tmp.mkdtemp())
+    jid12 = "dh12-job"
+    o12 = (worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done,
+           worker._gdelt_persist_claim_obligation, worker._gdelt_release_intent,
+           worker._gdelt_hand_off_claim, worker._gdelt_note_incomplete)
+    try:
+        worker.JOB_STATE = js12
+        worker._intent_path(jid12).write_text(json.dumps({"job": fixw, "attempt": 1}))
+        cand12 = worker._gdelt_candidate_path(jid12)
+        cand12.parent.mkdir(parents=True, exist_ok=True)
+        cand12.write_text(json.dumps({"done_sha256": "0" * 64, "status": "ok", "mode": "fixtures",
+                                      "publication_id": "p12",
+                                      "intent": worker._gdelt_intent_identity(jid12),
+                                      "claim_attempt": "A1"}))
+        seq12 = []
+        marks12 = []
+
+        def _probe12(j):
+            seq12.append(len(seq12))
+            if len(seq12) == 1:
+                return ("absent",)
+            return ("landed", "ok", "tip12", 5, "p12", "A1")
+        worker._gdelt_candidate_probe = _probe12
+        worker._mark_done = lambda job, tip, attempt=None, recover=False: \
+            marks12.append((job["id"], tip, attempt, recover)) or True
+        worker._gdelt_persist_claim_obligation = lambda j, a: True
+        worker._gdelt_release_intent = lambda *a, **k: True
+        worker._gdelt_hand_off_claim = lambda j, a: True
+        worker._gdelt_note_incomplete = lambda *a, **k: {"total": 0, "stalls": 1}
+        res12 = worker._gdelt_reconcile_at_admission(jid12)
+        # control: an unverifiable re-probe retains the candidate and the intent
+        cand12.write_text(json.dumps({"done_sha256": "0" * 64, "status": "ok", "mode": "fixtures",
+                                      "publication_id": "p12",
+                                      "intent": worker._gdelt_intent_identity(jid12),
+                                      "claim_attempt": "A1"}))
+        seq12.clear()
+
+        def _probe12b(j):
+            seq12.append(len(seq12))
+            return ("absent",) if len(seq12) == 1 else ("unknown",)
+        worker._gdelt_candidate_probe = _probe12b
+        res12b = worker._gdelt_reconcile_at_admission(jid12)
+        kept12 = cand12.exists()
+    finally:
+        (worker.JOB_STATE, worker._gdelt_candidate_probe, worker._mark_done,
+         worker._gdelt_persist_claim_obligation, worker._gdelt_release_intent,
+         worker._gdelt_hand_off_claim, worker._gdelt_note_incomplete) = o12
+    check("959dh F12: a landing observed before cleanup completes the job instead of clearing the candidate",
+          res12 is not None and res12[0] == "landed"
+          and marks12 == [(jid12, "tip12", "A1", True)], str((res12, marks12)))
+    check("959dh F12: an unverifiable re-probe retains the candidate (no cleanup on an unproven absence)",
+          res12b == ("unknown",) and kept12 is True, str((res12b, kept12)))
 
 
 def main():
