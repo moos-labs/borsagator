@@ -310,6 +310,41 @@ def json_target_refusal(a):
     return None
 
 
+_ACL_XATTR = "system.posix_acl_access"
+
+
+def _preserve_access(fd, dfd, base, st):
+    """Give the staged file (descriptor fd) the access of the report it replaces, as _preserve_access does on
+    #1051: owner and group (`st` is the report's stat taken before the rewrite), its access ACL (copied when it
+    has one, else any ACL inherited from a directory default is stripped), then its mode. Any step that cannot
+    be applied when it would change who can read the report raises, so nothing is published."""
+    cur = os.fstat(fd)
+    if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid):
+        os.fchown(fd, st.st_uid, st.st_gid)
+    if hasattr(os, "getxattr"):
+        acl = None
+        try:
+            rfd = os.open(base, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
+        except OSError:
+            rfd = None
+        if rfd is not None:
+            try:
+                if os.path.samestat(os.fstat(rfd), st):
+                    acl = os.getxattr(rfd, _ACL_XATTR)
+            except OSError:
+                acl = None  # no ACL, or the filesystem has none
+            finally:
+                os.close(rfd)
+        if acl:
+            os.setxattr(fd, _ACL_XATTR, acl)  # failure aborts the publish
+        else:
+            try:
+                os.removexattr(fd, _ACL_XATTR)
+            except OSError:
+                pass  # none inherited, or the filesystem has no ACL support
+    os.fchmod(fd, st.st_mode & 0o7777)  # last: chown/ACL writes can change the mode bits
+
+
 def write_json_atomic(path, obj, recheck=None):
     """1009e: serialise to a temp file in the target directory, then rename over the target, so a failed or
     interrupted write keeps the previous report and leaves no partial file.
@@ -345,11 +380,8 @@ def write_json_atomic(path, obj, recheck=None):
             except FileNotFoundError:
                 st = None
             if st is not None:
-                # held descriptor, not the pathname; a failure here aborts the publish
-                os.fchmod(fh.fileno(), st.st_mode & 0o7777)
-                cur = os.fstat(fh.fileno())
-                if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid):
-                    os.fchown(fh.fileno(), st.st_uid, st.st_gid)
+                # held descriptors, not pathnames; a failure here aborts the publish
+                _preserve_access(fh.fileno(), dfd, base, st)
         if recheck is not None:
             msg = recheck(dfd)
             if msg:

@@ -703,12 +703,13 @@ def test_1009e_json_guard():
             check("1009e: serialise failure leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
             # 1009h F2: an atomic replace keeps the previous report's mode and ownership where feasible
             os.chmod(jf, 0o640)
+            pre = os.stat(jf)   # 1009k F1: ownership is compared with the report before the rewrite
             rc, out = run_main(base + ["--json", jf])
             st = os.stat(jf)
             check("1009h F2: re-written report keeps the previous file's mode (not the mkstemp 0600)",
                   rc == 0 and (st.st_mode & 0o7777) == 0o640, oct(st.st_mode & 0o7777))
             check("1009h F2: re-written report keeps the previous file's ownership",
-                  (st.st_uid, st.st_gid) == (os.getuid(), os.getgid()), "%s:%s" % (st.st_uid, st.st_gid))
+                  (st.st_uid, st.st_gid) == (pre.st_uid, pre.st_gid), "%s:%s" % (st.st_uid, st.st_gid))
         finally:
             E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON = saved_paths
             restore(saved_reg)
@@ -761,7 +762,44 @@ def test_1053_toctou():
               and not [n for n in os.listdir(b) if n.endswith(".tmp")])
 
 
+def test_1009k_acl():
+    """1009k ARCH: the report's access ACL is copied when it has one, and inherited entries are stripped when not."""
+    if not hasattr(os, "getxattr"):
+        return
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        real_get, real_rm, real_set = os.getxattr, os.removexattr, os.setxattr
+        calls = {"rm": [], "set": []}
+        os.removexattr = lambda p, n, *x, **k: calls["rm"].append(n)
+        os.setxattr = lambda p, n, v, *x, **k: calls["set"].append((n, v))
+        def no_acl(p, *x, **k):
+            raise OSError(61, "no data")
+        os.getxattr = no_acl
+        try:
+            E.write_json_atomic(tgt, {"x": 2})
+            check("1009k ARCH: inherited ACL stripped when the report has none",
+                  calls["rm"] == [E._ACL_XATTR] and calls["set"] == [], str(calls))
+            calls["rm"].clear()
+            os.getxattr = lambda p, *x, **k: b"acl-bytes"
+            E.write_json_atomic(tgt, {"x": 3})
+            check("1009k ARCH: report ACL copied when present",
+                  calls["set"] == [(E._ACL_XATTR, b"acl-bytes")] and calls["rm"] == [], str(calls))
+            def fail_set(*x, **k):
+                raise PermissionError("sim")
+            os.setxattr = fail_set
+            try:
+                E.write_json_atomic(tgt, {"x": 4}); ok = False
+            except OSError:
+                ok = True
+        finally:
+            os.getxattr, os.removexattr, os.setxattr = real_get, real_rm, real_set
+        check("1009k ARCH: ACL copy failure fails the publish, old report kept",
+              ok and json.load(open(tgt)) == {"x": 3} and not [n for n in os.listdir(d) if n.endswith(".tmp")])
+
+
 def main():
+    test_1009k_acl()
     test_1053_toctou()
     test_1009e_json_guard()
     test_1009b()
