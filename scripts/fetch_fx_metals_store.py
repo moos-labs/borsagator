@@ -713,6 +713,10 @@ def _reclaim_leftovers(final):
         m = _LEFTOVER_RE.fullmatch(p[len(final):])
         if not m:
             continue
+        # 990y F9: a generated-looking name that has its own '<name>.publish.lock' is a legal --out store of its own
+        # (only a published store ever has that lock), so it is never reclaimed as a leftover of `final`.
+        if os.path.lexists(p + ".publish.lock"):
+            continue
         if m.group(1) == "stage":
             pid = int(m.group(2))
             if pid == os.getpid() or _pid_alive(pid):

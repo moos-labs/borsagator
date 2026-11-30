@@ -867,6 +867,37 @@ def run():
             F.pinned_store = real_pin
             setattr(mod, inner, real_inner)
         check("990v F7: %s.%s passes the pinned path, not the caller's, to its reader" % (mod.__name__, wrap), seen7 == [sentinel], str(seen7))
+    # 990y F8: a relative store path with no directory component (dirname '' would fail isdir) must pin, sweep and validate
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "relstore"))
+        here = os.getcwd()
+        os.chdir(d)
+        try:
+            err8 = None
+            try:
+                with F.pinned_store("relstore") as pinned8:
+                    pass
+                swept8 = F.sweep_stranded("relstore")
+                val8 = F.validate_out("relstore")
+            except Exception as e:   # noqa: BLE001
+                err8, pinned8, swept8, val8 = repr(e), None, None, None
+        finally:
+            os.chdir(here)
+        check("990y F8: pinned_store/sweep_stranded/validate_out accept a bare relative name",
+              err8 is None and pinned8 == os.path.realpath(os.path.join(d, "relstore")) and swept8 == [], str((err8, pinned8, swept8)))
+    # 990y F9: a legal --out whose name looks generated (<other>.trash-<n>-<8hex>) is a store of its own, never reclaimed
+    with tempfile.TemporaryDirectory() as d:
+        base9 = os.path.join(d, "store")
+        legal9 = base9 + ".trash-12-aabbccdd"
+        os.makedirs(legal9)
+        open(os.path.join(legal9, F.STORE_MARKER), "w").close()
+        open(os.path.join(legal9, "USDEGP.csv"), "w").close()
+        open(legal9 + ".publish.lock", "w").close()           # a published store has its own publisher lock
+        gen9 = base9 + ".trash-13-bbbbbbbb"                    # a real leftover of `store`: no lock of its own
+        os.makedirs(gen9); open(os.path.join(gen9, "USDEGP.csv"), "w").close()
+        F.sweep_stranded(base9)
+        check("990y F9: sweep never reclaims a legal --out named like a generated leftover; a real leftover still goes",
+              os.path.isfile(os.path.join(legal9, "USDEGP.csv")) and not os.path.lexists(gen9), str(os.listdir(d)))
     return 0 if FAIL == 0 else 1
 
 

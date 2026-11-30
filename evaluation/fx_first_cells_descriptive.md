@@ -1,5 +1,7 @@
 # FX first descriptive cell set (numbers only)
 
+> STALENESS CAVEAT (INS-FIX-990y): the numbers below are NOT regenerated with the current scorer. Cells end last_cutoff 2025-12-30 and clusters 81/18 are stale; pending regeneration from the pinned FX store snapshot, which is not in the repo and was not reachable when this caveat was added.
+
 Training block only (sessions 2019-01-01 to before 2026-01-01; EGP from 2024-03-07, 2024-03-06 excluded). Cutoffs every h sessions (non-overlapping), cluster = calendar month of the cutoff. Bands are +/- k x sigma60 x sqrt(h) on the h-session log close-to-close move (pp); v2 k = frozen EGX values {'day': 1.15, 'week': 1.28, 'month': 1.2}, not refit; naive k = 1.2816. Bootstrap: 5000 reps, seed 20261125, whole-cluster resampling.
 
 | Cell | Horizon / rows | n | clusters | v2 IS | naive IS | RangeSkill v2 vs naive [95% CI] | cov v2 [CI] | cov naive [CI] | RW mean abs move pp | share up |
