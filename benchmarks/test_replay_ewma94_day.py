@@ -545,16 +545,16 @@ def test_994j_sigma_bound_at_row_as_of():
     with tempfile.TemporaryDirectory() as d:
         _mk_archive(d, "sw", base_date="2026-10-20", sigma_source=NOHIST_994P)   # 994o o-1: no row is earlier than the base_date
         seen = []
-        real = E.R.read_ohlc
-        def spy(sdir, base):
+        real = E._read_ohlc_resolved
+        def spy(sdir, base, resolved):
             seen.append(base)
-            return real(sdir, base)
+            return real(sdir, base, resolved)
         ledger = os.path.join(d, "led.json")
         import json as _j
         _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T2", "sw", as_of="2026-11-05"),
                                       _lrow("T3", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
         import unittest.mock as um
-        with um.patch.object(E.R, "read_ohlc", spy):
+        with um.patch.object(E, "_read_ohlc_resolved", spy):
             rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
         check("994j j-1: the sigma history cutoff is the row's as_of, not the ensemble base_date",
               sorted(set(seen)) == ["2026-10-20", "2026-11-05"], str(seen))
@@ -564,8 +564,8 @@ def test_994j_sigma_bound_at_row_as_of():
         s3 = [r for r in rows if r["ticker"] == "T3"][0]["sig"]
         check("994j j-1: sigmas computed from fewer bars differ, and equal as_of rows share one value",
               s1 != s2 and s1 == s3, str((s1, s2)))
-        pre = real(os.path.join(d, "sw"), "2026-10-20")
-        post = real(os.path.join(d, "sw"), "2026-11-10")
+        pre = real(os.path.join(d, "sw"), "2026-10-20", {"collected/pandas-ta/indicators.csv": os.path.join(d, "sw", "collected", "pandas-ta", "indicators.csv")})
+        post = real(os.path.join(d, "sw"), "2026-11-10", {"collected/pandas-ta/indicators.csv": os.path.join(d, "sw", "collected", "pandas-ta", "indicators.csv")})
         check("994j j-1: fixture has bars after as_of that the old boundary would have used", len(post) > len(pre) > 0, str((len(pre), len(post))))
         check("994j j-1: sigma equals sigmas() of the as_of-bounded history", s1 == E.R.sigmas(pre), "")
         # an as_of that is not a date falls back to the ensemble base_date (here 2026-10-15), never the raw text
@@ -578,10 +578,10 @@ def test_994j_sigma_bound_at_row_as_of():
             led2 = os.path.join(d2, "led.json")
             _j.dump({"forecasts_detail": [_lrow("T9", "sw", as_of="zzz")]}, open(led2, "w"))
             seen2 = []
-            def spy2(sdir, base):
+            def spy2(sdir, base, resolved):
                 seen2.append(base)
-                return real(sdir, base)
-            with um.patch.object(E.R, "read_ohlc", spy2):
+                return real(sdir, base, resolved)
+            with um.patch.object(E, "_read_ohlc_resolved", spy2):
                 E.load_ledger_rows(led2, d2)
             check("994j j-1: a non-date as_of falls back to base_date for the history cutoff", seen2 == ["2026-10-15"], str(seen2))
 
@@ -699,7 +699,7 @@ def test_994k_missing_history_recorded():
                       ("week", "no usable pre-cutoff OHLC history")], str(got))
         check("994k k-3: identity is carried", all(e["ticker"] == "T91" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
         (rows2, gaps2), ex2 = build(scored, with_list=False)
-        check("994k k-3: without the out-list the return value is unchanged (no rows, the gap message)", rows2 == [] and len(gaps2) == 1 and ex2 == [], str((rows2, gaps2)))
+        check("994k k-3: without the out-list the return value is unchanged (no rows, status notes and history gap)", rows2 == [] and gaps2 == gaps and any("no usable pre-cutoff OHLC history" in g for g in gaps2) and ex2 == [], str((rows2, gaps2)))
 
 
 def test_994k_cutoff_fallback_chain():
@@ -710,7 +710,7 @@ def test_994k_cutoff_fallback_chain():
     import unittest.mock as um
     def seen_for(as_of, ens_extra):
         with tempfile.TemporaryDirectory() as d:
-            _mk_archive(d, "sw")
+            _mk_archive(d, "sw", sigma_source=NOHIST_994P)
             ej = os.path.join(d, "sw", "ensemble.json")
             e_ = _j.load(open(ej))
             e_.pop("base_date", None)
@@ -719,11 +719,11 @@ def test_994k_cutoff_fallback_chain():
             led = os.path.join(d, "led.json")
             _j.dump({"forecasts_detail": [_lrow("T", "sw", as_of=as_of)]}, open(led, "w"))
             seen = []
-            real = E.R.read_ohlc
-            def spy(sdir, base):
+            real = E._read_ohlc_resolved
+            def spy(sdir, base, resolved):
                 seen.append(base)
-                return real(sdir, base)
-            with um.patch.object(E.R, "read_ohlc", spy):
+                return real(sdir, base, resolved)
+            with um.patch.object(E, "_read_ohlc_resolved", spy):
                 E.load_ledger_rows(led, d)
             return seen
     check("994k j-1: a valid as_of wins over both ensemble dates",
@@ -867,9 +867,9 @@ def test_994p_findings():
         check("994p p-1: a null base_date with date == as_of is excluded as unreadable, same for an empty one",
               all("base_date missing is unreadable against as_of 2026-11-05" in why.get(t, "") for t in ("NULBD", "NOBD_DATE_ONLY")), str(why))
         check("994p p-2: a reset base_date with a longer sigma series is excluded, naming the source end date",
-              "its source ends 2026-11-09, later than as_of 2026-11-05" in why.get("RESET", ""), str(why.get("RESET")))
+              "its source ends 2026-11-09, later than boundary 2026-11-05" in why.get("RESET", ""), str(why.get("RESET")))
         check("994p p-2: a valid close one day after as_of is excluded (boundary)",
-              "its source ends 2026-11-06, later than as_of 2026-11-05" in why.get("PLUSONE", ""), str(why.get("PLUSONE")))
+              "its source ends 2026-11-06, later than boundary 2026-11-05" in why.get("PLUSONE", ""), str(why.get("PLUSONE")))
         check("994p p-2: a missing, garbled or unreadable sigma_source is excluded as unverified, with identity",
               all("unverified" in why.get(t, "") for t in ("NOSRC", "BADSRC", "MISSINGFILE"))
               and "no readable sigma_source" in why["NOSRC"] and "not readable" in why["MISSINGFILE"], str(why))
@@ -1094,7 +1094,7 @@ def _mk_sweep(d, date, run, ticker=None, files=("manifest.json", "realised.json"
     os.makedirs(p)
     import json
     with open(os.path.join(p, "ensemble.json"), "w") as fh:
-        fh.write(ens if ens is not None else json.dumps({"ticker": ticker, "base_date": date}))
+        fh.write(ens if ens is not None else json.dumps({"ticker": ticker, "base_date": date, "sigma_source": "default (no history found)"}))
     for f in files:
         # 995k k-1: a sweep manifest carries its forecast cutoff (default: the directory date)
         body = "{}"
@@ -1400,7 +1400,7 @@ def test_995o_incomplete_captures_and_staging_failures():
         tempfile.tempdir = old_tempdir
         E.R.build_rows = saved
     check("995o 2: run reports the staging failure as an excluded capture with the reason and counts it",
-          (s2, "staging failed: IsADirectoryError") in info["excluded"] and info["found"] == 3 and info["kept"] == 2, str(info))
+          any(e[0] == s2 and e[1].startswith("staging failed: IsADirectoryError") for e in info["excluded"]) and info["found"] == 3 and info["kept"] == 2, str(info))
     check("995o 2 (995p F3): this run's staging directory was created under its own root and is gone after run",
           len(staged_made) == 1 and os.path.dirname(staged_made[0]) == own_root and not os.path.exists(staged_made[0])
           and not [n for n in os.listdir(own_root) if n.startswith("ledger-sweeps-")], str((staged_made, os.listdir(own_root))))
@@ -1505,6 +1505,93 @@ def test_995k_dropped_rows_accounted():
     check("k-2: the text report counts and lists them", "day rows excluded 3" in out and out.count("excluded row: COMI") == 3, out)
 
 
+def test_994t_review_findings():
+    import json
+    # F2: canonical shape is not enough; impossible dates fail all date consumers.
+    check("F2: valid calendar dates accepted and impossible dates rejected",
+          E._is_real_date("2024-02-29") and not E._is_real_date("2026-11-00")
+          and not E._is_real_date("2026-11-31") and not E._is_real_date("2026-02-29"))
+    # F3a: a non-string sweep is an identified row-level rejection, not a TypeError.
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": [dict(_lrow("A", "sw"), sweep=1)]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        check("F3a: non-string sweep is safely excluded", not rows and len(ex) == 1 and "not a string" in ex[0]["reason"], str(ex))
+    # F4: with no parsed as_of, the base date is still the effective source-history boundary.
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", base_date="2026-11-05", nbars=40, sigma_source=SRC_994P)
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": [_lrow("A", "sw", as_of="garbage")]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        check("F4: invalid as_of fallback enforces base-date history boundary", not rows and any("later than boundary" in e["reason"] for e in ex), str(ex))
+    # F5: an inverted published band is omitted from its reference column, primary rows survive.
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": [_lrow("A", "sw", range_low_pct=1.0, range_high_pct=-1.0)]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        pairs, _ex, _o = E.score_rows(rows)
+        check("F5: inverted published interval keeps primary pair but has no published-column score",
+              len(rows) == 1 and len(pairs) == 1 and "is_pub" not in pairs[0]
+              and any("inverted" in e["reason"] for e in ex), str((pairs, ex)))
+    # A3: timestamps for one cutoff date form one cluster, not distinct timestamp spellings.
+    cluster_rows = [dict(as_of="2026-11-05", cluster_key="2026-11-05", ticker="A", horizon="day", in_ch=1, is_naive=2.0, is_ch=1.0),
+                    dict(as_of="2026-11-05T00:00:00", cluster_key="2026-11-05", ticker="B", horizon="day", in_ch=0, is_naive=2.0, is_ch=1.0)]
+    check("A3: raw timestamp spellings share a canonical cutoff cluster", E.counts(cluster_rows)["clusters"] == 1
+          and R._boot(cluster_rows, "as_of", 20, 7)[1] != [])
+    # A2: a known sweep ticker must match the ledger row's ticker.
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+        ep = os.path.join(d, "sw", "ensemble.json")
+        ens = json.load(open(ep)); ens["ticker"] = "OTHER"; json.dump(ens, open(ep, "w"))
+        lp = os.path.join(d, "ledger.json")
+        json.dump({"forecasts_detail": [_lrow("A", "sw")]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        check("A2: mismatched ledger/sweep ticker is excluded", not rows and any("does not match" in e["reason"] for e in ex), str(ex))
+    # F3b: check both ensemble and indicator paths before any read follows a symlink out.
+    shutil = __import__("shutil")
+    with tempfile.TemporaryDirectory() as root:
+        arch = os.path.join(root, "arch"); os.makedirs(arch)
+        outside = os.path.join(root, "outside"); os.makedirs(os.path.join(outside, "collected", "pandas-ta"))
+        json.dump({"ticker": "A", "base_date": "2026-11-10", "sigma_source": NOHIST_994P}, open(os.path.join(outside, "ensemble.json"), "w"))
+        with open(os.path.join(outside, "collected", "pandas-ta", "indicators.csv"), "w") as f: f.write("Date,Open,High,Low,Close\n")
+        os.makedirs(os.path.join(arch, "sw"))
+        shutil.copy(os.path.join(outside, "ensemble.json"), os.path.join(arch, "sw", "ensemble.json"))
+        os.symlink(os.path.join(outside, "collected"), os.path.join(arch, "sw", "collected"))
+        lp = os.path.join(root, "ledger.json")
+        json.dump({"forecasts_detail": [_lrow("A", "sw")]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, arch)
+        check("F3b: escaping indicator symlink is rejected before read", not rows and any("indicator CSV resolves outside" in e["reason"] for e in ex), str(ex))
+        arch2 = os.path.join(root, "arch2"); os.makedirs(arch2)
+        os.symlink(os.path.join(outside, "ensemble.json"), os.path.join(arch2, "ensemble.json"))
+        lp2 = os.path.join(root, "ledger2.json")
+        json.dump({"forecasts_detail": [_lrow("A", "")]}, open(lp2, "w"))
+        rows2, ex2, _g2, _o2 = E.load_ledger_rows(lp2, arch2)
+        check("F3b: escaping ensemble symlink is rejected before opening", not rows2 and any("ensemble.json resolves outside" in e["reason"] for e in ex2), str(ex2))
+    # F7: mode-sensitive default restored; no explicit bounds in descriptive mode means 1..90.
+    with tempfile.TemporaryDirectory() as d:
+        _mk_capture(d, "a", 60, "2026-01-05", "AAA")
+        seen=[]; orig=R.build_rows
+        R.build_rows=lambda caps, refs=None, excluded=None, dropped=None: (seen.append(list(caps)) or ([], []))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc=E.main(["score", "--descriptive", "--captures", d, "--counts-only"])
+        finally:
+            R.build_rows=orig
+        check("F7: descriptive defaults to seen cells without explicit bounds", rc == 0 and len(seen) == 1)
+    # F6: staged --source ledger path rejects source rows beyond manifest cutoff.
+    with tempfile.TemporaryDirectory() as d:
+        sp=_mk_sweep(d, "2026-11-05", "r1", "AAA.CA")
+        src=os.path.join(sp, "collected", "pandas-ta", "indicators.csv")
+        with open(src, "w") as f: f.write("Date,Open,High,Low,Close\n2026-11-06,1,1,1,1\n")
+        ens=json.load(open(os.path.join(sp,"ensemble.json"))); ens["sigma_source"]="pandas-ta/indicators.csv (sigma60=0.1)"; json.dump(ens,open(os.path.join(sp,"ensemble.json"),"w"))
+        sweeps, _=E.select_ledger_sweeps([d]); failures=[]
+        with tempfile.TemporaryDirectory() as stage_dir:
+            staged=E.stage_ledger(sweeps, stage_dir, failures)
+        check("F6: staged ledger sweep is excluded when sigma source ends after cutoff", staged == [] and failures and "staging failed: ValueError" in failures[0][1], str(failures))
+
+
 def main():
     return _main_checked()
 
@@ -1537,6 +1624,7 @@ def _run_all_tests():
     test_994p_findings()
     test_994o_o1_v2_sigma_not_after_as_of()
     test_994n_invalid_error_rows_in_exclusion_report()
+    test_994t_review_findings()
     for t in (test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_ledger_loader, test_994b_findings,

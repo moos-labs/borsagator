@@ -379,12 +379,24 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             # so the OHLC check must not add a second exclusion for the
             # same capture (958q). Its held notices are not released.
             continue
-        # 986k k-2 (merged with #958u/#969): every naive-range row a split
-        # invalidated is listed with its reason, whether or not other rows of
-        # the capture scored. The per-row loop below already lists each
-        # non-matured naive-range row with score_capture's invalid_reason
-        # ("no matured row (status invalid: split inside the horizon ...)"),
-        # so no second line is added for the same row.
+        # Status-based drops are recorded before the OHLC-history gate, so pending identity survives missing history.
+        for r in scored:
+            if r.get("entrant") != "naive-range":
+                continue
+            if r.get("status") != "matured" and pending is not None and not r.get("dividend_gap"):
+                pending.append((r["ticker"], r["as_of"], r["horizon"], r.get("status")))
+            if r.get("status") != "matured" or r.get("dividend_gap"):
+                if r.get("status") != "matured":
+                    why = "pending, %s sessions available" % r.get("sessions_available", 0) if r.get("status") == "pending" else "status %s" % r.get("status")
+                    if r.get("status") == "invalid" and r.get("invalid_reason"):
+                        why += ": %s" % r.get("invalid_reason")
+                    dwhy = "not matured (status %s%s)" % (r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
+                else:
+                    why = "dividend_gap %s" % r.get("dividend_gap")
+                    dwhy = "dividend gap inside the horizon"
+                gaps.append("%s %s %s: no matured row (%s)" % (r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
+                if dropped is not None:
+                    dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": dwhy})
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         # 994i i-2/i-3: exclusions are recorded BEFORE the history guard, so a row that cannot be
         # scored for lack of indicator history is still listed. i-3: a matured dividend_gap
@@ -438,34 +450,6 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             else:
                 n_info_dropped += len(held_info)
         for r in scored:
-            if (pending is not None and r.get("entrant") == "naive-range"
-                    and r.get("status") != "matured"
-                    and not r.get("dividend_gap")):
-                pending.append((r["ticker"], r["as_of"], r["horizon"],
-                                r.get("status")))
-            if r.get("entrant") == "naive-range" and (
-                    r.get("status") != "matured" or r.get("dividend_gap")):
-                # every dropped naive-range horizon gets its own reason
-                if r.get("status") != "matured":
-                    why = "pending, %s sessions available" % r.get(
-                        "sessions_available", 0) if r.get(
-                        "status") == "pending" else "status %s" % r.get("status")
-                    if r.get("status") == "invalid" and r.get("invalid_reason"):
-                        # 958u: keep the specific cause score_capture gives
-                        why += ": %s" % r.get("invalid_reason")
-                else:
-                    why = "dividend_gap %s" % r.get("dividend_gap")
-                gaps.append("%s %s %s: no matured row (%s)" % (
-                    r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
-            if r.get("entrant") == "naive-range" and dropped is not None and (
-                    r.get("status") != "matured" or r.get("dividend_gap")):
-                if r.get("status") != "matured":
-                    dwhy = "not matured (status %s%s)" % (
-                        r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
-                else:
-                    dwhy = "dividend gap inside the horizon"
-                dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"),
-                                "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": dwhy})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):
@@ -589,7 +573,8 @@ def score_rows(rows, frozen):
 def _boot(pairs, by, reps, seed):
     groups = {}
     for p in pairs:
-        groups.setdefault(p[by], []).append(p)
+        key = p.get("cluster_key", p[by]) if by == "as_of" else p[by]
+        groups.setdefault(key, []).append(p)
     keys = sorted(groups)
     rng = random.Random(seed)
     skill, cov = [], []
@@ -612,7 +597,7 @@ def evaluate(pairs, reps=A.DEFAULT_REPS, seed=A.DEFAULT_SEED):
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         n = len(hp)
-        cell = {"n": n, "cutoffs": len({p["as_of"] for p in hp}),
+        cell = {"n": n, "cutoffs": len({p.get("cluster_key", p["as_of"]) for p in hp}),
                 "tickers": len({p["ticker"] for p in hp})}
         for name in ("v2", "ch"):
             cell[name] = {

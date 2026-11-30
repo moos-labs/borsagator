@@ -62,6 +62,52 @@ import ensemble as ens_mod  # noqa: E402
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+def _is_real_date(value):
+    """True only for a canonical, calendar-valid YYYY-MM-DD date."""
+    if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
+        return False
+    try:
+        datetime.datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+def _read_ohlc_resolved(sdir, base_date, resolved):
+    """Read only indicator paths already resolved under the sweep root."""
+    for rel in ("collected/pandas-ta/indicators.csv", "collected/talib/indicators.csv"):
+        path = resolved.get(rel)
+        if not path:
+            continue
+        try:
+            with open(path, newline="", encoding="utf-8") as fh:
+                rows = list(csv.DictReader(fh))
+        except (OSError, csv.Error, UnicodeDecodeError):
+            continue
+        bars = []
+        for row in rows:
+            date = str(row.get("Date") or "")[:10]
+            if not date or (base_date and date > base_date):
+                continue
+            vals = [A.fnum(row.get(k)) for k in ("Open", "High", "Low", "Close")]
+            if any(v is None for v in vals):
+                continue
+            bars.append(tuple(vals))
+        if bars:
+            return bars
+    return []
+
+
+def _inside_sweep(sdir, rel):
+    """Resolve a sweep input and reject symlinks that escape the selected sweep."""
+    root = os.path.realpath(sdir)
+    path = os.path.realpath(os.path.join(sdir, *rel.split("/")))
+    try:
+        if path == root or os.path.commonpath([root, path]) != root:
+            return None
+    except ValueError:
+        return None
+    return path
+
 HORIZON = "day"
 MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
@@ -81,7 +127,7 @@ def _is_capture(dp, fn):
     if not ("manifest.json" in fn and "realised.json" in fn
             and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
         return False
-    return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
+    return _is_real_date(os.path.basename(os.path.dirname(dp)))
 
 
 def _is_missing_realised(dp, fn):
@@ -95,7 +141,7 @@ def _is_missing_realised(dp, fn):
     # lacks the ensemble, which the next test rejects)
     if not ("manifest.json" in fn and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
         return False
-    return bool(_DATE_RE.match(os.path.basename(os.path.dirname(dp))))
+    return _is_real_date(os.path.basename(os.path.dirname(dp)))
 
 
 def select_captures(roots, min_cell, max_cell=None, after=None):
@@ -176,7 +222,8 @@ def _manifest_cutoff(dp):
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(c)[:10])   # canonical text only, on every Python version
     try:
         if m:
-            return datetime.date(*(int(g) for g in m.groups())).isoformat(), None
+            parsed = datetime.date(*(int(g) for g in m.groups())).isoformat()
+            return (parsed, None) if _is_real_date(parsed) else (None, "manifest.json has no valid forecast cutoff")
     except ValueError:
         pass
     return None, "manifest.json has no valid forecast cutoff"
@@ -194,13 +241,16 @@ def select_ledger_sweeps(roots):
         for dp, _dn, fn in os.walk(root):
             if ".tmp-" in dp or ".old-" in dp or "ensemble.json" not in fn:
                 continue
-            if re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))):
+            if _is_real_date(os.path.basename(os.path.dirname(dp))):
                 found.append(dp)
     kept, excl = {}, []
     for dp in sorted(set(found)):
         date = os.path.basename(os.path.dirname(dp))
         try:
-            with open(os.path.join(dp, "ensemble.json"), encoding="utf-8") as fh:
+            ens_path = _inside_sweep(dp, "ensemble.json")
+            if ens_path is None:
+                raise ValueError("ensemble.json resolves outside the sweep")
+            with open(ens_path, encoding="utf-8") as fh:
                 ens = json.load(fh)
         except (OSError, ValueError) as e:
             excl.append((dp, "unreadable ensemble.json: %s" % type(e).__name__))
@@ -244,20 +294,37 @@ def stage_ledger(sweeps, tmp, failures=None):
     for date, tk, sp in sweeps:
         dst = os.path.join(tmp, date, tk)
         try:
+            ens_path = _inside_sweep(sp, "ensemble.json")
+            if ens_path is None:
+                raise ValueError("ensemble.json resolves outside the sweep")
+            ens = R.bs.load_json(ens_path)
+            if not isinstance(ens, dict):
+                raise ValueError("unreadable ensemble.json")
+            sigma_end, sigma_why = sigma_last_input_date(sp, ens)
+            if sigma_end is None:
+                raise ValueError("sigma history unverified: %s" % sigma_why)
+            if sigma_end and sigma_end > date:
+                raise ValueError("sigma history ends %s after manifest cutoff %s" % (sigma_end, date))
             os.makedirs(os.path.join(dst, "digest"))
             for n in LEDGER_NEEDS:
-                shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
-            shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
+                src = _inside_sweep(sp, n)
+                if src is None:
+                    raise ValueError("%s resolves outside the sweep" % n)
+                shutil.copy(src, os.path.join(dst, n))
+            shutil.copy(ens_path, os.path.join(dst, "digest", "ensemble.json"))
             for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
-                src = os.path.join(sp, *rel)
-                if os.path.exists(src):
+                relative = "/".join(rel)
+                if os.path.lexists(os.path.join(sp, *rel)):
+                    src = _inside_sweep(sp, relative)
+                    if src is None:
+                        raise ValueError("%s resolves outside the sweep" % relative)
                     os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
                     shutil.copy(src, os.path.join(dst, *rel))
-        except OSError as e:
+        except (OSError, ValueError) as e:
             shutil.rmtree(dst, ignore_errors=True)
             if failures is None:
                 raise
-            failures.append((sp, "staging failed: %s" % type(e).__name__))
+            failures.append((sp, "staging failed: %s: %s" % (type(e).__name__, e)))
             continue
         out.append(dst)
     return out
@@ -306,9 +373,12 @@ def sigma_last_input_date(sdir, ens):
                 tool, name, len(matches), ", ".join(matches))
         fn = matches[0]
         base_real = os.path.realpath(os.path.join(sdir, "collected"))
-        if os.path.commonpath([base_real, os.path.realpath(os.path.join(tdir, fn))]) != base_real:
+        sweep_real = os.path.realpath(sdir)
+        file_real = os.path.realpath(os.path.join(tdir, fn))
+        if (os.path.commonpath([sweep_real, base_real]) != sweep_real
+                or os.path.commonpath([base_real, file_real]) != base_real):
             return None, "sigma_source file %s/%s resolves outside the sweep" % (tool, name)
-        with open(os.path.join(tdir, fn), newline="", encoding="utf-8") as fh:
+        with open(file_real, newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
     except (OSError, IndexError, UnicodeDecodeError, csv.Error, ValueError):
         return None, "sigma_source file %s/%s is not readable in the sweep" % (tool, name)
@@ -325,7 +395,7 @@ def sigma_last_input_date(sdir, ens):
         d = str(r.get(dcol) or "")[:10]
         if not (c and c > 0):
             continue                      # a non-positive or missing close is not a sigma input
-        if not _DATE_RE.match(d):
+        if not _is_real_date(d):
             # 994q q-1: ensemble.realized_sigma keeps a positive close whatever its date, so a contributing
             # close with an unreadable date makes the stored sigma history unverifiable: reject the source.
             return None, "sigma_source file %s/%s has a positive close with an unreadable date" % (tool, name)
@@ -375,7 +445,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
             continue
         if after is not None:
             d_ = str(r.get("as_of") or "")[:10]
-            if not re.match(r"^\d{4}-\d{2}-\d{2}$", d_):
+            if not _is_real_date(d_):
                 excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
                                  "reason": "no valid as_of date: the cutoff cannot be checked against %s" % after})
                 continue
@@ -401,33 +471,60 @@ def load_ledger_rows(ledger_path, archive, after=None):
         # 994i i-1: store what was validated. fnum accepts a finite numeric string such as "-1.15";
         # the stored band and realised move are its float value, so later arithmetic cannot raise.
         lo, hi, real = R.bs.fnum(lo), R.bs.fnum(hi), R.bs.fnum(real)
-        sweep = r.get("sweep") or ""
+        raw_sweep = r.get("sweep")
+        if not isinstance(raw_sweep, str):
+            excluded.append(dict(who, reason="ledger sweep is not a string"))
+            continue
+        sweep = raw_sweep or ""
         # 994r F4: the row's sweep must be a relative path that stays inside the archive
         if sweep:
             _ab = os.path.realpath(archive)
-            _sd = os.path.realpath(os.path.join(archive, sweep))
-            if ("\x00" in sweep or os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab):
+            try:
+                _sd = os.path.realpath(os.path.join(archive, sweep))
+                unsafe = ("\x00" in sweep or os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab)
+            except (ValueError, OSError):
+                unsafe = True
+            if unsafe:
                 excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % sweep))
                 continue
         sdir = os.path.join(archive, sweep)
+        ens_path = _inside_sweep(sdir, "ensemble.json")
+        if ens_path is None and os.path.lexists(os.path.join(sdir, "ensemble.json")):
+            excluded.append(dict(who, reason="sweep ensemble.json resolves outside the sweep: %s" % sweep))
+            continue
+        if ens_path is None:
+            excluded.append(dict(who, reason="sweep ensemble.json unreadable: %s" % sweep))
+            continue
         # 994j j-1: ONE boundary per row, its as_of. The sigma history keeps only bars dated on or
         # before the row's as_of[:10] (the date the scoring screen applies); the ensemble's base_date
         # can be later than as_of, so it is not used as the cutoff. The cache is keyed by
         # (sweep, cutoff) so a cached sigma never crosses boundaries.
         cut = str(r.get("as_of") or "")[:10]
-        if not _DATE_RE.match(cut):
+        if not _is_real_date(cut):
             cut = ""
         ckey = (sweep, cut)
         if ckey not in cache:
-            ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
-                if sweep else None
+            ens = R.bs.load_json(ens_path) if sweep else None
             # 994r F2: a parsed ensemble.json that is not an object (list, string, number) has no base_date;
             # the lookup is guarded here and the row is excluded below with its own reason.
             _eo = ens if isinstance(ens, dict) else {}
             base = cut or str(_eo.get("base_date") or _eo.get("date") or "")[:10]
-            cache[ckey] = (ens, R.sigmas(R.read_ohlc(sdir, base))
-                           if ens is not None else {})
-        ens, sig = cache[ckey]
+            if ens is not None:
+                indicator_paths = ["collected/pandas-ta/indicators.csv", "collected/talib/indicators.csv"]
+                resolved = {rel: _inside_sweep(sdir, rel) for rel in indicator_paths
+                            if os.path.lexists(os.path.join(sdir, rel))}
+                bad_inputs = [rel for rel, path in resolved.items() if path is None]
+                if bad_inputs:
+                    cache[ckey] = ("unsafe-indicator", {}, base)
+                else:
+                    # Use only validated resolved files; read the already-resolved paths directly.
+                    cache[ckey] = (ens, R.sigmas(_read_ohlc_resolved(sdir, base, resolved)), base)
+            else:
+                cache[ckey] = (ens, {}, base)
+        ens, sig, base = cache[ckey]
+        if ens == "unsafe-indicator":
+            excluded.append(dict(who, reason="sweep indicator CSV resolves outside the sweep: %s" % sweep))
+            continue
         if ens is not None and not isinstance(ens, dict):
             excluded.append(dict(who, reason="sweep ensemble.json is not an object: base date unreadable: %s" % sweep))
             continue
@@ -444,30 +541,30 @@ def load_ledger_rows(ledger_path, archive, after=None):
         # base_date cannot be read is excluded the same way (the cutoff cannot be verified).
         # 994p p-1: base_date ONLY. The ensemble's `date` (the run day) is not a base date and must
         # not stand in for an unreadable one (with base_date null and date == as_of it would pass).
+        ens_ticker = (ens or {}).get("ticker")
+        if isinstance(ens_ticker, str) and ens_ticker.strip().upper() != str(r.get("ticker") or "").strip().upper():
+            excluded.append(dict(who, reason="ledger ticker %s does not match sweep ensemble ticker %s" % (r.get("ticker"), ens_ticker)))
+            continue
         _bd = str((ens or {}).get("base_date") or "")[:10]
-        if cut and (not _DATE_RE.match(_bd) or _bd > cut):
+        if (cut and (not _is_real_date(_bd) or _bd > cut)) or (not cut and not _is_real_date(_bd)):
             excluded.append(dict(who, reason=(
                 "v2/naive sigma not known at as_of: ensemble base_date %s is %s as_of %s" % (
-                    _bd or "missing", "unreadable against" if not _DATE_RE.match(_bd) else "later than", cut))))
+                    _bd or "missing", "unreadable against" if not _is_real_date(_bd) else "later than", cut or "the row boundary"))))
             continue
-        # 994p p-2: base_date is not the sigma history boundary (ensemble.main can reset base_date to
-        # the common price date after a price-source disagreement while realized_sigma still uses the
-        # longer, anchored series to its end). The stored sigma60_daily is admitted only when the last
-        # input date of its own source CSV is verified and is not after as_of; unverifiable or later
-        # sources are excluded with identity and reason, for all three arms together. Eligible rows
-        # keep their stored sigma. Design choice, mine (the review leaves the exact rule open).
-        if cut:
-            if ckey not in sig_dates:
-                sig_dates[ckey] = sigma_last_input_date(sdir, ens)
-            _ld, _why = sig_dates[ckey]
-            if _ld is None:
-                excluded.append(dict(who, reason="v2/naive sigma history unverified: %s" % _why))
-                continue
-            if _ld > cut:
-                excluded.append(dict(who, reason=(
-                    "v2/naive sigma history not known at as_of: its source ends %s, later than as_of %s"
-                    % (_ld, cut))))
-                continue
+        # 994p p-2 / 994t F4: base_date is not necessarily the sigma history boundary. Check
+        # the source's last positive close against the effective row boundary (as_of, else base_date).
+        boundary = cut or _bd
+        if ckey not in sig_dates:
+            sig_dates[ckey] = sigma_last_input_date(sdir, ens)
+        _ld, _why = sig_dates[ckey]
+        if _ld is None:
+            excluded.append(dict(who, reason="v2/naive sigma history unverified: %s" % _why))
+            continue
+        if boundary and _is_real_date(boundary) and _ld and _ld > boundary:
+            excluded.append(dict(who, reason=(
+                "v2/naive sigma history not known at boundary: its source ends %s, later than boundary %s"
+                % (_ld, boundary))))
+            continue
         # 994b item 2: the registered naive baseline of the existing scorers (backtest_score
         # naive-range): centre 0, half = V2_NAIVE_K x sigma60 x sqrt(V2_SESSIONS[day]) x 100,
         # no risk multiplier, sigma60 = sigma60_daily else sigma_daily (A._sigma60). It is the
@@ -484,8 +581,13 @@ def load_ledger_rows(ledger_path, archive, after=None):
         half_pct = (ens_mod.V2_NAIVE_K * s60
                     * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100)
         naive_half = (round(half_pct, 2) - round(-half_pct, 2)) / 2.0
+        if lo > hi:
+            excluded.append(dict(who, reason="published interval inverted (lo > hi); reference column omitted"))
+            lo = hi = None
+        row_asof = r["as_of"]
+        cutoff_key = str(row_asof)[:10] if _is_real_date(str(row_asof)[:10]) else boundary
         rows.append({
-            "cell": None, "ticker": r["ticker"], "as_of": r["as_of"],
+            "cell": None, "ticker": r["ticker"], "as_of": row_asof, "cluster_key": cutoff_key,
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
             "mult": ens_mod.RISK_MULT.get(
@@ -539,8 +641,9 @@ def score_rows(rows):
                       "is_naive": sc[0], "is_v2": sc[1], "is_ch": sc[2],
                       "in_naive": abs(r["real"]) <= r["naive_half"],
                       "in_v2": abs(r["real"]) <= v2,
-                      "in_ch": abs(r["real"]) <= ch})
-        if r.get("pub_lo") is not None and r.get("pub_hi") is not None:
+                      "in_ch": abs(r["real"]) <= ch,
+                      "cluster_key": r.get("cluster_key", r["as_of"])})
+        if r.get("pub_lo") is not None and r.get("pub_hi") is not None and r["pub_lo"] <= r["pub_hi"]:
             # 168d (c): the published band exactly (centre and width), as a
             # reference column only; not a challenger or a keep-rule input.
             pairs[-1]["is_pub"] = R.bs.winkler_is(r["real"], r["pub_lo"],
@@ -562,7 +665,7 @@ def published_column(pairs):
 
 def counts(pairs):
     return {"rows": len(pairs),
-            "clusters": len({p["as_of"] for p in pairs}),
+            "clusters": len({p.get("cluster_key", p["as_of"]) for p in pairs}),
             "tickers": len({p["ticker"] for p in pairs})}
 
 
@@ -727,13 +830,15 @@ def main(argv=None):
     s.add_argument("--counts-only", action="store_true",
                    help="print counts and exclusions, no statistics")
     s.add_argument("--source", choices=("cells", "ledger"), default="cells")
-    s.add_argument("--min-cell", type=int, default=CLEAN_MIN_CELL)
+    s.add_argument("--min-cell", type=int, default=None)
     s.add_argument("--max-cell", type=int, default=None)
     s.add_argument("--descriptive", action="store_true")
     s.add_argument("--reps", type=int, default=A.DEFAULT_REPS)
     s.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     s.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    if a.min_cell is None:
+        a.min_cell = 1 if a.descriptive else CLEAN_MIN_CELL
     if a.descriptive:
         if a.source != "cells":
             print("refusing: --descriptive is for seen cells only")

@@ -336,6 +336,30 @@ def test_986h_h1_capture_level_gaps():
     check("986k k-2: one entry per invalidated row", len(gaps) == 2, str(gaps))
 
 
+def test_994t_pending_row_without_history_is_listed():
+    """F1: status-based rows survive an earlier no-history continue."""
+    import tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d:
+        cap = os.path.join(d, "a-cell91", "2026-11-05", "AAA")
+        os.makedirs(os.path.join(cap, "digest"))
+        pending = {"entrant": "naive-range", "status": "pending", "ticker": "AAA",
+                   "as_of": "2026-11-05", "horizon": "day", "sessions_available": 0}
+        with mock.patch.object(R, "price_reference", lambda refs: {}), \
+             mock.patch.object(R.A, "_stage", lambda c, mode, tmp: c), \
+             mock.patch.object(R, "_extend_realised", lambda staged, px: False), \
+             mock.patch.object(R.bs, "score_capture", lambda staged: ([dict(pending)], [])), \
+             mock.patch.object(R.bs, "load_json", lambda path: {"base_date": "2026-11-05"}), \
+             mock.patch.object(R, "sigmas", lambda bars: {"s60": None}), \
+             mock.patch.object(R, "read_ohlc", lambda cap, base: []):
+            dropped = []
+            rows, gaps = R.build_rows([cap], [], pending=[], dropped=dropped)
+        check("F1: pending row identity and reason are retained despite missing history",
+              rows == [] and any(x.get("ticker") == "AAA" and x.get("as_of") == "2026-11-05"
+                                 and "pending" in x.get("reason", "") for x in dropped)
+              and any("no matured row (pending" in g for g in gaps), str((dropped, gaps)))
+
+
 def test_995m_f2_overflow_draw_keeps_its_coverage():
     """995m F2: range_skill is None on an aggregate overflow with all-finite rows; the draw's
     coverage is still recorded (skill list unchanged: the undefined draw is dropped)."""
@@ -361,6 +385,7 @@ def test_995m_f2_overflow_draw_keeps_its_coverage():
 
 if __name__ == "__main__":
     test_995m_f2_overflow_draw_keeps_its_coverage()
+    test_994t_pending_row_without_history_is_listed()
     test_986_1_identity_skip_gaps_kept()
     test_986h_h1_capture_level_gaps()
     test_estimators()
