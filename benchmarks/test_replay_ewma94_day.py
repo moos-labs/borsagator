@@ -970,6 +970,73 @@ def test_994o_o1_v2_sigma_not_after_as_of():
               "registration text missing")
 
 
+def test_994s_findings():
+    import json as _j
+    # F1: capture-shaped dir with manifest + ensemble but no realised.json is listed, never scored
+    with tempfile.TemporaryDirectory() as d:
+        def mk(cut, tk, cell, real=True, man=True, ens=True):
+            dp = os.path.join(d, "sweep-cell%d" % cell, cut, tk)
+            os.makedirs(os.path.join(dp, "digest"))
+            if man:
+                open(os.path.join(dp, "manifest.json"), "w").write("{}")
+            if real:
+                open(os.path.join(dp, "realised.json"), "w").write("{}")
+            if ens:
+                open(os.path.join(dp, "digest", "ensemble.json"), "w").write("{}")
+            return dp
+        good = mk("2024-01-05", "AAA", 95)
+        inc = mk("2024-01-06", "BBB", 96, real=False)
+        low = mk("2024-01-07", "CCC", 5, real=False)
+        aft = mk("2023-12-20", "DDD", 97, real=False)
+        edge = mk("2023-12-28", "DDE", 97, real=False)
+        noman = mk("2024-01-08", "EEE", 98, real=False, man=False)
+        noens = mk("2024-01-09", "FFF", 99, real=False, ens=False)
+        undated = mk("notadate", "GGG", 100, real=False)
+        kept, excl = E.select_captures([d], 91, None, after="2023-12-28")
+        ed = dict(excl)
+        check("994s F1 complete capture kept, incomplete never kept", kept == [good])
+        check("994s F1 in-range incomplete listed with the missing-file reason",
+              inc in ed and ed[inc] == "incomplete capture %s: missing realised.json" % inc, str(ed.get(inc)))
+        check("994s F1 below-min-cell incomplete listed with cell reason",
+              low in ed and "missing realised.json" in ed[low] and "below min-cell 91" in ed[low])
+        check("994s F1 screening-window incomplete listed with cutoff reason",
+              aft in ed and "missing realised.json" in ed[aft] and "on or before 2023-12-28" in ed[aft])
+        check("994s F1 cutoff equal to the screening end is excluded (on or before)",
+              edge in ed and "on or before 2023-12-28" in ed[edge])
+        check("994s F1 dirs lacking manifest, ensemble or a dated cutoff are not listed",
+              noman not in ed and noens not in ed and undated not in ed)
+        kept2, excl2 = E.select_captures([d], 91)
+        un = os.path.join(d, "nocell-x", "2024-01-10", "HHH")
+        os.makedirs(os.path.join(un, "digest"))
+        open(os.path.join(un, "manifest.json"), "w").write("{}")
+        open(os.path.join(un, "digest", "ensemble.json"), "w").write("{}")
+        _k, ex_u = E.select_captures([d], 91)
+        check("994s F1 unnumbered incomplete listed with both reasons",
+              any(p == un and "missing realised.json" in w and "unnumbered capture" in w for p, w in ex_u))
+        # incomplete rerun does not displace the complete capture of the same cutoff/ticker
+        d2 = os.path.join(d, "sweep-cell96", "2024-01-05", "AAA", "digest")
+        os.makedirs(d2)
+        open(os.path.join(os.path.dirname(d2), "manifest.json"), "w").write("{}")
+        open(os.path.join(d2, "ensemble.json"), "w").write("{}")
+        kept3, excl3 = E.select_captures([d], 91)
+        check("994s F1 incomplete rerun does not displace a complete capture", good in kept3)
+        check("994s F1 incomplete rerun listed, not superseding", any(p == os.path.dirname(d2) for p, _ in excl3))
+    # F2: coverage draw kept when skill undefined
+    pairs = [{"ticker": "A", "as_of": "d1", "horizon": "day", "is_naive": 0.0, "is_ch": 1.0,
+              "is_v2": 1.0, "in_ch": True, "in_v2": True}]
+    sk, cv = R._boot(pairs, "as_of", 10, 1)
+    check("994s F2 undefined-skill draws omitted from skill only", sk == [] and len(cv) == 10)
+    check("994s F2 coverage value is the draw coverage", all(abs(c - 1.0) < 1e-12 for c in cv))
+    mixed = [dict(pairs[0], as_of="d1", is_naive=0.0, in_ch=True),
+             dict(pairs[0], as_of="d2", is_naive=2.0, is_ch=1.0, in_ch=False)]
+    sk2, cv2 = R._boot(mixed, "as_of", 200, 3)
+    check("994s F2 skill list shorter than coverage list when some draws undefined",
+          0 < len(sk2) < len(cv2) == 200, "%d %d" % (len(sk2), len(cv2)))
+    sk3, _ = R._boot(mixed, "ticker", 50, 3)
+    check("994s F2 ticker bootstrap skill use unchanged (one block, always undefined or defined)", len(sk3) in (0, 50))
+    check("994s F2 empty input gives empty lists", R._boot([], "as_of", 5, 1) == ([], []))
+
+
 def main():
     return _main_checked()
 
@@ -981,6 +1048,7 @@ def _main_checked():
 
 
 def _run_all():
+    test_994s_findings()
     test_994r_ledger_loader_guards()
     test_994c_non_finite_realised_move()
     test_994e_capture_dividend_gap_records()

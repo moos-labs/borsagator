@@ -584,11 +584,13 @@ def _boot(pairs, by, reps, seed):
         draw = []
         for _ in keys:
             draw.extend(groups[rng.choice(keys)])
+        # 994s F2: coverage is defined for any non-empty draw, so it is kept even when the skill is
+        # undefined (naive-score sum zero); only the skill list omits such a draw.
+        if draw:
+            cov.append(sum(p["in_ch"] for p in draw) / len(draw))
         s = A.range_skill(draw, "ch")
-        if s is None:
-            continue
-        skill.append(s)
-        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
+        if s is not None:
+            skill.append(s)
     return skill, cov
 
 

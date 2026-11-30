@@ -78,6 +78,20 @@ def _is_capture(dp, fn):
     return bool(re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))))
 
 
+def _is_missing_realised(dp, fn):
+    """994s F1: capture-shaped (dated cutoff, outside .tmp-/.old-) with manifest.json and
+    digest/ensemble.json but NO realised.json. The guards mirror A.find_captures' rejects rule
+    (dated cutoff, a non-manifest input present); a dir lacking the manifest or the ensemble is
+    not covered here."""
+    if ".tmp-" in dp or ".old-" in dp:
+        return False
+    # (called only for a dir _is_capture rejected: a dir with realised.json that reaches here
+    # lacks the ensemble, which the next test rejects)
+    if not ("manifest.json" in fn and os.path.exists(os.path.join(dp, "digest", "ensemble.json"))):
+        return False
+    return bool(_DATE_RE.match(os.path.basename(os.path.dirname(dp))))
+
+
 def select_captures(roots, min_cell, max_cell=None, after=None):
     """(kept, excluded[(path, reason)]). Filtering uses the path only; no
     file inside an out-of-range capture is opened.
@@ -89,11 +103,30 @@ def select_captures(roots, min_cell, max_cell=None, after=None):
     994d: with after="YYYY-MM-DD" (scoring runs pass SCREEN_END) a capture whose cutoff is on or
     before it is excluded before the dedup, with its reason; descriptive runs pass None. (Design choice, mine: kept local rather than editing the shared
     A.find_captures, whose main version already takes min_cell and max_cell.)"""
-    kept, excl, found = {}, [], []
+    kept, excl, found, incomplete = {}, [], [], set()
     for root in roots:
         for dp, _dn, fn in os.walk(root):
             if _is_capture(dp, fn):
                 found.append(dp)
+            elif _is_missing_realised(dp, fn):
+                incomplete.add(dp)
+    # 994s F1: a capture-shaped dir with manifest.json and digest/ensemble.json but no realised.json
+    # is retained here (not silently dropped), put through the same cell and cutoff filters, and
+    # ALWAYS listed as an exclusion with the missing-file reason. It is never scored and never takes
+    # part in the dedup, so it cannot displace a complete capture.
+    for dp in sorted(incomplete):
+        why = "incomplete capture %s: missing realised.json" % dp
+        n = A.cell_number(dp)
+        cut = os.path.basename(os.path.dirname(dp))
+        if n is None:
+            why += "; unnumbered capture"
+        elif n < min_cell:
+            why += "; cell %d below min-cell %d" % (n, min_cell)
+        elif max_cell is not None and n > max_cell:
+            why += "; cell %d above max-cell %d" % (n, max_cell)
+        elif after is not None and cut <= after:
+            why += "; cutoff %s on or before %s (screening window)" % (cut, after)
+        excl.append((dp, why))
     for dp in sorted(set(found)):
         n = A.cell_number(dp)
         if n is None:
