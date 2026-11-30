@@ -1004,6 +1004,41 @@ def test_995o_incomplete_captures_and_staging_failures():
     check("995o 3: the false common-source claims are gone",
           "same OHLC history source as the scorers use for the v2 sigma" not in pr and "same OHLC source as v2's sigma" not in pr)
 
+def test_991c_inverted_band_and_symlinked_files():
+    """991c F3: a ledger row with lo > hi is excluded with its own reason; ordered asymmetric and zero-width bands stay.
+    991c F4: a symlinked ensemble.json or indicators.csv beneath an accepted sweep must not be read outside the root."""
+    import json
+    with tempfile.TemporaryDirectory() as d:
+        _mk_archive(d, "ok")
+        lp = os.path.join(d, "l.json")
+        det = [_lrow("ORD", "ok"), _lrow("INV", "ok", range_low_pct=5.0, range_high_pct=-3.0),
+               _lrow("ZERO", "ok", range_low_pct=1.0, range_high_pct=1.0), _lrow("NEG", "ok", range_low_pct=-5.0, range_high_pct=-1.0)]
+        json.dump({"forecasts_detail": det}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+        check("991c F3: ordered, zero-width and one-sided ordered bands are kept", sorted(r["ticker"] for r in rows) == ["NEG", "ORD", "ZERO"], str((rows, ex)))
+        check("991c F3: lo=5, hi=-3 is excluded with an inverted-band reason",
+              [e["ticker"] for e in ex] == ["INV"] and "inverted" in ex[0]["reason"], str(ex))
+    with tempfile.TemporaryDirectory() as t:
+        out = os.path.join(t, "outside"); os.makedirs(out)
+        _mk_archive(out, "src")
+        arch = os.path.join(t, "arch"); os.makedirs(arch)
+        _mk_archive(arch, "ok")
+        # sweep whose ensemble.json is a symlink out of the root
+        os.makedirs(os.path.join(arch, "lj", "collected", "pandas-ta"))
+        os.symlink(os.path.join(out, "src", "ensemble.json"), os.path.join(arch, "lj", "ensemble.json"))
+        # sweep whose indicators.csv is a symlink out of the root
+        os.makedirs(os.path.join(arch, "lc", "collected", "pandas-ta"))
+        shutil_copy = open(os.path.join(arch, "ok", "ensemble.json")).read()
+        open(os.path.join(arch, "lc", "ensemble.json"), "w").write(shutil_copy)
+        os.symlink(os.path.join(out, "src", "collected", "pandas-ta", "indicators.csv"), os.path.join(arch, "lc", "collected", "pandas-ta", "indicators.csv"))
+        lp = os.path.join(t, "l.json")
+        json.dump({"forecasts_detail": [_lrow("OK", "ok"), _lrow("LJ", "lj"), _lrow("LC", "lc")]}, open(lp, "w"))
+        rows, ex, _g, _o = E.load_ledger_rows(lp, arch)
+        check("991c F4: only the sweep with regular in-root files is scored", [r["ticker"] for r in rows] == ["OK"], str((rows, ex)))
+        check("991c F4: both symlinked-out files are excluded with the not-inside reason",
+              sorted(e["ticker"] for e in ex) == ["LC", "LJ"] and all("not inside the archive" in e["reason"] for e in ex), str(ex))
+
+
 def test_995b_scorer_gaps_propagate():
     """995b: a capture the scorer rejects (identity mismatch) shows the scorer's reason in the
     report text and in the JSON gaps; a capture that scores is unchanged."""
@@ -1103,7 +1138,7 @@ def main():
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted):
+              test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

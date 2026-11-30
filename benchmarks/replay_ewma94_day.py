@@ -182,6 +182,11 @@ def load_ledger_rows(ledger_path, archive):
             excluded.append(dict(who, reason="non-finite or non-numeric "
                                  "band endpoint or realised move"))
             continue
+        if lo > hi:
+            # 991c F3: an inverted interval can satisfy no coverage comparison and would enter the reference
+            # statistics; ordered asymmetric and zero-width bands are unchanged
+            excluded.append(dict(who, reason="published band inverted (range_low_pct above range_high_pct)"))
+            continue
         sweep = r.get("sweep") or ""
         # 991k F5 (same rule and reason as 994r F4): the row's sweep must be a text path that stays strictly
         # inside the resolved archive root (an absolute path, "..", "." or a symlink out is excluded)
@@ -195,6 +200,15 @@ def load_ledger_rows(ledger_path, archive):
                 excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % sweep))
                 continue
         sdir = os.path.join(archive, sweep)
+        if sweep:
+            # 991c F4: resolve the files actually opened (ensemble.json and the indicator CSVs), not only the
+            # sweep directory; a symlink beneath an accepted sweep must not redirect a read outside the root
+            _out = [rel for rel in ("ensemble.json", "collected/pandas-ta/indicators.csv", "collected/talib/indicators.csv")
+                    if os.path.lexists(os.path.join(sdir, rel))
+                    and os.path.commonpath([_ab, os.path.realpath(os.path.join(sdir, rel))]) != _ab]
+            if _out:
+                excluded.append(dict(who, reason="ledger sweep %r file %s is not inside the archive" % (sweep, _out[0])))
+                continue
         if sweep not in cache:
             ens = R.bs.load_json(os.path.join(sdir, "ensemble.json")) \
                 if sweep else None

@@ -116,14 +116,15 @@ def test_991c_loader_exclusions():
                                             [{"ticker": "POUL.CA", "as_of": "2026-11-12", "cell": None,
                                               "reason": "sweep has no positive finite sigma"}], [], 0)
     try:
-        out = os.path.join(tempfile.mkdtemp(), "o.json")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+            text = buf.getvalue()
+            ex = json.load(open(out))["excluded"]
     finally:
         M.E.load_ledger_rows = saved
-    text = buf.getvalue()
-    ex = json.load(open(out))["excluded"]
     check("991c c-3: report counts the loader exclusion plus the measurement one (excluded 2) and lists both",
           rc == 0 and "excluded 2" in text and "excluded row: POUL.CA 2026-11-12: loader: sweep has no positive finite sigma" in text
           and "excluded row: TINY d: non-finite derived" in text, text)

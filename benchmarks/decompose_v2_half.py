@@ -50,6 +50,10 @@ def classify(row, ens):
         return None, "missing or non-numeric published band endpoint"
     if not (math.isfinite(lo) and math.isfinite(hi)):
         return None, "non-finite published band"
+    if hi < lo:
+        # 991c F1: an inverted band has no valid half-width (a negative published half and ratio would enter the
+        # statistics); ordered asymmetric and zero-width bands stay valid
+        return None, "published band inverted (range_high_pct below range_low_pct)"
     pub, centre = (hi - lo) / 2.0, (hi + lo) / 2.0
     rec = K * sig * mult * 100.0
     # rec cannot be 0 here (sig is finite and non-zero, K and mult are positive, and the smallest product is
@@ -113,19 +117,31 @@ def main(argv=None):
         if r.get("horizon") != "day" or r.get("status") != "matured" \
                 or r.get("dividend_gap"):
             continue
-        sw = r.get("sweep") or ""
+        sw = r.get("sweep")
+        # 991c F2: a row with no sweep identity is excluded before any ensemble path is built, so a stray
+        # <archive>/ensemble.json can never be attributed to it
+        if sw is None or sw == "":
+            excl.append((r["ticker"], r["as_of"], "ledger row has no sweep"))
+            continue
         # 991k F5: the sweep must be a text path strictly inside the resolved archive root
-        if sw:
-            if not isinstance(sw, str) or "\x00" in sw:
-                excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % (sw,)))
-                continue
-            _ab = os.path.realpath(a.archive)
-            _sd = os.path.realpath(os.path.join(a.archive, sw))
-            if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab:
-                excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % sw))
-                continue
+        if not isinstance(sw, str) or "\x00" in sw:
+            excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % (sw,)))
+            continue
+        _ab = os.path.realpath(a.archive)
+        _sd = os.path.realpath(os.path.join(a.archive, sw))
+        if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab:
+            excl.append((r["ticker"], r["as_of"], "ledger sweep %r is not inside the archive" % sw))
+            continue
         p = os.path.join(a.archive, sw, "ensemble.json")
-        if not os.path.exists(p):
+        if not os.path.lexists(p):
+            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
+            continue
+        # 991c F4: resolve the file actually opened, not only its directory; a symlink out of the root is excluded
+        _pr = os.path.realpath(p)
+        if os.path.commonpath([_ab, _pr]) != _ab:
+            excl.append((r["ticker"], r["as_of"], "sweep ensemble.json for %r is not inside the archive" % sw))
+            continue
+        if not os.path.exists(p):       # a dangling symlink that stays inside the root
             excl.append((r["ticker"], r["as_of"], "sweep ensemble.json missing"))
             continue
         _ens = json.load(open(p, encoding="utf-8"))

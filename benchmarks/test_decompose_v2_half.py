@@ -59,40 +59,40 @@ def main():
     check("991k F1: sigma_daily True rejected, not treated as 1.0", c is None and "sigma" in why, str((c, why)))
     # 991k F5: ledger sweeps outside the archive are excluded
     import json as _j2, tempfile, io, contextlib
-    base = tempfile.mkdtemp()
-    arch = os.path.join(base, "arch"); os.makedirs(os.path.join(arch, "ok")); os.makedirs(os.path.join(base, "esc"))
-    for dd in (os.path.join(arch, "ok"), os.path.join(base, "esc")):
-        _j2.dump({"sigma_daily": 0.02}, open(os.path.join(dd, "ensemble.json"), "w"))
-    os.symlink(os.path.join(base, "esc"), os.path.join(arch, "lnk"))
-    def lr(tk, sw):
-        return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw,
-                "range_low_pct": -2.0, "range_high_pct": 2.0}
-    bads = ["../esc", os.path.join(base, "esc"), ".", "lnk", 7]
-    lp = os.path.join(base, "l.json")
-    _j2.dump({"forecasts_detail": [lr("OK", "ok")] + [lr("B%d" % i, b) for i, b in enumerate(bads)]}, open(lp, "w"))
-    out = os.path.join(base, "o.json")
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
-    pj = _j2.load(open(out))
-    check("991k F5: one in-archive row scored, every escaping sweep excluded with the reason",
-          rc == 0 and len(pj["rows"]) == 1 and pj["rows"][0]["ticker"] == "OK" and len(pj["excluded"]) == len(bads)
-          and all("not inside the archive" in e[2] for e in pj["excluded"]), buf.getvalue())
+    with tempfile.TemporaryDirectory() as base:
+        arch = os.path.join(base, "arch"); os.makedirs(os.path.join(arch, "ok")); os.makedirs(os.path.join(base, "esc"))
+        for dd in (os.path.join(arch, "ok"), os.path.join(base, "esc")):
+            _j2.dump({"sigma_daily": 0.02}, open(os.path.join(dd, "ensemble.json"), "w"))
+        os.symlink(os.path.join(base, "esc"), os.path.join(arch, "lnk"))
+        def lr(tk, sw):
+            return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw,
+                    "range_low_pct": -2.0, "range_high_pct": 2.0}
+        bads = ["../esc", os.path.join(base, "esc"), ".", "lnk", 7]
+        lp = os.path.join(base, "l.json")
+        _j2.dump({"forecasts_detail": [lr("OK", "ok")] + [lr("B%d" % i, b) for i, b in enumerate(bads)]}, open(lp, "w"))
+        out = os.path.join(base, "o.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
+        pj = _j2.load(open(out))
+        check("991k F5: one in-archive row scored, every escaping sweep excluded with the reason",
+              rc == 0 and len(pj["rows"]) == 1 and pj["rows"][0]["ticker"] == "OK" and len(pj["excluded"]) == len(bads)
+              and all("not inside the archive" in e[2] for e in pj["excluded"]), buf.getvalue())
 
-    # F3: a sweep ensemble.json that parses to a non-object (list, number, string, null) is excluded with the reason
-    arch3 = os.path.join(base, "arch3"); os.makedirs(arch3)
-    vals = {"lst": [1, 2], "num": 5, "txt": "x", "nul": None}
-    for k, v in vals.items():
-        os.makedirs(os.path.join(arch3, k)); _j2.dump(v, open(os.path.join(arch3, k, "ensemble.json"), "w"))
-    os.makedirs(os.path.join(arch3, "good")); _j2.dump({"sigma_daily": 0.02}, open(os.path.join(arch3, "good", "ensemble.json"), "w"))
-    lp3 = os.path.join(base, "l3.json"); out3 = os.path.join(base, "o3.json")
-    _j2.dump({"forecasts_detail": [lr("G", "good")] + [lr("N" + k, k) for k in vals]}, open(lp3, "w"))
-    buf3 = io.StringIO()
-    with contextlib.redirect_stdout(buf3):
-        rc3 = D.main(["--ledger", lp3, "--archive", arch3, "--json", out3])
-    pj3 = _j2.load(open(out3))
-    check("991 F3: a non-object sweep ensemble.json is excluded with 'sweep ensemble.json is not an object: <sweep>'; the good row is scored",
-          rc3 == 0 and len(pj3["rows"]) == 1 and sorted(e[2] for e in pj3["excluded"]) == sorted("sweep ensemble.json is not an object: %s" % k for k in vals), buf3.getvalue())
+        # F3: a sweep ensemble.json that parses to a non-object (list, number, string, null) is excluded with the reason
+        arch3 = os.path.join(base, "arch3"); os.makedirs(arch3)
+        vals = {"lst": [1, 2], "num": 5, "txt": "x", "nul": None}
+        for k, v in vals.items():
+            os.makedirs(os.path.join(arch3, k)); _j2.dump(v, open(os.path.join(arch3, k, "ensemble.json"), "w"))
+        os.makedirs(os.path.join(arch3, "good")); _j2.dump({"sigma_daily": 0.02}, open(os.path.join(arch3, "good", "ensemble.json"), "w"))
+        lp3 = os.path.join(base, "l3.json"); out3 = os.path.join(base, "o3.json")
+        _j2.dump({"forecasts_detail": [lr("G", "good")] + [lr("N" + k, k) for k in vals]}, open(lp3, "w"))
+        buf3 = io.StringIO()
+        with contextlib.redirect_stdout(buf3):
+            rc3 = D.main(["--ledger", lp3, "--archive", arch3, "--json", out3])
+        pj3 = _j2.load(open(out3))
+        check("991 F3: a non-object sweep ensemble.json is excluded with 'sweep ensemble.json is not an object: <sweep>'; the good row is scored",
+              rc3 == 0 and len(pj3["rows"]) == 1 and sorted(e[2] for e in pj3["excluded"]) == sorted("sweep ensemble.json is not an object: %s" % k for k in vals), buf3.getvalue())
 
     for bad in (nan, float("inf"), "x", True):
         e = ens(sigma_daily=0.02); e["horizons"]["day"]["expected_move_pct"] = bad
@@ -159,40 +159,76 @@ def main():
     check("991g g-1: median unchanged for ordinary data: odd count middle value, even count mean of the middle pair",
           D._median([3.0, 1.0, 2.0]) == 2.0 and D._median([4.0, 1.0, 2.0, 3.0]) == 2.5 and D._median([5.0]) == 5.0
           and D._median([1.0, 2.0]) == 1.5 and D._median([-3.0, 3.0]) == 0.0)
-    d = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d, "sw"))
-    _js.dump(ens(sigma_daily=8e-311), open(os.path.join(d, "sw", "ensemble.json"), "w"))
-    _js.dump({"forecasts_detail": [dict(row(-1, 1), horizon="day", status="matured", sweep="sw", ticker="T%d" % i) for i in range(2)]},
-             open(os.path.join(d, "ledger.json"), "w"))
-    out = os.path.join(d, "o.json")
-    with contextlib.redirect_stdout(io.StringIO()):
-        rc = D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out])
-    def no_const(c):
-        raise ValueError(c)
-    txt = open(out).read()
-    try:
-        data = _js.loads(txt, parse_constant=no_const)
-    except ValueError as e:
-        data = None
-    check("991g g-1: main writes strict JSON (Infinity/NaN literals absent) with a finite median",
-          rc == 0 and data is not None and "Infinity" not in txt and "NaN" not in txt
-          and math.isfinite(data["groups"]["none|sigma_daily|absent"]["ratio_median"]), txt[:300])
-    # a non-finite value reaching the writer refuses the whole file instead of writing Infinity
-    o2 = D.classify
-    def bad(r, e):
-        c, w = o2(r, e)
-        c["ratio"] = float("inf")
-        return c, w
-    D.classify = bad
-    out2 = os.path.join(d, "o2.json")
-    try:
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "sw"))
+        _js.dump(ens(sigma_daily=8e-311), open(os.path.join(d, "sw", "ensemble.json"), "w"))
+        _js.dump({"forecasts_detail": [dict(row(-1, 1), horizon="day", status="matured", sweep="sw", ticker="T%d" % i) for i in range(2)]},
+                 open(os.path.join(d, "ledger.json"), "w"))
+        out = os.path.join(d, "o.json")
         with contextlib.redirect_stdout(io.StringIO()):
-            D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out2])
-        raised = False
-    except (ValueError, OverflowError):
-        raised = True
-    finally:
-        D.classify = o2
-    check("991g g-1: an infinite value at the writer raises and no file is left behind", raised and not os.path.exists(out2))
+            rc = D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out])
+        def no_const(c):
+            raise ValueError(c)
+        txt = open(out).read()
+        try:
+            data = _js.loads(txt, parse_constant=no_const)
+        except ValueError as e:
+            data = None
+        check("991g g-1: main writes strict JSON (Infinity/NaN literals absent) with a finite median",
+              rc == 0 and data is not None and "Infinity" not in txt and "NaN" not in txt
+              and math.isfinite(data["groups"]["none|sigma_daily|absent"]["ratio_median"]), txt[:300])
+        # a non-finite value reaching the writer refuses the whole file instead of writing Infinity
+        o2 = D.classify
+        def bad(r, e):
+            c, w = o2(r, e)
+            c["ratio"] = float("inf")
+            return c, w
+        D.classify = bad
+        out2 = os.path.join(d, "o2.json")
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                D.main(["--ledger", os.path.join(d, "ledger.json"), "--archive", d, "--json", out2])
+            raised = False
+        except (ValueError, OverflowError):
+            raised = True
+        finally:
+            D.classify = o2
+        check("991g g-1: an infinite value at the writer raises and no file is left behind", raised and not os.path.exists(out2))
+    # 991c F1: an inverted band (hi < lo) is excluded before the half-width is computed; ordered bands stay valid
+    c, why = D.classify(row(2.0, -2.0), ens(sigma_daily=0.02))
+    check("991c F1: lo=2, hi=-2 is excluded with an inverted-band reason", c is None and "inverted" in (why or ""), str((c, why)))
+    for lo_, hi_ in ((-1.0, 3.0), (1.0, 1.0), (-3.0, -1.0)):
+        c, why = D.classify(row(lo_, hi_), ens(sigma_daily=0.02))
+        check("991c F1: ordered band [%s, %s] stays valid" % (lo_, hi_), c is not None and c["published_half"] >= 0 and c["ratio"] >= 0, str((c, why)))
+    inv = [D.classify(row(2.0, -2.0), ens(sigma_daily=0.02))[0], D.classify(row(-2.0, 2.0), ens(sigma_daily=0.02))[0]]
+    check("991c F1: summarise never sees the inverted band (only the ordered row is counted)", len([x for x in inv if x]) == 1)
+    # 991c F2: a row with no sweep is excluded before any ensemble path is built, even if <archive>/ensemble.json exists
+    import json as _j3, tempfile as _tf, io as _io, contextlib as _cl
+    with _tf.TemporaryDirectory() as t2:
+        _j3.dump({"sigma_daily": 0.02}, open(os.path.join(t2, "ensemble.json"), "w"))
+        os.makedirs(os.path.join(t2, "ok")); _j3.dump({"sigma_daily": 0.02}, open(os.path.join(t2, "ok", "ensemble.json"), "w"))
+        def lr2(tk, sw): return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw, "range_low_pct": -2.0, "range_high_pct": 2.0}
+        lp2 = os.path.join(t2, "l.json"); o2_ = os.path.join(t2, "o.json")
+        _j3.dump({"forecasts_detail": [lr2("OK", "ok"), lr2("EMPTY", ""), lr2("NONE", None), lr2("MISSING", None)]}, open(lp2, "w"))
+        with _cl.redirect_stdout(_io.StringIO()):
+            rc2 = D.main(["--ledger", lp2, "--archive", t2, "--json", o2_])
+        pj2 = _j3.load(open(o2_))
+        check("991c F2: empty or missing sweep rows are excluded (not scored from <archive>/ensemble.json); the valid sweep is unchanged",
+              rc2 == 0 and [r["ticker"] for r in pj2["rows"]] == ["OK"] and sorted(e[0] for e in pj2["excluded"]) == ["EMPTY", "MISSING", "NONE"]
+              and all("no sweep" in e[2] for e in pj2["excluded"]), str(pj2["excluded"]))
+    # 991c F4: a symlinked ensemble.json beneath an accepted sweep must not redirect the read outside the archive
+    with _tf.TemporaryDirectory() as t3:
+        arch4 = os.path.join(t3, "arch"); os.makedirs(os.path.join(arch4, "sw")); os.makedirs(os.path.join(t3, "outside"))
+        _j3.dump({"sigma_daily": 0.02}, open(os.path.join(t3, "outside", "ensemble.json"), "w"))
+        os.symlink(os.path.join(t3, "outside", "ensemble.json"), os.path.join(arch4, "sw", "ensemble.json"))
+        os.makedirs(os.path.join(arch4, "good")); _j3.dump({"sigma_daily": 0.02}, open(os.path.join(arch4, "good", "ensemble.json"), "w"))
+        lp4 = os.path.join(t3, "l.json"); o4 = os.path.join(t3, "o.json")
+        _j3.dump({"forecasts_detail": [lr2("G", "good"), lr2("LNK", "sw")]}, open(lp4, "w"))
+        with _cl.redirect_stdout(_io.StringIO()):
+            rc4 = D.main(["--ledger", lp4, "--archive", arch4, "--json", o4])
+        pj4 = _j3.load(open(o4))
+        check("991c F4: a symlinked ensemble.json pointing outside the archive is excluded; the regular file is scored",
+              rc4 == 0 and [r["ticker"] for r in pj4["rows"]] == ["G"] and [e[0] for e in pj4["excluded"]] == ["LNK"]
+              and "not inside the archive" in pj4["excluded"][0][2], str(pj4))
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())
