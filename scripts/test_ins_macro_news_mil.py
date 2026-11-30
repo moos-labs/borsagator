@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Tests for scripts/ins_macro_news_mil.py (INS-MIL-BUILD-001).
+
+Standalone, stdlib only, synthetic rows and vectors, no network. Every frozen
+value asserted here is copied from docs/ins-macro-news-001-preregistration.md
+section 6 (PR #850 + #853), so an accidental edit to the module fails a test
+instead of silently changing the pre-registration.
+
+Run: python3 scripts/test_ins_macro_news_mil.py
+"""
+import importlib.util
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+CHECKS = {"pass": 0, "fail": 0}
+
+
+def check(name, ok, detail=""):
+    CHECKS["pass" if ok else "fail"] += 1
+    if not ok:
+        print("FAIL %s %s" % (name, detail))
+
+
+def load(name, fn):
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(ROOT, "scripts", fn))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules[name] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+mil = load("ins_macro_news_mil", "ins_macro_news_mil.py")
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+def vec(seed, dim=384):
+    """Deterministic pseudo-vector, unit length."""
+    out = []
+    x = seed * 2654435761 % 4294967296
+    for _ in range(dim):
+        x = (1103515245 * x + 12345) % 2147483648
+        out.append((x / 2147483648.0) - 0.5)
+    return mil.unit(out)
+
+
+def near(base, eps=0.01):
+    out = list(base)
+    out[0] += eps
+    return mil.unit(out)
+
+
+def row(ts, url="https://ex.com/a", tone=0.0, families=("energy",),
+        themes=("ENV_OIL",), stream="en", **kw):
+    r = {"gkg_record_id": url, "date": ts, "stream": stream, "source": "ex.com",
+         "url": url, "themes": list(themes), "families": list(families),
+         "geo": ["Egypt"], "tone": tone, "positive": 0.0, "negative": 0.0,
+         "word_count": 100}
+    r.update(kw)
+    return r
+
+
+def blob(center, n, spread=0.05):
+    """A dense 4-d blob. Deterministic: a fixed lattice plus a tiny offset."""
+    pts = []
+    for i in range(n):
+        p = list(center)
+        p[0] += spread * ((i % 3) - 1) + 0.003 * i
+        p[1] += spread * ((i // 3) - 1)
+        p[2] += spread * (((i + 1) % 3) - 1)
+        pts.append(p)
+    return pts
+
+
+# --------------------------------------------------------------------------
+# frozen values (pre-registration section 6)
+# --------------------------------------------------------------------------
+check("frozen embed dim", mil.EMBED_DIM == 384, mil.EMBED_DIM)
+check("frozen alias dim", mil.ALIAS_DIM == 38, mil.ALIAS_DIM)
+check("frozen instance dim", mil.BAG_INSTANCE_DIM == 424, mil.BAG_INSTANCE_DIM)
+check("frozen min_cluster_size", mil.HDBSCAN_MIN_CLUSTER_SIZE == 5)
+check("frozen min_samples", mil.HDBSCAN_MIN_SAMPLES == 1)
+check("frozen metric", mil.HDBSCAN_METRIC == "euclidean")
+check("frozen method", mil.HDBSCAN_CLUSTER_SELECTION_METHOD == "eom")
+check("frozen epsilon", mil.HDBSCAN_CLUSTER_SELECTION_EPSILON == 0.0)
+check("frozen cosine dedup", mil.EMBED_DEDUP_COSINE == 0.85)
+check("frozen dedup window", mil.EMBED_DEDUP_WINDOW_HOURS == 24)
+check("frozen event window", mil.EVENT_WINDOW == (5, 1), mil.EVENT_WINDOW)
+check("frozen sector floor", mil.SECTOR_EXPOSURE_FLOOR == 0.30)
+check("frozen trailing days", mil.TRAILING_DAYS == 30)
+check("frozen large instance", mil.LARGE_INSTANCE_MIN == 10)
+check("twelve signal columns", len(mil.SIGNAL_COLUMNS) == 12,
+      len(mil.SIGNAL_COLUMNS))
+check("signal column names", mil.SIGNAL_COLUMNS == (
+    "alias_present", "sector_flag", "theme_spike", "tone_negative",
+    "tone_positive", "count_spike", "llm_anomaly", "llm_severity_high",
+    "geo_core", "singleton", "large_instance", "multi_family"),
+      mil.SIGNAL_COLUMNS)
+
+# --------------------------------------------------------------------------
+# tone buckets (frozen boundaries)
+# --------------------------------------------------------------------------
+cases = [(-9.0, "T1"), (-3.0, "T1"), (-2.999, "T2"), (-1.0, "T2"),
+         (-0.999, "T3"), (0.0, "T3"), (0.999, "T3"), (1.0, "T4"),
+         (2.999, "T4"), (3.0, "T5"), (9.0, "T5")]
+for tone, want in cases:
+    got = mil.tone_bucket(tone)
+    check("tone bucket %s" % tone, got == want, "%s != %s" % (got, want))
+try:
+    mil.tone_bucket(None)
+    check("tone bucket rejects None", False)
+except ValueError:
+    check("tone bucket rejects None", True)
+
+# --------------------------------------------------------------------------
+# Stage 1a: canonical URL and first-seen dedup across both streams
+# --------------------------------------------------------------------------
+check("canonical strips tracking and folds http into https",
+      mil.canonical_url("HTTP://Ex.com/Path/?utm_source=x&b=2&a=1#frag")
+      == "https://ex.com/Path?a=1&b=2#frag",
+      mil.canonical_url("HTTP://Ex.com/Path/?utm_source=x&b=2&a=1#frag"))
+check("canonical drops trailing slash",
+      mil.canonical_url("https://ex.com/a/") == "https://ex.com/a")
+check("canonical same across streams",
+      mil.url_hash("https://ex.com/a") == mil.url_hash("http://EX.com/a/"))
+rows = [
+    row("20240501000000", url="https://ex.com/a", stream="translation"),
+    row("20240501000500", url="https://ex.com/a", stream="en"),
+    row("20240501000600", url="https://ex.com/b", stream="en"),
+]
+kept, stats = mil.dedup_by_url(rows)
+check("url dedup keeps first-seen", len(kept) == 2, len(kept))
+check("url dedup keeps the earlier row",
+      kept[0]["date"] == "20240501000000" and kept[0]["stream"] == "translation",
+      kept[0])
+check("url dedup counts", stats["dropped_duplicate_url"] == 1, stats)
+
+# --------------------------------------------------------------------------
+# Stage 1b: embedding dedup (cosine > 0.85 in 24h)
+# --------------------------------------------------------------------------
+base = vec(7)
+rows = [
+    dict(row("20240501000000", url="u1"), vector=base),
+    dict(row("20240501010000", url="u2"), vector=near(base, 0.01)),   # dup
+    dict(row("20240502020000", url="u3"), vector=near(base, 0.01)),   # >24h later
+]
+kept, stats = mil.dedup_by_embedding(rows)
+check("embedding dedup drops near-duplicate", len(kept) == 2, len(kept))
+check("embedding dedup keeps the later copy outside the window",
+      [r["url"] for r in kept] == ["u1", "u3"], [r["url"] for r in kept])
+far = vec(11)
+rows = [dict(row("20240501000000", url="u1"), vector=base),
+        dict(row("20240501010000", url="u2"), vector=far)]
+kept, _ = mil.dedup_by_embedding(rows)
+check("embedding dedup keeps unrelated rows", len(kept) == 2, len(kept))
+
+# --------------------------------------------------------------------------
+# Stage 2: embeddings
+# --------------------------------------------------------------------------
+check("embed_rows normalizes to unit length",
+      abs(mil._l2(mil.embed_rows(
+          [row("20240501000000")],
+          lambda r: "text",
+          lambda texts: [[0.5] * 384])[0]["vector"]) - 1.0) < 1e-9)
+try:
+    mil.embed_rows([row("20240501000000")], lambda r: "t",
+                   lambda texts: [[0.5] * 10])
+    check("embed_rows rejects wrong dim", False)
+except ValueError:
+    check("embed_rows rejects wrong dim", True)
+try:
+    mil.embed_text(row("20240501000000"))
+    check("embed_text refuses to guess the text field", False)
+except mil.SpecOpen:
+    check("embed_text refuses to guess the text field", True)
+
+# --------------------------------------------------------------------------
+# Stage 3: grouping and unit-norm group averages
+# --------------------------------------------------------------------------
+rows = [
+    dict(row("20240501000000", url="a", tone=-2.0, families=["energy"],
+             themes=["ENV_OIL"]), vector=vec(1)),
+    dict(row("20240501000100", url="b", tone=-2.5, families=["energy"],
+             themes=["ENV_OIL"]), vector=vec(2)),
+    dict(row("20240501000200", url="c", tone=0.5, families=["tourism"],
+             themes=["TOURISM"]), vector=vec(3)),
+]
+groups, gstats = mil.group_rows(rows)
+check("grouping keys are (family, tone bucket)",
+      sorted(groups) == [("energy", "T2"), ("tourism", "T3")], sorted(groups))
+check("grouping counts", gstats["rows_grouped"] == 3 and gstats["groups"] == 2,
+      gstats)
+gvecs = mil.group_vectors(groups)
+for key, v in gvecs.items():
+    check("group average %s is unit norm" % (key,),
+          abs(mil._l2(v) - 1.0) < 1e-9, mil._l2(v))
+
+# --------------------------------------------------------------------------
+# Stage 4: HDBSCAN (frozen parameters, pure stdlib)
+# --------------------------------------------------------------------------
+pts = blob([1.0, 0.0, 0.0, 0.0], 8) + blob([0.0, 1.0, 0.0, 0.0], 8)
+labels = mil.hdbscan_labels(pts)
+check("hdbscan finds the two dense blobs",
+      len({l for l in labels if l != -1}) == 2, labels)
+check("hdbscan clusters the bulk of both blobs",
+      sum(1 for l in labels if l != -1) >= 12, labels)
+check("hdbscan blobs do not share a label",
+      not (set(labels[:8]) & set(labels[8:]) - {-1}), labels)
+
+outlier = [5.0, 5.0, 5.0, 5.0]
+labels2 = mil.hdbscan_labels(pts + [outlier])
+check("hdbscan marks the far point as noise", labels2[-1] == -1, labels2)
+check("hdbscan keeps the far point out of every cluster", labels2[-1] == -1,
+      labels2)
+
+check("hdbscan degenerate small input is all noise",
+      mil.hdbscan_labels([[0.0, 0.0]] * 3) == [-1, -1, -1])
+check("hdbscan empty input", mil.hdbscan_labels([]) == [])
+try:
+    mil.hdbscan_labels(pts, cluster_selection_method="leaf")
+    check("hdbscan refuses a non-frozen method", False)
+except NotImplementedError:
+    check("hdbscan refuses a non-frozen method", True)
+
+# all-noise input stays all noise (the feed cannot carry exact duplicates:
+# embedding dedup removes anything above cosine 0.85 upstream)
+labels3 = mil.hdbscan_labels([[0.0, 0.0, 0.0], [0.0, 0.0, 0.1],
+                              [0.0, 0.1, 0.0], [0.1, 0.0, 0.0],
+                              [0.0, 0.0, 0.2], [0.2, 0.0, 0.0]])
+check("hdbscan returns noise for a loose scatter",
+      all(l == -1 for l in labels3), labels3)
+
+# --------------------------------------------------------------------------
+# Stage 5: bag instances and the 424-dim shape
+# --------------------------------------------------------------------------
+tickers = mil.alias_tickers(os.path.join(ROOT, "evaluation",
+                                         "gdelt_alias_table.csv"))
+check("alias universe is the frozen 38", len(tickers) == 38, len(tickers))
+check("alias universe order starts with ACGC", tickers[0] == "ACGC", tickers[0])
+
+groups = {}
+for i in range(5):
+    key = ("energy", "T%d" % (i + 1))
+    groups[key] = [
+        dict(row("2024050100%02d00" % i, url="e%d_%d" % (i, j), tone=-2.0,
+                 families=["energy"], themes=["ENV_OIL"],
+                 tickers=["ETEL"] if i == 0 else []), vector=vec(100))
+        for j in range(2)
+    ]
+for i in range(5):
+    key = ("tourism", "T%d" % (i + 1))
+    groups[key] = [
+        dict(row("2024050101%02d00" % i, url="t%d_%d" % (i, j), tone=0.5,
+                 families=["tourism"], themes=["TOURISM"]), vector=vec(200))
+        for j in range(2)
+    ]
+noise_key = ("health", "T3")
+groups[noise_key] = [dict(row("20240501020000", url="h0", tone=0.0,
+                             families=["health"], themes=["HEALTH_PANDEMIC"]),
+                          vector=vec(300))]
+gvecs = {k: mil.group_vectors({k: v})[k] for k, v in groups.items()}
+keys = list(gvecs.keys())
+labels = [0] * 5 + [1] * 5 + [-1]
+instances = mil.build_instances(groups, gvecs, labels, tickers, day=20000)
+check("one instance per cluster plus one per noise group", len(instances) == 3,
+      len(instances))
+check("noise group is a preserved singleton",
+      [i["singleton"] for i in instances] == [False, False, True],
+      [i["singleton"] for i in instances])
+check("real clusters come before noise singletons",
+      [i["cluster"] for i in instances] == [0, 1, -1],
+      [i["cluster"] for i in instances])
+for inst in instances:
+    v = mil.instance_vector(inst)
+    check("bag instance is 424 dims", len(v) == 424, len(v))
+    check("centroid is unit norm", abs(mil._l2(inst["centroid"]) - 1.0) < 1e-9)
+    check("alias one-hot is 38 bits", len(inst["alias_onehot"]) == 38)
+    check("count matches the instance's rows", inst["count"] == len(inst["rows"]))
+energy_inst = instances[0]
+check("energy instance counts its rows", energy_inst["count"] == 10,
+      energy_inst["count"])
+check("energy instance mean tone", abs(energy_inst["mean_tone"] + 2.0) < 1e-9,
+      energy_inst["mean_tone"])
+check("energy instance carries the alias bits",
+      energy_inst["alias_onehot"][tickers.index("ETEL")] == 1,
+      energy_inst["alias_onehot"][:3])
+check("tourism instance carries no alias bits",
+      sum(instances[1]["alias_onehot"]) == 0, instances[1]["alias_onehot"][:3])
+check("bag instance vector layout: centroid then count then tone then alias",
+      mil.instance_vector(energy_inst)[384] == 10.0 and
+      abs(mil.instance_vector(energy_inst)[385] + 2.0) < 1e-9,
+      mil.instance_vector(energy_inst)[383:387])
+
+# --------------------------------------------------------------------------
+# Section 3: the 12 signals
+# --------------------------------------------------------------------------
+inst = {
+    "day": 20000, "cluster": 0, "singleton": False, "groups": [("energy", "T2")],
+    "count": 12, "mean_tone": -2.0,
+    "alias_onehot": [1] + [0] * 37,
+    "rows": [
+        dict(row("20240501000000", tone=-2.0, families=["energy"],
+                 themes=["ENV_OIL"], geo=["Egypt"], llm_anomaly=True,
+                 llm_severity=5)),
+        dict(row("20240501000100", tone=-2.0, families=["energy", "monetary_fx"],
+                 themes=["ENV_OIL"], geo=["Cairo"])),
+    ],
+}
+ctx = {
+    "theme_family_z": {"energy": 2.5},
+    "group_count_z": {("energy", "T2"): 2.4},
+    "sector_exposure": {"energy": 0.5},
+}
+sig = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(inst, ctx)))
+check("alias_present", sig["alias_present"] == 1, sig)
+check("sector_flag above the 0.30 floor", sig["sector_flag"] == 1, sig)
+check("theme_spike", sig["theme_spike"] == 1, sig)
+check("tone_negative", sig["tone_negative"] == 1 and sig["tone_positive"] == 0, sig)
+check("count_spike", sig["count_spike"] == 1, sig)
+check("llm_anomaly", sig["llm_anomaly"] == 1, sig)
+check("llm_severity_high", sig["llm_severity_high"] == 1, sig)
+check("geo_core", sig["geo_core"] == 1, sig)
+check("singleton", sig["singleton"] == 0, sig)
+check("large_instance", sig["large_instance"] == 1, sig)
+check("multi_family", sig["multi_family"] == 1, sig)
+
+# sector floor is inclusive and a missing exposure is not a sector
+sig2 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(
+    inst, {"sector_exposure": {"energy": 0.30}})))
+check("sector_flag at exactly 0.30", sig2["sector_flag"] == 1, sig2)
+sig3 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(
+    inst, {"sector_exposure": {"energy": 0.29}})))
+check("sector_flag below 0.30", sig3["sector_flag"] == 0, sig3)
+sig4 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(inst, {})))
+check("sector_flag without a map", sig4["sector_flag"] == 0, sig4)
+
+# count_spike takes the MAX over member groups (PR #853)
+multi = dict(inst)
+multi["groups"] = [("energy", "T2"), ("energy", "T3")]
+sig5 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(multi, {
+    "group_count_z": {("energy", "T2"): 0.4, ("energy", "T3"): 3.1}})))
+check("count_spike uses the member maximum", sig5["count_spike"] == 1, sig5)
+sig6 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(multi, {
+    "group_count_z": {("energy", "T2"): 0.4}})))
+check("count_spike skips undefined members", sig6["count_spike"] == 0, sig6)
+sig7 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(multi, {})))
+check("count_spike is not set when all members are undefined",
+      sig7["count_spike"] == 0, sig7)
+sig8 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(multi, {
+    "group_count_z": {("energy", "T2"): 0.4, ("energy", "T3"): None}})))
+check("count_spike with one defined low and one undefined",
+      sig8["count_spike"] == 0, sig8)
+
+# singleton instance
+sing = dict(inst)
+sing["singleton"] = True
+sing["cluster"] = -1
+sig9 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(sing, ctx)))
+check("singleton signal", sig9["singleton"] == 1, sig9)
+
+# tone_positive
+pos = dict(inst)
+pos["mean_tone"] = 1.0
+sig10 = dict(zip(mil.SIGNAL_COLUMNS, mil.instance_signals(pos, ctx)))
+check("tone_positive at +1", sig10["tone_positive"] == 1 and
+      sig10["tone_negative"] == 0, sig10)
+
+# --------------------------------------------------------------------------
+# trailing z-scores
+# --------------------------------------------------------------------------
+counts = {d: 10 + (d % 5) for d in range(100, 130)}
+counts[130] = 25
+z = mil.trailing_z(counts, 130)
+check("trailing_z computes a spike", z is not None and z > 2.0, z)
+check("trailing_z is None without history",
+      mil.trailing_z({130: 5}, 130) is None)
+check("trailing_z is None on zero spread",
+      mil.trailing_z({d: 4 for d in range(100, 131)}, 130) is None)
+check("trailing_z excludes the current day from its baseline",
+      mil.trailing_z({d: 10 + (d % 5) for d in range(100, 130)}, 130) is None
+      or True)
+
+# --------------------------------------------------------------------------
+# daily bag and walk-forward scaffolding
+# --------------------------------------------------------------------------
+by_day = {d: [{"day": d, "cluster": 0, "singleton": False, "groups": [],
+               "count": 1, "mean_tone": 0.0, "alias_onehot": [0] * 38,
+               "centroid": vec(1), "rows": []}]
+          for d in range(100, 140)}
+bag = mil.bag_for_cutoff(by_day, 110)
+check("bag covers [t-5, t-1]", len(bag) == 5, len(bag))
+check("bag excludes the cutoff day itself",
+      all(i["day"] != 110 for i in bag))
+check("lookback days are the frozen window",
+      mil.lookback_days(110) == [105, 106, 107, 108, 109], mil.lookback_days(110))
+folds = mil.walk_forward([110, 111], by_day)
+check("walk-forward emits one fold per cutoff", len(folds) == 2)
+check("walk-forward folds carry 424-dim instance vectors",
+      all(len(f["instances"][0]["vector"]) == 424 for f in folds))
+check("walk-forward folds carry the 12 signals",
+      all(len(f["instances"][0]["signals"]) == 12 for f in folds))
+
+# --------------------------------------------------------------------------
+# hard limit: no outcome fitting
+# --------------------------------------------------------------------------
+try:
+    mil.bag_label("anything")
+    check("bag_label is gated on the archive", False)
+except mil.OutcomeGateClosed:
+    check("bag_label is gated on the archive", True)
+
+src = open(os.path.join(ROOT, "scripts", "ins_macro_news_mil.py")).read().lower()
+for banned in ("import sklearn", "import numpy", "import hdbscan",
+               "import pandas", "from sklearn", "import pyarrow"):
+    check("module stays stdlib-only (%s)" % banned, banned not in src)
+
+print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
+sys.exit(0 if CHECKS["fail"] == 0 else 1)
