@@ -104,7 +104,7 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, csv, hashlib, io, json, os, re, shutil, sqlite3, sys, tempfile, time, zipfile
+import argparse, csv, hashlib, io, json, os, re, shutil, sqlite3, stat, sys, tempfile, time, zipfile
 try:
     import fcntl
 except ImportError:  # non-POSIX: no advisory lock available
@@ -695,14 +695,24 @@ def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, tra
     return wrote, staged
 
 
+# Backups kept because the restore of their final failed: they are the only
+# recovery path for that file, so no sweep may delete them (INS-FIX-1049h).
+_RETAINED_BACKUPS = set()
+
+
 def _publish_staged(out, pairs):
     """Publish a (staged, final) set as one unit: matches and summary
     together, only after every file for the stream was written. Each existing
     final is first hard-linked (copied if links fail) to a backup; if any
     replace fails, every final already switched is restored from its backup
     (or removed if it did not exist before), so a failure never leaves new
-    matches beside an old summary (INS-FIX-1049f F2). An interruption that
-    kills the process mid-switch (SIGKILL) is not covered."""
+    matches beside an old summary (INS-FIX-1049f F2). A final is recorded in
+    `switched` BEFORE its rename, so a KeyboardInterrupt at any point still
+    restores a consistent pair (restoring an unswitched final just rewrites
+    its own backup). The staged file takes the mode of the report it
+    replaces. If a restore itself fails the backup is KEPT (never deleted by
+    this function or the finalize sweep) and the raised error names it and
+    the affected final. SIGKILL mid-switch is not covered."""
     backups = []   # (final_path, backup_path or None)
     switched = []
     try:
@@ -720,9 +730,14 @@ def _publish_staged(out, pairs):
                 backups.append((fpath, None))
         for staged, final in pairs:
             fpath = os.path.join(out, final)
-            os.replace(staged, fpath)
-            switched.append(fpath)
-    except BaseException:
+            try:  # keep a mode-restricted report restricted
+                os.chmod(staged, stat.S_IMODE(os.stat(fpath).st_mode))
+            except OSError:
+                pass
+            switched.append(fpath)  # record first: the rename may land
+            os.replace(staged, fpath)  # before an interrupt is delivered
+    except BaseException as exc:
+        failed = []
         for fpath, bak in backups:
             if fpath not in switched:
                 continue
@@ -731,11 +746,24 @@ def _publish_staged(out, pairs):
                     os.replace(bak, fpath)
                 else:
                     os.unlink(fpath)
-            except OSError:
-                pass
+            except FileNotFoundError:
+                if bak is not None:
+                    failed.append((fpath, bak, "backup missing"))
+            except OSError as e:
+                failed.append((fpath, bak, repr(e)))
+        if failed:
+            for _, bak, _ in failed:
+                if bak is not None:
+                    _RETAINED_BACKUPS.add(bak)
+            raise RuntimeError(
+                "finalize publish failed (%r) and restore also failed; output "
+                "may be a mixed pair. Recovery copies kept: %s" % (
+                    exc, "; ".join("%s -> %s (%s)" % (f, b, why)
+                                   for f, b, why in failed))) from exc
         raise
     finally:
-        _drop_staged([b for _, b in backups if b is not None])
+        _drop_staged([b for _, b in backups
+                      if b is not None and b not in _RETAINED_BACKUPS])
 
 
 def _drop_staged(paths):
@@ -899,18 +927,19 @@ def _run_finalize_locked(a, locked=True):
     finally:
         db.close()
         # leftovers only (published files were replaced away); also catches a
-        # stage whose write failed mid-way. Safe: we hold the finalize lock.
+        # stage whose write failed mid-way. Only when we hold the finalize lock.
         # Each step is guarded so a failure in one never skips the next or
         # masks the error that got us here (INS-FIX-1049f F3).
-        _drop_staged(staged_all)
-        if locked:
+        if locked:  # without the lock a peer may own these paths
+            _drop_staged(staged_all)
             try:
                 names = os.listdir(a.out)
             except OSError:
                 names = []
             _drop_staged([os.path.join(a.out, n) for n in names
-                          if n.startswith(".finalize-stage-")
-                          or n.startswith(".finalize-bak-")])
+                          if (n.startswith(".finalize-stage-")
+                              or n.startswith(".finalize-bak-"))
+                          and os.path.join(a.out, n) not in _RETAINED_BACKUPS])
         try:
             os.unlink(dbpath)
         except OSError:

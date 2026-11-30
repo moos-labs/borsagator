@@ -657,14 +657,47 @@ def test_finalize_bounded_memory():
             if prev is not None and prev > k:
                 sorted_ok = False
             prev, n_out = k, n_out + 1
-            out_ids.add(k[1])
+            out_ids.add((k[1], row["url"] if isinstance(row, dict) else row[4]))
         check("sorted by (date, gkg_record_id)", sorted_ok)
         check("dedupe row count", n_out == len(seen),
               "%d != %d" % (n_out, len(seen)))
         # count + sortedness cannot see an omitted key replaced by a repeat
         # (INS-FIX-1049f F5): the exported key set must equal the expected
-        check("exported key set equals expected set", out_ids == seen,
-              "missing=%d extra=%d" % (len(seen - out_ids), len(out_ids - seen)))
+        exp_pairs = {(r, "https://s.example.org/a/%s" % r) for r in seen}
+        check("exported (rid, url) set equals expected set", out_ids == exp_pairs,
+              "missing=%d extra=%d" % (len(exp_pairs - out_ids), len(out_ids - exp_pairs)))
+        # macro matches export: read and validate like the company export
+        mcolumns = ["gkg_record_id", "date", "stream", "source", "url", "themes",
+                    "families", "features", "geo", "tone", "positive", "negative",
+                    "word_count"]
+        mp = os.path.join(out, "macro_matches.parquet")
+        if os.path.exists(mp):
+            import pyarrow.parquet as pq
+            mpf = pq.ParquetFile(mp)
+            check("macro matches header", mpf.schema_arrow.names == mcolumns)
+            mrows = (r for b in mpf.iter_batches(batch_size=10000) for r in b.to_pylist())
+            mkey = lambda r: (r["date"], r["gkg_record_id"], r["url"])
+        else:
+            def _mcsv(path):
+                with open(path, newline="", encoding="utf-8") as mf:
+                    rd = csv.reader(mf)
+                    check("macro matches header", next(rd) == mcolumns)
+                    yield from rd
+            mrows = _mcsv(os.path.join(out, "macro_matches.csv"))
+            mkey = lambda r: (r[1], r[0], r[4])
+        mprev, mn_out, msorted, mout = None, 0, True, set()
+        for r in mrows:
+            k = mkey(r)
+            if mprev is not None and mprev > k:
+                msorted = False
+            mprev, mn_out = k, mn_out + 1
+            mout.add((k[1], k[2]))
+        check("macro matches sorted by (date, gkg_record_id)", msorted)
+        check("macro matches row count", mn_out == len(mseen),
+              "%d != %d" % (mn_out, len(mseen)))
+        exp_mpairs = {(r, "https://m.example.org/%s" % r) for r in mseen}
+        check("macro exported (rid, url) set equals expected set", mout == exp_mpairs,
+              "missing=%d extra=%d" % (len(exp_mpairs - mout), len(mout - exp_mpairs)))
         summ = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
         check("alias summary size", len(summ) - 1 == len(exp_counts),
               "%d != %d" % (len(summ) - 1, len(exp_counts)))
@@ -790,19 +823,23 @@ def test_finalize_lock_and_unlink_guard():
         live = os.path.join(out, ".finalize-live.db")
         with open(live, "wb") as f:
             f.write(b"x")
-        raised = False
-        try:
-            G.run_finalize(a)
-        except RuntimeError:
-            raised = True
-        check("second finalizer refused while lock held", raised)
-        check("live scratch db not swept by refused finalizer", os.path.exists(live))
+        if G.fcntl is not None:  # no fcntl: no mutual exclusion by design
+            raised = False
+            try:
+                G.run_finalize(a)
+            except RuntimeError:
+                raised = True
+            check("second finalizer refused while lock held", raised)
+            check("live scratch db not swept by refused finalizer", os.path.exists(live))
         os.close(fd)
         os.unlink(live)
         G.run_finalize(a)
         check("finalize runs after lock released",
               os.path.exists(os.path.join(out, "alias_hit_summary.csv")))
+    # Windows cannot unlink an open sqlite db: probe is POSIX only
     with tempfile.TemporaryDirectory() as out:
+        if os.name == "nt":
+            return
         _fin_rows(out)
         a.out = out
         real = G._finalize_write_rows
@@ -876,8 +913,12 @@ def test_finalize_outputs_paired_atomic():
         check("simulated write failure propagates", raised)
         check("old matches untouched on failure", _read(old_m) == b"OLD-MATCHES")
         check("old summary untouched on failure", _read(old_s) == b"OLD-SUMMARY")
-        check("no staged leftovers",
-              [n for n in os.listdir(out) if n.startswith(".finalize-stage-")] == [])
+        left = [n for n in os.listdir(out) if n.startswith(".finalize-stage-")]
+        if G.fcntl is not None:
+            check("no staged leftovers", left == [])
+        else:  # unlocked: stages are never dropped (a peer may own them)
+            for n in left:
+                os.unlink(os.path.join(out, n))
         G.run_finalize(a)
         check("successful run replaces both",
               _read(old_s).startswith(b"ticker,") and
@@ -932,7 +973,9 @@ def test_publish_rollback_on_replace_failure():
                       not os.path.exists(old_m) and not os.path.exists(old_s))
             check("no stage or backup leftovers " + tag,
                   [n for n in os.listdir(out)
-                   if n.startswith((".finalize-stage-", ".finalize-bak-"))] == [])
+                   if n.startswith((".finalize-stage-", ".finalize-bak-"))
+                   and (G.fcntl is not None or n.startswith(".finalize-bak-"))]
+                  == [])
 
 
 def test_finalize_cleanup_survives_listdir_failure():
@@ -968,7 +1011,8 @@ def test_finalize_cleanup_survives_listdir_failure():
               isinstance(err, OSError) and not isinstance(err, PermissionError)
               and "disk full" in str(err), repr(err))
         left = [n for n in os.listdir(out) if n.startswith(".finalize-")
-                and n != ".finalize.lock"]
+                and n != ".finalize.lock"
+                and (G.fcntl is not None or not n.startswith(".finalize-stage-"))]
         check("scratch db and stage removed despite listdir failure", left == [],
               str(left))
 
@@ -1036,13 +1080,15 @@ def test_staged_writes_refuse_symlinks():
         for name in (".finalize-stage-" + _matches_name(),
                      ".finalize-stage-alias_hit_summary.csv"):
             os.symlink(victim, os.path.join(out, name))
-        G.run_finalize(a)
-        check("symlink target not written through", open(victim).read() == "VICTIM")
-        check("outputs written despite planted symlinks",
-              os.path.isfile(os.path.join(out, "alias_hit_summary.csv"))
-              and not os.path.islink(os.path.join(out, "alias_hit_summary.csv")))
+        if G.fcntl is not None:  # stale-stage unlink needs the finalize lock
+            G.run_finalize(a)
+            check("symlink target not written through", open(victim).read() == "VICTIM")
+            check("outputs written despite planted symlinks",
+                  os.path.isfile(os.path.join(out, "alias_hit_summary.csv"))
+                  and not os.path.islink(os.path.join(out, "alias_hit_summary.csv")))
         # unlocked: an existing staging path may be a live peer's -> refuse
-        os.symlink(victim, os.path.join(out, ".finalize-stage-" + _matches_name()))
+        if not os.path.lexists(os.path.join(out, ".finalize-stage-" + _matches_name())):
+            os.symlink(victim, os.path.join(out, ".finalize-stage-" + _matches_name()))
         raised = False
         try:
             G._open_stage(os.path.join(out, ".finalize-stage-" + _matches_name()), False)
@@ -1094,6 +1140,139 @@ def test_finalize_without_fcntl_does_not_sweep_peers():
         check("peer staging file left intact", open(peer_stage).read() == "PEER")
 
 
+def test_publish_restore_failure_keeps_backup():
+    """INS-FIX-1049h M1: second replace fails AND restoring the first fails:
+    the error surfaces, names the backup, and the backup is kept (also past
+    the finalize sweep)."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        mname = _matches_name()
+        old_m = os.path.join(out, mname)
+        with open(old_m, "wb") as f:
+            f.write(b"OLD-MATCHES")
+        with open(os.path.join(out, "alias_hit_summary.csv"), "w") as f:
+            f.write("OLD-SUMMARY")
+        real = os.replace
+
+        def flaky(src, dst, *x, **kw):
+            if ".finalize-stage-alias_hit_summary" in os.path.basename(src):
+                raise OSError("replace failed")
+            if ".finalize-bak-" in os.path.basename(src) and dst == old_m:
+                raise OSError("restore failed")
+            return real(src, dst, *x, **kw)
+        os.replace = flaky
+        G._RETAINED_BACKUPS.clear()
+        msg = None
+        try:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    G.run_finalize(a)
+            except RuntimeError as e:
+                msg = str(e)
+        finally:
+            os.replace = real
+        bak = os.path.join(out, ".finalize-bak-" + mname)
+        check("restore failure raised, not swallowed", msg is not None)
+        check("error names the kept backup", msg is not None and bak in msg, str(msg))
+        check("recovery backup retained with old content",
+              os.path.exists(bak) and _read(bak) == b"OLD-MATCHES")
+        G._RETAINED_BACKUPS.clear()
+
+
+def test_publish_interrupt_between_replace_and_record():
+    """INS-FIX-1049h m1: KeyboardInterrupt right after a rename still leaves
+    a consistent (old, old) pair."""
+    with tempfile.TemporaryDirectory() as out:
+        olds = {"m.csv": b"OLD-M", "s.csv": b"OLD-S"}
+        pairs = []
+        for n, c in olds.items():
+            with open(os.path.join(out, n), "wb") as f:
+                f.write(c)
+            st = os.path.join(out, ".finalize-stage-" + n)
+            with open(st, "wb") as f:
+                f.write(b"NEW")
+            pairs.append((st, n))
+        real = os.replace
+
+        def intr(src, dst, *x, **kw):
+            r = real(src, dst, *x, **kw)
+            if dst.endswith("s.csv") and ".finalize-stage-" in src:
+                raise KeyboardInterrupt()
+            return r
+        os.replace = intr
+        got = False
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except KeyboardInterrupt:
+                got = True
+        finally:
+            os.replace = real
+        check("interrupt propagates", got)
+        check("pair consistent after interrupt",
+              all(_read(os.path.join(out, n)) == c for n, c in olds.items()))
+
+
+def test_finalize_unlocked_keeps_peer_stage():
+    """INS-FIX-1049h m2: without the lock, a peer's live stage at one of our
+    staged paths (created after we published) is not deleted."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        peer = os.path.join(out, ".finalize-stage-alias_hit_summary.csv")
+        real = G._publish_staged
+
+        def publish_then_peer(o, pairs):
+            real(o, pairs)
+            with open(peer, "w") as f:
+                f.write("PEER")
+        saved = G.fcntl
+        G.fcntl = None
+        G._publish_staged = publish_then_peer
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        finally:
+            G.fcntl = saved
+            G._publish_staged = real
+        check("unlocked finalizer leaves peer's live stage",
+              os.path.exists(peer) and open(peer).read() == "PEER")
+
+
+def test_finalize_preserves_report_mode():
+    """INS-FIX-1049h t1: a mode-0600 report stays 0600 after finalize."""
+    if os.name == "nt":
+        return
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        paths = [os.path.join(out, _matches_name()),
+                 os.path.join(out, "alias_hit_summary.csv")]
+        for p in paths:
+            with open(p, "w") as f:
+                f.write("OLD")
+            os.chmod(p, 0o600)
+        old_umask = os.umask(0)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        finally:
+            os.umask(old_umask)
+        check("restricted reports keep mode 0600 after finalize",
+              all(os.stat(p).st_mode & 0o777 == 0o600 for p in paths),
+              str([oct(os.stat(p).st_mode & 0o777) for p in paths]))
+
+
 def main():
     for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
@@ -1108,7 +1287,11 @@ def main():
                test_publish_rollback_on_replace_failure,
                test_finalize_cleanup_survives_listdir_failure,
                test_row_group_cap, test_staged_writes_refuse_symlinks,
-               test_finalize_without_fcntl_does_not_sweep_peers):
+               test_finalize_without_fcntl_does_not_sweep_peers,
+               test_publish_restore_failure_keeps_backup,
+               test_publish_interrupt_between_replace_and_record,
+               test_finalize_unlocked_keeps_peer_stage,
+               test_finalize_preserves_report_mode):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
