@@ -752,6 +752,40 @@ check("successive daily builds suppress repeated URL and retain first timestamp"
       and url_hist.get(url_key) == first_seen_ts,
       (first_url_stats, second_url_stats, url_hist.get(url_key)))
 
+# 1045e F1: a NaN centroid norm must record a problem and never report ok.
+nan_inst = [{"centroid": [float("nan")] * mil.EMBED_DIM,
+             "alias_onehot": [0] * mil.ALIAS_DIM, "cluster": -1,
+             "singleton": False, "count": 1, "mean_tone": 0.0, "groups": [],
+             "rows": []}]
+check("1045e F1: check_shapes flags a NaN centroid",
+      any("centroid not unit" in p for p in yc.check_shapes(nan_inst)),
+      yc.check_shapes(nan_inst))
+nan_out = yc.run(synthetic, tickers,
+                 lambda texts: [[float("nan")] * mil.EMBED_DIM for _ in texts],
+                 yc.text_for_row("themes+geo+source"))
+check("1045e F1: a NaN-producing embedder never reports ok",
+      nan_out.get("ok") is not True, {k: nan_out.get(k) for k in ("ok", "shape_problems", "blocked")})
+
+# 1045e F2: a build stages only its new URL entries, not a copy of the history.
+big_hist = {"h%d" % i: i for i in range(1000)}
+staged_probe = mil.StagedSeen(big_hist)
+mil.dedup_by_url([row("20240501100000", url="https://ex.com/new-only")],
+                 seen=staged_probe)
+check("1045e F2: staged URL history holds only the new entries",
+      len(staged_probe) == 1 and "h5" in staged_probe and len(big_hist) == 1000,
+      len(staged_probe))
+dup_probe = mil.StagedSeen({mil.url_hash("https://ex.com/old"): 1})
+_, dstats = mil.dedup_by_url([row("20240501100000", url="https://ex.com/old")],
+                             seen=dup_probe)
+check("1045e F2: staged history still dedups against the base",
+      dstats["kept"] == 0 and len(dup_probe) == 0, dstats)
+grow = {}
+mil.build_daily_instances([row("20240501100000", url="https://ex.com/g1")],
+                          tickers, embedder=same, text_fn=lambda r: "g",
+                          url_seen=grow, emb_seen=[])
+check("1045e F2: build merges the delta into the caller history",
+      mil.url_hash("https://ex.com/g1") in grow and len(grow) == 1, grow)
+
 # cosine takes precomputed norms, and dedup computes each norm once (c-5)
 a, b = vec(1), vec(2)
 check("cosine with precomputed norms equals cosine without",

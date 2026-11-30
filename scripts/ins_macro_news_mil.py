@@ -287,6 +287,29 @@ def url_hash(url):
     return hashlib.sha256(canonical_url(url).encode("utf-8")).hexdigest()
 
 
+class StagedSeen(dict):
+    """Overlay over a URL history: reads see the base, writes land only in
+    the overlay, so a build stages just its new entries (F-1045e-2) and
+    merging back is `base.update(staged)` over the delta alone."""
+
+    def __init__(self, base):
+        super().__init__()
+        self._base = base
+
+    def __contains__(self, key):
+        return dict.__contains__(self, key) or key in self._base
+
+    def get(self, key, default=None):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        return self._base.get(key, default)
+
+    def __getitem__(self, key):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        return self._base[key]
+
+
 def dedup_by_url(rows, seen=None):
     """Keep the first-seen row per canonical URL hash, across both GKG
     streams. Returns (kept_rows, stats). Input rows must carry 'date',
@@ -1018,7 +1041,7 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
         rows = rows_for_instance_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
-    staged_url = dict(url_seen) if url_seen is not None else {}
+    staged_url = StagedSeen(url_seen) if url_seen is not None else {}
     kept, stats_url = dedup_by_url(rows, seen=staged_url)
     staged_emb = list(emb_seen) if emb_seen is not None else None
     embedded = embed_rows(kept, text_fn or embed_text, embedder)

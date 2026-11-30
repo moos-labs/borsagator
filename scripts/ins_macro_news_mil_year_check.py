@@ -26,6 +26,7 @@ Usage (needs pandas/pyarrow and, for real vectors, fastembed):
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -124,8 +125,11 @@ def check_shapes(instances, lag_days=0):
     for inst in instances:
         if len(inst["centroid"]) != mil.EMBED_DIM:
             problems.append("centroid dims %d" % len(inst["centroid"]))
-        if abs(mil._l2(inst["centroid"]) - 1.0) > 1e-6:
-            problems.append("centroid not unit: %.6f" % mil._l2(inst["centroid"]))
+        norm = mil._l2(inst["centroid"])
+        # NaN/inf compare False against the tolerance, so test finiteness
+        # explicitly (F-1045e-1)
+        if not math.isfinite(norm) or abs(norm - 1.0) > 1e-6:
+            problems.append("centroid not unit: %.6f" % norm)
         if len(inst["alias_onehot"]) != mil.ALIAS_DIM:
             problems.append("alias bits %d" % len(inst["alias_onehot"]))
         try:
@@ -182,7 +186,7 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
             # Sampled-out days still consume both URL and embedding survivors,
             # so later selected days dedup as they would in a full run. Keep
             # the history changes staged until embedding/dedup succeeds.
-            staged_url = dict(url_seen)
+            staged_url = mil.StagedSeen(url_seen)
             day_rows, _ = mil.dedup_by_url(
                 mil.rows_for_instance_day(window, d, lag_days=lag_days),
                 seen=staged_url)
