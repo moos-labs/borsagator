@@ -1,7 +1,9 @@
 """Fixed synthetic checks for scripts/score_fx_metals_157.py. Mutation-checked."""
+import contextlib
 import math
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_metals_157 as M  # noqa: E402
@@ -10,6 +12,22 @@ import score_fx_descriptive as D  # noqa: E402
 import test_score_fx_holdout as T  # noqa: E402
 
 PASS = FAIL = 0
+
+
+_TMP = contextlib.ExitStack()          # 990s finding 5: suite-owned temp dirs, cleaned up on success and failure
+
+
+def tmpdir():
+    """990s: a directory inside a suite-owned TemporaryDirectory, removed on success and on failure. It is
+    nested on purpose: a store's publish lock is a SIBLING of the store directory
+    (fetch_fx_metals_store.publish_dir), so the lock file a scorer takes lands inside the owned dir too."""
+    sub = os.path.join(_TMP.enter_context(tempfile.TemporaryDirectory()), "t")
+    os.makedirs(sub)
+    return sub
+
+
+def cleanup_tmpdirs():
+    _TMP.close()
 
 
 def check(name, ok, detail=""):
@@ -143,7 +161,7 @@ def test_all():
               kept == row0_kept and dr["roll_flag_in_realised_window"] == 1, str((kept, dr)))
     # metals run end-to-end on files
     import tempfile
-    dm = tempfile.mkdtemp()
+    dm = tmpdir()
     for sym, fn in M.METALS:
         with open(os.path.join(dm, fn + ".csv"), "w") as f:
             f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n")
@@ -245,7 +263,7 @@ def test_990b():
     base_j = T.series("2026-03-31")
     kj = next(i_ for i_, x in enumerate(base_j) if x[0] >= "2026-02-10")
     jser = base_j[:kj] + [(base_j[kj][0], base_j[kj][1] * 1.3)] + base_j[kj + 1:]      # one-session spike
-    dj_dir = tempfile.mkdtemp()
+    dj_dir = tmpdir()
     for n_, e_ in M.H.CELLS:
         T.write(os.path.join(dj_dir, n_ + ".csv"), jser if e_ else base_j)
     oj = M.run_fx(dj_dir, "2026-04-01", reps=100)
@@ -275,7 +293,7 @@ def test_990b():
           zi["rows_dropped_for_jump_days"] == 9 and zi["n"] == 0 and zi["rows_intended"] == 0, str(zi))
     # metals: counts-only groups too
     sess = sessions(260)
-    dm = tempfile.mkdtemp()
+    dm = tmpdir()
     for sym, fn in M.METALS:
         with open(os.path.join(dm, fn + ".csv"), "w") as f:
             f.write("date,high,low,close,volume,adjclose,roll_window,proxy\n")
@@ -345,7 +363,7 @@ def test_990b():
     check("990m m-2: an unreadable date is a DataError with file", msg is not None and "GC.csv" in msg and "unreadable date" in msg, str(msg))
     import io
     import contextlib
-    dd2 = tempfile.mkdtemp()
+    dd2 = tmpdir()
     for n in [c[0] for c in H.CELLS]:
         with open(os.path.join(dd2, n + ".csv"), "w") as f:
             f.write("date,high,low,close,volume,adjclose\n2025-01-02,1,1,1.0,0,1\n2025-01-03,1,1,1e309,0,1\n")
@@ -358,7 +376,7 @@ def test_990b():
           and M.main(["metals", "--data", dm, "--asof", "20260401", "--out-json", os.path.join(dm, "o.json")]) == 2 and not os.path.exists(os.path.join(dm, "o.json")))
 
     # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     out = os.path.join(d, "o.json")
     saved_run = M.run_fx
     M.run_fx = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
@@ -391,9 +409,13 @@ def test_990p_f7_committed_snapshot_carries_warmup_field():
 
 
 if __name__ == "__main__":
-    test_990p_f7_committed_snapshot_carries_warmup_field()
-    test_990b()
-    test_all()
-    test_990e_e3_pending_survives_sigma_filter()
+    try:
+        test_990p_f7_committed_snapshot_carries_warmup_field()
+        test_990b()
+        test_all()
+        test_990e_e3_pending_survives_sigma_filter()
+    finally:
+        T.cleanup_tmpdirs()      # the dirs T.run_dir() made are owned by test_score_fx_holdout's stack
+        cleanup_tmpdirs()
     print("test_score_fx_metals_157: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

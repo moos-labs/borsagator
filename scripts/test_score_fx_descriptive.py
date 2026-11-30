@@ -241,8 +241,44 @@ def test_990b():
     assert FAIL == fails0, "test_990b: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
+def test_990s_mature_bounds():
+    """990s finding 2: the statistical branch's first/last cutoff name the rows the statistics describe
+    (the mature rows), not a pending month that stats() and boot() exclude. The counts-only branch keeps
+    `rows` on purpose and is not changed."""
+    fails0 = FAIL
+    sess = [(d, 1.0 + 0.001 * ((i * 7) % 5) + 0.0004 * i) for i, d in enumerate(wk("2024-06-03", 500))]
+    sess = [s for s in sess if s[0] <= "2025-12-31"]
+    rows, _ = S.build_rows(sess, 1, False, False)
+    pend = S.pending_clusters(sess, 1, False)
+    mature = [r for r in rows if r["cluster"] not in pend]
+    check("990s fixture: a pending month exists and its cutoff is the last row", bool(pend) and rows[-1]["cluster"] in pend
+          and bool(mature) and mature[-1]["cutoff"] < rows[-1]["cutoff"],
+          str((pend, rows[-1]["cutoff"], mature[-1]["cutoff"] if mature else None)))
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(d, n + ".csv"), sess)
+        h = S.run(d, reps=50)["cells"]["EURUSD"]["horizons"]["day/all_rows"]
+        check("990s fixture: the day cell is statistical (not counts only), so its bounds are the ones checked",
+              not h.get("counts_only") and h.get("n", 0) > 0, str(h.get("clusters_mature")))
+        check("990s: last_cutoff is the last MATURE cutoff, not the pending month's cutoff",
+              h["last_cutoff"] == mature[-1]["cutoff"] and h["last_cutoff"] != rows[-1]["cutoff"],
+              str((h["last_cutoff"], mature[-1]["cutoff"], rows[-1]["cutoff"])))
+        check("990s: first_cutoff is the first mature cutoff", h["first_cutoff"] == mature[0]["cutoff"], str(h["first_cutoff"]))
+    sess2 = [s for s in sess if s[0] >= "2025-01-01"]
+    rows2, _ = S.build_rows(sess2, 1, False, False)
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(d, n + ".csv"), sess2)
+        h2 = S.run(d, reps=50)["cells"]["EURUSD"]["horizons"]["day/all_rows"]
+        check("990s: the counts-only branch still reports every row's bounds (rows, deliberately unchanged)",
+              bool(h2.get("counts_only")) and h2["last_cutoff"] == rows2[-1]["cutoff"],
+              str((h2.get("counts_only"), h2.get("last_cutoff"), rows2[-1]["cutoff"])))
+    assert FAIL == fails0, "test_990s_mature_bounds: %d check(s) failed" % (FAIL - fails0)
+
+
 if __name__ == "__main__":
     test_990b()
+    test_990s_mature_bounds()
     rc = run()
     print("test_score_fx_descriptive: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(rc)

@@ -1,4 +1,5 @@
 """Fixed synthetic checks for scripts/score_fx_holdout.py. Mutation-checked."""
+import contextlib
 import csv
 import datetime
 import json
@@ -50,8 +51,24 @@ def series(end, flat_from=None, drop=()):
     return out
 
 
+_TMP = contextlib.ExitStack()          # 990s finding 5: suite-owned temp dirs, cleaned up on success and failure
+
+
+def tmpdir():
+    """990s: a directory inside a suite-owned TemporaryDirectory, removed on success and on failure. It is
+    nested on purpose: a store's publish lock is a SIBLING of the store directory
+    (fetch_fx_metals_store.publish_dir), so the lock file a scorer takes lands inside the owned dir too."""
+    sub = os.path.join(_TMP.enter_context(tempfile.TemporaryDirectory()), "t")
+    os.makedirs(sub)
+    return sub
+
+
+def cleanup_tmpdirs():
+    _TMP.close()
+
+
 def run_dir(end="2026-03-31", flat_from=None, asof="2026-04-01", drop_sar=()):
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     base = series(end, flat_from)
     for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED"):
         write(os.path.join(d, n + ".csv"), base)
@@ -87,7 +104,7 @@ def test_990d():
     check("990d d-2: every skipped cutoff is listed with its reason, in order, from the first cutoff",
           [w["cutoff"] for w in wd] == [dates[k] for k in range(i0, first_ok, 5)] and all("SIGMA_WINDOW" in w["reason"] for w in wd), str(wd))
     check("990d d-2: nothing before 2026-01-01 and no skipped cutoff in the rows", all(r["cutoff"] >= "2026-01-01" for r in rows) and not ({w["cutoff"] for w in wd} & {r["cutoff"] for r in rows}))
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED", "SAREGP_DERIVED", "AEDEGP_DERIVED"):
         write(os.path.join(d, n + ".csv"), sh)
     res = H.run(d, "2026-05-01", reps=50)
@@ -103,7 +120,7 @@ def test_990d():
 def test_all():
     check("zero-move interval score is 10 x |real|", H.zero_is(0.5) == 5.0 and H.zero_is(-0.25) == 2.5 and H.zero_is(0) == 0)
     # partial day dropped: a bar dated on/after asof is removed, an earlier one is kept
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     p = os.path.join(d, "x.csv")
     write(p, [("2026-03-26", 1.0), ("2026-03-27", 1.1), ("2026-03-30", 1.2)])
     s, c = H.load_all(p, "2026-03-30")
@@ -149,7 +166,7 @@ def test_all():
     res3, _ = run_dir(flat_from="2026-01-01")
     check("zero-move gate fires on a leakage-like series and stops before any v2 number",
           res3["gate"]["stop_positive_skill"] is True and all("range_skill_v2_vs_naive" not in h for c in res3["cells"].values() for h in c["horizons"].values()) and res3["rows"] == [])
-    out_json, out_md = os.path.join(tempfile.mkdtemp(), "o.json"), os.path.join(tempfile.mkdtemp(), "o.md")
+    out_json, out_md = os.path.join(tmpdir(), "o.json"), os.path.join(tmpdir(), "o.md")
     d3 = _d
     rc = H.main(["--data", d3, "--asof", "2026-04-01", "--out-json", out_json, "--out-md", out_md])
     check("main returns 0 on a passing gate", rc == 0 and os.path.exists(out_json))
@@ -179,7 +196,7 @@ def test_all():
 def test_review_990a():
     # item 7: asof is applied BEFORE the weekend merge. Sunday + Monday(asof): Sunday is an orphan
     # of the window, not merged into a Monday that is dropped
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     p = os.path.join(d, "w.csv")
     write(p, [("2026-03-26", 1.0), ("2026-03-27", 1.1), ("2026-03-29", 1.15), ("2026-03-30", 1.2)])
     s, c = H.load_all(p, "2026-03-30")
@@ -214,7 +231,7 @@ def test_review_990a():
     ok = H.boot([[5, 4.0, 10.0, 4, 4, 12.0], [5, 3.0, 9.0, 4, 4, 11.0]], 100, 1)
     check("no undefined replicates on a positive-loss history", ok["skill_undefined_replicates"] == 0)
     # constant series: a mature cluster with zero volatility runs end to end
-    d2 = tempfile.mkdtemp()
+    d2 = tmpdir()
     flat = [(x, 1.0) for x in weekdays("2025-08-01", "2026-11-27")]
     for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED", "SAREGP_DERIVED", "AEDEGP_DERIVED"):
         write(os.path.join(d2, n + ".csv"), flat)
@@ -241,7 +258,7 @@ def test_review_990a():
     fr = [x for x in full["rows"] if x["cell"] == "EURUSD" and x["horizon"] == "day" and x["matured"]]
     check("group with 10 mature clusters keeps its row scores", fr and all("is_v2" in x and "in_naive" in x for x in fr))
     # item 12: --asof must be a real zero-padded date
-    out_json, out_md = os.path.join(tempfile.mkdtemp(), "o.json"), os.path.join(tempfile.mkdtemp(), "o.md")
+    out_json, out_md = os.path.join(tmpdir(), "o.json"), os.path.join(tmpdir(), "o.md")
     check("valid_asof accepts 2026-02-01 and refuses 2026-2-01, 20260201, 2026-02-30, empty",
           H.valid_asof("2026-02-01") and not H.valid_asof("2026-2-01") and not H.valid_asof("20260201")
           and not H.valid_asof("2026-02-30") and not H.valid_asof(""))
@@ -310,7 +327,7 @@ def test_990b():
           b["range_skill_ci95"] == [defined[int(0.025 * m)], defined[min(m - 1, int(0.975 * m))]], str(b["range_skill_ci95"]))
 
     # allow_nan=False is the second guard: a NaN reaching the writer raises and no token is written
-    d = tempfile.mkdtemp()
+    d = tmpdir()
     out = os.path.join(d, "o.json")
     saved_run = H.run
     H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
@@ -343,7 +360,7 @@ def test_990e_e1():
     check("990e e-1: eligible groups keep first/last cutoff in the report and are not in the identities",
           len(el) > 0 and all("first_cutoff" in v and "last_cutoff" in v and (n, k) not in {(i["cell"], i["horizon"] + "/" + i["variant"]) for i in res2["cutoff_identities"]} for n, k, v in el))
     # main: the counts-only JSON never holds the identities; the separate file does, only when asked
-    out = tempfile.mkdtemp()
+    out = tmpdir()
     argv = ["--data", d, "--asof", "2026-04-01", "--out-json", os.path.join(out, "a.json"), "--out-md", os.path.join(out, "a.md")]
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()):
@@ -358,11 +375,40 @@ def test_990e_e1():
           and "first_cutoff" not in json.dumps([v for cc in j["cells"].values() for k, v in cc["horizons"].items() if v.get("counts_only")]))
 
 
+def test_990s_pin():
+    """990s finding 3: the whole store read happens under the store's publish lock, so a publish between the
+    derived-series load and cross_counts cannot leave the cross-rate diagnostics on another generation."""
+    d = tmpdir()
+    base = series("2026-03-31")
+    for n in ("EURUSD", "USDJPY", "USDEGP", "USDSAR", "USDAED", "SAREGP_DERIVED", "AEDEGP_DERIVED"):
+        write(os.path.join(d, n + ".csv"), base)
+    seen = []
+    orig = H.F.pinned_store
+
+    @contextlib.contextmanager
+    def rec(path):
+        seen.append(os.path.abspath(path))
+        with orig(path) as p:
+            yield p
+
+    H.F.pinned_store = rec
+    try:
+        res = H.run(d, "2026-04-01", reps=50)
+    finally:
+        H.F.pinned_store = orig
+    check("990s: the hold-out scorer reads the store under its publish lock (pinned_store is what run() uses)",
+          seen == [os.path.abspath(d)] and isinstance(res, dict), str(seen))
+
+
 if __name__ == "__main__":
-    test_all()
-    test_review_990a()
-    test_990b()
-    test_990d()
-    test_990e_e1()
+    try:
+        test_all()
+        test_review_990a()
+        test_990b()
+        test_990d()
+        test_990e_e1()
+        test_990s_pin()
+    finally:
+        cleanup_tmpdirs()
     print("test_score_fx_holdout: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

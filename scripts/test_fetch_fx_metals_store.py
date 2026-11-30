@@ -493,6 +493,50 @@ def run():
           rc16 == 1 and open(os.path.join(fin16, "USDEGP.csv")).read() == "old16" and "restored" in _bo.getvalue(), str((rc16, _bo.getvalue()[:200])))
     check("990r A3: the publish_dir docstring no longer claims recovery from every interruption",
           "does NOT cover the process being killed" in F.publish_dir.__doc__ and "sweep_stranded" in F.publish_dir.__doc__)
+    # 990s finding 1: --today defaults to the UTC date of the run, never the host's local date
+    import datetime as _dt
+    tz9 = _dt.timezone(_dt.timedelta(hours=9))
+    host_now = _dt.datetime(2026, 11, 24, 3, 0, tzinfo=tz9)          # 2026-11-23T18:00Z on a UTC+09 host
+    check("990s: the host-local date on a UTC+09 host at 2026-11-23T18:00Z is 2026-11-24 (what the old default used)",
+          host_now.date().isoformat() == "2026-11-24")
+    check("990s: the --today default is the UTC date (2026-11-23), not the host's 2026-11-24",
+          F.utc_today(host_now) == "2026-11-23" and F.today_boundary(None, host_now) == "2026-11-23")
+    check("990s: an explicit --today is kept verbatim", F.today_boundary("2026-11-20", host_now) == "2026-11-20")
+    import inspect
+    check("990s: main() resolves --today through today_boundary(), so the UTC default is the one a run uses",
+          "today_boundary(a.today)" in inspect.getsource(F.main) and "datetime.date.today()" not in inspect.getsource(F.main))
+    bars = [("2026-11-20", 1.0), ("2026-11-23", 1.1), ("2026-11-24", 1.2)]
+    kept, dropped = F.drop_final_partial(bars, F.today_boundary(None, host_now))
+    check("990s: with the UTC default --score-run drops the unfinished 2026-11-23 UTC bar instead of retaining it",
+          [r[0] for r in kept] == ["2026-11-20"] and dropped == 2, str((kept, dropped)))
+    # 990s finding 3: a reader pins one generation - a publish is refused while the read lock is held
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        os.makedirs(fin)
+        open(os.path.join(fin, F.STORE_MARKER), "w").close()
+        stg = os.path.join(d, "stg")
+        os.makedirs(stg)
+        open(os.path.join(stg, F.STORE_MARKER), "w").close()
+        with F.pinned_store(fin) as pinned:
+            check("990s: pinned_store yields the store path it pinned", os.path.abspath(pinned) == os.path.abspath(fin))
+            try:
+                F.publish_dir(stg, fin)
+                refused = None
+            except F.StoreRefused as e:
+                refused = str(e)
+            check("990s: a publish is refused while a reader holds the store pinned (no mixed generation)",
+                  refused is not None and "publish.lock" in refused, str(refused))
+        F.publish_dir(stg, fin)
+        check("990s: the publish goes through once the reader releases the store", os.path.isdir(fin))
+    # 990s finding 4: a reader recovers a store left stranded by a publish killed between its two renames
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        old = fin + ".old-9999-deadbeef"
+        os.makedirs(old)
+        open(os.path.join(old, F.STORE_MARKER), "w").close()
+        with F.pinned_store(fin):
+            check("990s: pinned_store restores a stranded previous generation before the read",
+                  os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER)) and not os.path.isdir(old))
     return 0 if FAIL == 0 else 1
 
 
