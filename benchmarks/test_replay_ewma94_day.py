@@ -1589,6 +1589,56 @@ def _wl(path, det):
     return path
 
 
+@_cleans_roots
+def test_991t_findings():
+    """991t F2 blank ticker, F3 absolute sweep, F4 point-in-time risk level, F5 displaced-row metadata, F6 huge int band."""
+    d = _tmp()
+    lp = os.path.join(d, "ledger.json")
+    sd = _mk_archive(d, "sw_a", level="shock")
+    mult_shock = E.ens_mod.RISK_MULT.get("shock", 1.0)
+    check("991t setup: the shock level scales the band", mult_shock != 1.0, str(mult_shock))
+    # F2: whitespace-only ticker is excluded; a padded valid ticker is kept
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("   ", "sw_a"), _lrow(" AAA ", "sw_a")]), d)
+    check("991t F2: a whitespace-only ticker is excluded as an invalid identity and never emitted blank",
+          [r["ticker"] for r in rows] == ["AAA"] and any(e["ticker"] == "   " and "identity invalid" in e["reason"] for e in ex),
+          str((rows, ex)))
+    # F3: an absolute path to an existing child of the archive is refused
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", sd)]), d)
+    check("991t F3: an absolute sweep path inside the archive is refused",
+          rows == [] and any("not inside the archive" in e["reason"] for e in ex), str((rows, ex)))
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_a")]), d)
+    check("991t F3: the relative form of the same sweep is still accepted", len(rows) == 1, str((rows, ex)))
+    # F4: a sweep cutoff after as_of must not scale the bands by that sweep's later risk level
+    rows, ex, gaps, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_a", as_of="2026-11-03")]), d)
+    check("991t F4: a row dated before the sweep cutoff does not take the sweep's risk level",
+          len(rows) == 1 and rows[0]["mult"] == 1.0 and any("risk level" in g for g in gaps), str((rows, ex, gaps)))
+    rows, ex, gaps, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_a")]), d)
+    check("991t F4: a row on the sweep cutoff keeps the sweep's risk level",
+          len(rows) == 1 and rows[0]["mult"] == mult_shock and not any("risk level" in g for g in gaps), str((rows, gaps)))
+    # F5: the displaced row is named, not the incoming one
+    _mk_archive(d, "sw_b")
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_a"), _lrow("aaa", "sw_b")]), d)
+    dup = [e for e in ex if "duplicate" in e["reason"]]
+    check("991t F5: a later sweep replacing an earlier one reports the displaced row's ticker",
+          len(rows) == 1 and rows[0]["sweep"] == "sw_b" and len(dup) == 1 and dup[0]["ticker"] == "AAA", str((rows, ex)))
+    rows, ex, _g, _o = E.load_ledger_rows(_wl(lp, [_lrow("AAA", "sw_b"), _lrow("aaa", "sw_a")]), d)
+    dup = [e for e in ex if "duplicate" in e["reason"]]
+    check("991t F5: an incoming row that loses is reported under its own ticker",
+          len(rows) == 1 and len(dup) == 1 and dup[0]["ticker"] == "aaa", str((rows, ex)))
+    # F6: integer endpoints near the float limit overflow the published width; the row is skipped, not raised
+    big = 10 ** 308
+    row = {"ticker": "X", "as_of": "2026-11-10", "cell": None, "horizon": "day", "real": 1,
+           "naive_half": 2.0, "mult": 1.0, "v2_sigma": 0.02, "sig": {"ewma94": 0.02}, "sig_n": 50,
+           "pub_lo": -big, "pub_hi": big}
+    try:
+        pairs, sx, _o3 = E.score_rows([row])
+        err = None
+    except Exception as exc:
+        pairs, err = None, repr(exc)
+    check("991t F6: an integer published band whose width overflows does not stop score_rows",
+          err is None and len(pairs) == 1 and "is_pub" not in pairs[0], str((pairs, err)))
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -1596,7 +1646,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings, test_991s_findings, test_991s_band_candidates_findings):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings, test_991s_findings, test_991s_band_candidates_findings, test_991t_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

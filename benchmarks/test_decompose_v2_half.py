@@ -130,6 +130,31 @@ def test_991s_identity_and_ticker_match():
           str(pj["excluded"]))
 
 
+def test_991t_truncated_ensemble_json():
+    """991t F1: an unparseable ensemble.json is excluded for its row and the later rows still score."""
+    import json as _js, tempfile as _tf, io as _io, contextlib as _cl
+    with _tf.TemporaryDirectory() as base:
+        arch = os.path.join(base, "arch")
+        os.makedirs(os.path.join(arch, "bad")); os.makedirs(os.path.join(arch, "ok"))
+        open(os.path.join(arch, "bad", "ensemble.json"), "w").write('{"sigma_daily": 0.0')
+        open(os.path.join(arch, "ok", "ensemble.json"), "w").write(_js.dumps({"sigma_daily": 0.02}))
+        good = {"ticker": "AAA", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
+                "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
+        lp = os.path.join(base, "l.json")
+        _js.dump({"forecasts_detail": [dict(good, ticker="BAD", sweep="bad"), good]}, open(lp, "w"))
+        out = os.path.join(base, "o.json")
+        buf = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf):
+                rc = D.main(["--ledger", lp, "--archive", arch, "--json", out])
+            pj = _js.load(open(out))
+        except Exception as exc:
+            rc, pj = repr(exc), {"rows": [], "excluded": []}
+    check("991t F1: a truncated ensemble.json is excluded with a reason and the later row scores",
+          rc == 0 and [r["ticker"] for r in pj["rows"]] == ["AAA"]
+          and [e[0] for e in pj["excluded"]] == ["BAD"] and "ensemble.json" in pj["excluded"][0][2], str((rc, pj)))
+
+
 def test_991r_null_entry_and_container():
     import json, tempfile
     d = tempfile.mkdtemp()
@@ -149,6 +174,7 @@ def test_991r_null_entry_and_container():
             check("991r F3: malformed forecasts_detail refused", e.code not in (0, None), str(e.code))
 def main():
     test_991s_identity_and_ticker_match()
+    test_991t_truncated_ensemble_json()
     test_991r_null_entry_and_container()
     test_991p_formula_tag_validated()
     test_991o_non_object_sweep_metadata()

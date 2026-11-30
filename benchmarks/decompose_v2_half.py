@@ -187,7 +187,13 @@ def main(argv=None):
         if not os.path.exists(p):       # a dangling symlink that stays inside the root
             excl.append(ident + ("sweep ensemble.json missing",))
             continue
-        _ens = json.load(open(p, encoding="utf-8"))
+        # 991t F1: a truncated or unreadable ensemble.json excludes this row only; the CLI keeps going
+        try:
+            with open(p, encoding="utf-8") as _fh:
+                _ens = json.load(_fh)
+        except (OSError, ValueError) as _e:
+            excl.append(ident + ("sweep ensemble.json unreadable or not valid JSON (%s): %s" % (type(_e).__name__, sw),))
+            continue
         if not isinstance(_ens, dict):
             # 991 (F3 reason, same text as replay_ewma94_day): a parsed ensemble.json that is not an object has no fields
             excl.append(ident + ("sweep ensemble.json is not an object: %s" % sw,))

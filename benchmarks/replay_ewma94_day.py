@@ -182,6 +182,8 @@ def load_ledger_rows(ledger_path, archive):
         raise LedgerRefusal("ledger forecasts_detail is not a list: %s" % ledger_path)
     rows, excluded, gaps, other, skipped = [], [], [], 0, 0
     cache, seen = {}, {}
+    late_level = 0
+    seen_who = {}   # 991t F5: original ticker/as_of of each kept row, by index into rows
     for _idx, r in enumerate(det):
         if not isinstance(r, dict):
             excluded.append({"ticker": None, "as_of": None, "cell": None,
@@ -207,6 +209,11 @@ def load_ledger_rows(ledger_path, archive):
         # (ticker, as_of) dedup key and the scoring row, so "AAA" and "aaa" on one cutoff are one identity. The
         # original spelling stays in `who`, so exclusion messages quote the ledger as it was written.
         _tk = who["ticker"].strip().upper()
+        # 991t F2: the identity is validated on the NORMALISED ticker, so a whitespace-only ticker (which
+        # normalises to "") is excluded here, before matching or dedup. " AAA " stays valid.
+        if not _tk:
+            excluded.append(dict(who, reason="ledger row identity invalid: ticker and as_of must be non-empty text"))
+            continue
         # 991d d-3: a day row is a one-session forecast; a ledger row whose `sessions` is not 1 is not
         # comparable and is excluded with a reason (missing counts as not 1)
         sess = r.get("sessions")
@@ -239,6 +246,12 @@ def load_ledger_rows(ledger_path, archive):
         if sweep:
             if not isinstance(sweep, str) or "\x00" in sweep:
                 excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % (sweep,)))
+                continue
+            # 991t F3: sweep identifiers are archive-relative; an absolute path (POSIX, rooted or drive form) is
+            # refused BEFORE it is joined to the archive. Relative identifiers keep the resolved containment check.
+            import ntpath
+            if os.path.isabs(sweep) or ntpath.isabs(sweep) or ntpath.splitdrive(sweep)[0]:
+                excluded.append(dict(who, reason="ledger sweep %r is not inside the archive" % sweep))
                 continue
             _ab = os.path.realpath(archive)
             _sd = os.path.realpath(os.path.join(archive, sweep))
@@ -326,12 +339,18 @@ def load_ledger_rows(ledger_path, archive):
         # naive range endpoints to 2 decimals), so this baseline is the one the scorer publishes.
         naive_half = round(ens_mod.V2_NAIVE_K * sig60
                            * math.sqrt(ens_mod.V2_SESSIONS[HORIZON]) * 100.0, 2)
+        # 991t F4 (point-in-time): risk.level is produced from news and price data with no cutoff, so a sweep whose
+        # cutoff is after this row's as_of carries information from after as_of and cannot be rebuilt here. Such a row
+        # takes the neutral level (multiplier 1.0) for BOTH the challenger and frozen-v2 bands, and is counted in gaps.
+        _late_level = bool(_sweep_cut and _asof < _sweep_cut)
+        if _late_level:
+            late_level += 1
         _new = {
             "cell": None, "ticker": _tk, "as_of": _asof,
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
             # 991n F3: the level is read only from an object risk; any other shape gives the default 1.0
-            "mult": ens_mod.RISK_MULT.get(
+            "mult": 1.0 if _late_level else ens_mod.RISK_MULT.get(
                 ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
             "v2_sigma": sig60, "sig": sig, "sig_n": _nret,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi}
@@ -345,13 +364,19 @@ def load_ledger_rows(ledger_path, archive):
             _i = seen[_key]
             _old = rows[_i]
             if str(sweep) > str(_old["sweep"]):
-                excluded.append(dict(who, reason="duplicate (ticker, as_of): sweep %r kept over %r" % (sweep, _old["sweep"])))
+                # 991t F5: the displaced row is the one excluded, under its own original ticker and as_of
+                excluded.append(dict(seen_who[_i], reason="duplicate (ticker, as_of): sweep %r kept over %r" % (sweep, _old["sweep"])))
                 rows[_i] = _new
+                seen_who[_i] = who
             else:
                 excluded.append(dict(who, reason="duplicate (ticker, as_of): sweep %r kept over %r" % (_old["sweep"], sweep)))
             continue
         seen[_key] = len(rows)
+        seen_who[len(rows)] = who
         rows.append(_new)
+    if late_level:
+        gaps.append("ledger: %d rows use a sweep cut off after their as_of; the risk level cannot be rebuilt at as_of, "
+                    "so the neutral level (1.0) is used for their bands" % late_level)
     if skipped:
         gaps.append("ledger: %d day rows skipped (not matured, or "
                     "dividend_gap)" % skipped)
@@ -543,7 +568,11 @@ def score_rows(rows):
             # reference column only; not a challenger or a keep-rule input.
             # 991n F4: a finite-but-huge band can overflow the Winkler score to inf, which would make
             # RangeSkill None for the whole published column; such a reference entry is skipped
-            pub = R.bs.winkler_is(r["real"], r["pub_lo"], r["pub_hi"])
+            # 991t F6: float operands, so an integer width near the limit gives inf (skipped below), not OverflowError
+            try:
+                pub = R.bs.winkler_is(float(r["real"]), float(r["pub_lo"]), float(r["pub_hi"]))
+            except OverflowError:
+                pub = float("inf")
             if math.isfinite(pub):
                 pairs[-1]["is_pub"] = pub
                 pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
