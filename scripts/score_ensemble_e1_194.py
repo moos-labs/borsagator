@@ -26,6 +26,7 @@ horizon gives COUNTS ONLY.
 """
 import argparse
 import hashlib
+import errno
 import json
 import math
 import re
@@ -312,6 +313,29 @@ def json_target_refusal(a):
 
 
 _ACL_XATTR = "system.posix_acl_access"
+# errors that establish there is no access ACL, or that the filesystem has none (1053n G1)
+_ACL_ABSENT = frozenset(getattr(errno, n) for n in ("ENODATA", "ENOTSUP", "EOPNOTSUPP") if hasattr(errno, n))
+
+
+def _read_report_acl(dfd, base, st):
+    """Open the existing report (no symlink following, relative to dfd), check it is still the file `st` was taken
+    from, and return its access ACL bytes, or None when it has none or the filesystem has no ACLs. Any other
+    failure raises."""
+    try:
+        rfd = os.open(base, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
+    except OSError as e:
+        raise OSError("cannot inspect the ACL of the existing report (%s); nothing published" % e)
+    try:
+        if not os.path.samestat(os.fstat(rfd), st):
+            raise OSError("report file changed during the write; nothing published")
+        try:
+            return os.getxattr(rfd, _ACL_XATTR) or None
+        except OSError as e:
+            if e.errno in _ACL_ABSENT:
+                return None
+            raise
+    finally:
+        os.close(rfd)
 
 
 def _preserve_access(fd, dfd, base, st):
@@ -323,30 +347,22 @@ def _preserve_access(fd, dfd, base, st):
     if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid):
         os.fchown(fd, st.st_uid, st.st_gid)
     if hasattr(os, "getxattr"):
-        acl = None
         # An existing report whose ACL cannot be inspected must not be replaced: stripping and re-applying the
         # mode could change who can read it. Opening or identifying it failing aborts the publish.
-        try:
-            rfd = os.open(base, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
-        except OSError as e:
-            raise OSError("cannot inspect the ACL of the existing report (%s); nothing published" % e)
-        try:
-            if not os.path.samestat(os.fstat(rfd), st):
-                raise OSError("report file changed during the write; nothing published")
-            try:
-                acl = os.getxattr(rfd, _ACL_XATTR)
-            except OSError:
-                acl = None  # no ACL, or the filesystem has none
-        finally:
-            os.close(rfd)
+        acl = _read_report_acl(dfd, base, st)
         if acl:
             os.setxattr(fd, _ACL_XATTR, acl)  # failure aborts the publish
         else:
             try:
                 os.removexattr(fd, _ACL_XATTR)
-            except OSError:
-                pass  # none inherited, or the filesystem has no ACL support
+            except OSError as e:
+                # 1053n G1: only errors that establish "no ACL here" or "no ACL support" are ignored. Any other
+                # failure could leave an inherited directory-default entry on the staged file, which the final
+                # fchmod would then make effective, so it aborts the publish.
+                if e.errno not in _ACL_ABSENT:
+                    raise
     os.fchmod(fd, st.st_mode & 0o7777)  # last: chown/ACL writes can change the mode bits
+    return acl
 
 
 def canonical_json_path(raw):
@@ -425,12 +441,13 @@ def write_json_atomic(path, obj, recheck=None):
                 continue
         else:
             raise OSError("could not create a staging file")
+        saved_acl = None
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(obj, fh, indent=1, allow_nan=False)
             fh.flush()
             if dst is not None:
                 # held descriptors, not pathnames; a failure here aborts the publish
-                _preserve_access(fh.fileno(), dfd, base, dst)
+                saved_acl = _preserve_access(fh.fileno(), dfd, base, dst)
         if recheck is not None:
             msg = recheck(dfd)
             if msg:
@@ -442,6 +459,14 @@ def write_json_atomic(path, obj, recheck=None):
             now = None
         if (now is None) != (dst is None) or (now is not None and not os.path.samestat(now, dst)):
             raise OSError("report file changed during the write; nothing published")
+        if dst is not None:
+            # 1053n G2: samestat compares device+inode only. The staged file carries the access snapshotted before
+            # staging, so the report's mode, owner, group and ACL must still equal that snapshot; a change made
+            # meanwhile (e.g. 0640 -> 0600) aborts instead of being reverted by the publication.
+            if (now.st_mode, now.st_uid, now.st_gid) != (dst.st_mode, dst.st_uid, dst.st_gid):
+                raise OSError("report mode or ownership changed during the write; nothing published")
+            if hasattr(os, "getxattr") and _read_report_acl(dfd, base, dst) != saved_acl:
+                raise OSError("report ACL changed during the write; nothing published")
         os.rename(tmp, base, src_dir_fd=dfd, dst_dir_fd=dfd)
         tmp = None
     finally:

@@ -887,6 +887,81 @@ def test_1053m_acl_unreadable():
                 check("1053m F1: real write-only owner ACL aborts, report unchanged", ok and json.load(open(tgt)) == {"x": 1})
 
 
+def test_1053n_acl_errors_and_mode_race():
+    """1053n G1: only ENODATA/ENOTSUP from removexattr are ignored; other errors abort. G2: a mode change on the
+    report during staging aborts the publish instead of being reverted."""
+    import errno as _errno
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        os.chmod(tgt, 0o640)
+        def tmps():
+            return [n for n in os.listdir(d) if n.endswith(".tmp")]
+        if hasattr(os, "getxattr"):
+            real_rm = os.removexattr
+            try:
+                for code in (_errno.ENODATA, _errno.ENOTSUP):
+                    def rm_absent(*a, _c=code, **k):
+                        raise OSError(_c, "absent")
+                    os.removexattr = rm_absent
+                    E.write_json_atomic(tgt, {"x": code})
+                    check("1053n G1: errno %d from removexattr is ignored" % code, json.load(open(tgt)) == {"x": code})
+                for code in (_errno.EIO, _errno.EPERM, _errno.EACCES):
+                    def rm_fail(*a, _c=code, **k):
+                        raise OSError(_c, "boom")
+                    os.removexattr = rm_fail
+                    before = json.load(open(tgt))
+                    try:
+                        E.write_json_atomic(tgt, {"x": "new"}); ok = False
+                    except OSError:
+                        ok = True
+                    check("1053n G1: errno %d from removexattr aborts, report kept" % code,
+                          ok and json.load(open(tgt)) == before and not tmps())
+            finally:
+                os.removexattr = real_rm
+            # real directory default ACL that the staged 0600 file would otherwise inherit and unmask
+            if os.geteuid() != 0:
+                r = subprocess.run(["setfacl", "-d", "-m", "u:nobody:r--", d], capture_output=True)
+                if r.returncode == 0:
+                    os.chmod(tgt, 0o640)
+                    E.write_json_atomic(tgt, {"x": "acl"})
+                    g = subprocess.run(["getfacl", "-c", tgt], capture_output=True, text=True).stdout
+                    check("1053n G1: real inherited default ACL not granted on the replacement",
+                          "nobody" not in g and stat.S_IMODE(os.stat(tgt).st_mode) == 0o640, g)
+                    subprocess.run(["setfacl", "-k", d], capture_output=True)
+        # G2: owner tightens 0640 -> 0600 while staging (the recheck hook runs after staging, before publication)
+        os.chmod(tgt, 0o640)
+        before = json.load(open(tgt))
+        def tighten(dfd):
+            os.chmod(tgt, 0o600)
+            return None
+        try:
+            E.write_json_atomic(tgt, {"x": "race"}, recheck=tighten); ok = False
+        except OSError:
+            ok = True
+        check("1053n G2: mode tightened during staging aborts, no 0640 restored",
+              ok and json.load(open(tgt)) == before and stat.S_IMODE(os.stat(tgt).st_mode) == 0o600 and not tmps())
+        # unchanged destination still publishes
+        os.chmod(tgt, 0o640)
+        E.write_json_atomic(tgt, {"x": "fine"}, recheck=lambda dfd: None)
+        check("1053n G2: unchanged mode publishes", json.load(open(tgt)) == {"x": "fine"})
+        # ACL change during staging aborts
+        if hasattr(os, "getxattr") and os.geteuid() != 0:
+            def add_acl(dfd):
+                subprocess.run(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+                return None
+            probe = subprocess.run(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+            if probe.returncode == 0:
+                subprocess.run(["setfacl", "-b", tgt], capture_output=True)
+                os.chmod(tgt, 0o640)
+                try:
+                    E.write_json_atomic(tgt, {"x": "acl2"}, recheck=add_acl); ok = False
+                except OSError:
+                    ok = True
+                check("1053n G2: ACL changed during staging aborts", ok and json.load(open(tgt)) == {"x": "fine"})
+
+
 def test_1053m_json_empty():
     """1053m F2: --json "" is validated and refused (2); an omitted --json still disables JSON output."""
     with tempfile.TemporaryDirectory() as d:
@@ -902,6 +977,7 @@ def test_1053m_json_empty():
 
 def main():
     test_1053m_acl_unreadable()
+    test_1053n_acl_errors_and_mode_race()
     test_1053m_json_empty()
     test_1053_i_json_destinations()
     test_1009k_acl()
