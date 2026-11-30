@@ -266,10 +266,19 @@ def sh_group(cmd, cwd=None, env=None, timeout=3600):
                                                "spawner_start": _proc_starttime(os.getpid())}))
     else:
         _tok = None
-    proc = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+    try:
+        proc = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True,
+                                start_new_session=True)
+    except BaseException:
+        # 959bb F-959-8: no child was launched, so nothing can ever write under this
+        # token: mark it resolved before the error propagates. The pre-spawn record
+        # stays ("spawning", pgid null), and without this the recovery read
+        # (_gdelt_filter_alive) would treat the token as UNKNOWN for good.
+        if _tok is not None:
+            _SPAWN_REAPED.add(_tok)
+        raise
     if _rec is not None:
         # 959as-13: the group leader (pid == pgid) is recorded durably right after the spawn,
         # so recovery can ask whether this process group is still alive after THIS worker
@@ -689,6 +698,33 @@ def _receipt_paths(job_id):
     return [f for directory in _completion_dirs()
             for f in directory.glob(f"{job_id}.json*")
             if f.suffix in (".json", ".corrupt")]
+
+
+def _gdelt_durable_completion(job_id):
+    """959bb F-959-3: DURABLE completion evidence for job_id, or False.
+
+    _receipt_paths() answers "a receipt file is VISIBLE", and _write_receipt can leave a
+    visible file behind while returning False (a failed file fsync or a failed directory
+    sync). The GDELT candidate is the only reconcile record of a publication that may not
+    have survived a crash, so it is cleared only on evidence that is actually on disk: a
+    receipt whose bytes validate AND whose file and directory fsync succeed here. A
+    quarantined .corrupt receipt still blocks local re-execution (_done_or_pending), but it
+    is not proof of a completed run."""
+    for f in _receipt_paths(job_id):
+        try:
+            text = f.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not _valid_receipt(text, job_id):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                os.fsync(fh.fileno())
+            _fsync_dir(f.parent)
+        except OSError:
+            continue
+        return True
+    return False
 
 
 def flush_pending_done(attempts=DRAIN_ATTEMPTS, budget_seconds=300):
@@ -4825,6 +4861,14 @@ class _GdeltStagingSpaceError(OSError):
     (setup-io-failed, nothing quarantined) instead of checkpoint-io-failed."""
 
 
+class _GdeltDestinationIOError(_GdeltStagingSpaceError):
+    """959bb F-959-9: the publication DESTINATION refused the write (EACCES, EROFS or EIO).
+    Nothing is wrong with the local checkpoint - the staged copy is read-only work and the
+    checkpoint is untouched - so this is the same retryable no-publish outcome as a full
+    staging area (setup-io-failed, nothing quarantined), never checkpoint-io-failed. The
+    source-side errors keep their old meaning (a checkpoint problem)."""
+
+
 def _gdelt_copy_matches_trimmed(src, dst, done_names=None):
     """959aq aq-15: an ENOSPC/EDQUOT while staging or copying raises
     _GdeltStagingSpaceError (an OSError subclass); every other OSError, and a
@@ -4865,7 +4909,17 @@ def _gdelt_copy_matches_trimmed_inner(src, dst, done_names=None):
         with open(_stg, "rb") as _vf:
             for _raw in _vf:
                 _raw.decode("utf-8")
-        _gdelt_copy_matches(_stg, dst)
+        try:
+            _gdelt_copy_matches(_stg, dst)
+        except OSError as e:
+            # 959bb F-959-9: only the DESTINATION write is classified here; the source read
+            # above keeps its meaning. A permission/read-only/I-O refusal on the publication
+            # destination is retryable setup I/O, not a damaged local checkpoint.
+            import errno as _errno
+            if getattr(e, "errno", None) in (_errno.EACCES, _errno.EROFS, _errno.EIO):
+                raise _GdeltDestinationIOError(
+                    e.errno, "destination write: %s" % e) from e
+            raise
         with open(_stg, "rb") as _sf:
             return sum(1 for _ in _sf)
     finally:
@@ -8384,7 +8438,27 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None):
         if _lp:
             rec["last_pub"] = _lp
         if stalls >= GDELT_STALL_LIMIT:
-            rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
+            # 959bb F-959-10: a deferral must not hide a publication that DID land. A
+            # no-publish outcome (an unconfirmed push) keeps its candidate, so probe it
+            # before the deferral is written: when the candidate's own publication is on
+            # the remote, record its progress without deferring, and let the next poll
+            # reconcile the completion instead of holding the job for GDELT_DEFER_SECONDS.
+            _landed = False
+            if _gdelt_candidate_path(job_id).exists():
+                try:
+                    _pr = _gdelt_candidate_probe(job_id)
+                except Exception:   # noqa: BLE001 - a probe failure is not proof either way
+                    _pr = ("unknown",)
+                if _pr[0] == "landed":
+                    _landed = True
+                    try:
+                        _lt = int(_pr[3])
+                    except (IndexError, TypeError, ValueError):
+                        _lt = 0
+                    if _lt > 0:
+                        rec["total"] = max(rec["total"], _lt)
+            if not _landed:
+                rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
         path = _gdelt_progress_path(job_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         # 959aw aw-9: durable before any caller releases the intent or clears the candidate:
@@ -9262,7 +9336,9 @@ def _gdelt_reconcile_at_admission(job_id):
             if not _gdelt_persist_claim_obligation(job_id, rec_claim):
                 return ("unknown",)
             _ok = _mark_done({"id": job_id, "job": jobtext}, tip)
-            if not (_ok or _receipt_paths(job_id)):
+            # 959bb F-959-3: a visible receipt is not durable evidence; see
+            # _gdelt_durable_completion. Without durable evidence the candidate stays.
+            if not (_ok or _gdelt_durable_completion(job_id)):
                 return ("unknown",)
             _gdelt_candidate_clear(job_id)
             _gdelt_progress_clear(job_id)

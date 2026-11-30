@@ -1108,14 +1108,27 @@ def run_fetch(a):
             print(f"reconciled {n_orphan} rows of files not marked done in {macro_matches_path}", flush=True)
     stream_bind = {}
     with ck_setup():
+        # 959bb F-959-1: the stream-binding ledger is read as BYTES and decoded per complete
+        # record, like the completion ledgers (read_completion_ledger). Opening it as text made a
+        # record that is not UTF-8 raise UnicodeDecodeError - a ValueError, which ck_setup (OSError
+        # only) does not catch - so a corrupt record escaped as a traceback with exit 1 instead of
+        # the checkpoint diagnostic. Only an unterminated tail is dropped (an interrupted append).
         try:
-            with open(streams_path, encoding="utf-8") as _f:
-                for _ln in _f:
-                    _p = _ln.split()
-                    if len(_p) == 2:
-                        stream_bind[_p[0]] = _p[1]
+            with open(streams_path, "rb") as _f:
+                _raw_bind = _f.read()
         except FileNotFoundError:
-            pass
+            _raw_bind = b""
+        _raw_bind = _raw_bind[:_raw_bind.rfind(b"\n") + 1]
+        for _n, _rec in enumerate(_raw_bind.split(b"\n")[:-1], 1):
+            try:
+                _ln = _rec.decode("utf-8")
+            except UnicodeDecodeError:
+                print(f"gkg-filter-checkpoint-error safe=0 setup InvalidUtf8Record "
+                      f"{os.path.basename(streams_path)} line {_n}", flush=True)
+                sys.exit(CHECKPOINT_IO_EXIT)
+            _p = _ln.split()
+            if len(_p) == 2:
+                stream_bind[_p[0]] = _p[1]
     extra_needles = ([norm(t) for t in macro[0]] + [norm(n) for n in macro[2]]) if macro else ()
     alias_items, block_map, require_map, prefilter = load_aliases(a.aliases, extra_needles=extra_needles)
     specs = []
@@ -1601,12 +1614,32 @@ def _record_ok(r, keys):
                                         for k, v in tf.items())
 
 
+def _precheck_finalize_macro(path):
+    """959bb F-959-2: verify the macro export input BEFORE any artifact is replaced.
+
+    959ay F5 validated the macro layout up front, but the macro stream was still opened only
+    after the company artifacts had been written, and opening it is where a part whose bytes
+    changed since validate() is refused (959ba F3 re-hashes the streamed bytes) - so --finalize
+    could replace the company exports and then exit on a macro digest mismatch, leaving a
+    half-exported directory. The stream is consumed once here (digest binding enforced) so a
+    refusal lands before the first write. The macro read in the export is unchanged, so a
+    corrupt line keeps the same skip-and-count policy it has there."""
+    j = _JoinedJsonl(path)
+    if not j.exists():
+        return
+    j.validate()
+    with j as f:
+        for _raw in f:
+            pass
+
+
 def run_finalize(a):
     # 959ay F5: both input layouts (company and macro, including macro part contiguity) are validated before
     # either channel's artifacts are written. The company layout is validated when its ledger is opened just
     # below (before any write); the macro layout is validated here, because it is otherwise opened only after
     # the company export was replaced. A company-only run (no macro input) is unchanged.
-    _JoinedJsonl(os.path.join(a.out, "macro_matches.jsonl")).validate()
+    # 959bb F-959-2: the macro stream itself is verified here too, not just its layout.
+    _precheck_finalize_macro(os.path.join(a.out, "macro_matches.jsonl"))
     rows, seen, n_corrupt = [], {}, 0
     with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
         for raw_line in f:
