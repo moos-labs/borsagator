@@ -494,12 +494,120 @@ def test_crash_recovery_tail():
               and data.count(b"R1") >= 1)
 
 
+def test_finalize_bounded_memory():
+    """INS-FIX-1049: --finalize streams input and output with bounded memory.
+
+    Synthetic large shard (~300k lines, ~10%% duplicate keys, truncated
+    tail). The finalizer runs in a child process; its peak RSS must stay
+    under MAX_KB. The pre-fix in-memory finalizer holds every parsed row
+    plus a flat copy and blows far past it on this shard. Output is
+    checked against streaming-computed expected values."""
+    import resource  # noqa: F401  (used inside the child)
+    import subprocess
+    N = 300000
+    MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
+    with tempfile.TemporaryDirectory() as out:
+        exp_counts, exp_days = {}, {}
+        seen, n_lines = set(), 0
+        with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+            for i in range(N):
+                rid = "R%d" % (i % (N * 9 // 10))  # ~10% duplicate keys
+                t = "T%02d" % (i % 7)
+                e = "Org Entry %d" % (i % 53)
+                date = "2022%02d%02d%02d0000" % (i % 12 + 1, i % 28 + 1, i % 24)
+                r = {"file": "20220101000000.gkg.csv", "stream": "english",
+                     "gkg_record_id": rid,
+                     "date": date, "source": "src%d.example.org" % (i % 11),
+                     "url": "https://s.example.org/a/%s" % rid,
+                     "tickers": [t], "matched_org_entries": [e],
+                     "reason": "alias", "tone": "1.0", "positive": "2.0",
+                     "negative": "0.5", "word_count": "400",
+                     "themes": "ECON_STOCKMARKET"}
+                f.write(json.dumps(r) + "\n")
+                n_lines += 1
+                if rid not in seen:
+                    seen.add(rid)
+                    exp_counts[(t, e)] = exp_counts.get((t, e), 0) + 1
+                    exp_days.setdefault(t, set()).add(date[:8])
+            f.write('{"gkg_record_id": "BROKEN", "u')  # truncated tail
+        # macro channel streams too (smaller fixture)
+        exp_tcounts, exp_tdays = {}, {}
+        mseen = set()
+        with open(os.path.join(out, "macro_matches.jsonl"), "w", encoding="utf-8") as f:
+            for i in range(20000):
+                rid = "M%d" % (i % 18000)
+                th = "ECON_THEME_%d" % (i % 9)
+                date = "2022%02d15000000" % (i % 12 + 1)
+                r = {"file": "m.gkg.csv", "stream": "english",
+                     "gkg_record_id": rid, "date": date,
+                     "source": "s", "url": "https://m.example.org/%s" % rid,
+                     "themes": [th], "families": ["ECON"],
+                     "theme_families": {th: "ECON"}, "features": [],
+                     "geo": ["EG"], "tone": "0", "positive": "0",
+                     "negative": "0", "word_count": "1"}
+                f.write(json.dumps(r) + "\n")
+                if rid not in mseen:
+                    mseen.add(rid)
+                    exp_tcounts[th] = exp_tcounts.get(th, 0) + 1
+                    exp_tdays.setdefault(th, set()).add(date[:8])
+        prog = (
+            "import os, resource, runpy, sys;"
+            "out, root = sys.argv[1], sys.argv[2];"
+            "sys.argv = ['gdelt_gkg_filter.py', '--finalize', '--out', out];"
+            "runpy.run_path(os.path.join(root, 'scripts',"
+            " 'gdelt_gkg_filter.py'), run_name='__main__');"
+            "print('PEAK_RSS_KB=%d' % resource.getrusage("
+            "resource.RUSAGE_SELF).ru_maxrss, file=sys.stderr)")
+        child = subprocess.run([sys.executable, "-c", prog, out, ROOT],
+                               capture_output=True, text=True, timeout=600)
+        check("finalize child exits clean", child.returncode == 0,
+              child.stderr[-500:])
+        peak = 0
+        for ln in child.stderr.splitlines():
+            if ln.startswith("PEAK_RSS_KB="):
+                peak = int(ln.split("=", 1)[1])
+        check("finalize peak RSS bounded on large shard",
+              0 < peak <= MAX_KB,
+              "peak=%d KB limit=%d KB" % (peak, MAX_KB))
+        # correctness: dedupe, sorted order, corrupt tail skipped
+        prev, n_out, sorted_ok = None, 0, True
+        with open(os.path.join(out, "matches.csv"), newline="",
+                  encoding="utf-8") as f:
+            rd = csv.reader(f)
+            check("matches header", next(rd) == [
+                "gkg_record_id", "date", "stream", "source", "url",
+                "tickers", "matched_org_entries", "reason", "tone",
+                "positive", "negative", "word_count", "themes"])
+            for row in rd:
+                k = (row[1], row[0])
+                if prev is not None and prev > k:
+                    sorted_ok = False
+                prev, n_out = k, n_out + 1
+        check("sorted by (date, gkg_record_id)", sorted_ok)
+        check("dedupe row count", n_out == len(seen),
+              "%d != %d" % (n_out, len(seen)))
+        summ = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
+        check("alias summary size", len(summ) - 1 == len(exp_counts),
+              "%d != %d" % (len(summ) - 1, len(exp_counts)))
+        ok = all(row[0] and exp_counts.get((row[0], row[1])) == int(row[2])
+                 and len(exp_days[row[0]]) == int(row[3]) for row in summ[1:])
+        check("alias summary counts and days", ok, str(summ[1:4]))
+        msumm = list(csv.reader(open(os.path.join(out, "macro_theme_summary.csv"))))
+        mok = all(exp_tcounts.get(row[0]) == int(row[2])
+                  and row[1] == "ECON"
+                  and len(exp_tdays[row[0]]) == int(row[3])
+                  for row in msumm[1:])
+        check("macro theme summary", len(msumm) - 1 == len(exp_tcounts) and mok,
+              str(msumm[1:4]))
+
+
 def main():
     for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
-               test_config_atomic_and_restart, test_restart_and_finalize):
+               test_config_atomic_and_restart, test_restart_and_finalize,
+               test_finalize_bounded_memory):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
