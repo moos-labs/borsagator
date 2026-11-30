@@ -190,6 +190,7 @@ def main():
     test_1004f_build_mom_unusable_cutoff()
     test_1004b_build_mom_non_object_and_identity()
     test_1004e_incomplete_captures_listed()
+    test_1004_main_drops_no_base_rows_with_named_exclusion()
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
     check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)
@@ -397,6 +398,49 @@ def test_1005p_3_no_base_capture_listed_once():
     check("1005p p-3: a different capture's base_date line does not suppress this one's record", len(gaps) == 2, str(gaps))
     ex = M.S.gap_report(gaps, [])[1]
     check("1005p p-3: the exclusion count through the shared reporter is not overstated", len(ex) == 2, str(ex))
+
+
+def test_1004_main_drops_no_base_rows_with_named_exclusion():
+    """A capture whose cutoff/metadata re-read fails (build_mom reports it in no_base) leaves every arm and is
+    listed as an exclusion, instead of being kept at shift 0.0 and printed as 'M none'."""
+    import contextlib, io
+    cap = "/r/cell91/2025-08-15/AAA"
+    k = (91, "2025-08-15", "AAA")
+    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
+    seen = {}
+    saved = (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+             M.HA.hybrid_pairs, M.S.evaluate)
+    class Stop(Exception):
+        pass
+    def fake_mom(caps, no_base=None, rows=None):
+        if no_base is not None:
+            no_base.append((k, cap))
+        return {}
+    def fake_pairs(rs, want, c, sig):
+        seen["rows"] = [r["ticker"] for r in rs]
+        return [], []
+    def stop(*a, **kw):
+        raise Stop()
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda *a, **kw: []
+    M.AS.build = lambda caps: (list(rows), [], {})
+    M.build_mom = fake_mom
+    M.shifted_centres = lambda *a, **kw: ({}, {})
+    M.HA.hybrid_pairs = fake_pairs
+    M.S.evaluate = stop
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", "x"])
+        except Stop:
+            pass
+    finally:
+        (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+         M.HA.hybrid_pairs, M.S.evaluate) = saved
+    text = buf.getvalue()
+    check("no_base capture's row leaves the scored arms", seen.get("rows") == ["BBB"], str(seen))
+    check("no_base capture is a named exclusion", "excluded: " + cap in text and "no base_date" in text, text[-500:])
 
 
 if __name__ == "__main__":

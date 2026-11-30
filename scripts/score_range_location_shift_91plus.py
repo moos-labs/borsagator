@@ -69,7 +69,7 @@ def shifted_centres(rows, centres, sig, mom, lam):
 def build_mom(caps, no_base=None, rows=None):
     """{capture key: location mean}. 1004f f-4: never read without a cutoff. `no_base` (optional, the main-branch
     1005k k-4 interface used by score_shift_plus_asymmetric_91plus) collects (key, cap) of captures with no usable
-    cutoff; this script's own main() does not pass it (such captures are rejected upstream).
+    cutoff; main() passes it and drops those rows with drop_no_base, so a failed re-read is a named exclusion.
     1004l R244-1: `rows` (optional, the R.build_rows rows from AS.build) limits the read to captures that produced
     a row; a capture build_rows rejected has no row that looks up its location mean, so its indicators.csv is not
     parsed. None keeps the old behaviour (every capture with a usable cutoff is read)."""
@@ -145,7 +145,9 @@ def main(argv=None):
     caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
-    mom = build_mom(caps, rows=rows)
+    _nb = []
+    mom = build_mom(caps, _nb, rows=rows)   # a failed metadata/cutoff re-read is collected, never shifted by 0.0
+    rows, gaps = drop_no_base(rows, gaps, _nb)
     base, dropped = HA.hybrid_pairs(rows, want, centres, sig)          # 186
     c0, _ = shifted_centres(rows, centres, sig, mom, 0.0)
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0
