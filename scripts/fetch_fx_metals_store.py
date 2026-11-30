@@ -35,7 +35,9 @@ import csv
 import datetime
 import glob
 import json
+import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -165,7 +167,7 @@ def years_back(today, years):
 
 def _bars_keep_close(payload, session_date):
     """(rows, skipped) shared by the FX and futures parsers (990l l-1). Pre-registration section 2:
-    only a NULL-CLOSE session is dropped and counted; a session with a positive close stays even
+    only a NULL, zero, negative or non-finite CLOSE session is dropped and counted (990x F3/F5); a session with a positive close stays even
     when its high or low is missing (those two fields are left empty, nothing is filled), so the
     session sequence the scorers index (5-session returns, sigma windows) is not shortened.
     A close that is absent from the payload (no key, or past the end of the list) is a NULL close
@@ -186,12 +188,18 @@ def _bars_keep_close(payload, session_date):
     out, skipped = {}, 0
     for i, t in enumerate(r.get("timestamp") or []):
         c = field("close", i)
-        if c is None or not c > 0:      # 990v F2: a NULL or non-positive (zero) close is not a session
+        # 990v F2: a NULL or non-positive (zero) close is not a session. 990x F5: neither is a non-finite one
+        # (inf passes `c > 0`, then breaks the scorers' parse_close); a non-numeric close is likewise dropped.
+        try:
+            ok = c is not None and math.isfinite(c) and c > 0
+        except TypeError:
+            ok = False
+        if not ok:
             skipped += 1
             continue
         h, lo = field("high", i), field("low", i)
         d = session_date(r, t)
-        v = (q.get("volume") or [None] * (i + 1))[i]
+        v = field("volume", i)          # 990x F6: same safe accessor as high/low; a short volume list means None
         a = adj[i] if i < len(adj) else None
         out[d] = (d, "" if h is None else h, "" if lo is None else lo, c,
                   "" if v is None else v, "" if a is None else a)
@@ -415,6 +423,14 @@ def _exchange(a, b):
         return False
 
 
+def _is_own_tmp_name(n):
+    """990x F7: True only for a temp name this fetcher actually creates: _tmp_name() applied to one of its CSV
+    files, '<csv>.tmp-<pid>-<8 hex>'. The manifest and marker writers create no temp file, so a name such as
+    FROZEN_DEFINITIONS.json.tmp-notes is an operator's file, never ours."""
+    m = re.fullmatch(r"(.+)\.tmp-\d+-[0-9a-f]{8}", n)
+    return bool(m) and m.group(1) in store_csv_names()
+
+
 def _foreign_names(path):
     """990w F1/F2/F5: names in directory `path` this fetcher never wrote (unrelated files, subdirectories, links).
     Ownership is decided by contents, never by the directory's name or the liveness of a process. This fetcher's
@@ -426,7 +442,7 @@ def _foreign_names(path):
     except OSError:
         return ["<unreadable>"]
     return [n for n in names
-            if not ((n in own or (".tmp-" in n and n.split(".tmp-")[0] in own))
+            if not ((n in own or _is_own_tmp_name(n))
                     and os.path.isfile(os.path.join(path, n)) and not os.path.islink(os.path.join(path, n)))]
 
 
@@ -463,6 +479,20 @@ def _discard_generation(path, final):
     shutil.rmtree(path, ignore_errors=True)
 
 
+def _cleanup_after_publish(fn):
+    """990x A3 (decision recorded): once the new generation is live, a failure while cleaning up the previous one
+    must not look like a failed publish. Cleanup runs best-effort; an ordinary error (Exception, so Ctrl-C and
+    kill still propagate) is returned as a warning string and the caller reports 'published with cleanup
+    warning' with exit status 0. publish_dir therefore returns None (clean) or the warning text, and it raises
+    only when the publish itself did not happen. The leftover previous generation is listed or reclaimed by the
+    next sweep_stranded."""
+    try:
+        fn()
+    except Exception as e:     # noqa: BLE001
+        return "%s: %s" % (type(e).__name__, e)
+    return None
+
+
 def publish_dir(stage, final):
     """990p F9: publish a completely written staging directory as `final`, as a unit. A single-publisher lock
     (flock on <final>.publish.lock) stops a second publisher from removing a just-installed generation. When the
@@ -473,7 +503,7 @@ def publish_dir(stage, final):
     previous generation and the next from the new one (scripts/score_fx_holdout.py cross_counts does exactly
     that). A consumer that needs one generation must hold <final>.publish.lock while it reads, or read a single
     file; pinned_store() below is that read lock for a scorer, and it restores a stranded generation before
-    reading (990s). An existing `final` that does not look like a store is refused (990p F8).
+    reading (990s; 990x A2: see pinned_store for what that costs on a read-only mount). An existing `final` that does not look like a store is refused (990p F8).
     990r: "put back on ANY interruption" covers an exception raised in this process (the except branch below
     renames the old directory back). It does NOT cover the process being killed (SIGKILL, power loss) between
     the two renames: then `final` stays absent and <final>.old-<pid>-<id> holds the previous generation.
@@ -494,8 +524,8 @@ def publish_dir(stage, final):
             raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
                                % (final, STORE_MARKER))
         if _exchange(stage, final):
-            _discard_generation(stage, final)             # the exchanged-out previous generation
-            return
+            # the exchanged-out previous generation (990x A3: failure here is a warning, final is already the new one)
+            return _cleanup_after_publish(lambda: _discard_generation(stage, final))
         old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
         os.rename(final, old)
         try:
@@ -504,8 +534,11 @@ def publish_dir(stage, final):
             os.rename(old, final)
             raise
         trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-        os.rename(old, trash)
-        _discard_generation(trash, final)
+
+        def _cleanup():
+            os.rename(old, trash)
+            _discard_generation(trash, final)
+        return _cleanup_after_publish(_cleanup)
     finally:
         # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
         # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
@@ -513,6 +546,15 @@ def publish_dir(stage, final):
         lf.close()
 
 
+# 990x A1 (RESIDUAL, recorded, not fixed here): _stranded_olds/_restore_stranded_locked and _reclaim_leftovers
+# still infer that a '<final>.old-*' directory is a previous generation from its NAME, its st_mtime_ns ordering
+# and looks_like_store() (marker or only recognised filenames). Directory mtime does not prove commit order or
+# completeness and recognised names do not prove this collector created the directory. Full ownership proof
+# needs a collector-written generation manifest (publish id + sequence number inside each generation) and a
+# publish-time migration for existing stores; that is out of scope for this round. Mitigations that do hold:
+# nothing is restored unless `final` is absent, a restore only renames (never deletes), non-stores are never
+# restored, and deletions go through _preserve_or_remove, which keeps any directory with unrelated files.
+# 990x F9 added: only generated '.trash-<pid>-<hex>' / '.stage-<pid>-<hex>' names are reclaimed.
 def _stranded_olds(final):
     """Every <final>.old-* directory, newest first. A publish killed between its two renames leaves one
     holding the previous generation (see publish_dir)."""
@@ -533,6 +575,21 @@ def _restore_stranded_locked(final, olds):
     return ["restored %s from stranded %s (a publish was killed between its renames)" % (final, pick)]
 
 
+def _open_pin_lock(lockp):
+    """990x A2: (file, writable). Opens the publish lock for writing when the directory allows it; on a read-only
+    mount or a directory the scorer cannot write, falls back to a read-only open of an existing lock file (a
+    shared flock works on it). (None, False) when there is no lock file and none can be created: nothing has
+    ever published there, so there is nothing to pin against."""
+    try:
+        return open(lockp, "a+"), True
+    except OSError:
+        pass
+    try:
+        return open(lockp, "r"), False
+    except OSError:
+        return None, False
+
+
 @contextlib.contextmanager
 def pinned_store(final):
     """990s: read a store as ONE generation. Holds <final>.publish.lock for the whole read, so a publish
@@ -541,23 +598,30 @@ def pinned_store(final):
     sources for the cross diagnostics. The lock waits out a publisher in flight instead of refusing. A
     generation left stranded by a publish killed between its two renames is restored first (the same recovery
     sweep_stranded does at the next harvest), so a scorer never reads a store that is absent only because a
-    publish died. Yields `final` unchanged."""
+    publish died. Yields `final` unchanged.
+    990x A2 (decision recorded): the 990s/990t restore-before-read is kept as designed, but it is the ONLY
+    mutation the pin path makes and it needs write access to the store's parent directory. When the lock cannot
+    be opened for writing (read-only mount, unwritable directory) the pin takes a shared lock on the existing
+    lock file read-only and does NOT restore, so an otherwise readable store can still be scored; with no lock
+    file at all it reads unlocked. Scoring on a writable parent can still restore a stranded generation.
+    990x F8: when the parent directory is missing there is nothing to pin, and yielding unpinned could let a
+    reader span a publish, so this fails loudly (FileNotFoundError) instead of yielding."""
     import fcntl
     final = os.path.realpath(final)
     if not os.path.isdir(os.path.dirname(final)):
-        yield final          # no parent to recover: the reader reports its own missing input
-        return
-    lf = open(final + ".publish.lock", "a+")
+        raise FileNotFoundError("store parent directory %s does not exist, cannot pin %s"
+                                % (os.path.dirname(final), final))
+    lf, writable = _open_pin_lock(final + ".publish.lock")
     try:
-        fcntl.flock(lf, fcntl.LOCK_EX)        # waits out a publisher in flight, excludes the next one
-        olds = _stranded_olds(final)
-        if not os.path.isdir(final) and not olds:
-            yield final      # no store and nothing to recover: the reader reports its own missing input
-            return
-        _restore_stranded_locked(final, olds)
+        if lf is not None:
+            fcntl.flock(lf, fcntl.LOCK_EX if writable else fcntl.LOCK_SH)   # waits out a publisher in flight
+        if writable:
+            olds = _stranded_olds(final)
+            _restore_stranded_locked(final, olds)
         yield final
     finally:
-        lf.close()
+        if lf is not None:
+            lf.close()
 
 
 def write_proxy_csv(path, rows):
@@ -634,6 +698,9 @@ def _pid_alive(pid):
     return True
 
 
+_LEFTOVER_RE = re.compile(r"\.(trash|stage)-(\d+)-[0-9a-f]{8}")
+
+
 def _reclaim_leftovers(final):
     """990v F6: delete <final>.trash-* (only ever created under the publish lock) and <final>.stage-<pid>-* whose
     run is no longer alive; a live run's staging directory is left alone. Caller holds the publish lock."""
@@ -641,12 +708,13 @@ def _reclaim_leftovers(final):
     for p in glob.glob(glob.escape(final) + ".trash-*") + glob.glob(glob.escape(final) + ".stage-*"):
         if os.path.islink(p) or not os.path.isdir(p):
             continue
-        tail = p[len(final) + 1:].split("-")
-        if tail[0] == "stage":
-            try:
-                pid = int(tail[1])
-            except (IndexError, ValueError):
-                continue
+        # 990x F9: only names this fetcher generates ('.trash-<pid>-<8 hex>', '.stage-<pid>-<8 hex>') are ours; a
+        # sibling such as store.trash-manual is a legal --out path and is never touched.
+        m = _LEFTOVER_RE.fullmatch(p[len(final):])
+        if not m:
+            continue
+        if m.group(1) == "stage":
+            pid = int(m.group(2))
             if pid == os.getpid() or _pid_alive(pid):
                 continue
         res = _preserve_or_remove(p, final)       # 990w F1/F5: a leftover holding unrelated files is kept, not deleted
@@ -789,10 +857,13 @@ def main(argv=None):
             print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
             return 1
         try:
-            publish_dir(stage, final_out)
+            warn = publish_dir(stage, final_out)
         except StoreRefused as e:
             print("refusing: %s" % e)
             return 2
+        if warn:                                      # 990x A3: the new generation IS live; only cleanup failed
+            print("published with cleanup warning: %s is the new generation; previous generation cleanup failed (%s)"
+                  % (final_out, warn))
         return 0
     finally:                                          # 990v F6: every exit removes this run's stage dir
         if os.path.lexists(stage) and not os.path.islink(stage):

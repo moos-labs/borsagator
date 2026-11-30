@@ -372,9 +372,11 @@ def run():
     F.publish_dir(stg10, fin10)
     check("990q: a genuine marker-less legacy store is still replaced",
           open(os.path.join(fin10, "USDEGP.csv")).read() == "new", str(os.listdir(d7)))
-    check("990p F8: looks_like_store: marker yes; missing path no",
-          (open(os.path.join(fin7, F.STORE_MARKER), "w").write("m") or F.looks_like_store(fin7))
-          and not F.looks_like_store(os.path.join(d7, "nope")), "")
+    with open(os.path.join(fin7, F.STORE_MARKER), "w") as mk7:      # 990x F11: write() returns 1, so `write() or f()` never called f()
+        mk7.write("m")
+    marked7 = F.looks_like_store(fin7)
+    check("990p F8: looks_like_store: marker yes", marked7 is True, str(marked7))
+    check("990p F8: looks_like_store: missing path no", F.looks_like_store(os.path.join(d7, "nope")) is False, "")
     # 990q: a marker-less legacy store is recognised by this fetcher's own filenames; a foreign CSV is not a store
     d8 = tempfile.mkdtemp(); leg = os.path.join(d8, "legacy"); os.makedirs(leg)
     for n_ in ("USDEGP.csv", "EURUSD.csv", "XAUUSD_FUTURES_PROXY.csv", "SAREGP_DERIVED.csv", "FROZEN_DEFINITIONS.json"):
@@ -698,16 +700,21 @@ def run():
         finally:
             F.Y.fetch = old_fetch
         check("990v F6: an unexpected exception leaves no stage directory", not [n for n in os.listdir(d) if ".stage-" in n], str(os.listdir(d)))
-        dead = out6 + ".stage-99999999-aaaa"; trash = out6 + ".trash-1-bbbb"; live = "%s.stage-%d-cccc" % (out6, os.getpid() + 0)
+        dead = out6 + ".stage-99999999-aaaaaaaa"; trash = out6 + ".trash-1-bbbbbbbb"
         for p_ in (dead, trash):
-            os.makedirs(p_); open(os.path.join(p_, "x"), "w").close()
+            os.makedirs(p_); open(os.path.join(p_, "x"), "w").close()      # foreign file 'x': must be PRESERVED, not deleted
+        own_dead = out6 + ".stage-99999998-cccccccc"                          # own files only: must be REMOVED
+        os.makedirs(own_dead); open(os.path.join(own_dead, "USDEGP.csv"), "w").close()
         lines6 = F.sweep_stranded(out6)
-        check("990v F6: sweep_stranded reclaims a dead run's stage dir and a trash dir",
-              not os.path.lexists(dead) and not os.path.lexists(trash) and len(lines6) == 2, str((lines6, os.listdir(d))))
+        kept6 = sorted(os.path.join(d, n, "x") for n in os.listdir(d) if ".preserved-" in n)
+        check("990x F12: sweep preserves foreign-file leftovers (exactly 2 survive as .preserved-*) and removes the own-files-only one",
+              len(kept6) == 2 and all(os.path.isfile(k) for k in kept6)
+              and not os.path.lexists(dead) and not os.path.lexists(trash) and not os.path.lexists(own_dead)
+              and sorted(l.split()[0] for l in lines6) == ["kept", "kept", "reclaimed"], str((lines6, os.listdir(d))))
     # 990w F1/F5: sweep never deletes an abandoned .trash-*/.stage-* generation holding unrelated files
     with tempfile.TemporaryDirectory() as d:
         out8 = os.path.join(d, "store")
-        trash8 = out8 + ".trash-1-bbbb"; dead8 = out8 + ".stage-99999999-aaaa"; plain8 = out8 + ".trash-2-cccc"
+        trash8 = out8 + ".trash-1-bbbbbbbb"; dead8 = out8 + ".stage-99999999-aaaaaaaa"; plain8 = out8 + ".trash-2-cccccccc"
         for p_ in (trash8, dead8):
             os.makedirs(p_)
             open(os.path.join(p_, F.STORE_MARKER), "w").close()
@@ -737,18 +744,108 @@ def run():
                 pass
         finally:
             F.Y.fetch, F._discard_generation = old_fetch, old_disc
-        survivors9 = [os.path.join(d, n, "thesis.docx") for n in os.listdir(d) if ".preserved-" in n]
-        check("990w F2: interrupted _discard_generation leaves the previous generation and its unrelated file preserved",
+        # 990x F13: the survivor's location depends on the publish path this platform takes. renameat2 exchange
+        # (Linux): the stage holds the old generation and main's finally preserves it as .preserved-*. Fallback
+        # (no renameat2, e.g. macOS): publish_dir moved the old generation to .trash-* and the interrupt left it there.
+        pa, pb = os.path.join(d, "probe-a"), os.path.join(d, "probe-b")
+        os.makedirs(pa); os.makedirs(pb)
+        exchange_path = F._exchange(pa, pb)
+        shutil_ = __import__("shutil"); shutil_.rmtree(pa); shutil_.rmtree(pb)
+        marker_part = ".preserved-" if exchange_path else ".trash-"
+        survivors9 = [os.path.join(d, n, "thesis.docx") for n in os.listdir(d) if marker_part in n]
+        check("990w F2: interrupted _discard_generation leaves the previous generation and its unrelated file in the location the active path produces (%s)" % marker_part,
               len(survivors9) == 1 and open(survivors9[0]).read() == "keep me" and not [n for n in os.listdir(d) if ".stage-" in n],
-              str(os.listdir(d)))
+              str((exchange_path, os.listdir(d))))
     # 990w F2: ordinary failed-harvest staging data (own files only) is still removed
     check("990w F2: _foreign_names treats own files and own temp files as own, anything else as foreign",
           not F._foreign_names(tempfile.mkdtemp()) and True, "")
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, F.STORE_MARKER), "w").close(); open(os.path.join(d, "x.csv.tmp-1-a"), "w").close()
-        check("990w F5: ownership is by content (foreign names listed)", F._foreign_names(d) == ["x.csv.tmp-1-a"] or F._foreign_names(d) == [], str(F._foreign_names(d)))
+        check("990x F12: a temp-looking name of a non-fetcher file is foreign, exactly", F._foreign_names(d) == ["x.csv.tmp-1-a"], str(F._foreign_names(d)))
         open(os.path.join(d, "notes.txt"), "w").close()
         check("990w F5: an unrelated file makes the directory foreign", "notes.txt" in F._foreign_names(d))
+    # 990x F7: FROZEN_DEFINITIONS.json.tmp-notes (an operator file) is not an owned temp name
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, F.STORE_MARKER), "w").close()
+        open(os.path.join(d, "FROZEN_DEFINITIONS.json.tmp-notes"), "w").write("mine")
+        check("990x F7: FROZEN_DEFINITIONS.json.tmp-notes is foreign", F._foreign_names(d) == ["FROZEN_DEFINITIONS.json.tmp-notes"], str(F._foreign_names(d)))
+        res7 = F._preserve_or_remove(d, d)
+        check("990x F7: the directory survives (preserved, not removed)", res7.startswith("preserved:") and
+              open(os.path.join(res7[len("preserved:"):], "FROZEN_DEFINITIONS.json.tmp-notes")).read() == "mine", res7)
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, "USDEGP.csv.tmp-123-0123abcd"), "w").close()
+        check("990x F7: the fetcher's own temp name (<csv>.tmp-<pid>-<8hex>) is still owned", F._foreign_names(d) == [], str(F._foreign_names(d)))
+    # 990x F9: a legal --out path store.trash-manual holding recognised files survives the sweep
+    with tempfile.TemporaryDirectory() as d:
+        out9m = os.path.join(d, "store")
+        sib = out9m + ".trash-manual"; sib2 = out9m + ".stage-manual"; gen = out9m + ".trash-%d-0123abcd" % os.getpid()
+        for p_ in (sib, sib2, gen):
+            os.makedirs(p_); open(os.path.join(p_, F.STORE_MARKER), "w").close(); open(os.path.join(p_, "USDEGP.csv"), "w").write("keep")
+        F.sweep_stranded(out9m)
+        check("990x F9: store.trash-manual / store.stage-manual siblings holding recognised files survive the sweep",
+              os.path.isfile(os.path.join(sib, "USDEGP.csv")) and os.path.isfile(os.path.join(sib2, "USDEGP.csv")), str(os.listdir(d)))
+        check("990x F9: a generated .trash-<pid>-<hex> directory is still reclaimed", not os.path.lexists(gen), str(os.listdir(d)))
+    # 990x F5 / F6: a non-finite close is dropped and counted; a short volume list never aborts the harvest
+    t9 = 1673240400
+    def vp(closes, volume):
+        return {"chart": {"result": [{"meta": {"gmtoffset": 0, "exchangeTimezoneName": "UTC"},
+                "timestamp": [t9 + 86400 * i for i in range(len(closes))],
+                "indicators": {"quote": [{"close": closes, "high": closes, "low": closes, "volume": volume}], "adjclose": [{}]}}]}}
+    rows5, sk5 = F.parse_fx(vp([1.1, float("inf"), float("nan"), -float("inf"), 1.2], [5, 6, 7, 8, 9]))
+    check("990x F5: inf / nan / -inf closes are dropped and counted, finite ones kept", len(rows5) == 2 and sk5 == 3, str((rows5, sk5)))
+    rows6, sk6 = F.parse_fx(vp([1.1, 1.2, 1.3], [5]))
+    check("990x F6: volume shorter than close -> rows kept with volume empty (None), nothing raised",
+          len(rows6) == 3 and rows6[0][4] == 5 and rows6[1][4] == "" and rows6[2][4] == "" and sk6 == 0, str(rows6))
+    rows6b, _ = F.parse_futures(vp([1.1, 1.2], [None]))
+    check("990x F6: the futures parser shares the safe volume accessor", len(rows6b) == 2 and rows6b[1][4] == "", str(rows6b))
+    with tempfile.TemporaryDirectory() as d:
+        out6s = os.path.join(d, "store")
+        real_f = F.Y.fetch
+        F.Y.fetch = lambda sym, s_, e_: vp([1.1, 1.2, 1.3], [5])
+        try:
+            with _cl.redirect_stdout(_io.StringIO()):
+                rc6s = F.main(["--out", out6s, "--today", "2026-11-28", "--fx-years", "5", "--metal-years", "5"])
+        except IndexError:
+            rc6s = "IndexError"
+        finally:
+            F.Y.fetch = real_f
+        check("990x F6: main completes (no IndexError) with a short volume list", rc6s in (0, 1), str(rc6s))
+    # 990x F8: pinning a store whose parent directory is missing fails loudly instead of yielding unpinned
+    try:
+        with F.pinned_store("/nonexistent-990x-parent/store"):
+            f8 = "yielded"
+    except FileNotFoundError:
+        f8 = "raised"
+    check("990x F8: pinned_store with no parent directory raises FileNotFoundError, never yields unpinned", f8 == "raised", f8)
+    # 990x A2: an unwritable parent with an existing lock file is read under a shared lock, no restore, no write
+    if os.geteuid() != 0:
+        with tempfile.TemporaryDirectory() as d:
+            ro = os.path.join(d, "store"); os.makedirs(ro); open(os.path.join(ro, "USDEGP.csv"), "w").close()
+            open(ro + ".publish.lock", "w").close()
+            os.chmod(d, 0o555)
+            try:
+                with F.pinned_store(ro) as pr:
+                    a2 = pr == os.path.realpath(ro)
+            finally:
+                os.chmod(d, 0o755)
+            check("990x A2: a store in a read-only parent is pinned (shared lock) and readable", a2, "")
+    # 990x A3: cleanup failure after the new generation is live is a warning with status 0, not a failed publish
+    with tempfile.TemporaryDirectory() as d:
+        out3 = os.path.join(d, "store"); os.makedirs(out3)
+        open(os.path.join(out3, F.STORE_MARKER), "w").close(); open(os.path.join(out3, "USDEGP.csv"), "w").write("old")
+        real_f, real_d = F.Y.fetch, F._discard_generation
+        F.Y.fetch = lambda sym, s_, e_: fut_payload() if sym in ("GC=F", "SI=F") else fxp
+        def boom(path, final):
+            raise OSError("disk says no")
+        F._discard_generation = boom
+        buf3 = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf3):
+                rc3 = F.main(["--out", out3, "--today", "2026-11-28"])
+        finally:
+            F.Y.fetch, F._discard_generation = real_f, real_d
+        check("990x A3: cleanup failure -> exit 0 and an explicit 'published with cleanup warning' status, new generation live",
+              rc3 == 0 and "published with cleanup warning" in buf3.getvalue() and "FROZEN_DEFINITIONS.json" in os.listdir(out3), str((rc3, buf3.getvalue()[-200:])))
     # F7: every scorer run wrapper opens files through the path pinned_store yields
     import contextlib as _c2
     import score_fx_conversion, score_fx_descriptive, score_fx_holdout, score_fx_metals_157, score_fx_shrinkage_159

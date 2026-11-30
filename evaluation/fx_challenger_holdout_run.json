@@ -59,7 +59,7 @@
      "n": 1,
      "n_train_rows": 351,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
     },
@@ -91,7 +91,7 @@
      "n": 0,
      "n_train_rows": 16,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     },
@@ -151,7 +151,7 @@
      "n": 0,
      "n_train_rows": 70,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     }
@@ -334,7 +334,7 @@
      "n": 1,
      "n_train_rows": 351,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
     },
@@ -366,7 +366,7 @@
      "n": 0,
      "n_train_rows": 16,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     },
@@ -426,7 +426,7 @@
      "n": 0,
      "n_train_rows": 70,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     }
@@ -496,7 +496,7 @@
      "n": 1,
      "n_train_rows": 351,
      "rows_dropped_for_jump_days": 205,
-     "rows_intended": 1,
+     "rows_intended": 206,
      "rows_matured": 1,
      "rows_variant": "jump_days_excluded"
     },
@@ -528,7 +528,7 @@
      "n": 0,
      "n_train_rows": 16,
      "rows_dropped_for_jump_days": 10,
-     "rows_intended": 0,
+     "rows_intended": 10,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     },
@@ -588,7 +588,7 @@
      "n": 0,
      "n_train_rows": 70,
      "rows_dropped_for_jump_days": 42,
-     "rows_intended": 0,
+     "rows_intended": 42,
      "rows_matured": 0,
      "rows_variant": "jump_days_excluded"
     }

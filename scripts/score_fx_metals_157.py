@@ -138,11 +138,12 @@ def challenger_block(info, cl, reps, seed, derived):
     return keep_block(info, s, cl, derived)
 
 
-def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived):
+def evaluate(cell, hname, rows, mature, k_ch, n_train, reps, seed, derived, dropped_jump=0):
     """Per cell/horizon result block (after the gate has passed)."""
     scored = [r for r in rows if r["cluster"] in mature]
     info = {"k_fit": k_ch, "k_v2": D.V2_K[hname], "k_naive": D.NAIVE_K, "n_train_rows": n_train,
-            "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+            "rows_intended": len(rows) + dropped_jump + len(getattr(rows, "warmup_dropped", ())),   # 990x F15: retained + jump-dropped + warm-up-dropped, as score_fx_holdout
+            "rows_matured": sum(r["matured"] for r in rows),
             "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature),
             "n": len(scored),
             # 990n n-2: the warm-up exclusions are reported before any early return (NO FIT, too few clusters)
@@ -200,7 +201,7 @@ def _run_fx(data_dir, asof, reps=D.REPS, seed=D.SEED):
     for name, hname, vname, rows, mature, k, ntr, cell, dropped_jump in prepared:
         # all_rows keeps the plain horizon key (the earlier result, unchanged); the variant adds "<horizon>/<variant>"
         key = hname if vname == "all_rows" else "%s/%s" % (hname, vname)
-        info = cell["horizons"][key] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS)
+        info = cell["horizons"][key] = evaluate(name, hname, rows, mature, k, ntr, reps, seed, name in H.CROSS, dropped_jump)
         info["rows_variant"] = vname
         # 990h h-2: keep the jump-exclusion count so a variant whose jumps remove every cutoff is not
         # mistaken for an empty hold-out (0 for the unfiltered variant, as in the descriptive path)
@@ -340,7 +341,8 @@ def _run_metals(data_dir, asof, reps=D.REPS, seed=D.SEED, sigma_mode="last60_unf
         return out
     for sym, hname, rows, mature, drop, cell in prepared:
         scored = [r for r in rows if r["cluster"] in mature]
-        info = {"rows_dropped_by_reason": drop, "rows_intended": len(rows), "rows_matured": sum(r["matured"] for r in rows),
+        info = {"rows_dropped_by_reason": drop, "rows_intended": len(rows) + sum(drop.values()),   # 990x F15: retained + every dropped cutoff
+                "rows_matured": sum(r["matured"] for r in rows),
                 "clusters_total": len({r["cluster"] for r in rows}), "clusters_mature": len(mature), "n": len(scored)}
         cl = H.cluster_tuples(scored, mature) if scored else []
         info["clusters"] = len(cl)

@@ -8,4 +8,4 @@ Second source: Frankfurter (api.frankfurter.dev/v1/<date>?base=EUR&symbols=USD,J
 | 2026-01-02 | 1.1721 | 1.17505 | +0.25 | 156.94 | 156.73 |
 | 2025-06-30 | 1.1720 | 1.17872 | +0.57 | 144.35 | 143.80 |
 
-The level (about 1.10 to 1.18) agrees. The gaps are the timing difference between the ECB reference fix and a UTC end-of-day close, plus rounding; three dates checked, not a full-series audit.
+The level (about 1.10 to 1.18) agrees. The likely source of the gaps is the timing difference between the ECB reference fix and a UTC end-of-day close, plus rounding. This is a hypothesis, not established: it is not isolated by a matched-time comparison. Three dates checked, not a full-series audit.

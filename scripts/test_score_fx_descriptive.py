@@ -332,29 +332,67 @@ def test_990t_other_readers_pinned():
                           ("metals_157 fx", lambda: M.run_fx(store, "2026-04-01", reps=2)),
                           ("metals_157 metals", lambda: M.run_metals(store, "2026-04-01", reps=2)),
                           ("shrinkage_159", lambda: K.run(store, "2026-04-01", reps=2))):
-            seen = []
+            seen, inside = [], []
             orig = F.pinned_store
 
             @contextlib.contextmanager
             def rec(path):
                 seen.append(os.path.abspath(path))
                 with orig(path) as p:
-                    yield p
+                    try:
+                        yield p
+                    except BaseException as e:     # 990x F14: the read's failure is observed INSIDE the pin, then re-raised
+                        inside.append(type(e).__name__)
+                        raise
 
             F.pinned_store = rec
             try:
                 try:
                     fn()
-                except Exception:
-                    pass   # the pin is taken before any read; an empty store failing later is not this check
+                    raised = None
+                except (FileNotFoundError, S.DataError) as e:     # the expected empty-store failure only; anything else surfaces
+                    raised = type(e).__name__
             finally:
                 F.pinned_store = orig
             check("990t: %s reads the store under pinned_store" % label,
                   seen == [os.path.abspath(store)], str(seen))
+            check("990x F14: %s's empty-store read failure happened while the pin was held" % label,
+                  raised is not None and inside == [raised], str((raised, inside)))
     assert FAIL == fails0, "test_990t_other_readers_pinned: %d check(s) failed" % (FAIL - fails0)
 
 
+def test_990x_f10_atomic_report():
+    """990x F10: a NaN in the result must not destroy the previous valid report."""
+    with tempfile.TemporaryDirectory() as d:
+        oj, om = os.path.join(d, "r.json"), os.path.join(d, "r.md")
+        open(oj, "w").write('{"prev": 1}')
+        open(om, "w").write("previous md")
+        real_run = S.run
+        S.run = lambda data: {"cells": {"x": {"v": float("nan")}}}
+        real_render = S.render
+        S.render = lambda res: "md"
+        try:
+            try:
+                S.main(["--data", d, "--out-json", oj, "--out-md", om])
+                err = None
+            except ValueError as e:
+                err = e
+        finally:
+            S.run, S.render = real_run, real_render
+        check("990x F10: a NaN raises during serialisation", err is not None, str(err))
+        check("990x F10: the previous JSON and MD reports are intact and no temp file is left",
+              open(oj).read() == '{"prev": 1}' and open(om).read() == "previous md" and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
+        S.run, S.render = (lambda data: {"ok": 1}), (lambda res: "new md")
+        try:
+            rc = S.main(["--data", d, "--out-json", oj, "--out-md", om])
+        finally:
+            S.run, S.render = real_run, real_render
+        check("990x F10: a valid run replaces both reports", rc == 0 and '"ok": 1' in open(oj).read() and open(om).read() == "new md"
+              and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
+
+
 if __name__ == "__main__":
+    test_990x_f10_atomic_report()
     test_990b()
     test_990s_mature_bounds()
     test_990t_stranded_store()

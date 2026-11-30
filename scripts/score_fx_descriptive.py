@@ -328,10 +328,19 @@ def main(argv=None):
     except DataError as e:
         print("refusing: %s" % e)
         return 2
-    with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=2, sort_keys=True, allow_nan=False)
-    with open(a.out_md, "w") as f:
-        f.write(render(res))
+    # 990x F10: serialise BOTH reports before touching either destination, then write temp files and os.replace,
+    # so a NaN (or any render/serialise failure) leaves the previous valid report intact.
+    json_text = json.dumps(res, indent=2, sort_keys=True, allow_nan=False)
+    md_text = render(res)
+    for path, text in ((a.out_json, json_text), (a.out_md, md_text)):
+        tmp = "%s.tmp-%d" % (path, os.getpid())
+        try:
+            with open(tmp, "w") as f:
+                f.write(text)
+            os.replace(tmp, path)
+        finally:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
     return 0
 
 

@@ -290,7 +290,7 @@ def test_990b():
         M.H.build_rows = orig_br
     zi = oz["cells"][egp_cells[0]]["horizons"]["day/jump_days_excluded"]
     check("990h h-2: a variant whose jumps remove every cutoff keeps the count (9) with n = 0, distinguishable from an empty hold-out",
-          zi["rows_dropped_for_jump_days"] == 9 and zi["n"] == 0 and zi["rows_intended"] == 0, str(zi))
+          zi["rows_dropped_for_jump_days"] == 9 and zi["n"] == 0 and zi["rows_intended"] == 9, str(zi))   # 990x F15: intended = retained 0 + jump-dropped 9
     # metals: counts-only groups too
     sess = sessions(260)
     dm = tmpdir()
@@ -308,6 +308,17 @@ def test_990b():
         recs = [r for r in om["rows"] if r["cell"] == c_ and r["horizon"] == hk_]
         want = om["cells"][c_]["horizons"][hk_]["rows_intended"]
         _mrows_ok = _mrows_ok and len(recs) == want and want > 0 and all(set(r) == CO_FIELDS and r["cutoff"] for r in recs)
+    # 990x F15: intended = retained + every dropped cutoff. Inject 3 drops per group and compare with the undropped run.
+    real_mr = M.metal_rows
+    M.metal_rows = lambda sess_, h_, mode_: (lambda r_d: (r_d[0], dict(r_d[1], roll_flag_in_realised_window=r_d[1].get("roll_flag_in_realised_window", 0) + 3)))(real_mr(sess_, h_, mode_))
+    try:
+        om3 = M.run_metals(dm, "2026-12-31", reps=100)
+    finally:
+        M.metal_rows = real_mr
+    bumped = [(c, hk) for c, cell in om["cells"].items() for hk in cell["horizons"]
+              if om3["cells"][c]["horizons"][hk]["rows_intended"] == cell["horizons"][hk]["rows_intended"] + 3]
+    total = sum(len(cell["horizons"]) for cell in om["cells"].values())
+    check("990x F15: metals rows_intended grows by exactly the injected drops in every group", len(bumped) == total and total > 0, str((len(bumped), total)))
     check("metals run: every counts-only group has rows_intended records with exactly the identity, maturity and cutoff fields",
           _mrows_ok, str(sorted(mflag)[:4]))
     # b-2 and asof: non-finite metal close and strict --asof
@@ -408,8 +419,20 @@ def test_990p_f7_committed_snapshot_carries_warmup_field():
           any(i.get("counts_only") for _, _, i in infos) and all("cutoffs_dropped_no_warmup" in i for _, _, i in infos if i.get("counts_only")))
 
 
+def test_990x_f15_rows_intended():
+    """990x F15: rows_intended = retained + jump-dropped + warm-up-dropped, as score_fx_holdout counts it."""
+    class _R(list):
+        warmup_dropped = [{"cutoff": "2024-01-02", "reason": "warm-up"}, {"cutoff": "2024-01-03", "reason": "warm-up"}]
+    wrow = {"cluster": "c1", "matured": True}
+    info = M.evaluate("USDEGP", "day", _R([wrow]), {"c1"}, None, 5, 10, 1, False, 205)
+    check("990x F15: fx evaluate rows_intended = 1 retained + 205 jump-dropped + 2 warm-up-dropped", info["rows_intended"] == 208, str(info["rows_intended"]))
+    check("990x F15: no drops -> rows_intended is just the retained count",
+          M.evaluate("EURUSD", "day", [wrow], {"c1"}, None, 5, 10, 1, False)["rows_intended"] == 1)
+
+
 if __name__ == "__main__":
     try:
+        test_990x_f15_rows_intended()
         test_990p_f7_committed_snapshot_carries_warmup_field()
         test_990b()
         test_all()
