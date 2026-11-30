@@ -32,6 +32,11 @@ def summarise(directory):
     for fn in sorted(os.listdir(directory)):
         if not fn.lower().endswith(".jsonl"):
             continue
+        # 1006o o-13: a publication marker means an interrupted publication, which the ledger
+        # reader (disclosure_counts.load_counts) excludes; the session tables exclude it too.
+        if os.path.exists(os.path.join(directory, "_state",
+                                       os.path.splitext(fn)[0] + ".inprogress")):
+            continue
         t = os.path.splitext(fn)[0].upper()
         items = parsed = 0
         ids, all_ids, per = set(), set(), {}
@@ -83,6 +88,12 @@ def main(argv=None):
     ap.add_argument("--summary", required=True)
     ap.add_argument("--sessions", required=True)
     a = ap.parse_args(argv)
+    # 1006o o-14: the two outputs are written in sequence, so identical destinations would truncate
+    # the summary with the sessions table and still report success.
+    if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
+        print("refusing: --summary and --sessions resolve to the same file (%s)"
+              % os.path.realpath(a.summary))
+        return 2
     summary, sessions = summarise(a.directory)
     write_tsv(a.summary, COLS, summary)
     write_tsv(a.sessions, ["ticker", "session", "n"], sessions)
@@ -92,4 +103,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

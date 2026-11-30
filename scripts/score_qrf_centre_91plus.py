@@ -373,7 +373,8 @@ def main(argv=None):
     decisions, rej = RM.load_decisions(a.decisions)
     cpi = Q.load_cpi(a.cpi)
     counts = DC.load_counts(a.harvest)
-    caps = caps_in(a.captures, a.min_cell, a.max_cell)   # 1006g g-1: bounds before the dedup
+    # 1006o caps_in: find_captures applies both cell bounds BEFORE the dedup already (986d P3/P4).
+    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
     rows, gaps = R.build_rows(caps, caps)
     pool, tinfo = training_pool(a.store, counts, decisions, cpi)
     cache = {}

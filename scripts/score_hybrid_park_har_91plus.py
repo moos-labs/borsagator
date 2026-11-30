@@ -20,6 +20,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -118,6 +119,30 @@ def hybrid_pairs(rows, want):
     return pairs, dropped
 
 
+_HAR_ROW = re.compile(r"^excluded row (\S+) (\S+) (\S+): log-HAR under \d+ obs$")
+_HAR_GAP = re.compile(r"^(.+) (\S+): log-HAR under \d+ obs, row excluded$")
+
+
+def dedupe_har_rows(dropped, gaps):
+    """1006o o-12: build_rows reports a missing-HAR row once per (capture, horizon) and
+    hybrid_pairs reports the same row again, so both lines reached the exclusion report. A row a
+    capture-level gap already covers is not listed a second time: each missing-HAR row counts once."""
+    covered = set()
+    for g in gaps:
+        m = _HAR_GAP.match(g)
+        if not m:
+            continue
+        cap = m.group(1).rstrip("/")
+        covered.add((os.path.basename(cap), os.path.basename(os.path.dirname(cap)), m.group(2)))
+    out = []
+    for d in dropped:
+        m = _HAR_ROW.match(d)
+        if m and (m.group(1), m.group(2), m.group(3)) in covered:
+            continue
+        out.append(d)
+    return out
+
+
 def mean_ratio(pairs, h):
     hp = [p for p in pairs if p["horizon"] == h]
     if not hp:
@@ -146,12 +171,14 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006c c-1: both cell bounds BEFORE the rerun dedup
+    # 1006o caps_in: find_captures already applies both cell bounds BEFORE the rerun dedup, so
+    # the caps_in call site is reverted to main's call; both bounds are still passed.
+    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
     caps_all = caps
     caps, no_cutoff = valid_cutoff_caps(caps)   # 1006j j-3: before any HAR enrichment
     rows, gaps = L.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want)
-    dropped = no_cutoff + dropped
+    dropped = dedupe_har_rows(no_cutoff + dropped, gaps)   # 1006o o-12: one line per missing-HAR row
     repairs, excl = AS.split_gaps(gaps)    # 1006d d-3: a rebuilt window is a repair, its rows are still scored
     ex = ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})

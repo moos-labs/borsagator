@@ -172,7 +172,15 @@ def test_1006f_f5_bounds_before_dedup():
           len(seen) == 2 and seen[1] == [hcaps[40]], str(seen))
 
 
+def test_1006o_o11_group_without_training_rows_is_complete():
+    """1006o o-11: with no matured training rows S.centres stores nothing for the group, so the
+    group can never satisfy a cache-entry requirement; --budget used to exit 3 there forever."""
+    check("1006o o-11: an empty training pool is complete, not permanently incomplete",
+          C.cache_complete({}, "2025-08-15", "1d", [], None, None, None, None, {"1d": []}) is True)
+
+
 if __name__ == "__main__":
+    test_1006o_o11_group_without_training_rows_is_complete()
     test_1006f_f5_bounds_before_dedup()
     test_residual_rows()
     test_band_pairs_with_fixed_q()

@@ -88,7 +88,26 @@ def test_1005m_m2_non_object_lines():
         check("1005m m-2: the other ticker is still summarised", a["BBB"]["items"] == 1 and len(sessions) == 2, str((a, sessions)))
 
 
+def test_1006o_o13_o14():
+    """1006o o-13: an interrupted publication is excluded; o-14: identical outputs are refused."""
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+    summary, _ = S.summarise(d)
+    check("1006o o-13: a completed publication is summarised", len(summary) == 1, str(summary))
+    with open(os.path.join(d, "_state", "POUL.inprogress"), "w") as f:
+        f.write("{}")
+    summary, sessions = S.summarise(d)
+    check("1006o o-13: a marked publication is excluded from the session tables",
+          summary == [] and sessions == [], str(summary))
+    out = os.path.join(d, "both.tsv")
+    rc = S.main([d, "--summary", out, "--sessions", os.path.join(d, ".", "both.tsv")])
+    check("1006o o-14: identical output paths are refused", rc == 2, "rc=%s" % rc)
+
+
 def main():
+    test_1006o_o13_o14()
     test_summarise()
     test_1005b_11_id_less_records()
     test_1005m_m2_non_object_lines()

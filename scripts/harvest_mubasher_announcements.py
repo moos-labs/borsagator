@@ -162,11 +162,20 @@ INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY)    # 1006n G5: no completion 
 
 
 def lookup_cid(sym, base, get):
+    """CASE company id for sym, or None when the search itself SUCCEEDED and has no CASE match.
+    1006o o-4: a response that carries no result set at all (an error body, a truncated reply:
+    no data.companies.items list) is a FAILED search, not "no match". It raises OSError, which
+    main() records as a failed ticker, instead of returning None and letting the run exit 0 with
+    the ticker silently unstored."""
     q = urllib.parse.urlencode({"query": ALIASES.get(sym, sym), "tab": "ALL"})
     d = get("%s/search/global?%s" % (base, q))
-    items = (((d.get("data") or {}).get("companies") or {}).get("items")) or []
+    data = d.get("data") if isinstance(d, dict) else None
+    comp = data.get("companies") if isinstance(data, dict) else None
+    items = comp.get("items") if isinstance(comp, dict) else None
+    if not isinstance(items, list):
+        raise OSError("company lookup for %s returned no result set" % sym)
     want = ALIASES.get(sym, sym)
-    hits = [i for i in items if i.get("symbol") == want
+    hits = [i for i in items if isinstance(i, dict) and i.get("symbol") == want
             and i.get("market") == "CASE"]
     return hits[0]["id"] if hits else None
 
@@ -202,10 +211,20 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             # contradicts totalElements is not proof of a terminal page: "unverified empty page", which
             # main() treats like max_pages (nothing stored, no coverage window published).
             _te = meta["total_elements"]
-            verified = isinstance(d.get("content"), list) and (
+            # 1006o o-5: a terminal flag that is not a real boolean ("false", "0", 1) proves nothing
+            # on either branch; only a strict boolean is read as the end of the list.
+            _bad_last = "isLast" in d and not isinstance(d.get("isLast"), bool)
+            verified = isinstance(d.get("content"), list) and not _bad_last and (
                 d.get("isLast") is True
                 or (isinstance(_te, int) and not isinstance(_te, bool) and items_read >= _te))
             meta["stopped"] = "empty page" if verified else UNVERIFIED_EMPTY
+            break
+        # 1006o o-5: the non-empty branch used truthy `if d.get(isLast):`, so the string "false"
+        # stopped paging and published a partial archive that the next same---since run then skipped.
+        # An isLast value that is not a boolean is not proof of completion: stop unverified.
+        _islast = d.get("isLast")
+        if "isLast" in d and not isinstance(_islast, bool):
+            meta["stopped"] = UNVERIFIED_EMPTY
             break
         items_read += len(content)
         old_seen, stamps = False, []
@@ -237,7 +256,7 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         if old_seen and meta["order_ok"]:
             meta["stopped"] = "reached before --since"
             break
-        if d.get("isLast"):
+        if _islast is True:
             meta["stopped"] = "isLast"
             break
     else:
@@ -274,11 +293,20 @@ def _claim(out_dir, sym):
 def write_atomic(path, text):
     # 1006n G6: a per-run temp name, so two writers never share (or clobber) one .tmp file
     tmp = "%s.%d.%s.tmp" % (path, os.getpid(), uuid.uuid4().hex[:8])
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        # 1006o o-6: per-run unique temp names (G6) mean every failed attempt used to leave its own
+        # orphan .tmp behind. Remove this run's temp file before the error leaves the function.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     _fsync_dir(os.path.dirname(path) or ".")
 
 
@@ -347,6 +375,26 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     return ordered, st
 
 
+def strip_ca(ticker):
+    """1006o o-8: strip a .CA SUFFIX only. rsplit('.CA', 1)[0] turned ABC.CAP into ABC, a
+    genuine wrong-ticker lookup."""
+    t = (ticker or "").strip().upper()
+    return t[:-3] if t.endswith(".CA") else t
+
+
+def clean_symbol(sym):
+    """1006o o-9: the symbol becomes part of the state, lock, JSONL and marker paths, so it is
+    validated BEFORE any path is built from it. None for anything that could escape the
+    directory or name a non-symbol file."""
+    s = (sym or "").strip().upper()
+    if not s or s.startswith(".") or ".." in s or "\x00" in s:
+        return None
+    for sep in ("/", "\\", os.sep, os.altsep):
+        if sep and sep in s:
+            return None
+    return s
+
+
 def year_counts(rows):
     c = {}
     for r in rows:
@@ -361,15 +409,52 @@ TABLE_COLS = ["ticker", "lookup_symbol", "cid", "api_total", "rows_since_2022",
               "stop_reason"]
 
 
+def _reason_row(sym, reason):
+    return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
+            "stop_reason": reason}
+
+
 def count_row(out_dir, sym):
-    """One count-table row from the stored state and JSONL, or a row with
-    only the reason when the ticker was not stored (never a zero)."""
+    """One count-table row from ONE completed publication's state and JSONL, or a row with
+    only the reason when the ticker was not stored (never a zero).
+    1006o o-7: the state and the rows are read as one snapshot: the publication marker is
+    checked before and after the reads and the state bytes must be identical on both, the rule
+    the G1 ledger reader already applies. Before this, a narrowing harvest between the two
+    unguarded reads mixed old stop metadata with new counts, and a writer stopped after the
+    state publish but before the marker clear was still counted."""
     sp = os.path.join(out_dir, "_state", sym + ".json")
+    jp = os.path.join(out_dir, sym + ".jsonl")
+    marker = os.path.join(out_dir, "_state", sym + ".inprogress")
     if not os.path.exists(sp):
-        return {"ticker": sym, "lookup_symbol": ALIASES.get(sym, sym),
-                "stop_reason": "not stored (no CASE id or run failed)"}
-    st = json.load(open(sp, encoding="utf-8"))
-    rows = load_existing(os.path.join(out_dir, sym + ".jsonl")).values()
+        return _reason_row(sym, "not stored (no CASE id or run failed)")
+    if os.path.exists(marker):
+        return _reason_row(sym, "unmeasured (publication in progress)")
+    if not os.path.exists(jp):
+        # 1006o o-10: a completion state without its archive is unavailable, not zero counts.
+        return _reason_row(sym, "unavailable (state present, archive missing)")
+    raw0 = raw1 = None
+    rows = []
+    for _ in range(5):
+        if os.path.exists(marker):
+            return _reason_row(sym, "unmeasured (publication in progress)")
+        try:
+            with open(sp, "rb") as f:
+                raw0 = f.read()
+            rows = list(load_existing(jp).values())
+            with open(sp, "rb") as f:
+                raw1 = f.read()
+        except OSError:
+            return _reason_row(sym, "unavailable (unreadable state or archive)")
+        if os.path.exists(marker):
+            return _reason_row(sym, "unmeasured (publication in progress)")
+        if raw0 == raw1:
+            break
+    else:
+        return _reason_row(sym, "unmeasured (publication in progress)")
+    try:
+        st = json.loads(raw0.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return _reason_row(sym, "unavailable (unreadable state)")
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
@@ -412,8 +497,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.tickers_json:
         with open(a.tickers_json, encoding="utf-8") as f:
-            syms = [r["ticker"].upper().rsplit(".CA", 1)[0]
-                    for r in json.load(f)["rows"]]
+            syms = [strip_ca(r["ticker"]) for r in json.load(f)["rows"]]
     elif not a.tickers:
         ap.error("--tickers or --tickers-json is required")
     elif a.tickers.startswith("@"):
@@ -421,6 +505,15 @@ def main(argv=None):
             syms = [l.strip().upper() for l in f if l.strip()]
     else:
         syms = [s.strip().upper() for s in a.tickers.split(",") if s.strip()]
+    cleaned = []
+    for s in syms:
+        c = clean_symbol(s)
+        if c is None:
+            # 1006o o-9: a symbol with a path separator or dot-dot never reaches a path.
+            print("refusing ticker %r: not a usable symbol" % (s,))
+            return 2
+        cleaned.append(c)
+    syms = cleaned
     since = dt.datetime.strptime(a.since, "%Y-%m-%d")
     print("COUNTS\n  tickers requested %d, since %s, out %s"
           % (len(syms), a.since, a.out))
@@ -433,7 +526,10 @@ def main(argv=None):
         # stopped after writing the new state but before clearing the marker, and
         # disclosure_counts.load_counts() still excludes it, so only a refetch (a successful store()
         # clears the marker) makes its counts available. A completed publication (no marker) still skips.
+        # 1006o o-10: a completion state whose archive is gone is not a completed ticker: a deleted
+        # POUL.jsonl used to be skipped, and count_row then reported zeros for it.
         if not a.force and os.path.exists(sp) \
+                and os.path.exists(os.path.join(a.out, sym + ".jsonl")) \
                 and not os.path.exists(os.path.join(a.out, "_state", sym + ".inprogress")):
             try:
                 _st = json.load(open(sp))
@@ -470,6 +566,13 @@ def main(argv=None):
             ordered, st = store(a.out, sym, rows, meta, since)
         except StoreBusy as e:
             print("  %s: %s; not stored by this run (re-run resumes)" % (sym, e))
+            incomplete.append(sym)
+            continue
+        except OSError as e:
+            # 1006o A2: any other write failure (a full disk, a permission error) belongs to this
+            # ticker: mark it incomplete and keep going, so later tickers are still harvested and
+            # the INCOMPLETE summary is still printed.
+            print("  %s: store failed %s; continuing (re-run resumes)" % (sym, e))
             incomplete.append(sym)
             continue
         yc = year_counts(ordered)

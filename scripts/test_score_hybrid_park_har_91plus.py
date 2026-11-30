@@ -218,7 +218,21 @@ def test_1006n_g3_cutoff_from_realised():
               nodate in kept and badcut in kept, str((kept, ex)))
 
 
+def test_1006o_o12_missing_har_counted_once():
+    """1006o o-12: build_rows and hybrid_pairs both reported a missing-HAR row."""
+    gaps = ["/r/cell91/2025-08-15/AAA 1d: log-HAR under 120 obs, row excluded"]
+    dropped = ["excluded row AAA 2025-08-15 1d: log-HAR under 120 obs",
+               "outside the 179 row set: BBB 2025-08-15 1d"]
+    out = H.dedupe_har_rows(dropped, gaps)
+    check("1006o o-12: the row the capture-level gap covers is not listed twice",
+          out == ["outside the 179 row set: BBB 2025-08-15 1d"], str(out))
+    check("1006o o-12: an uncovered missing-HAR row is still listed",
+          H.dedupe_har_rows(["excluded row CCC 2025-08-16 1d: log-HAR under 120 obs"], gaps)
+          == ["excluded row CCC 2025-08-16 1d: log-HAR under 120 obs"])
+
+
 if __name__ == "__main__":
+    test_1006o_o12_missing_har_counted_once()
     test_1006n_g3_cutoff_from_realised()
     test_1006c_c1_bounds_before_dedup()
     test_1006d_d3_repairs_apart()

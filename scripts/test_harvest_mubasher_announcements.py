@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -94,7 +95,9 @@ def test_harvest():
     H.harvest_ticker("FAITA", H.BASE, dt.datetime(2022, 1, 1),
                      fake([[]], search_items=[{"id": 3, "symbol": "FAIT", "market": "CASE"}], calls=calls),
                      sleep=lambda s: None)
-    check("FAITA looked up as FAIT", "query=FAIT" in calls[0], calls[0])
+    # 1006o o-16: the exact query value, so a dropped alias (query=FAITA) cannot pass the check
+    _q = urllib.parse.parse_qs(urllib.parse.urlsplit(calls[0]).query).get("query")
+    check("FAITA looked up as FAIT", _q == ["FAIT"], calls[0])
 
 
 def test_1006j_acquired_from_precedes_first_request():
@@ -521,7 +524,98 @@ def test_1006n_g6_claim_and_per_run_temp():
           not [n for n in os.listdir(os.path.join(d, "_state")) if n.endswith(".tmp")])
 
 
+def test_1006o_fixes():
+    # o-4: an error body from the company lookup is a FAILED search, not "no CASE match"
+    def bad_get(url):
+        return {"error": "rate limited"}
+    try:
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), bad_get, sleep=lambda s: None)
+        check("1006o o-4: an error body fails the lookup", False)
+    except OSError:
+        check("1006o o-4: an error body fails the lookup", True)
+    rows, m = run([[]], search_items=[{"id": 7, "symbol": "POUL", "market": "OTHER"}])
+    check("1006o o-4: a valid search with no CASE match is not a failure",
+          m["cid"] is None and rows == {})
+
+    # o-5: a non-boolean isLast is never read as the end of the list
+    def str_last(pages):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            pg = int(url.rsplit("page=", 1)[1])
+            return {"data": {"content": pages[min(pg, len(pages) - 1)], "totalElements": 99,
+                             "isLast": "false"}}
+        return get
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1),
+                               str_last([[item(1, "01-Jan-2023 09:00")]]), sleep=lambda s: None)
+    check("1006o o-5: isLast 'false' is not completion",
+          m["stopped"] == H.UNVERIFIED_EMPTY and m["pages_read"] == 1, str(m))
+
+    # o-6: a failed write leaves no temp file behind
+    d = tempfile.mkdtemp()
+    try:
+        H.write_atomic(os.path.join(d, "x.jsonl"), 12345)     # f.write(int) -> TypeError
+        check("1006o o-6: a failed write raises", False)
+    except TypeError:
+        pass
+    left = [f for f in os.listdir(d) if f.endswith(".tmp")]
+    check("1006o o-6: a failed write removes its temp file", left == [], str(left))
+
+    # o-7 / o-10: unmeasured mid-publication, unavailable without the archive
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"cid": 62, "since": "2022-01-01"}))
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(item(1, "01-Jan-2023 09:00")) + "\n")
+    r = H.count_row(d, "POUL")
+    check("1006o o-7: a completed publication counts", r.get("rows_since_2022") == 1, str(r))
+    H.write_atomic(os.path.join(d, "_state", "POUL.inprogress"), "{}")
+    r = H.count_row(d, "POUL")
+    check("1006o o-7: a marker means unmeasured, not zero",
+          "unmeasured" in str(r.get("stop_reason")) and "rows_since_2022" not in r, str(r))
+    os.remove(os.path.join(d, "_state", "POUL.inprogress"))
+    os.remove(os.path.join(d, "POUL.jsonl"))
+    r = H.count_row(d, "POUL")
+    check("1006o o-10: state without archive is unavailable, not zero",
+          "unavailable" in str(r.get("stop_reason")) and "rows_since_2022" not in r, str(r))
+
+    # o-8: .CA stripped only as a suffix
+    check("1006o o-8: ABC.CAP is not ABC",
+          H.strip_ca("ABC.CAP") == "ABC.CAP" and H.strip_ca("FAIT.CA") == "FAIT", H.strip_ca("ABC.CAP"))
+    # o-9: path separators and dot-dot never become a path
+    check("1006o o-9: unusable symbols refused",
+          H.clean_symbol("../x") is None and H.clean_symbol("A/B") is None
+          and H.clean_symbol("A\\B") is None and H.clean_symbol("") is None
+          and H.clean_symbol(".hidden") is None and H.clean_symbol("POUL") == "POUL")
+
+    # A2: a store failure on one ticker belongs to that ticker; the run continues
+    def ok_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [
+                {"id": 62, "symbol": "POUL", "market": "CASE"},
+                {"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        return {"data": {"content": [item(1, "01-Jan-2023 09:00")] if pg == 0 else [],
+                         "totalElements": 1, "isLast": pg == 0}}
+    d = tempfile.mkdtemp()
+    orig_wa, orig_get = H.write_atomic, H.http_get
+
+    def wa(path, text):
+        if path.endswith("POUL.jsonl"):
+            raise OSError("disk full")
+        return orig_wa(path, text)
+
+    H.write_atomic, H.http_get = wa, (lambda url, **k: ok_get(url))
+    try:
+        rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.write_atomic, H.http_get = orig_wa, orig_get
+    check("1006o A2: a store failure on one ticker is incomplete, the run continues",
+          rc == 3 and os.path.exists(os.path.join(d, "FAIT.jsonl")), "rc=%s" % rc)
+
+
 def main():
+    test_1006o_fixes()
     test_1006n_g6_claim_and_per_run_temp()
     test_1006n_g5_unverified_empty_page()
     test_1006f_f7_incomplete_read()

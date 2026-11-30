@@ -134,7 +134,10 @@ def test_1006m_m1_m2():
     # m-1: _snapshot itself takes the discovered filename
     d = tempfile.mkdtemp()
     mk(d, "POUL.JSONL")
-    check("1006m m-1: _snapshot(dir, stem) alone cannot find the upper-case file", DC._snapshot(d, "POUL") is None)
+    # 1006o o-15: on a case-insensitive filesystem "POUL.jsonl" resolves to "POUL.JSONL", so the
+    # stem-only call legitimately finds the file. Detect the filesystem first instead of assuming.
+    if not os.path.exists(os.path.join(d, "POUL.jsonl")):
+        check("1006m m-1: _snapshot(dir, stem) alone cannot find the upper-case file", DC._snapshot(d, "POUL") is None)
     snap = DC._snapshot(d, "POUL", "POUL.JSONL")
     check("1006m m-1: _snapshot(dir, stem, filename) reads it", snap is not None and snap[0] == "2022-01-01" and len(snap[2]) == 1, str(snap))
     # m-2: a marker that appears DURING the first read (after load_counts' own pre-check) is never accepted

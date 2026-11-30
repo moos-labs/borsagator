@@ -117,7 +117,8 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006f f-2: both cell bounds BEFORE the rerun dedup
+    # 1006o caps_in: find_captures applies both cell bounds BEFORE the rerun dedup already.
+    caps = HA.A.find_captures(a.captures, a.min_cell, a.max_cell)
     rows, gaps, sig = AS.build(caps)
     no_base = []
     mom = build_mom(caps, no_base)

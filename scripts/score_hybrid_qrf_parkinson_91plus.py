@@ -109,7 +109,9 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell)
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away (6 live failures).
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want, centres)

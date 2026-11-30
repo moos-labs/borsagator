@@ -197,7 +197,9 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    caps = caps_in(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in: find_captures applies both cell bounds BEFORE the dedup already (986d P3/P4),
+    # so the caps_in call site is reverted to main's call.
+    caps = A.find_captures(a.captures, a.min_cell, a.max_cell)
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
     repairs, excl = split_gaps(gaps)   # 1006b-4: rebuilt-window notices are repairs, not exclusions

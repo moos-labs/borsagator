@@ -83,7 +83,7 @@ def test_1006c_c2_repairs_apart():
     gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
             "/r/cell91/2025-08-15/BBB: scoring failed: x"]
     saved = (M.A.find_captures, M.AS.build, M.S.evaluate)
-    M.A.find_captures = lambda roots, mc=None: ["/r/cell91/2025-08-15/AAA"]
+    M.A.find_captures = lambda roots, mc=None, xc=None: ["/r/cell91/2025-08-15/AAA"]   # 1006o: max_cell is passed too
     M.AS.build = lambda caps: ([], gaps, {})
     def stop(*a, **k):
         raise _Stop()

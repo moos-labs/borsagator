@@ -218,7 +218,10 @@ def _snapshot(directory, stem, filename=None):
                 lines = f.readlines()
             raw1 = _read_state_raw(directory, stem)
             s1 = os.stat(path)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            # 1006o o-3: UnicodeDecodeError is a ValueError, not an OSError, so it used to escape
+            # _snapshot and abort load_counts for EVERY ticker. An undecodable JSONL is skipped like
+            # an unreadable one, the handling the state readers already use.
             return None
         if _marker_present(directory, stem):
             continue
