@@ -467,8 +467,24 @@ def run():
         os.makedirs(p_); open(os.path.join(p_, "USDEGP.csv"), "w").write(v_)
     os.utime(oa, (1000, 1000)); os.utime(ob, (2000, 2000))
     l14 = F.sweep_stranded(fin14)
-    check("990r A3: with two stranded generations the newest is restored and the other is listed, not deleted",
-          open(os.path.join(fin14, "USDEGP.csv")).read() == "newer" and os.path.isdir(oa) and len(l14) == 2, str(l14))
+    # 6112464884 ARCH-2: with no publication record there is no proof of order, so recovery refuses -
+    # the newest-mtime sibling is NOT picked, and both stranded generations are listed, not deleted.
+    check("ARCH-2: with two stranded generations and no record nothing is restored; both are listed, not deleted",
+          not os.path.lexists(fin14) and os.path.isdir(oa) and os.path.isdir(ob) and len(l14) == 2
+          and all("left in place" in x for x in l14), str(l14))
+    # and even a single store-shaped sibling is not adopted by mtime when the record is absent
+    d14b = tempfile.mkdtemp(); fin14b = os.path.join(d14b, "store")
+    o14b = fin14b + ".old-1-aaaa"; os.makedirs(o14b); open(os.path.join(o14b, "USDEGP.csv"), "w").write("only")
+    l14b = F.sweep_stranded(fin14b)
+    check("ARCH-2: one store-shaped sibling, still no record -> refused, not restored by mtime",
+          not os.path.lexists(fin14b) and os.path.isdir(o14b) and len(l14b) == 1 and "left in place" in l14b[0], str(l14b))
+    # an EMPTY directory named like a stranded generation never passes, even when the record names it
+    d14c = tempfile.mkdtemp(); fin14c = os.path.join(d14c, "store")
+    o14c = fin14c + ".old-1-aaaa"; os.makedirs(o14c)
+    open(fin14c + ".publish.lock", "w").write(json.dumps({"seq": 4, "state": "moving", "old": os.path.basename(o14c)}))
+    l14c = F.sweep_stranded(fin14c)
+    check("ARCH-2: an empty directory named by the record is not restored (no files, not a generation)",
+          not os.path.lexists(fin14c) and os.path.isdir(o14c) and len(l14c) == 1 and "left in place" in l14c[0], str(l14c))
     # a live publisher's lock blocks the sweep
     import fcntl
     d15 = tempfile.mkdtemp(); fin15 = os.path.join(d15, "store"); o15 = fin15 + ".old-1-cccc"
@@ -483,6 +499,8 @@ def run():
     # the startup sweep runs from main() before anything reads --out (fetch failure keeps the run from publishing)
     d16 = tempfile.mkdtemp(); fin16 = os.path.join(d16, "store"); o16 = fin16 + ".old-7-dddd"
     os.makedirs(o16); open(os.path.join(o16, "USDEGP.csv"), "w").write("old16")
+    # ARCH-2 (6112464884): recovery needs the publication record naming the stranded generation
+    open(fin16 + ".publish.lock", "w").write(json.dumps({"seq": 1, "state": "moving", "old": os.path.basename(o16)}))
     _real_fetch = F.Y.fetch
     def _boom(*a, **k):
         raise RuntimeError("no network in the test")
@@ -507,7 +525,9 @@ def run():
           F.utc_today(host_now) == "2026-11-23" and F.today_boundary(None, host_now) == "2026-11-23")
     check("990s: an explicit ISO --today is unchanged", F.today_boundary("2026-11-20", host_now) == "2026-11-20")
     check("F3: --today 20250103 style input is normalised to ISO before string comparison",
-          F.today_boundary("2025-01-03") == "2025-01-03" and F.drop_final_partial([("2025-01-02", 1), ("2025-01-03", 1)], F.today_boundary("2025-01-03"))[1] == 1)
+          F.today_boundary("20250103") == "2025-01-03"   # 6112464884 F4: the compact input the name describes
+          and F.drop_final_partial([("2025-01-02", 1), ("2025-01-03", 1)], F.today_boundary("20250103"))[1] == 1
+          and F.today_boundary("2025-01-03") == "2025-01-03")   # the hyphenated form stays a working control
     try:
         F.today_boundary("not-a-date"); _bad_today = False
     except SystemExit:
@@ -597,13 +617,15 @@ def run():
             newer = fin + ".old-2-b"
             os.makedirs(newer)
             open(os.path.join(newer, F.STORE_MARKER), "w").close()
+            # ARCH-2 (6112464884): the record names the generation the reader must restore
+            open(fin + ".publish.lock", "w").write(json.dumps({"seq": 5, "state": "moving", "old": os.path.basename(newer)}))
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
             lock.close()
             th.join(3)
             check("F9: once the lock is released the reader scans and finishes", entered.is_set() and done.is_set() and not th.is_alive())
             F._stranded_olds = original_scan
-        check("990u F2: reader scans stranded generations after acquiring the lock and restores the newest",
+        check("990u F2: reader scans stranded generations after acquiring the lock and restores the one the record names",
               done.is_set() and os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER))
               and not os.path.exists(newer), str((done.is_set(), os.path.isdir(fin))))
 
@@ -635,6 +657,8 @@ def run():
         old = fin + ".old-9999-deadbeef"
         os.makedirs(old)
         open(os.path.join(old, F.STORE_MARKER), "w").close()
+        # ARCH-2 (6112464884): the restore follows the publication record, so the record names the generation
+        open(fin + ".publish.lock", "w").write(json.dumps({"seq": 7, "state": "moving", "old": os.path.basename(old)}))
         with F.pinned_store(fin):
             check("990s: pinned_store restores a stranded previous generation before the read",
                   os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER)) and not os.path.isdir(old))
@@ -979,6 +1003,28 @@ def run():
             F.Y.fetch = real_f
         line_i = [l_ for l_ in buf_i.getvalue().splitlines() if l_.startswith("SAREGP_DERIVED")]
         check("990z: main's cross-rate line counts the shared invalid date", rc_i == 0 and line_i and "invalid close in both 1" in line_i[0], str(line_i))
+    # 6112464884 F2: two positive finite closes whose quotient overflows must fail the run, not publish inf
+    with tempfile.TemporaryDirectory() as d:
+        out_f2 = os.path.join(d, "store"); os.makedirs(out_f2)
+        open(os.path.join(out_f2, F.STORE_MARKER), "w").close()
+        open(os.path.join(out_f2, "USDEGP.csv"), "w").write("previous-generation")
+        real_f = F.Y.fetch
+        # USDEGP 50.0 over USDSAR 1e-310 on the same sessions: both pass the parser's positive-close
+        # checks, and 50.0 / 1e-310 overflows to inf.
+        F.Y.fetch = lambda sym, s_, e_: (vp([50.0, 50.0], [1, 1]) if sym == "EGP=X"
+                                         else vp([1e-310, 1e-310], [1, 1]) if sym == "USDSAR=X"
+                                         else vp([1.1, 1.2], [1, 1]))
+        buf_f2 = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf_f2):
+                rc_f2 = F.main(["--out", out_f2, "--today", "2026-11-28", "--fx-years", "5", "--metal-years", "5"])
+        finally:
+            F.Y.fetch = real_f
+        check("F2: an overflowing derived cross close fails the run and the previous generation is kept",
+              rc_f2 == 1 and open(os.path.join(out_f2, "USDEGP.csv")).read() == "previous-generation"
+              and "not finite and positive" in buf_f2.getvalue(), str((rc_f2, buf_f2.getvalue()[-300:])))
+        check("F2: the quotient really overflows (the guard, not the parser, is what catches it)",
+              50.0 / 1e-310 == float("inf") and not __import__("math").isfinite(50.0 / 1e-310), "")
     # 4738188256: a failing final cleanup cannot turn a published run into a traceback
     with tempfile.TemporaryDirectory() as d:
         out_f = os.path.join(d, "store"); os.makedirs(out_f)
@@ -1065,6 +1111,7 @@ def test_fix_round():
     """F4/F5/F6/ARCH-3 checks."""
     import io as _io2
     import contextlib as _cl2
+    fails0 = FAIL     # 6112464884 F5: check() only increments FAIL; this test asserts its own checks passed
     # F4/F5: a failing live-record write after the rename is a returned warning, not a traceback, and is surfaced
     with tempfile.TemporaryDirectory() as d:
         fin = os.path.join(d, "store")
@@ -1084,19 +1131,32 @@ def test_fix_round():
         finally:
             F._write_record = real_wr
         check("F4: record-write failure on a first publish is a warning, store stays live", not raised and w and "fsync failed" in w and os.path.isdir(fin), str((w, raised)))
-        stg2 = os.path.join(d, "stage2")
-        os.makedirs(stg2)
-        open(os.path.join(stg2, F.STORE_MARKER), "w").close()
-        F._write_record = boom
-        try:
+        # 6112464884 F6: the replace-publish record failure is exercised on BOTH publish paths, so the test is
+        # not platform-dependent. The boom raises on the LIVE-record write only: on the fallback path an
+        # unconditional boom would fire on the moving-record write before any rename and the warning path
+        # would never run.
+        real_ex = F._exchange
+        for label, exch in (("exchange", real_ex), ("fallback", lambda a_, b_: False)):
+            stg2 = os.path.join(d, "stage2-" + label)
+            os.makedirs(stg2)
+            open(os.path.join(stg2, F.STORE_MARKER), "w").close()
+            def live_boom(lf, rec):
+                if rec.get("state") == "live":
+                    raise OSError("fsync failed")
+                return real_wr(lf, rec)
+            F._write_record = live_boom
+            F._exchange = exch
             try:
-                w2 = F.publish_dir(stg2, fin)
-                raised2 = False
-            except Exception:   # noqa: BLE001
-                w2, raised2 = None, True
-        finally:
-            F._write_record = real_wr
-        check("F5: live-record failure on a replace publish is surfaced in the returned warning", not raised2 and w2 and "fsync failed" in w2, str((w2, raised2)))
+                try:
+                    w2 = F.publish_dir(stg2, fin)
+                    raised2 = False
+                except Exception:   # noqa: BLE001
+                    w2, raised2 = None, True
+            finally:
+                F._write_record = real_wr
+                F._exchange = real_ex
+            check("F5/F6: live-record failure on a replace publish (%s path) is surfaced in the returned warning" % label,
+                  not raised2 and w2 and "fsync failed" in w2 and open(os.path.join(fin, F.STORE_MARKER)).read() == "", str((w2, raised2)))
     check("F5: _join_warnings keeps every warning", F._join_warnings(None, "a", "b") == "a; b" and F._join_warnings(None, None) is None)
     # F6: the score-run cutoff applies to bad dates too
     num = [("2025-01-01", "", "", 2.0, "", ""), ("2025-01-02", "", "", 2.0, "", "")]
@@ -1121,7 +1181,8 @@ def test_fix_round():
                     pass
         finally:
             F._open_pin_lock = real_open
-        check("ARCH-3: read-only pin with final absent reads the stranded generation and warns", got == old and "warning" in err.getvalue(), str((got, err.getvalue())))
+        check("ARCH-3: read-only pin with final absent reads the stranded generation and warns",
+              got == os.path.realpath(old) and "warning" in err.getvalue(), str((got, err.getvalue())))   # 6112464884 F7: pinned_store yields the realpath
         os.remove(fin + ".publish.lock")
         open(fin + ".publish.lock", "w").write("")
         os.rename(old, fin + ".other")      # no longer a stranded-name candidate
@@ -1136,6 +1197,84 @@ def test_fix_round():
         finally:
             F._open_pin_lock = real_open
         check("ARCH-3: read-only pin with nothing to read fails with a clear diagnostic", diag and "absent" in diag, str(diag))
+
+    # 6112464884 F1: a failure of the SECOND rename on the fallback path rolls back to the previous generation
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        stg = os.path.join(d, "stage")
+        for p_, body in ((fin, "previous"), (stg, "new")):
+            os.makedirs(p_)
+            open(os.path.join(p_, F.STORE_MARKER), "w").close()
+            open(os.path.join(p_, "USDEGP.csv"), "w").write(body)
+        real_ex, real_rn = F._exchange, os.rename
+        F._exchange = lambda a_, b_: False
+        seen = []
+        def picky(src, dst):
+            seen.append((src, dst))
+            if len(seen) == 2:                     # the second rename (stage -> final) fails
+                raise OSError("rename refused")
+            return real_rn(src, dst)
+        os.rename = picky
+        try:
+            try:
+                F.publish_dir(stg, fin)
+                f1 = "published"
+            except OSError:
+                f1 = "raised"
+        finally:
+            os.rename = real_rn
+            F._exchange = real_ex
+        rec = json.loads(open(fin + ".publish.lock").read())
+        check("F1: second-rename failure propagates and the previous generation is rolled back intact",
+              f1 == "raised" and len(seen) == 3 and seen[2] == (seen[0][1], fin)   # rename 3 is the rollback
+              and open(os.path.join(fin, "USDEGP.csv")).read() == "previous"
+              and not F.glob.glob(fin + ".old-*") and rec.get("state") == "live", str((f1, seen, rec)))
+        # and a failure of the FIRST rename needs no rollback: final is untouched, the record is not 'moving'
+        stg3 = os.path.join(d, "stage3"); os.makedirs(stg3)
+        open(os.path.join(stg3, F.STORE_MARKER), "w").close(); open(os.path.join(stg3, "USDEGP.csv"), "w").write("new3")
+        F._exchange = lambda a_, b_: False
+        def picky1(src, dst):
+            raise OSError("first rename refused")
+        os.rename = picky1
+        try:
+            try:
+                F.publish_dir(stg3, fin)
+                f1b = "published"
+            except OSError:
+                f1b = "raised"
+        finally:
+            os.rename = real_rn
+            F._exchange = real_ex
+        check("F1: first-rename failure leaves the live generation untouched",
+              f1b == "raised" and open(os.path.join(fin, "USDEGP.csv")).read() == "previous", str(f1b))
+
+    # 6112464884 ARCH-1: a symlink at the publish-lock path is never followed - publish refuses, the linked
+    # target is not truncated, and a reader refuses the store instead of pinning a stranger's file
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        stg = os.path.join(d, "stage")
+        os.makedirs(stg)
+        open(os.path.join(stg, F.STORE_MARKER), "w").close()
+        target = os.path.join(d, "victim")
+        open(target, "w").write("must survive")
+        os.symlink(target, fin + ".publish.lock")
+        try:
+            F.publish_dir(stg, fin)
+            a1 = "published"
+        except F.StoreRefused:
+            a1 = "refused"
+        check("ARCH-1: publish refuses a symlinked publish lock and the linked file is untouched",
+              a1 == "refused" and open(target).read() == "must survive" and os.path.isdir(stg), str(a1))
+        try:
+            with F.pinned_store(fin):
+                a2 = "pinned"
+        except PermissionError:
+            a2 = "refused"
+        check("ARCH-1: pinned_store refuses a symlinked lock instead of locking through it", a2 == "refused", a2)
+        sw = F.sweep_stranded(fin)
+        check("ARCH-1: the sweep skips a symlinked lock instead of writing through it",
+              sw and "skipped" in sw[0] and open(target).read() == "must survive", str(sw))
+    assert FAIL == fails0, "test_fix_round: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
 if __name__ == "__main__":

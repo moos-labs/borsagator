@@ -250,8 +250,13 @@ def today_boundary(given=None, now=None):
     """--today when given (an explicit override is normalised to YYYY-MM-DD), otherwise the UTC date of the run."""
     if not given:
         return utc_today(now)
-    try:                    # F3: normalise to the ISO date so string comparison with bar dates is sound (20250103 -> 2025-01-03)
-        return datetime.date.fromisoformat(str(given)).isoformat()
+    g = str(given)
+    # F3: normalise to the ISO date so string comparison with bar dates is sound (20250103 -> 2025-01-03).
+    # date.fromisoformat takes the compact form only on Python 3.11+, so it is spelled out (6112464884 F4).
+    if re.fullmatch(r"\d{8}", g):
+        g = "%s-%s-%s" % (g[:4], g[4:6], g[6:8])
+    try:
+        return datetime.date.fromisoformat(g).isoformat()
     except ValueError:
         raise SystemExit("refused: --today %r is not a valid date" % (given,))
 
@@ -516,11 +521,22 @@ def _join_warnings(*ws):
     return "; ".join(ws) if ws else None
 
 
+def _open_lock_nofollow(lockp, mode):
+    """6112464884 ARCH-1: the publish lock doubles as the mutable recovery record, so opening it must not
+    follow a symlink: a swapped-in link at the lock path would redirect the truncating record write (or the
+    exclusive lock itself) to an arbitrary file. Opens by fd with O_NOFOLLOW; a symlink at the lock path
+    raises OSError (ELOOP) and the callers refuse. mode is 'a+' (create + read/write) or 'r' (read only)."""
+    flags = {"a+": os.O_RDWR | os.O_CREAT, "r": os.O_RDONLY}[mode]
+    fd = os.open(lockp, flags | getattr(os, "O_NOFOLLOW", 0), 0o666)
+    return os.fdopen(fd, "r+" if mode == "a+" else "r")
+
+
 def _read_record(lockp):
     """990z: the publication record kept in <final>.publish.lock: {"seq", "state": "moving"|"live", "old"?}.
-    None when absent, empty (a lock file from before records existed) or unreadable."""
+    None when absent, empty (a lock file from before records existed) or unreadable. 6112464884 ARCH-1: a
+    symlinked lock is never followed, so its content cannot steer recovery either; it reads as no record."""
     try:
-        with open(lockp, "r") as fh:
+        with _open_lock_nofollow(lockp, "r") as fh:
             rec = json.loads(fh.read() or "null")
     except (OSError, ValueError):
         return None
@@ -554,7 +570,10 @@ def publish_dir(stage, final):
     import fcntl
     final = os.path.realpath(final)
     lockp = final + ".publish.lock"
-    lf = open(lockp, "a+")
+    try:                                       # ARCH-1: a symlink at the lock path is refused, never followed
+        lf = _open_lock_nofollow(lockp, "a+")
+    except OSError as e:
+        raise StoreRefused("publish lock %s is not a regular file (%s); refusing to publish" % (lockp, e))
     try:
         try:
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -577,11 +596,17 @@ def publish_dir(stage, final):
         # rename, under the exclusive lock, so a kill between the two renames leaves proof of which directory is the
         # last live generation.
         _write_record(lf, {"seq": seq, "state": "moving", "old": os.path.basename(old)})
-        os.rename(final, old)
+        # 6112464884 F1: BOTH renames sit inside the try. The rollback restores the previous generation from
+        # whichever rename state the failure left behind: only when the first rename happened and the second
+        # did not (a failed rollback still leaves the "moving" record for sweep_stranded to recover from).
+        moved = False
         try:
+            os.rename(final, old)
+            moved = True
             os.rename(stage, final)
         except BaseException:
-            os.rename(old, final)
+            if moved and not os.path.lexists(final):
+                os.rename(old, final)
             _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # publish failed; the original exception propagates
             raise
         w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
@@ -601,27 +626,31 @@ def publish_dir(stage, final):
 # 990z (was 990x A1 RESIDUAL): recovery no longer trusts directory mtime. publish_dir records, under the exclusive
 # publish lock and before its first rename, {"seq", "state": "moving", "old": <basename>} in <final>.publish.lock and
 # rewrites it with state "live" once the new generation is in place. A stranded '<final>.old-*' directory is restored
-# only when the record says state "moving" and names it. What is still NOT covered: a store whose last publish
-# predates the record (empty lock file) or a record that is missing has no proof of order; for that legacy case only,
-# the newest looks_like_store() candidate WITHOUT its own .publish.lock is restored (mtime heuristic, as before), the
-# restore only renames, and non-stores are never restored. The record does not prove the generation's contents are
-# complete; there is still no per-generation content manifest or hash.
+# only when the record says state "moving" and names it. 6112464884 ARCH-2: the legacy mtime heuristic for a missing
+# or unreadable record is REMOVED - it picked a store-shaped sibling by mtime and even an empty directory passed.
+# Recovery now restores the generation named in the record, or refuses: a store whose last publish predates the
+# record (empty lock file) is left for the operator, and an empty candidate directory is never restored. The record
+# does not prove the generation's contents are complete; there is still no per-generation content manifest or hash.
 # 990x F9 added: only generated '.trash-<pid>-<hex>' / '.stage-<pid>-<hex>' names are reclaimed.
 def _stranded_olds(final):
-    """Every <final>.old-* directory, newest mtime first (order is only used for the legacy no-record fallback and
-    for listing). A publish killed between its two renames leaves one holding the previous generation."""
+    """Every <final>.old-* directory, newest mtime first (order is used only for listing). A publish killed
+    between its two renames leaves one holding the previous generation."""
     olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
     return sorted(olds, key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
 
 
 def _pick_stranded(final, olds):
-    """The stranded generation that would be restored as `final`, or None (same rules as _restore_stranded_locked)."""
+    """The stranded generation that would be restored as `final`, or None (same rules as _restore_stranded_locked).
+    6112464884 ARCH-2: selection is narrowed to the generation NAMED by the publication record. When the record is
+    missing or unreadable there is no proof of order, so recovery refuses (no mtime guess); a candidate must look
+    like a store AND hold at least one file, so an empty directory never passes."""
     rec = _read_record(final + ".publish.lock")
-    cands = [p for p in olds if not os.path.lexists(p + ".publish.lock") and looks_like_store(p)]
-    if rec is not None:
-        named = os.path.join(os.path.dirname(final), rec.get("old") or "")
-        return named if rec.get("state") == "moving" and named in cands else None
-    return cands[0] if cands else None      # legacy store: no record, mtime heuristic (see comment above)
+    if rec is None:
+        return None                                   # ARCH-2: no usable record -> refuse, never pick by mtime
+    cands = [p for p in olds
+             if not os.path.lexists(p + ".publish.lock") and looks_like_store(p) and os.listdir(p)]
+    named = os.path.join(os.path.dirname(final), rec.get("old") or "")
+    return named if rec.get("state") == "moving" and named in cands else None
 
 
 def _restore_stranded_locked(final, olds):
@@ -645,11 +674,11 @@ def _open_pin_lock(lockp):
     refuses that case (990z): a legacy store published before its lock file existed can still be replaced by a
     writer, so reading it unlocked is not safe."""
     try:
-        return open(lockp, "a+"), True
+        return _open_lock_nofollow(lockp, "a+"), True     # ARCH-1: O_NOFOLLOW; a symlinked lock is never opened
     except OSError:
         pass
     try:
-        return open(lockp, "r"), False
+        return _open_lock_nofollow(lockp, "r"), False
     except OSError:
         return None, False
 
@@ -703,6 +732,12 @@ def pinned_store(final):
                 if os.path.lexists(final):
                     raise
                 target = _read_only_fallback(final, olds, "restore failed: %s" % e)
+            if not os.path.lexists(final) and target == final and olds:
+                # ARCH-2: stranded generations exist but none can be identified (no usable record, or the
+                # named generation is gone). Fail with the same clear diagnostic the read-only path gives
+                # instead of yielding an absent store. With no stranded generations at all the store is
+                # simply absent and the reader's own open fails inside the pin, as before.
+                target = _read_only_fallback(final, olds, "no stranded generation can be identified")
         elif not os.path.lexists(final):
             # ARCH-3: read-only pin, final absent (a publish was killed between its renames). Never skip silently:
             # read the stranded generation in place with a warning, or fail with a diagnostic.
@@ -835,7 +870,10 @@ def sweep_stranded(final):
     out = []
     if not os.path.isdir(os.path.dirname(final)):
         return out
-    lf = open(final + ".publish.lock", "a+")
+    try:                                       # ARCH-1: a symlink at the lock path is refused, never followed
+        lf = _open_lock_nofollow(final + ".publish.lock", "a+")
+    except OSError as e:
+        return ["sweep skipped: cannot open %s.publish.lock safely (%s)" % (final, e)]
     try:
         try:
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -935,6 +973,15 @@ def main(argv=None):
         for dname, (nn, dd) in DERIVED_CROSS.items():
             if nn in store and dd in store:
                 rows, n_only, d_only, bad_both = derive_cross(store[nn], store[dd], _cut(bad_dates.get(nn, ())), _cut(bad_dates.get(dd, ())))
+                # 6112464884 F2: two positive finite closes can still quotient to inf or 0 (50.0 / 1e-310).
+                # Validate every derived close before publishing; on a failure the run is incomplete and the
+                # previous generation stays live.
+                bad_close = [r[0] for r in rows if not (math.isfinite(r[3]) and r[3] > 0)]
+                if bad_close:
+                    print("FAIL %s derived close not finite and positive on %d date(s) (first %s); not publishing"
+                          % (dname, len(bad_close), bad_close[0]))
+                    fails += 1
+                    continue
                 write_derived_csv(os.path.join(a.out, dname + ".csv"), rows, "%s / %s" % (nn, dd))
                 print("%-22s derived %d rows %s .. %s [%s] dropped %s-only %d, %s-only %d, invalid close in both %d" % (
                     dname, len(rows), rows[0][0] if rows else "-", rows[-1][0] if rows else "-",

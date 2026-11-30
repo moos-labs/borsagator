@@ -13,12 +13,14 @@ cell/horizon/variant the output is COUNTS ONLY (no skill, coverage or CI).
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
 import random
 import sys
 import tempfile
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
@@ -405,13 +407,28 @@ def main(argv=None):
         print("refusing: %s" % e)
         return 2
     ids = res.pop("cutoff_identities", [])      # never part of the counts-only report
-    _atomic_write(a.out_json, lambda f: json.dump(res, f, indent=1, sort_keys=True, allow_nan=False))
-    _atomic_write(a.out_md, lambda f: f.write(render(res)))
+    # 6112464884 ARCH-3: the JSON, MD and hold-out-cutoff files are ONE report generation. Everything is
+    # serialised before any destination is touched (a serialise/render failure anywhere leaves the whole
+    # previous generation intact, including the marker), each file is then replaced, and a commit marker
+    # naming the generation and every file's sha256 is replaced LAST: a reader that needs a single
+    # generation reads <out-json>.generation and verifies each report file against it before using it.
+    outs = [a.out_json, a.out_md] + ([a.out_cutoffs_json] if a.out_cutoffs_json else [])
+    if len({os.path.realpath(p) for p in outs}) != len(outs):
+        print("refusing: report destinations must be distinct paths")
+        return 2
+    texts = {a.out_json: json.dumps(res, indent=1, sort_keys=True, allow_nan=False),
+             a.out_md: render(res)}
     if a.out_cutoffs_json:
         cutoff_doc = {"asof_utc_date": a.asof, "note": "cutoff identities of counts-only groups; do not join to the all_rows records in a counts-only release",
                       "cutoff_identities": ids}
-        _atomic_write(a.out_cutoffs_json,
-                      lambda f: json.dump(cutoff_doc, f, indent=1, sort_keys=True, allow_nan=False))
+        texts[a.out_cutoffs_json] = json.dumps(cutoff_doc, indent=1, sort_keys=True, allow_nan=False)
+    for path, text in texts.items():
+        _atomic_write(path, lambda f, t=text: f.write(t))
+    marker = {"generation": uuid.uuid4().hex,
+              "note": "commit marker for one report generation: replaced after every report file; "
+                      "verify a read against these sha256 hashes before using the set",
+              "files": {p: hashlib.sha256(t.encode("utf-8")).hexdigest() for p, t in sorted(texts.items())}}
+    _atomic_write(a.out_json + ".generation", lambda f: json.dump(marker, f, indent=1, sort_keys=True))
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill on the hold-out; treat as leakage/bug")
         return 3

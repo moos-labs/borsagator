@@ -337,6 +337,11 @@ def main(argv=None):
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--out-md", required=True)
     a = ap.parse_args(argv)
+    # 6112464884 F3: one destination for both reports would leave only the MD (the second write replaces
+    # the first) while exiting 0 - refuse a shared destination before writing either file.
+    if os.path.realpath(a.out_json) == os.path.realpath(a.out_md):
+        print("refusing: --out-json and --out-md resolve to the same path (%s)" % os.path.realpath(a.out_json))
+        return 2
     try:
         res = run(a.data)
     except DataError as e:

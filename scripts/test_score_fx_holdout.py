@@ -459,6 +459,59 @@ def test_990w_f3_f4():
           str((eu["last_cutoff"], uj["rows_intended"], uw["rows_intended"])))
 
 
+def test_arch3_report_generation():
+    """6112464884 ARCH-3: the JSON / MD / hold-out-cutoff files are one report generation: everything is
+    serialised before any destination is touched, and a commit marker naming the generation and every
+    file's sha256 is replaced last."""
+    import hashlib
+    fails0 = FAIL
+    res, d = run_dir()
+    out = tmpdir()
+    oj, om, oc = (os.path.join(out, n) for n in ("r.json", "r.md", "c.json"))
+    argv = ["--data", d, "--asof", "2026-04-01", "--out-json", oj, "--out-md", om, "--out-cutoffs-json", oc]
+    with contextlib.redirect_stdout(__import__("io").StringIO()):
+        rc = H.main(argv)
+    marker_p = oj + ".generation"
+    check("ARCH-3: the run writes the three reports and the commit marker, exit 0",
+          rc == 0 and all(os.path.exists(p) for p in (oj, om, oc, marker_p)), str(rc))
+    marker = json.load(open(marker_p))
+    check("ARCH-3: the marker names every report file with its sha256",
+          set(marker["files"]) == {oj, om, oc} and all(
+              hashlib.sha256(open(p, "rb").read()).hexdigest() == h for p, h in marker["files"].items()), str(marker))
+    # a serialisation failure anywhere leaves the WHOLE previous generation - reports and marker - intact
+    before = {p: open(p, "rb").read() for p in (oj, om, oc, marker_p)}
+    saved = H.run
+    H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    try:
+        try:
+            H.main(argv)
+            err = None
+        except ValueError as e:
+            err = e
+    finally:
+        H.run = saved
+    check("ARCH-3: a NaN anywhere fails before any write; the whole previous generation (marker included) survives",
+          err is not None and all(open(p, "rb").read() == b for p, b in before.items()), repr(err))
+    # a render failure (after serialisation succeeds) also leaves every destination of the set intact
+    saved_render = H.render
+    H.render = lambda res_: (_ for _ in ()).throw(ValueError("render failed"))
+    try:
+        try:
+            H.main(argv)
+            err2 = None
+        except ValueError as e:
+            err2 = e
+    finally:
+        H.render = saved_render
+    check("ARCH-3: a render failure fails before any write; reports and marker are the previous generation",
+          err2 is not None and all(open(p, "rb").read() == b for p, b in before.items()), repr(err2))
+    # a shared destination is refused before either report is written
+    shared = os.path.join(out, "shared.out")
+    rc2 = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", shared, "--out-md", shared])
+    check("ARCH-3: a shared report destination is refused and nothing is written", rc2 == 2 and not os.path.lexists(shared), str(rc2))
+    assert FAIL == fails0, "test_arch3_report_generation: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
+
+
 def test_990s_pin():
     """990s finding 3: the whole store read happens under the store's publish lock, so a publish between the
     derived-series load and cross_counts cannot leave the cross-rate diagnostics on another generation."""
@@ -493,6 +546,7 @@ if __name__ == "__main__":
         test_990e_e1()
         test_990w_f3_f4()
         test_990u_atomic_report_writes()
+        test_arch3_report_generation()
         test_990s_pin()
     finally:
         cleanup_tmpdirs()

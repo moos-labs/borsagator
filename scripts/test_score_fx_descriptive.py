@@ -291,9 +291,12 @@ def test_990t_stranded_store():
         rows = [("2018-12-03", 1.1), ("2018-12-04", 1.2)]   # pre-start: loadable, zero sessions kept
         for n in ("EURUSD", "USDJPY", "USDEGP"):
             write(os.path.join(store, n + ".csv"), rows)
-        # a publish killed between its two renames: final absent, the previous generation stranded
+        # a publish killed between its two renames: final absent, the previous generation stranded,
+        # and (6112464884 ARCH-2) the publication record naming it, which the restore follows
         stranded = store + ".old-4321-deadbeef"
         os.rename(store, stranded)
+        import json as _json
+        open(store + ".publish.lock", "w").write(_json.dumps({"seq": 3, "state": "moving", "old": os.path.basename(stranded)}))
         seen = []
         orig = F.pinned_store
 
@@ -395,21 +398,55 @@ def test_990x_f10_atomic_report():
 
 def test_f8_log_ratio():
     """F8: a ratio that underflows or overflows must not crash a return."""
+    fails0 = FAIL     # 6112464884 F8: check() only increments FAIL; assert none of these failed
     check("F8: 1e300 -> 1e-300 is a finite return, not 0.0 / ValueError", abs(S.log_ratio(1e300, 1e-300) - (math.log(1e-300) - math.log(1e300))) < 1e-9)
-    check("F8: 1e-300 -> 1e300 is finite", S.log_ratio(1e-300, 1e300) > 0)
+    r_up = S.log_ratio(1e-300, 1e300)
+    # 6112464884 F8: '> 0' would accept inf; require a finite result matching the expected log difference
+    check("F8: 1e-300 -> 1e300 is finite and equals the expected log difference",
+          math.isfinite(r_up) and abs(r_up - (math.log(1e300) - math.log(1e-300))) < 1e-9, str(r_up))
     check("F8: ordinary ratio is bit-identical to math.log(b / a)", S.log_ratio(2.0, 3.0) == math.log(3.0 / 2.0))
     try:
         S.log_ratio(0.0, 1.0); bad = False
     except S.DataError:
         bad = True
     check("F8: non-positive close is a DataError", bad)
-    sess = [("2024-%02d-%02d" % (1 + i // 28, 1 + i % 28), 1e300 if i == 70 else 1.0) for i in range(80)]
-    sess.append(("2025-01-01", 1e-300))
-    try:
-        S.build_rows(sess, 1, False, False); ok = True
-    except Exception:   # noqa: BLE001
-        ok = False
-    check("F8: build_rows survives a 1e300 -> 1e-300 pair", ok)
+    # 6112464884 F9: the extreme pair is adjacent ON the daily cutoff grid, so the realised move itself
+    # needs the fallback (direct division underflows to 0.0); later cutoffs keep the sigma window over it.
+    sess = [("2024-%02d-%02d" % (1 + i // 28, 1 + i % 28), 1.0) for i in range(80)]
+    sess[70] = (sess[70][0], 1e300)
+    sess[71] = (sess[71][0], 1e-300)
+    sess.append(("2025-01-01", 1.0))
+    check("F9: the fixture really exercises the fallback (direct division underflows to 0.0)", 1e-300 / 1e300 == 0.0)
+    rows_f9, _ = S.build_rows(sess, 1, False, False)
+    exp_move = (math.log(1e-300) - math.log(1e300)) * 100
+    hit = [r for r in rows_f9 if r["cutoff"] == sess[70][0]]
+    check("F9: the 1e300 -> 1e-300 realised move is finite and equals the expected log difference",
+          len(hit) == 1 and math.isfinite(hit[0]["real"]) and abs(hit[0]["real"] - exp_move) < 1e-6, str(hit))
+    later = [r for r in rows_f9 if r["cutoff"] > sess[71][0]]
+    check("F9: later cutoffs keep a sigma window over the extreme return, and every number stays finite",
+          len(later) >= 5 and all(math.isfinite(r["sigma"]) and math.isfinite(r["real"]) for r in rows_f9),
+          str((len(later), [r["cutoff"] for r in later[:2]])))
+    assert FAIL == fails0, "test_f8_log_ratio: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
+
+
+def test_f3_shared_destination():
+    """6112464884 F3: --out-json and --out-md resolving to one path must be refused before either write
+    (otherwise the MD replaces the JSON and the run still exits 0)."""
+    fails0 = FAIL
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(d, n + ".csv"), [("2025-01-02", 1.0)])
+        shared = os.path.join(d, "report.out")
+        rc = S.main(["--data", d, "--out-json", shared, "--out-md", shared])
+        check("F3: a shared JSON/MD destination is refused and neither report is written",
+              rc == 2 and not os.path.lexists(shared), str(rc))
+        rc2 = S.main(["--data", d, "--out-json", shared, "--out-md", os.path.join(d, ".", "report.out")])
+        check("F3: spelling variants of one destination are refused too", rc2 == 2 and not os.path.lexists(shared), str(rc2))
+        okj, okm = os.path.join(d, "o.json"), os.path.join(d, "o.md")
+        rc3 = S.main(["--data", d, "--out-json", okj, "--out-md", okm])
+        check("F3: distinct destinations still write both reports (the guard is not vacuous)",
+              rc3 == 0 and os.path.exists(okj) and os.path.exists(okm), str(rc3))
+    assert FAIL == fails0, "test_f3_shared_destination: %d check(s) failed" % (FAIL - fails0)
 
 
 if __name__ == "__main__":
@@ -417,6 +454,7 @@ if __name__ == "__main__":
     test_990b()
     test_990s_mature_bounds()
     test_f8_log_ratio()
+    test_f3_shared_destination()
     test_990t_stranded_store()
     test_990t_other_readers_pinned()
     rc = run()
