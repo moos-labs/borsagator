@@ -2,6 +2,7 @@
 """Tests for measure_ledger_sigma.py (INS-IMPROVE-168c). Fixed synthetic
 inputs. __main__ guard deliberate."""
 import importlib.util
+import math
 import os
 import sys
 
@@ -97,7 +98,7 @@ def test_994a_excluded_before_stats():
 def test_994a_json_has_no_nan_tokens():
     import json
     import tempfile
-    big = row("B", -1e308, 1e308, 0.01)           # finite inputs, overflowing statistic
+    big = row("B", -1e308, 1e308, 0.01)   # 994x N1: half-width overflows, so measure() rejects it (implied sigma not finite) before stats()
     ms = M.measure([big, row("G", -1.15, 1.15, 0.01)])
     res = {"all": M.stats(ms)}
     clean = M.finite_or_none({"summary": res, "rows": ms, "x": float("nan"), "y": [float("inf"), 1.0]})
@@ -117,7 +118,7 @@ def test_994a_json_has_no_nan_tokens():
     finally:
         M.E.load_ledger_rows = saved
     check("main completes, writes strict JSON, lists the excluded row",
-          rc == 0 and d["excluded"] == [["Z", "d", "implied sigma not positive (zero-width or inverted published band)"]]
+          rc == 0 and d["excluded"] == [["Z", "d", "implied sigma not positive (zero-width or inverted published band)", "s"]]
           and d["summary"]["all"]["rows"] == 1 and "EXCLUDED rows (1)" in buf.getvalue() and "Z d:" in buf.getvalue())
 
 
@@ -139,7 +140,7 @@ def test_994c_loader_exclusions_reported():
         M.E.load_ledger_rows = saved
     txt = buf.getvalue()
     check("994c-1: the loader exclusion is in the JSON, before the measurement's",
-          rc == 0 and d["excluded"][0] == ["L", "e", "missing or non-finite band or realised move"]
+          rc == 0 and d["excluded"][0] == ["L", "e", "missing or non-finite band or realised move", None]
           and len(d["excluded"]) == 2, str(d["excluded"]))
     check("994c-1: the text report counts and lists both", "EXCLUDED rows (2)" in txt and "L e: missing or non-finite band" in txt, txt[-400:])
     # only loader exclusions, no measured exclusion: the report must not claim zero
@@ -184,7 +185,7 @@ def test_994k_findings():
     ms = M.measure([row("A", -1.15, 1.15, 0.02), row("B", -1, 1, 0.02, se=None), row("C", -1, 1, None),
                     row("D", -1, 1, 0.02, se=0.0)], ex)
     check("994k k-2: only the usable row is measured", [m["ticker"] for m in ms] == ["A"], str(ms))
-    why = {t: w for t, _d, w in ex}
+    why = {t: w for t, _d, w, _s in ex}
     check("994k k-2: the three skipped rows are recorded with identity and a reason",
           set(why) == {"B", "C", "D"} and "ewma94" in why["B"] and "v2 sigma" in why["C"] and "ewma94" in why["D"], str(ex))
     check("994k k-2: without the out-list nothing changes", M.measure([row("B", -1, 1, 0.02, se=None)]) == [])
@@ -205,7 +206,42 @@ def test_994k_findings():
 
 
 
+def test_994x_findings():
+    import io
+    import contextlib
+    import json
+    import tempfile
+    # F2: centre does not overflow
+    m = M.measure([row("C", 1e308, 1.1e308, 0.01), row("S", -1.15, 1.15, 0.01)])
+    c = {x["ticker"]: x["centre"] for x in m}
+    check("994x F2: centre of 1e308/1.1e308 is finite ~1.05e308, symmetric band centre 0",
+          "C" in c and math.isfinite(c["C"]) and abs(c["C"] - 1.05e308) < 1e303 and c["S"] == 0.0, str(c))
+    # F3: same ticker and as_of, different sweeps, print distinctly
+    ex = []
+    M.measure([dict(row("P", -1, 1, None), sweep="sweepA"), dict(row("P", -1, 1, None), sweep="sweepB")], ex)
+    lines = M.text_lines([], [], [], {"all": {"rows": 0}, "centre_zero": {"rows": 0}, "centre_nonzero": {"rows": 0}, "mult_counts": {}}, ex)
+    ex_lines = [l for l in lines if l.startswith("  P d:")]
+    check("994x F3: two exclusions for one ticker/as_of with different sweeps print distinctly",
+          len(ex_lines) == 2 and len(set(ex_lines)) == 2 and "sweepA" in ex_lines[0] and "sweepB" in ex_lines[1], str(lines))
+    # N1: a derived overflow (rel_mean sum) through main() is written as null
+    huge = lambda t: row(t, -K * 100.0, K * 100.0, 1e308, se=0.01)   # implied sigma 1.0, rel ~1e308 each, finite
+    saved = M.E.load_ledger_rows
+    M.E.load_ledger_rows = lambda l, a: ([huge("H1"), huge("H2")], [], [], [])
+    try:
+        out = os.path.join(tempfile.mkdtemp(), "o.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = M.main(["--ledger", "x", "--archive", "y", "--json", out])
+        d = json.loads(open(out).read(), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    finally:
+        M.E.load_ledger_rows = saved
+    acc = [r for r in d["rows"]]
+    check("994x N1: both rows accepted with finite rel, derived statistic non-finite, written as null",
+          rc == 0 and len(acc) == 2 and all(math.isfinite(r["rel"]) for r in acc)
+          and d["summary"]["all"]["rel_mean"] is None, str(d["summary"]["all"]))
+
+
 def main():
+    test_994x_findings()
     for t in (test_994c_loader_exclusions_reported, test_994c_allow_nan_false_is_a_real_guard, test_994k_findings):
         t()
     for t in (test_measure, test_stats, test_994b_median, test_994a_excluded_before_stats, test_994a_json_has_no_nan_tokens, test_994u_f01_none_band_excluded_not_aborting):

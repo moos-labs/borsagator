@@ -475,6 +475,14 @@ def sigma_last_input_date(sdir, ens):
     return last, None
 
 
+def _risk_mult(ens):
+    """RISK_MULT for an ensemble. 995w R245-03: a non-dict risk has no level: 1.0.
+    994x F5: a non-string level (unhashable list or dict) also gives 1.0, never a TypeError."""
+    risk = ens.get("risk")
+    level = risk.get("level") if isinstance(risk, dict) else None
+    return ens_mod.RISK_MULT.get(level, 1.0) if isinstance(level, str) else 1.0
+
+
 def load_ledger_rows(ledger_path, archive, after=None):
     """(rows, excluded_rows[dict], gaps[str], out_of_scope_count) from a
     ledger.json. Row set: forecasts_detail rows that are matured, day
@@ -509,7 +517,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
             # exclusion with its reason, whatever its date, and none is scored. Pending rows stay a
             # maturity skip below.
             why_ = r.get("invalid_reason") if r.get("status") == "invalid" else r.get("error")
-            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
                              "reason": "ledger status=%s: %s" % (
                                  r.get("status"), why_ if why_ else "no reason recorded")})
             continue
@@ -519,22 +527,22 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if after is not None:
             d_ = str(r.get("as_of") or "")[:10]
             if not _is_real_date(d_):
-                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
                                  "reason": "no valid as_of date: the cutoff cannot be checked against %s" % after})
                 continue
             if d_ <= after:
-                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+                excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
                                  "reason": "cutoff %s on or before %s (screening window, outside the "
                                            "registered scope)" % (d_, after)})
                 continue
         if r.get("dividend_gap"):
             # 994d d-2: a matured dividend-gap row is a registered exclusion; keep its identity
-            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "cell": None,
+            excluded.append({"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"), "cell": None,
                              "reason": "dividend_gap"})
             continue
         lo, hi = r.get("range_low_pct"), r.get("range_high_pct")
         real = r.get("realized_move_pct")
-        who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"),
+        who = {"ticker": r.get("ticker"), "as_of": r.get("as_of"), "sweep": r.get("sweep"),
                "cell": None}
         if any(R.bs.fnum(v) is None for v in (lo, hi, real)):
             # 994b item 4: None and non-finite (NaN, Infinity) are both refused at load time
@@ -553,8 +561,13 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if sweep:
             _ab = os.path.realpath(archive)
             try:
-                _sd = os.path.realpath(os.path.join(archive, sweep))
-                unsafe = ("\x00" in sweep or os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab)
+                # 994x F4: an absolute reference is refused before the join (join would discard the
+                # archive); a stored reference must stay relative so it survives moving the archive
+                if os.path.isabs(sweep) or "\x00" in sweep:
+                    unsafe = True
+                else:
+                    _sd = os.path.realpath(os.path.join(archive, sweep))
+                    unsafe = (os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab)
             except (ValueError, OSError):
                 unsafe = True
             if unsafe:
@@ -670,15 +683,20 @@ def load_ledger_rows(ledger_path, archive, after=None):
             # 994u F04: an inverted published interval is excluded, not scored (one row is never both)
             excluded.append(dict(who, reason="published interval inverted (lo > hi); row excluded, not scored"))
             continue
+        _risk = ens.get("risk")
+        if isinstance(_risk, dict) and "level" in _risk and _risk["level"] is not None \
+                and not isinstance(_risk["level"], str):
+            # 994x F5: a non-string level (e.g. a list: unhashable) is one corrupt ensemble; the row is
+            # excluded with its identity, the load goes on
+            excluded.append(dict(who, reason="sweep ensemble.json risk.level is not a string: %s" % sweep))
+            continue
         row_asof = r.get("as_of")
         cutoff_key = str(row_asof)[:10] if _is_real_date(str(row_asof)[:10]) else boundary
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": row_asof, "cluster_key": cutoff_key,
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
-            "mult": ens_mod.RISK_MULT.get(
-                # 995w R245-03: a non-dict risk (string, list, number, bool) has no level: multiplier 1.0
-                (ens.get("risk").get("level") if isinstance(ens.get("risk"), dict) else None), 1.0),
+            "mult": _risk_mult(ens),
             "v2_sigma": A._sigma60(ens), "sig": sig,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
     if skipped:

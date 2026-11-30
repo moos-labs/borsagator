@@ -7,8 +7,11 @@ implied sigma = published half-width / (k_day x RISK_MULT x 100), with
 half-width = (range_high_pct - range_low_pct) / 2 from the ledger row and
 RISK_MULT from the row's sweep. recomputed = the loader's v2_sigma
 (sigma60_daily else sigma_daily of the row's sweep ensemble.json).
-Rows: those the 168 loader scores (matured day, usable v2 and ewma94
-sigma). Also splits rows by published centre (a centre-only split: a zero centre is NOT
+Rows: the matured day rows the 168 loader returns when called as main() calls it, in
+DESCRIPTIVE mode (after=None: no SCREEN_END bound, which a scoring run passes), that have a usable
+v2 and ewma94 sigma and a positive-width published band. measure() drops zero-width bands (implied
+sigma <= 0), which the loader keeps and score_rows scores, so the measured population is NOT the
+scored population. Also splits rows by published centre (a centre-only split: a zero centre is NOT
 an uncalibrated band; a calibration entry with b' = 0 keeps the centre at 0 and still widens the band
 (scripts/ensemble.py). 994k k-1. For calibration status, split on band_calibration.applied instead).
 Usage: measure_ledger_sigma.py --ledger ledger/ledger.json --archive DIR
@@ -34,7 +37,7 @@ def measure(rows, excluded=None):
     """List of per-row dicts for rows with both sigmas usable.
     994a: a row whose implied sigma (from the published band) is zero, negative or not finite
     (zero-width or inverted band, non-finite input), or whose recomputed sigma is not finite, is
-    left out BEFORE any statistic, and appended to `excluded` as (ticker, as_of, reason) when a
+    left out BEFORE any statistic, and appended to `excluded` as (ticker, as_of, reason, sweep) when a
     list is given. Rule shared with the 991 branch of this file (same rows, same reason text)."""
     out = []
     for r in rows:
@@ -45,14 +48,15 @@ def measure(rows, excluded=None):
             if excluded is not None:
                 excluded.append((r.get("ticker"), r.get("as_of"),
                                  "no usable v2 sigma" if not rec else
-                                 "no usable ewma94 sigma (missing or zero: no readable indicator history)"))
+                                 "no usable ewma94 sigma (missing or zero: no readable indicator history)",
+                                 r.get("sweep")))
             continue
         hi_, lo_ = r.get("pub_hi"), r.get("pub_lo")
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (hi_, lo_)):
             # 994u F01: checked BEFORE the subtraction; an inverted-band row (loader sets None) or a
             # non-numeric bound is excluded with a reason, never a TypeError that aborts the run
             if excluded is not None:
-                excluded.append((r.get("ticker"), r.get("as_of"), "published band missing or not numeric (inverted rows carry no band)"))
+                excluded.append((r.get("ticker"), r.get("as_of"), "published band missing or not numeric (inverted rows carry no band)", r.get("sweep")))
             continue
         half = (hi_ - lo_) / 2.0
         imp = half / (K * r["mult"] * 100.0)
@@ -65,12 +69,12 @@ def measure(rows, excluded=None):
             why = "implied sigma not positive (zero-width or inverted published band)"
         if why:
             if excluded is not None:
-                excluded.append((r["ticker"], r["as_of"], why))
+                excluded.append((r["ticker"], r["as_of"], why, r.get("sweep")))
             continue
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
                     "sweep": r["sweep"], "mult": r["mult"],
                     "recomputed": rec, "implied": imp,
-                    "centre": (r["pub_hi"] + r["pub_lo"]) / 2.0,
+                    "centre": r["pub_hi"] / 2.0 + r["pub_lo"] / 2.0,   # 994x F2: halve first, no overflow
                     "ratio": imp / rec, "rel": abs(rec - imp) / imp if imp else None})
     return out
 
@@ -108,7 +112,7 @@ def main(argv=None):
     rows, loader_ex, _gaps, _other = E.load_ledger_rows(a.ledger, a.archive)
     # 994c item 1: the loader's own exclusions (e.g. a missing or non-finite band) are part of the
     # report, listed before the measurement's, so the report cannot claim zero exclusions
-    excluded = [(e["ticker"], e["as_of"], e["reason"]) for e in loader_ex]
+    excluded = [(e["ticker"], e["as_of"], e["reason"], e.get("sweep")) for e in loader_ex]
     ms = measure(rows, excluded)
     zero = [m for m in ms if abs(m["centre"]) < 1e-9]
     nonzero = [m for m in ms if abs(m["centre"]) >= 1e-9]
@@ -142,8 +146,9 @@ def text_lines(ms, zero, nonzero, res, excluded):
     print_("CENTRE NON-ZERO: " + f(res["centre_nonzero"]))
     print_("RISK_MULT counts: %s" % res["mult_counts"])
     print_("EXCLUDED rows (%d), left out before any statistic:" % len(excluded))
-    for t, d, why in excluded:
-        print_("  %s %s: %s" % (t, d, why))
+    for t, d, why, sw in excluded:
+        # 994x F3: the sweep is part of the identity; two rows of one ticker and as_of differ by it
+        print_("  %s %s: %s%s" % (t, d, why, " [sweep %s]" % sw if sw else ""))
     return out
 
 

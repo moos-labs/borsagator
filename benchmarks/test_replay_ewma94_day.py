@@ -812,10 +812,10 @@ def test_994n_invalid_error_rows_in_exclusion_report():
             tag = "after=%s" % after
             check("994n n-1 (%s): only the clean row is scored" % tag, [r["ticker"] for r in rows] == ["A"], str(rows))
             check("994n n-1 (%s): invalid row listed by identity and invalid_reason" % tag,
-                  by.get("B") == {"ticker": "B", "as_of": "2026-11-10", "cell": None,
+                  by.get("B") == {"ticker": "B", "as_of": "2026-11-10", "sweep": "sw1~B", "cell": None,
                                   "reason": "ledger status=invalid: base_price 9 deviates 50.0% from close"}, str(by.get("B")))
             check("994n n-1 (%s): error row listed by identity and its error text" % tag,
-                  by.get("C") == {"ticker": "C", "as_of": "2026-11-11", "cell": None,
+                  by.get("C") == {"ticker": "C", "as_of": "2026-11-11", "sweep": "sw1~C", "cell": None,
                                   "reason": "ledger status=error: boom in scorer"}, str(by.get("C")))
             check("994n n-1 (%s): an invalid row with no reason says so" % tag,
                   by.get("D", {}).get("reason") == "ledger status=invalid: no reason recorded", str(by.get("D")))
@@ -1918,7 +1918,53 @@ def _run_all():
         _cleanup_tds()
 
 
+def test_994x_findings():
+    import json
+    # F4: an absolute sweep reference is rejected even when it points inside the archive;
+    # a relative one still passes
+    root = _td()
+    d = os.path.join(root, "arch")
+    os.makedirs(d)
+    sd = _mk_archive(d, "rel", sigma_source=NOHIST_994P)
+    e_ = json.load(open(os.path.join(sd, "ensemble.json")))
+    e_["ticker"] = "REL"
+    json.dump(e_, open(os.path.join(sd, "ensemble.json"), "w"))
+    lp = os.path.join(root, "l.json")
+    json.dump({"forecasts_detail": [_lrow("REL", "rel"), _lrow("ABSIN", os.path.realpath(sd))]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d)
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("994x F4: relative sweep kept, absolute sweep inside the archive rejected",
+          [r["ticker"] for r in rows] == ["REL"] and "not inside the archive" in why.get("ABSIN", ""), str((rows, why)))
+    # F5: a non-string risk.level (unhashable list) excludes that row, the rest still load
+    dd = _td()
+    for name, lvl in (("BADL", ["x"]), ("BADD", {"a": 1}), ("OK", "shock")):
+        sd = _mk_archive(dd, name, sigma_source=NOHIST_994P, level=lvl)
+        e_ = json.load(open(os.path.join(sd, "ensemble.json")))
+        e_["ticker"] = name
+        json.dump(e_, open(os.path.join(sd, "ensemble.json"), "w"))
+    lp = os.path.join(dd, "l.json")
+    json.dump({"forecasts_detail": [_lrow("BADL", "BADL"), _lrow("OK", "OK"), _lrow("BADD", "BADD")]}, open(lp, "w"))
+    try:
+        rows, ex, _g, _o = E.load_ledger_rows(lp, dd)
+        err = None
+    except Exception as e:
+        rows, ex, err = [], [], e
+    why = {e["ticker"]: e["reason"] for e in ex}
+    check("994x F5: risk.level of a non-string type does not abort the load; the row is reported",
+          err is None and [r["ticker"] for r in rows] == ["OK"] and "risk.level is not a string" in why.get("BADL", "")
+          and "risk.level is not a string" in why.get("BADD", ""), str((err, rows, why)))
+    # F3 (loader side): every loader exclusion carries the row's sweep
+    lp2 = os.path.join(dd, "l2.json")
+    json.dump({"forecasts_detail": [_lrow("X", "nowhere", as_of="2026-11-13"), _lrow("Y", "s2", dividend_gap=True),
+                                    _lrow("Z", "s3", status="invalid", invalid_reason="r"),
+                                    _lrow("W", "s4", range_low_pct=None)]}, open(lp2, "w"))
+    _r, ex, _g, _o = E.load_ledger_rows(lp2, dd)
+    check("994x F3: loader exclusions carry the sweep",
+          {e["ticker"]: e.get("sweep") for e in ex} == {"X": "nowhere", "Y": "s2", "Z": "s3", "W": "s4"}, str(ex))
+
+
 def _run_all_tests():
+    test_994x_findings()
     test_995w_findings()
     test_994v_findings()
     test_994s_findings()
