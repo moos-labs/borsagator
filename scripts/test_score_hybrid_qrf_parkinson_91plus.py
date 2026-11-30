@@ -150,7 +150,44 @@ def test_1006s_f6_stale_centres_provenance():
         check("1006s F6: the report json carries stale_centres true", data.get("stale_centres") is True, str(list(data)))
 
 
+def test_1006t_f6_json_repairs_apart():
+    """1006t F6: run main WITH --json past S.evaluate and assert the repairs/excluded separation in the
+    json dump (the merge-base coverage that the stubbed-raise test lost)."""
+    import contextlib, io, json, tempfile
+    HQ = getattr(M, "HQ", M)
+    class _Res(dict):
+        def __missing__(self, k):
+            return (None, None) if k.endswith("_cutoff") else (0 if k in ("n", "cutoffs", "tickers") else None)
+    gaps = ["/r/cell91/2025-08-15/AAA: realised window rebuilt to 21 sessions from price.csv",
+            "/r/cell91/2025-08-15/BBB: scoring failed: x"]
+    saved = (M.R.build_rows, M.S.evaluate, HQ.load_centres, M.load_centres, HQ.A.find_captures)
+    with tempfile.TemporaryDirectory() as d:
+        js = os.path.join(d, "out.json")
+        def _fc(roots, mc=None, xc=None, rejects=None):
+            if rejects is not None:
+                rejects.append("incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json")
+            return ["/r/cell91/2025-08-15/AAA"]
+        HQ.A.find_captures = _fc
+        M.R.build_rows = lambda caps, c2: ([], gaps)
+        M.S.evaluate = lambda pairs, reps, seed: {h: _Res() for h in M.HORIZONS}
+        HQ.load_centres = lambda: {}
+        M.load_centres = lambda: {}
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = M.main(["--captures", "x", "--json", js])
+        finally:
+            M.R.build_rows, M.S.evaluate, HQ.load_centres, M.load_centres, HQ.A.find_captures = saved
+        data = json.load(open(js)) if os.path.exists(js) else {}
+        check("1006t F6: main with --json returns 0", rc == 0, str(rc))
+        check("1006t F6: json repairs lists the rebuilt-window gap only", data.get("repaired") == [gaps[0]], str(data.get("repaired")))
+        _ex = data.get("excluded") or []
+        check("1006t F6: json excluded has the failed scoring and the rejected capture, not the repair",
+              "excluded: " + gaps[1] in _ex and "excluded: incomplete capture /r/cell91/2025-08-15/CCC: missing realised.json" in _ex
+              and not any("rebuilt" in e for e in _ex), str(_ex))
+
+
 if __name__ == "__main__":
     test_1006s_f6_stale_centres_provenance()
     test_1006c_c3_repairs_apart()
+    test_1006t_f6_json_repairs_apart()
     sys.exit(main())

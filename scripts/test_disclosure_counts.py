@@ -472,12 +472,47 @@ def test_1006s_f2_markerless_incomplete_stops_excluded():
     check("1006s F2: an excluded ticker gets no news_count of 0", rows2[0].get("news_count") is None, str(rows2))
 
 
+def test_1006t_f1_managed_unknown_end_unannotated():
+    """1006t F1: a managed state whose coverage end is present-but-null/unusable is UNKNOWN coverage:
+    annotate_rows leaves its rows unannotated (no measured zero); the stateless legacy case stays unbounded."""
+    import datetime as _dt
+    def build(state):
+        _t = tempfile.TemporaryDirectory()
+        _TMPS.append(_t)
+        dd = _t.name
+        os.makedirs(os.path.join(dd, "_state"))
+        rec = {"id": "1", "headline": "h", "date": "05-Nov-2026 09:00", "text": "", "attachments": []}
+        open(os.path.join(dd, "POUL.jsonl"), "w").write(json.dumps(rec) + "\n")
+        if state is not None:
+            json.dump(state, open(os.path.join(dd, "_state", "POUL.json"), "w"))
+        return DC.load_counts(dd)
+    for label, st in (("acquired_from null", {"since": "2022-01-01", "acquired_from": None}),
+                      ("finished_at garbage", {"since": "2022-01-01", "finished_at": "garbage"})):
+        c = build(st)
+        per = c["POUL.CA"]
+        rows = [{"ticker": "POUL.CA", "as_of": d} for d in ("2026-11-05", "2026-11-12", "2026-11-20")]
+        n = DC.annotate_rows(rows, c)
+        check("1006t F1: %s: end is None and flagged unknown" % label, per.end is None and per.end_unknown is True, str(per.end))
+        check("1006t F1: %s: no row is annotated (no measured zero after acquisition)" % label,
+              n == 0 and all("news_count" not in r for r in rows), str(rows))
+    c = build(None)
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-20"}]
+    check("1006t F1: legacy stateless archive stays unbounded (still annotated)",
+          c["POUL.CA"].end_unknown is False and DC.annotate_rows(rows, c) == 1 and rows[0]["news_count"] == 0, str(rows))
+    c = build({"since": "2022-01-01", "acquired_from": "2026-11-10T10:00:00+00:00"})
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-05"}]
+    check("1006t F1: a valid end still annotates", DC.annotate_rows(rows, c) == 1 and rows[0]["news_count"] == 1, str(rows))
+    per = DC.TickerCounts({"2026-11-09": 3}); per.end_unknown = True
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-09"}]
+    check("1006t F1: a TickerCounts flagged end_unknown annotates nothing", DC.annotate_rows(rows, {"POUL.CA": per}) == 0, str(rows))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated,
-               test_1006s_f2_markerless_incomplete_stops_excluded):
+               test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated):
         fn()
     for t in _TMPS:
         t.cleanup()

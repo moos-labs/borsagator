@@ -1063,7 +1063,39 @@ def test_1006s_findings():
     check("1006s F8: a two-ticker main run builds exactly one pacer (shared), with --pause", seen == [3.0], str(seen))
 
 
+def test_1006t_findings():
+    def run(content):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": content, "isLast": True, "totalElements": len(content)}}
+        try:
+            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda _: None)
+        except OSError as e:
+            return str(e)
+        return None
+    ok = {"headline": "h", "date": "10-Mar-2023 09:00"}
+    # F2: compound/bool/float ids fail the ticker instead of collapsing
+    for label, bad in (("list [1]", [1]), ("dict", {"a": 1}), ("bool", True), ("float", 1.5)):
+        check("1006t F2: id %s fails the ticker" % label, run([dict(ok, id=bad)]) is not None)
+    check("1006t F2: [1] and '[1]' together fail, never one collapsed record",
+          run([dict(ok, id=[1]), dict(ok, id="[1]")]) is not None)
+    check("1006t F2: int and string ids are still accepted", run([dict(ok, id=1), dict(ok, id="2")]) is None)
+    # F3: wrong-type date fails instead of dropping the item under an isLast completion
+    for label, bad in (("int", 20230310), ("list", ["10-Mar-2023 09:00"]), ("dict", {})):
+        check("1006t F3: date %s fails the ticker" % label, run([dict(ok, id=1, date=bad)]) is not None)
+    check("1006t F3: wrong-type dateTime fails too", run([{"id": 1, "dateTime": 5}]) is not None)
+    check("1006t F3: a string date still passes", run([dict(ok, id=1)]) is None)
+    # F5: one shared INCOMPLETE_STOPS definition
+    import disclosure_counts as _DC
+    check("1006t F5: both modules reference the same tuple", H.INCOMPLETE_STOPS is _DC.INCOMPLETE_STOPS
+          and H.UNVERIFIED_EMPTY is _DC.UNVERIFIED_EMPTY)
+    check("1006t F5: the tuple holds the three incomplete stops",
+          set(_DC.INCOMPLETE_STOPS) == {"max_pages", "unverified empty page", "store-pending"})
+
+
 def main():
+    test_1006t_findings()
     test_1006s_findings()
     test_1006r_findings()
     test_1006q_findings()

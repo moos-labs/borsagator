@@ -96,6 +96,11 @@ class TickerCounts(dict):
     None when no readable state names one. Sessions after it are unmeasured, not zero."""
     start = None
     end = None
+    # 1006t F1: True when a MANAGED state exists but names no usable coverage end (present-but-null or
+    # unparseable `acquired_from`/`finished_at`, unreadable state). The coverage is then unknown, not
+    # unbounded: annotate_rows leaves every row of the ticker unannotated. The legacy stateless case
+    # (no state file) stays False and unbounded.
+    end_unknown = False
 
 
 def _since_from(raw):
@@ -182,7 +187,10 @@ READ_TRIES = 3
 
 # 1006s F1/F2: states that mark an unfinished harvest. A markerless state with one of these stops
 # is excluded from the ledger counts and the session tables alike.
-INCOMPLETE_STOPS = ("max_pages", "unverified empty page", "store-pending")
+# 1006t F5: the single definition of the stop reasons that mark an unfinished harvest or publication;
+# harvest_mubasher_announcements imports both names from here, so a new stop cannot diverge.
+UNVERIFIED_EMPTY = "unverified empty page"
+INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY, "store-pending")
 
 
 def state_is_incomplete(directory, stem):
@@ -267,12 +275,15 @@ def _snapshot(directory, stem, filename=None):
                     # not a stable measured pair, even if the marker is absent.
                     return None
             _e = _end_from(raw0) if raw0 else None
+            _unknown = False
+            if _e is None and raw0 and _state_has_end_key(raw0):
+                _unknown = True      # 1006t F1: managed state, no usable end: coverage unknown
             if _e is None and raw0 and not _state_has_end_key(raw0):
                 # 1006k i-1 (Moos): acquired_from, then finished_at (legacy), then the max item stamp as a
                 # last resort only. It never overrides either key, and a state that carries a key with an
                 # unusable value keeps "no end".
                 _e = _max_stamp_end(lines)
-            return ((_since_from(raw0) if raw0 else None), _e, lines)
+            return ((_since_from(raw0) if raw0 else None), _e, lines, _unknown)
     return None
 
 
@@ -299,7 +310,7 @@ def load_counts(directory):
         snap = _snapshot(directory, os.path.splitext(fn)[0], fn)
         if snap is None:
             continue
-        per.start, per.end, lines = snap
+        per.start, per.end, lines, per.end_unknown = snap
         for line in lines:
             try:
                 rec = json.loads(line)
@@ -324,6 +335,10 @@ def annotate_rows(rows, counts):
     for r in rows:
         per = counts.get(r.get("ticker"))
         if per is None:
+            continue
+        if getattr(per, "end_unknown", False):
+            # 1006t F1: a managed harvest whose coverage end is unknown (present-but-null or unusable
+            # key) is unmeasured for every session, never a measured zero after the acquisition.
             continue
         key = str(r.get("as_of"))[:10]
         start = getattr(per, "start", None)   # a plain dict has no start

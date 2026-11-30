@@ -106,6 +106,19 @@ def to_row(item):
     iid = item.get("id")
     if iid is None or str(iid) == "":
         return None
+    # 1006t F2: only a string or a real integer is an id. A list/dict/bool/float would be stringified
+    # ('[1]') and collide with the string '[1]', silently replacing a record by id; fail the ticker.
+    if isinstance(iid, bool) or not isinstance(iid, (str, int)):
+        raise OSError("announcement item has an invalid id type (%s)" % type(iid).__name__)
+    _d = item.get("date")
+    if _d is None or _d == "":
+        _d = item.get("dateTime")
+    if _d is None:
+        _d = ""
+    # 1006t F3: a wrong-type date would be dropped as undated while the page still terminates with
+    # isLast and publishes coverage; fail the ticker instead.
+    if not isinstance(_d, str):
+        raise OSError("announcement item %s has an invalid date type (%s)" % (iid, type(_d).__name__))
     desc = item.get("description")
     text, links = html_to_text(desc if isinstance(desc, str) else "")
     # 1006r 4735943520: a non-string headline (numeric, list) is coerced, never an AttributeError that
@@ -113,7 +126,7 @@ def to_row(item):
     hl = item.get("headline")
     hl = "" if hl is None or isinstance(hl, (dict, list)) else str(hl)
     return {"id": str(iid), "headline": hl.strip(),
-            "date": item.get("date") or item.get("dateTime") or "",
+            "date": _d,
             "text": text, "attachments": links}
 
 
@@ -168,8 +181,8 @@ class Pacer:
         return self._get(url)
 
 
-UNVERIFIED_EMPTY = "unverified empty page"
-INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY, "store-pending")    # 1006n G5: no completion state, never stored
+# 1006t F5: one shared definition (1006n G5: no completion state, never stored)
+from disclosure_counts import INCOMPLETE_STOPS, UNVERIFIED_EMPTY  # noqa: E402
 
 
 def lookup_cid(sym, base, get):
