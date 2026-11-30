@@ -3996,6 +3996,122 @@ def test_959ba_f1_f2_f3():
                   list(G._JoinedJsonl(p2)) == [b1])
 
 
+def test_959bb_filter_findings():
+    """959bb F-959-1: a corrupt done_streams.txt record is a safe=0 checkpoint diagnostic
+    (exit 75), not a traceback. F-959-2: --finalize verifies the macro stream itself before it
+    replaces any company artifact, so a part whose bytes change after validate() can no longer
+    leave a half-exported output directory."""
+    import hashlib
+    zb = io.BytesIO()
+    with zipfile.ZipFile(zb, "w") as z:
+        z.writestr("a.gkg.csv", b"")
+    good = zb.getvalue()
+
+    def setup():
+        d = os.path.realpath(_mkd())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["n1"], lambda u: good, stream="english")
+        os.remove(os.path.join(st, "done.txt"))     # n1 is not done: the resume re-fetches it
+        return st, out
+
+    def resume(st, out):
+        """run_fetch over the same state dir, capturing stdout and the exit code."""
+        calls = []
+        orig = (G.list_files, G.fetch)
+
+        def fetcher(u):
+            calls.append(u)
+            return good
+
+        G.list_files = lambda specs, s0, e0, skipped=None: [("http://x/n1.gkg.csv.zip", "english")]
+        G.fetch = fetcher
+
+        class R:
+            pass
+
+        r = R()
+        r.state, r.out, r.start, r.end = st, out, "20240515", "20240515"
+        r.aliases, r.master, r.master_translation = ALIASES_CSV, "m", None
+        r.workers, r.budget_seconds, r.themes = 1, 0, None
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                G.run_fetch(r)
+            return None, calls, buf.getvalue()
+        except SystemExit as e:
+            return e.code, calls, buf.getvalue()
+        finally:
+            G.list_files, G.fetch = orig
+
+    # ---- F-959-1: a corrupt done_streams.txt record is safe=0 / exit 75 ----
+    st, out = setup()
+    with open(os.path.join(st, "done_streams.txt"), "wb") as f:
+        f.write(b"a.gkg.csv.zip english\n\xff\xfe bad record\n")
+    code, calls, text = resume(st, out)
+    check("959bb F-959-1: a corrupt done_streams.txt record exits 75 instead of tracing back",
+          code == 75, str((code, text[-300:])))
+    check("959bb F-959-1: ... before any archive is fetched", calls == [], str(calls))
+    check("959bb F-959-1: ... naming done_streams.txt with safe=0",
+          "InvalidUtf8Record" in text and "done_streams.txt" in text and "safe=0" in text,
+          text[-300:])
+    # the valid records in the same ledger are still read (the reader is per record, not per file)
+    st, out = setup()
+    with open(os.path.join(st, "done_streams.txt"), "wb") as f:
+        f.write(b"a.gkg.csv.zip english\n")
+    code, calls, text = resume(st, out)
+    check("959bb F-959-1: a valid binding ledger still resumes normally", code is None, str((code, text[-200:])))
+
+    # ---- F-959-2: a macro part altered after validate() is refused before any company write ----
+    with tempfile.TemporaryDirectory() as d:
+        row = {"gkg_record_id": "R1", "url": "http://x", "date": "20240515000000",
+               "stream": "english", "source": "s", "tickers": [], "matched_org_entries": [],
+               "reason": "eg_domain", "tone": "0.0", "positive": "1", "negative": "2",
+               "word_count": "10", "themes": ""}
+        with open(os.path.join(d, "matches.jsonl"), "w") as f:
+            f.write(json.dumps(row) + "\n")
+        pth = os.path.join(d, "macro_matches.jsonl")
+        b1 = b'{"gkg_record_id": "M1"}\n'
+        with open(pth + ".part0000", "wb") as f:
+            f.write(b1)
+        with open(pth + ".parts.json", "w") as f:
+            f.write(json.dumps({"count": 1, "sha256": [hashlib.sha256(b1).hexdigest()]}))
+        orig_validate = G._JoinedJsonl.validate
+
+        def tampering_validate(self):
+            orig_validate(self)
+            if self.parts:      # 959ba F3's window: the bytes change AFTER validate() returns
+                with open(self.parts[0], "wb") as f:
+                    f.write(b'{"gkg_record_id": "M2"}\n')
+
+        class A:
+            pass
+
+        a = A()
+        a.out = d
+        G._JoinedJsonl.validate = tampering_validate
+        code = None
+        try:
+            G.run_finalize(a)
+        except SystemExit as e:
+            code = e.code
+        finally:
+            G._JoinedJsonl.validate = orig_validate
+        check("959bb F-959-2: a macro part altered after validate() is refused",
+              isinstance(code, str) and "recorded digest" in code, str(code))
+        check("959bb F-959-2: ... before the company export is replaced",
+              not os.path.exists(os.path.join(d, "matches.csv"))
+              and not os.path.exists(os.path.join(d, "matches.parquet"))
+              and not os.path.exists(os.path.join(d, "alias_hit_summary.csv")),
+              str(sorted(os.listdir(d))))
+        # control: an intact macro input still finalizes and DOES write the company export
+        with open(pth + ".part0000", "wb") as f:
+            f.write(b1)
+        G.run_finalize(a)
+        check("959bb F-959-2: an intact macro input still exports the company channel",
+              os.path.exists(os.path.join(d, "alias_hit_summary.csv")), str(sorted(os.listdir(d))))
+
+
 _TMPDIRS = []
 
 
@@ -4023,7 +4139,8 @@ def _main_tests():
                test_config_atomic_and_restart, test_restart_and_finalize,
                test_unfinished_vs_absent, test_consumed_futures_are_released, test_959ah_stat_failures_and_offline_refusal, test_absent_persisted_and_skipped, test_absent_flushed_before_fsync,
                test_state_dir_fsynced_after_checkpoint_files_open,
-               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper):
+               test_new_directories_and_their_parents_fsynced, test_transient_failures_do_not_starve_later_files, test_budget_marker_only_when_files_remain, test_checkpoint_io_failure_and_rebind_text, test_rebind_retries_previously_absent_basename, test_959k_setup_and_close_failures, test_959l_reads_retryable_and_replay_reconciled, test_959m_f1_reconcile_streams, test_959n_filter_f1_f2_f3, test_959r_filter_f2_f3, test_959s_filter_f1_f2, test_959t_filter_f1_f2, test_959u_f1_host_scheme_before_registration, test_959v_offline_refuses_unresolved_listing, test_959w_f1_malformed_in_window_master_line, test_959x_f1_state_dir_resolved_once, test_959y_filter_f1_f2_f3, test_959y_f12_redirects, test_959z_filter_n1_n2, test_959aa_filter_n1_n2_n3, test_959ab_filter_a_b, test_959ac_filter_1_2, test_959ad_filter, test_959ae_filter, test_959af_1_slow_first_archive_does_not_block_later_ones, test_959ax_filter, test_959ax_tracemalloc_helper,
+               test_959bb_filter_findings):
         fn()
     print("test_gdelt_gkg_filter: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

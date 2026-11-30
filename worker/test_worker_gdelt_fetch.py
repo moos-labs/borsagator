@@ -7735,6 +7735,131 @@ def test_959ap_11_local_pair_incomplete_has_a_recovery_route():
             worker._intent_path(j).unlink(missing_ok=True)
 
 
+def test_959bb_worker_findings():
+    """959bb: F-959-3 durable completion evidence before the candidate is cleared, F-959-8 the
+    spawn token is resolved when Popen raises, F-959-9 a destination write refusal is the
+    retryable outcome, F-959-10 a landed candidate is not hidden behind a stall deferral."""
+    import errno as _errno
+
+    # ---- F-959-3 ----
+    jid = "bb3-job"
+    d3 = Path(_test_tmp.mkdtemp())
+    o_dirs = worker._completion_dirs
+    worker._completion_dirs = lambda: [d3]
+    try:
+        rec = json.dumps({"worker": "w", "at": "t", "job": "gdelt-fetch --start 1 --end 2",
+                          "archive": "sha", "id": jid})
+        worker._write_receipt(d3 / (jid + ".json"), rec)
+        durable = worker._gdelt_durable_completion(jid)
+        # a VISIBLE but invalid receipt (an interrupted or failed write) is not evidence
+        (d3 / (jid + ".json")).write_text('{"worker": "w", "id": "%s"' % jid)
+        invalid = worker._gdelt_durable_completion(jid)
+        # a quarantined receipt blocks re-execution but is not completion evidence
+        (d3 / (jid + ".json")).unlink()
+        (d3 / (jid + ".json.corrupt")).write_text('{"bad": 1}')
+        corrupt = worker._gdelt_durable_completion(jid)
+    finally:
+        worker._completion_dirs = o_dirs
+        _sh.rmtree(d3, ignore_errors=True)
+    check("959bb F-959-3: a validated, fsynced completion receipt is durable evidence",
+          durable is True, str(durable))
+    check("959bb F-959-3: a visible but invalid receipt is NOT durable evidence",
+          invalid is False, str(invalid))
+    check("959bb F-959-3: a quarantined .corrupt receipt is NOT completion evidence",
+          corrupt is False, str(corrupt))
+    check("959bb F-959-3: the admission reconcile path uses durable evidence, not visibility",
+          "_ok or _gdelt_durable_completion(job_id)" in inspect.getsource(
+              worker._gdelt_reconcile_at_admission), "call site")
+
+    # ---- F-959-8 ----
+    d8 = Path(_test_tmp.mkdtemp())
+    rec8 = d8 / "writer.json"
+    o_popen = _sp.Popen
+    o_path = getattr(worker._GROUP_RECORD, "path", None)
+    raised = False
+    tok = None
+    try:
+        worker._GROUP_RECORD.path = str(rec8)
+
+        def boom(*a, **k):
+            raise OSError(12, "injected spawn failure")
+
+        _sp.Popen = boom
+        try:
+            worker.sh_group("true")
+        except OSError:
+            raised = True
+        finally:
+            _sp.Popen = o_popen
+        tok = json.loads(rec8.read_text()).get("token")
+    finally:
+        worker._GROUP_RECORD.path = o_path
+    check("959bb F-959-8: a spawn failure leaves the pre-spawn record in place",
+          raised and isinstance(tok, str) and tok, str((raised, tok)))
+    check("959bb F-959-8: ... and its token is marked resolved, not left UNKNOWN",
+          tok in worker._SPAWN_REAPED, str(tok))
+    worker._SPAWN_REAPED.discard(tok)
+    _sh.rmtree(d8, ignore_errors=True)
+
+    # ---- F-959-9 ----
+    d9 = Path(_test_tmp.mkdtemp())
+    src9 = d9 / "src" / "matches.jsonl"
+    src9.parent.mkdir()
+    src9.write_text('{"a": 1}\n')
+    o_copy = worker._gdelt_copy_matches
+    out9 = {}
+
+    def deny(src_, dst_, limit=None):
+        raise OSError(_errno.EACCES, "injected destination refusal")
+
+    try:
+        worker._gdelt_copy_matches = deny
+        try:
+            worker._gdelt_copy_matches_trimmed(src9, d9 / "matches.jsonl")
+            out9["raised"] = None
+        except worker._GdeltStagingSpaceError as e:
+            out9["raised"] = e
+        except OSError as e:
+            out9["other"] = e
+    finally:
+        worker._gdelt_copy_matches = o_copy
+        _sh.rmtree(d9, ignore_errors=True)
+    check("959bb F-959-9: a destination EACCES is the retryable staging-space outcome",
+          isinstance(out9.get("raised"), worker._GdeltDestinationIOError), repr(out9))
+    check("959bb F-959-9: the destination outcome is a staging-space error, so callers give "
+          "setup-io-failed and quarantine nothing",
+          issubclass(worker._GdeltDestinationIOError, worker._GdeltStagingSpaceError),
+          str(worker._GdeltDestinationIOError.__mro__))
+
+    # ---- F-959-10 ----
+    jid10 = "bb10-job"
+    d10 = Path(_test_tmp.mkdtemp())
+    o_js, o_probe = worker.JOB_STATE, worker._gdelt_candidate_probe
+    try:
+        worker.JOB_STATE = d10
+        cand = worker._gdelt_candidate_path(jid10)
+        cand.parent.mkdir(parents=True, exist_ok=True)
+        cand.write_text(json.dumps({"publication_id": "p1", "done_sha256": "a" * 64}))
+        worker._gdelt_candidate_probe = lambda j: ("landed", "published-incomplete", "tip", 7)
+        recs = [worker._gdelt_note_incomplete(jid10, 0) for _ in range(worker.GDELT_STALL_LIMIT)]
+        landed_last = recs[-1]
+        # control: no candidate -> the deferral is written exactly as before
+        cand.unlink()
+        worker._gdelt_candidate_probe = lambda j: ("none",)
+        worker._gdelt_progress_clear(jid10)
+        recs2 = [worker._gdelt_note_incomplete(jid10, 0) for _ in range(worker.GDELT_STALL_LIMIT)]
+        control_last = recs2[-1]
+    finally:
+        worker.JOB_STATE, worker._gdelt_candidate_probe = o_js, o_probe
+        _sh.rmtree(d10, ignore_errors=True)
+    check("959bb F-959-10: a landed candidate is not held behind a stall deferral",
+          landed_last and landed_last.get("deferred_until") == 0, str(landed_last))
+    check("959bb F-959-10: ... and its published progress is recorded",
+          landed_last and landed_last.get("total") == 7, str(landed_last))
+    check("959bb F-959-10: without a candidate the stall deferral is unchanged",
+          control_last and control_last.get("deferred_until", 0) > 0, str(control_last))
+
+
 def _main_body():
     test_959at_worker()
     test_959at_9_byte_limit_crossed_over_several_reads()
@@ -7779,6 +7904,7 @@ def _main_tests():
     test_959v_archive_rebase_recovery()
     test_959az2_f7_timeout_marks_reaped()
     test_959az2_f5_direct_git_tests_are_isolated()
+    test_959bb_worker_findings()
     test_959v_quarantine_record_identity()
     test_restore_checks_recorded_mode()
     test_restore_is_staged_and_atomic()
