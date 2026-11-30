@@ -1639,6 +1639,51 @@ def test_991t_findings():
           err is None and len(pairs) == 1 and "is_pub" not in pairs[0], str((pairs, err)))
 
 
+@_cleans_roots
+def test_991u_findings():
+    import json as _j
+    d = _tmp()
+    _mk_archive(d, "sw1")
+    lp = _wl(os.path.join(d, "ledger.json"), [_lrow("A", "sw1")])
+    rows, ex, gaps, other = E.load_ledger_rows(lp, d)
+    r = rows[0]
+    # 991u B1: boundary equality is a miss; the ledger's realised move is rounded, so a miss that rounds onto
+    # an endpoint must not count as in
+    pairs, _, _ = E.score_rows([dict(r, pub_lo=1.0, pub_hi=5.0, real=1.0)])
+    check("991u B1: a realised move equal to the low endpoint is a miss", pairs[0]["in_pub"] is False)
+    pairs, _, _ = E.score_rows([dict(r, pub_lo=-3.0, pub_hi=1.0, real=1.0)])
+    check("991u B1: a realised move equal to the high endpoint is a miss", pairs[0]["in_pub"] is False)
+    pairs, _, _ = E.score_rows([dict(r, pub_lo=-3.0, pub_hi=5.0, real=1.0)])
+    check("991u B1: a strictly interior move is still a hit", pairs[0]["in_pub"] is True)
+    # 991u B2: main() refuses a missing --archive up front instead of exiting 0 with an empty report
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--ledger", lp, "--archive", os.path.join(d, "nope")])
+    check("991u B2: a missing --archive is refused before any sweep is read",
+          rc == 2 and "not an existing directory" in buf.getvalue(), str((rc, buf.getvalue())))
+    # 991u B7: a missing --ledger raises LedgerRefusal (main prints a refusal), not OSError
+    try:
+        E.load_ledger_rows(os.path.join(d, "missing-ledger.json"), d)
+        refusal = None
+    except E.LedgerRefusal as e:
+        refusal = e
+    except OSError as e:
+        refusal = "OSError %r" % e
+    check("991u B7: a missing --ledger is a LedgerRefusal, not an OSError",
+          isinstance(refusal, E.LedgerRefusal), str(refusal))
+    # 991u B8: the loader row carries the sweep's own level multiplier beside the late-adjusted band input
+    check("991u B8: sweep_mult is the sweep's own level multiplier",
+          r["sweep_mult"] == ens_mod.RISK_MULT["shock"] and r["mult"] == r["sweep_mult"], str(r))
+    _mk_archive(d, "swl", level="shock")
+    ep = os.path.join(d, "swl", "ensemble.json")
+    e_ = _j.load(open(ep)); e_["base_date"] = "2026-11-12"; _j.dump(e_, open(ep, "w"))
+    lp2 = _wl(os.path.join(d, "ledger2.json"), [_lrow("L", "swl")])
+    rows2, _, gaps2, _ = E.load_ledger_rows(lp2, d)
+    check("991u B8: a late-cutoff row keeps the sweep's own multiplier in sweep_mult while mult is neutral",
+          len(rows2) == 1 and rows2[0]["mult"] == 1.0 and rows2[0]["sweep_mult"] == ens_mod.RISK_MULT["shock"]
+          and any("neutral level" in g for g in gaps2), str((rows2, gaps2)))
+
+
 def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
@@ -1646,7 +1691,7 @@ def main():
               test_991l_temporary_directories_are_cleaned, test_991m_f2_pr_roots_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
-              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings, test_991s_findings, test_991s_band_candidates_findings, test_991t_findings):
+              test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files, test_991n_ledger_findings, test_991o_ledger_identity_dedup_and_source_guard, test_991p_ledger_findings, test_991q_refusal_only_for_ledger_validation, test_991r_findings, test_991s_findings, test_991s_band_candidates_findings, test_991t_findings, test_991u_findings):
         t()
     print("test_replay_ewma94_day: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     return 1 if CHECKS["fail"] else 0

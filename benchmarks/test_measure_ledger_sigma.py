@@ -164,8 +164,9 @@ def test_991j_f1_extreme_band():
     ex = []
     ms2 = M.measure([row("Y", 1e308, 1.5e308, 1.0), row("Z", -1e308, 1.5e308, 1.0)], ex)
     off = [m for m in ms2 if m["ticker"] == "Z"]
+    # 991u B12: require the Z row to be present before checking its centre; 'not off or ...' passed vacuously without it
     check("991j F1: the centre of 1e308 and 1.5e308 is finite (no overflow to inf)",
-          all(math.isfinite(m["centre"]) for m in ms2) and (not off or abs(off[0]["centre"] - 0.25e308) < 1e293), str((ms2, ex)))
+          all(math.isfinite(m["centre"]) for m in ms2) and len(off) == 1 and abs(off[0]["centre"] - 0.25e308) < 1e293, str((ms2, ex)))
     ex3 = []
     ms3 = M.measure([row("N", float("-inf"), float("inf"), 1.0), row("M", float("nan"), 1.0, 1.0)], ex3)
     check("991j F1: infinite or NaN bands are still excluded with a reason, none reaches the centre",
@@ -191,7 +192,32 @@ def test_991k_f2_mean_overflow():
     check("991k F2: stats over 18 extreme rows serialise as strict JSON", st["rows"] == 18)
 
 
+def test_991u_b8_sweep_mult():
+    # 991u B8: the implied sigma is divided by the sweep's own multiplier; the loader's mult is 1.0 on
+    # late-cutoff rows and would overstate the implied sigma.
+    r = row("L", -3.0, 3.0, 1.0)
+    r["mult"] = 1.0
+    r["sweep_mult"] = 1.5
+    ms = M.measure([r])
+    check("991u B8: implied sigma uses the sweep's actual multiplier",
+          len(ms) == 1 and abs(ms[0]["implied"] - 3.0 / (K * 1.5 * 100.0)) < 1e-15
+          and ms[0]["sweep_mult"] == 1.5 and ms[0]["mult"] == 1.0, str(ms))
+    ms2 = M.measure([row("N", -3.0, 3.0, 1.0)])
+    check("991u B8: a loader row without sweep_mult falls back to mult",
+          len(ms2) == 1 and abs(ms2[0]["implied"] - 3.0 / (K * 1.0 * 100.0)) < 1e-15, str(ms2))
+
+
+def test_991u_b11_json_safe_recursive():
+    check("991u B11: _json_safe sanitises nested lists and dicts",
+          M._json_safe({"a": [float("nan"), {"b": float("inf")}], "c": (1.0, float("-inf"))})
+          == {"a": [None, {"b": None}], "c": [1.0, None]}, str(M._json_safe({"a": [float("nan")]})))
+    check("991u B11: ordinary values pass through unchanged",
+          M._json_safe(["T", "d", "reason"]) == ["T", "d", "reason"] and M._json_safe(1.5) == 1.5)
+
+
 def main():
+    test_991u_b8_sweep_mult()
+    test_991u_b11_json_safe_recursive()
     test_991s_loader_exclusion_json_safe()
     test_991j_f1_extreme_band()
     test_991k_f2_mean_overflow()

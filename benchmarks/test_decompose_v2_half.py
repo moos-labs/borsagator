@@ -53,7 +53,7 @@ def test_991m_huge_endpoint_pair_does_not_escape():
         _j.dump({"sigma_daily": 0.02}, open(os.path.join(arch, "ok", "ensemble.json"), "w"))
         lp = os.path.join(base, "l.json")
         _j.dump({"forecasts_detail": [{"ticker": "BIG", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
-                                       "sweep": "ok", "range_low_pct": -big, "range_high_pct": big}]}, open(lp, "w"))
+                                       "sessions": 1, "sweep": "ok", "range_low_pct": -big, "range_high_pct": big}]}, open(lp, "w"))
         out = os.path.join(base, "o.json")
         buf = io.StringIO()
         try:
@@ -108,7 +108,7 @@ def test_991s_identity_and_ticker_match():
             os.makedirs(os.path.join(arch, sw))
             _js.dump(body, open(os.path.join(arch, sw, "ensemble.json"), "w"))
         good = {"ticker": "AAA", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
-                "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
+                "sessions": 1, "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
         no_tk = dict(good); del no_tk["ticker"]
         no_as = dict(good); del no_as["as_of"]
         wrong = dict(good, sweep="other")
@@ -139,7 +139,7 @@ def test_991t_truncated_ensemble_json():
         open(os.path.join(arch, "bad", "ensemble.json"), "w").write('{"sigma_daily": 0.0')
         open(os.path.join(arch, "ok", "ensemble.json"), "w").write(_js.dumps({"sigma_daily": 0.02}))
         good = {"ticker": "AAA", "as_of": "2026-11-25", "horizon": "day", "status": "matured",
-                "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
+                "sessions": 1, "sweep": "ok", "range_low_pct": -1.0, "range_high_pct": 1.0}
         lp = os.path.join(base, "l.json")
         _js.dump({"forecasts_detail": [dict(good, ticker="BAD", sweep="bad"), good]}, open(lp, "w"))
         out = os.path.join(base, "o.json")
@@ -157,21 +157,22 @@ def test_991t_truncated_ensemble_json():
 
 def test_991r_null_entry_and_container():
     import json, tempfile
-    d = tempfile.mkdtemp()
-    lp = os.path.join(d, "l.json")
-    json.dump({"forecasts_detail": [None, 5, ["x"]]}, open(lp, "w"))
-    try:
-        rc = D.main(["--ledger", lp, "--archive", d])
-    except Exception as exc:
-        rc = "RAISED " + repr(exc)
-    check("991r F4: non-object ledger entries are skipped, no crash", rc == 0, str(rc))
-    for bad in ({}, False):
-        json.dump({"forecasts_detail": bad}, open(lp, "w"))
+    # 991u B13: TemporaryDirectory, not a leaked mkdtemp
+    with tempfile.TemporaryDirectory() as d:
+        lp = os.path.join(d, "l.json")
+        json.dump({"forecasts_detail": [None, 5, ["x"]]}, open(lp, "w"))
         try:
-            D.main(["--ledger", lp, "--archive", d])
-            check("991r F3: malformed forecasts_detail refused", False)
-        except SystemExit as e:
-            check("991r F3: malformed forecasts_detail refused", e.code not in (0, None), str(e.code))
+            rc = D.main(["--ledger", lp, "--archive", d])
+        except Exception as exc:
+            rc = "RAISED " + repr(exc)
+        check("991r F4: non-object ledger entries are skipped, no crash", rc == 0, str(rc))
+        for bad in ({}, False):
+            json.dump({"forecasts_detail": bad}, open(lp, "w"))
+            try:
+                D.main(["--ledger", lp, "--archive", d])
+                check("991r F3: malformed forecasts_detail refused", False)
+            except SystemExit as e:
+                check("991r F3: malformed forecasts_detail refused", e.code not in (0, None), str(e.code))
 def main():
     test_991s_identity_and_ticker_match()
     test_991t_truncated_ensemble_json()
@@ -233,7 +234,7 @@ def main():
             _j2.dump({"sigma_daily": 0.02}, open(os.path.join(dd, "ensemble.json"), "w"))
         os.symlink(os.path.join(base, "esc"), os.path.join(arch, "lnk"))
         def lr(tk, sw):
-            return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw,
+            return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sessions": 1, "sweep": sw,
                     "range_low_pct": -2.0, "range_high_pct": 2.0}
         bads = ["../esc", os.path.join(base, "esc"), ".", "lnk", 7]
         lp = os.path.join(base, "l.json")
@@ -330,7 +331,7 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "sw"))
         _js.dump(ens(sigma_daily=8e-311), open(os.path.join(d, "sw", "ensemble.json"), "w"))
-        _js.dump({"forecasts_detail": [dict(row(-1, 1), horizon="day", status="matured", sweep="sw", ticker="T%d" % i) for i in range(2)]},
+        _js.dump({"forecasts_detail": [dict(row(-1, 1), horizon="day", status="matured", sessions=1, sweep="sw", ticker="T%d" % i) for i in range(2)]},
                  open(os.path.join(d, "ledger.json"), "w"))
         out = os.path.join(d, "o.json")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -347,8 +348,8 @@ def main():
               and math.isfinite(data["groups"]["none|sigma_daily|absent"]["ratio_median"]), txt[:300])
         # a non-finite value reaching the writer refuses the whole file instead of writing Infinity
         o2 = D.classify
-        def bad(r, e):
-            c, w = o2(r, e)
+        def bad(r, e, late=False):
+            c, w = o2(r, e, late=late)
             c["ratio"] = float("inf")
             return c, w
         D.classify = bad
@@ -375,7 +376,7 @@ def main():
     with _tf.TemporaryDirectory() as t2:
         _j3.dump({"sigma_daily": 0.02}, open(os.path.join(t2, "ensemble.json"), "w"))
         os.makedirs(os.path.join(t2, "ok")); _j3.dump({"sigma_daily": 0.02}, open(os.path.join(t2, "ok", "ensemble.json"), "w"))
-        def lr2(tk, sw): return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": sw, "range_low_pct": -2.0, "range_high_pct": 2.0}
+        def lr2(tk, sw): return {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sessions": 1, "sweep": sw, "range_low_pct": -2.0, "range_high_pct": 2.0}
         lp2 = os.path.join(t2, "l.json"); o2_ = os.path.join(t2, "o.json")
         _j3.dump({"forecasts_detail": [lr2("OK", "ok"), lr2("EMPTY", ""), lr2("NONE", None), lr2("MISSING", None)]}, open(lp2, "w"))
         with _cl.redirect_stdout(_io.StringIO()):
@@ -398,5 +399,59 @@ def main():
         check("991c F4: a symlinked ensemble.json pointing outside the archive is excluded; the regular file is scored",
               rc4 == 0 and [r["ticker"] for r in pj4["rows"]] == ["G"] and [e[0] for e in pj4["excluded"]] == ["LNK"]
               and "not inside the archive" in pj4["excluded"][0][2], str(pj4))
+    # 991u B4: a day row whose sessions is not 1 is excluded, as load_ledger_rows does
+    import json as _j4, tempfile as _tf4, io as _io4, contextlib as _cl4
+    with _tf4.TemporaryDirectory() as t4:
+        os.makedirs(os.path.join(t4, "ok"))
+        _j4.dump({"sigma_daily": 0.02}, open(os.path.join(t4, "ok", "ensemble.json"), "w"))
+        def lr4(tk, **kw):
+            r_ = {"ticker": tk, "as_of": "2026-11-25", "horizon": "day", "status": "matured", "sweep": "ok",
+                  "range_low_pct": -2.0, "range_high_pct": 2.0}
+            r_.update(kw); return r_
+        lp4 = os.path.join(t4, "l.json"); o4_ = os.path.join(t4, "o.json")
+        _j4.dump({"forecasts_detail": [lr4("ONE", sessions=1), lr4("THREE", sessions=3), lr4("MISS")]}, open(lp4, "w"))
+        with _cl4.redirect_stdout(_io4.StringIO()):
+            rc4 = D.main(["--ledger", lp4, "--archive", t4, "--json", o4_])
+        pj4 = _j4.load(open(o4_))
+        check("991u B4: only the sessions == 1 row is scored; missing and non-one sessions are excluded with the reason",
+              rc4 == 0 and [r["ticker"] for r in pj4["rows"]] == ["ONE"]
+              and sorted(e[0] for e in pj4["excluded"]) == ["MISS", "THREE"]
+              and all("not 1" in e[2] for e in pj4["excluded"]), str(pj4))
+    # 991u B5: a present zero sigma60_daily no longer falls back to sigma_daily
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma60_daily=0.0, sigma_daily=0.02))
+    check("991u B5: a present zero sigma60_daily excludes the row, no sigma_daily fallback",
+          c is None and "sigma" in (why or ""), str((c, why)))
+    c, why = D.classify(row(-1.0, 1.0), ens(sigma60_daily=None, sigma_daily=0.02))
+    check("991u B5: a null sigma60_daily still falls back to sigma_daily",
+          c is not None and c["sigma_key"] == "sigma_daily", str((c, why)))
+    # 991u B6: a late-cutoff sweep takes the neutral level (multiplier 1.0), as load_ledger_rows does
+    c, _ = D.classify(row(-1.0, 3.0), ens(sigma_daily=0.02, risk={"level": "shock"}), late=True)
+    check("991u B6: a late-cutoff row takes the neutral multiplier and records the flag",
+          c["mult"] == 1.0 and c["late_cutoff"] is True, str(c))
+    c, _ = D.classify(row(-1.0, 3.0), ens(sigma_daily=0.02, risk={"level": "shock"}))
+    check("991u B6: an on-time row keeps the sweep level and carries no flag",
+          c["mult"] == 1.5 and "late_cutoff" not in c, str(c))
+    with _tf4.TemporaryDirectory() as t5:
+        os.makedirs(os.path.join(t5, "late")); os.makedirs(os.path.join(t5, "ontime"))
+        _j4.dump({"sigma_daily": 0.02, "base_date": "2026-11-26", "risk": {"level": "shock"}},
+                 open(os.path.join(t5, "late", "ensemble.json"), "w"))
+        _j4.dump({"sigma_daily": 0.02, "base_date": "2026-11-25", "risk": {"level": "shock"}},
+                 open(os.path.join(t5, "ontime", "ensemble.json"), "w"))
+        lp5 = os.path.join(t5, "l.json"); o5 = os.path.join(t5, "o.json")
+        _j4.dump({"forecasts_detail": [lr4("LATE", sessions=1, sweep="late"), lr4("ONTIME", sessions=1, sweep="ontime")]}, open(lp5, "w"))
+        with _cl4.redirect_stdout(_io4.StringIO()):
+            rc5 = D.main(["--ledger", lp5, "--archive", t5, "--json", o5])
+        pj5 = _j4.load(open(o5))
+        got = {r["ticker"]: r["mult"] for r in pj5["rows"]}
+        check("991u B6: main applies the late-cutoff rule from the sweep's base_date",
+              rc5 == 0 and got == {"LATE": 1.0, "ONTIME": 1.5}
+              and any(r.get("late_cutoff") is True for r in pj5["rows"] if r["ticker"] == "LATE"), str(pj5))
+    # 991u B10: a missing --archive is refused before the ledger is read
+    try:
+        D.main(["--ledger", "missing-ledger.json", "--archive", "missing-archive-dir"])
+        refused = False
+    except SystemExit as e:
+        refused = e.code not in (0, None)
+    check("991u B10: a missing --archive is refused up front", refused)
     print("test_decompose_v2_half: %d passed, %d failed" % (P, F)); return 1 if F else 0
 if __name__ == "__main__": sys.exit(main())

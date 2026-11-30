@@ -34,9 +34,14 @@ K = E.ens_mod.V2_BAND_K[E.HORIZON]
 
 def _json_safe(value):
     """991s F3: an exclusion identity value that is not representable in strict JSON (a NaN or infinite float
-    ticker or as_of, which the loader reports verbatim) becomes None, so the export never carries NaN/Infinity."""
+    ticker or as_of, which the loader reports verbatim) becomes None, so the export never carries NaN/Infinity.
+    991u B11: containers are sanitised recursively, not only at the top level."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
     return value
 
 
@@ -51,7 +56,10 @@ def measure(rows, excluded=None):
         if not rec or not (r.get("sig") or {}).get("ewma94"):
             continue
         half = r["pub_hi"] / 2.0 - r["pub_lo"] / 2.0   # 991j F1: halve first, so 1.5e308 - (-1.5e308) cannot overflow
-        imp = half / (K * r["mult"] * 100.0)
+        # 991u B8: the published half was built with the sweep's own level multiplier, so the implied sigma is
+        # divided by it; r["mult"] is the loader's band input (1.0 on late-cutoff rows) and would overstate it.
+        mult = r.get("sweep_mult", r.get("mult"))
+        imp = half / (K * mult * 100.0)
         why = None
         if not (math.isfinite(imp) and math.isfinite(rec)):
             why = "non-finite published band or recomputed sigma"
@@ -67,7 +75,7 @@ def measure(rows, excluded=None):
         # (finite by construction here: each half is at most 0.9e308 in magnitude, and a non-finite band
         # was excluded above through its non-finite half-width)
         out.append({"ticker": r["ticker"], "as_of": r["as_of"],
-                    "sweep": r["sweep"], "mult": r["mult"],
+                    "sweep": r["sweep"], "mult": r["mult"], "sweep_mult": mult,
                     "recomputed": rec, "implied": imp,
                     "centre": centre,
                     "ratio": imp / rec, "rel": abs(rec - imp) / imp})

@@ -1,29 +1,29 @@
 {
  "groups": {
   "none|sigma_daily|absent": {
-   "rows": 49,
+   "rows": 50,
    "ratio_min": 1.1135265700483097,
-   "ratio_median": 1.2642796248934356,
+   "ratio_median": 1.263875226790828,
    "ratio_max": 1.4153079710144927,
    "centre_zero": 0,
-   "centre_is_expected_move": 49,
+   "centre_is_expected_move": 50,
    "levels": {
     "elevated": 7,
     "none": 7,
-    "shock": 25,
+    "shock": 26,
     "unknown": 10
    }
   },
   "v2-594|sigma60_daily|unapplied": {
-   "rows": 4,
+   "rows": 5,
    "ratio_min": 0.9983151859582067,
-   "ratio_median": 0.9997667732291275,
+   "ratio_median": 0.9999233187638986,
    "ratio_max": 1.0030511060259344,
-   "centre_zero": 4,
-   "centre_is_expected_move": 4,
+   "centre_zero": 5,
+   "centre_is_expected_move": 5,
    "levels": {
     "elevated": 1,
-    "shock": 1,
+    "shock": 2,
     "unknown": 2
    }
   }
@@ -312,6 +312,21 @@
    "ratio": 1.320932099547894,
    "centre": 10.665000000000001,
    "expected_move_pct": 10.66,
+   "centre_is_expected_move": true
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-25",
+   "era": "none",
+   "sigma_key": "sigma_daily",
+   "level": "shock",
+   "mult": 1.5,
+   "band_cal": "absent",
+   "published_half": 13.835,
+   "recomputed_half": 11.36775,
+   "ratio": 1.2170394317257154,
+   "centre": 3.3950000000000005,
+   "expected_move_pct": 3.39,
    "centre_is_expected_move": true
   },
   {
@@ -820,6 +835,21 @@
    "published_half": 2.63,
    "recomputed_half": 2.622,
    "ratio": 1.0030511060259344,
+   "centre": 0.0,
+   "expected_move_pct": 0.0,
+   "centre_is_expected_move": true
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-25",
+   "era": "v2-594",
+   "sigma_key": "sigma60_daily",
+   "level": "shock",
+   "mult": 1.5,
+   "band_cal": "unapplied",
+   "published_half": 6.52,
+   "recomputed_half": 6.520499999999998,
+   "ratio": 0.9999233187638986,
    "centre": 0.0,
    "expected_move_pct": 0.0,
    "centre_is_expected_move": true

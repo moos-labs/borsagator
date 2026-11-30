@@ -1,6 +1,6 @@
 COUNTS
-  matured day rows with a usable sigma 53, excluded 2
+  matured day rows with a usable sigma 55, excluded 2
   excluded row: POUL.CA 2026-11-12: no sigma in sweep ensemble.json
   excluded row: NVDA 2026-11-12: no sigma in sweep ensemble.json
-GROUP era|sigma|band_calibration = none|sigma_daily|absent: rows 49; published/recomputed min 1.1135 median 1.2643 max 1.4153; centre 0: 0; centre equals sweep expected_move_pct: 49; levels {'elevated': 7, 'none': 7, 'shock': 25, 'unknown': 10}
-GROUP era|sigma|band_calibration = v2-594|sigma60_daily|unapplied: rows 4; published/recomputed min 0.9983 median 0.9998 max 1.0031; centre 0: 4; centre equals sweep expected_move_pct: 4; levels {'elevated': 1, 'shock': 1, 'unknown': 2}
+GROUP era|sigma|band_calibration = none|sigma_daily|absent: rows 50; published/recomputed min 1.1135 median 1.2639 max 1.4153; centre 0: 0; centre equals sweep expected_move_pct: 50; levels {'elevated': 7, 'none': 7, 'shock': 26, 'unknown': 10}
+GROUP era|sigma|band_calibration = v2-594|sigma60_daily|unapplied: rows 5; published/recomputed min 0.9983 median 0.9999 max 1.0031; centre 0: 5; centre equals sweep expected_move_pct: 5; levels {'elevated': 1, 'shock': 2, 'unknown': 2}

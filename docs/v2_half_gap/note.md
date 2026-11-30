@@ -6,8 +6,8 @@ Descriptive only. No verdict word. Statistics stay gated (6 cutoff clusters
 checkout, by `benchmarks/decompose_v2_half.py`
 (output: `decompose.txt`, `decompose.json`). Moos's and AlphaCode's figures
 in the dispatch (57 rows, 49 of 57, median 0.796, POUL 2026-11-16 36.635
-vs 30.446) are relayed, not reproduced by me: my row set is 53 usable day
-rows over 39 unique (ticker, as_of) pairs (the loader now scores one row per pair; see the reconciliation
+vs 30.446) are relayed, not reproduced by me: my row set is 55 usable day
+rows over 40 unique (ticker, as_of) pairs (the loader now scores one row per pair; see the reconciliation
 at the end; GOUR 2026-11-25 has no usable ewma94
 sigma, POUL and NVDA 2026-11-12 have no sigma in their sweep and are loader exclusions).
 
@@ -21,16 +21,16 @@ expected_move_pct.
 
 | group (era, sigma key, band_calibration) | rows | published / recomputed min, median, max | centre 0 | centre = sweep expected_move_pct |
 |---|---|---|---|---|
-| no formula tag, sigma_daily only, band_calibration absent | 49 | 1.1135, 1.2643, 1.4153 | 0 | 49 of 49 |
-| formula v2-594, sigma60_daily, band_calibration applied=false | 4 | 0.9983, 0.9998, 1.0031 | 4 | 4 of 4 |
+| no formula tag, sigma_daily only, band_calibration absent | 50 | 1.1135, 1.2639, 1.4153 | 0 | 50 of 50 |
+| formula v2-594, sigma60_daily, band_calibration applied=false | 5 | 0.9983, 0.9999, 1.0031 | 5 | 5 of 5 |
 
-- **The 4 v2-594 rows**: no component is left. Risk level, sigma60 and k
+- **The 5 v2-594 rows**: no component is left. Risk level, sigma60 and k
   = 1.15 reproduce the published half within 0.3% (rounding), and the
   sweep records the calibration layer as not applied. Gap contribution:
   none.
-- **The 49 earlier rows**: their sweeps carry no formula tag, no sigma60
+- **The 50 earlier rows**: their sweeps carry no formula tag, no sigma60
   and no band_calibration record, and the published centre is the sweep's
-  own expected_move_pct on 49 of 49 (not 0). These bands were produced
+  own expected_move_pct on 50 of 50 (not 0). These bands were produced
   before the v2-594 freeze, by a formula whose code is not in the repo
   history I can reach (history starts at the 2026-11-26 merge; searches for
   earlier versions of the band lines return nothing). What I can measure:
@@ -41,7 +41,8 @@ expected_move_pct.
     (1.1144) to 0.1%, i.e. a z of 1.2816 where v2 uses k = 1.15;
   - the rest (up to a further factor of about 1.27 over a 1.2816 x sigma x
     level base) is not explained: a disagreement-widening reconstruction
-    with today's family weights fits within 3% on 4 of 49 rows only, so I
+    with today's family weights fits within 3% on 4 of the 49 rows it was
+    tried on only (the POUL.CA 2026-11-25 row was added later, 991u), so I
     do not claim it.
   - k rescale (b recentre and k from the #593 layer): not identified for
     these rows. The sweeps record no calibration and the centre equals the
@@ -61,10 +62,10 @@ The decision is Moos's; this is the evidence and my lean.
 
 - What each column is. Recomputed = the frozen v2 band (centre 0,
   k 1.15) applied to every row, i.e. the pre-registered comparator. It is
-  the counterfactual for 49 of 53 rows. Published = the band that was
-  actually shown for those rows; on 49 of 53 it comes from an earlier
+  the counterfactual for 50 of 55 rows. Published = the band that was
+  actually shown for those rows; on 50 of 55 it comes from an earlier
   formula, so it is a mix of formulas by sweep date, and equals the frozen
-  v2 only on the 4 v2-594 rows.
+  v2 only on the 5 v2-594 rows.
 - Effect on the ewma94 read (991c c-5, updated for the registered naive baseline of 991b). In the
   ledger arm `load_ledger_rows` builds `naive_half` from the registered baseline: V2_NAIVE_K x the
   sweep's sigma (sigma60_daily, else sigma_daily) x the session count x 100, centred at zero. It does
@@ -91,17 +92,17 @@ The decision is Moos's; this is the evidence and my lean.
   widening on the 49 earlier rows is unexplained. Someone with the earlier
   ensemble.py (or its sweep-time source) can close it.
 - Era split going forward: new rows come from v2-594 sweeps, where the
-  gap is 0 so far on 4 rows; the gap will shrink as those accumulate.
+  gap is 0 so far on 5 rows; the gap will shrink as those accumulate.
 
-## Row count reconciliation: 53, 52, 38 and 39 (restated for the one-row-per-(ticker, as_of) loader, 991o F6)
+## Row count reconciliation: 55, 52, 38 and 39 (restated for the one-row-per-(ticker, as_of) loader, 991o F6)
 
 Two different row sets are in this directory and they must not be mixed:
 
 - **`decompose.json` / `decompose.txt` are per ledger row, not deduplicated.** `decompose_v2_half.py`
-  keeps every matured day row with a usable sigma: **53 rows over 39 unique (ticker, as_of) pairs**
-  (14 repeated rows: POUL.CA 3x on 2026-11-13, 9x on 11-16, 4x on 11-18, 2x on 11-19; 14 = 53 - 39). Its 2
+  keeps every matured day row with a usable sigma: **55 rows over 40 unique (ticker, as_of) pairs**
+  (15 repeated rows: POUL.CA 3x on 2026-11-13, 9x on 11-16, 4x on 11-18, 2x on 11-19, 2x on 11-25; 15 = 55 - 40). Its 2
   exclusions are POUL.CA and NVDA 2026-11-12 (no sigma in the sweep ensemble). The group counts in section 1
-  (49 and 4) are over these 53 rows, so they count reruns of the same pair more than once.
+  (50 and 5) are over these 55 rows, so they count reruns of the same pair more than once.
 - **`ledger_sigma_measure/measure.json` / `measure.txt` follow the loader, which now keeps one row per
   (ticker, as_of)** (991n F5: the lexicographically greatest sweep path wins, each other row is excluded
   with a "duplicate" reason). The file used to hold 52 rows over only 38 unique pairs, so it could not be
@@ -128,14 +129,13 @@ How the counts fit together (all from files in this checkout):
 
 - `ledger/ledger.json` at this commit has 57 matured, non-dividend-gap day rows over 42 unique
   (ticker, as_of) pairs.
-- 39 measurements are in the regenerated `measure.json` (991q re-run; earlier snapshot 38). 39 pairs are decomposed. GOUR.CA 2026-11-25 has
+- 39 measurements are in the regenerated `measure.json` (991q re-run; earlier snapshot 38). 40 pairs are decomposed. GOUR.CA 2026-11-25 has
   a v2 sigma but no usable ewma94 sigma (fewer than 25 returns), so `score_rows` drops it and the ledger
   arm scored **38 pairs** on the earlier archive, not 52 (re-check against the 39 measurements before quoting). The earlier "52 scored pairs" counted reruns of the same pair separately.
 - POUL.CA and NVDA 2026-11-12 are the 2 loader exclusions (no positive finite sigma60 in the sweep ensemble).
-- The 4 pairs that are not measured are those two, GOUR.CA 2026-11-25 and POUL.CA 2026-11-25. POUL.CA
-  2026-11-25 has 2 ledger rows (sweeps 063413 and 214314 of 2026-11-25) that are in neither `decompose.json` nor
-  `measure.json`. Why they are absent is not recorded here. I did not re-measure
-  them because the archive was not available, so their status (scored or excluded) is **not stated here**
-  and is the one open count.
+- The 3 pairs that are not measured are those two and GOUR.CA 2026-11-25. POUL.CA 2026-11-25 **is**
+  measured: `measure.json` carries its sweep 214314 row (sweep 063413 is the loader's duplicate exclusion),
+  and `decompose.json` now carries both sweeps' rows (991u; the earlier omission was an artefact of the
+  archive checkout available at the time). No pair's status is left unstated.
 - The earlier wording that `score_rows` dropped POUL and NVDA as "no usable v2 sigma" described the loader
   before 991b and stays withdrawn. The earlier line "No other row differs" is replaced by the list above.

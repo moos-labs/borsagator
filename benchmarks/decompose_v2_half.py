@@ -15,6 +15,7 @@ For each matured, non-dividend-gap day row with a usable sigma:
 Usage: decompose_v2_half.py --ledger ledger/ledger.json --archive DIR [--json OUT]
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -38,9 +39,26 @@ def _is_finite_number(value):
         return False
 
 
-def classify(row, ens):
-    """Per-row dict, or (None, reason)."""
-    sig = ens.get("sigma60_daily") or ens.get("sigma_daily")
+def _iso_date(value):
+    """Canonical YYYY-MM-DD parsed from the first 10 chars of text, or None (the same parse as
+    backtest_score.ensemble_base_date; 991u B6)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.date.fromisoformat(value.strip()[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+def classify(row, ens, late=False):
+    """Per-row dict, or (None, reason). 991u B6: `late` marks a sweep whose cutoff is later than the
+    row's as_of (its sigma60 and risk level are post-cutoff data); as the replay loader does (991t F4),
+    such a row takes the neutral level (multiplier 1.0) because the level cannot be rebuilt at as_of."""
+    # 991u B5: the fallback to sigma_daily applies only when sigma60_daily is missing or null; a present zero
+    # or false sigma60_daily used to silently select sigma_daily and now excludes the row on the checks below.
+    sig = ens.get("sigma60_daily")
+    if sig is None:
+        sig = ens.get("sigma_daily")
     if not sig:
         return None, "no sigma in sweep ensemble.json"
     if not _is_finite_number(sig):
@@ -56,7 +74,8 @@ def classify(row, ens):
     lvl = risk.get("level") if isinstance(risk, dict) else None
     if not isinstance(lvl, str):
         lvl = None
-    mult = ens_mod.RISK_MULT.get(lvl, 1.0)
+    # 991u B6: a late-cutoff sweep's risk level cannot be rebuilt at as_of; the neutral level is used
+    mult = 1.0 if late else ens_mod.RISK_MULT.get(lvl, 1.0)
     hzs = ens.get("horizons")
     hz = hzs.get("day") if isinstance(hzs, dict) else None
     if not isinstance(hz, dict):
@@ -94,15 +113,19 @@ def classify(row, ens):
     ex = hz.get("expected_move_pct")
     if not _is_finite_number(ex):
         ex = None       # 991b: a non-finite or non-numeric expected move never reaches the JSON
-    return {"ticker": row["ticker"], "as_of": row["as_of"],
-            "era": ens.get("formula") if isinstance(ens.get("formula"), str) and ens.get("formula") else "none",
-            "sigma_key": "sigma60_daily" if ens.get("sigma60_daily")
-            else "sigma_daily",
-            "level": lvl, "mult": mult, "band_cal": bcs,
-            "published_half": pub, "recomputed_half": rec,
-            "ratio": ratio, "centre": centre, "expected_move_pct": ex,
-            "centre_is_expected_move": ex is not None
-            and abs(centre - ex) <= 0.011}, None
+    out = {"ticker": row["ticker"], "as_of": row["as_of"],
+           "era": ens.get("formula") if isinstance(ens.get("formula"), str) and ens.get("formula") else "none",
+           # 991u B5: the key that actually fed the recomputation (sigma60_daily whenever it is present)
+           "sigma_key": "sigma60_daily" if ens.get("sigma60_daily") is not None
+           else "sigma_daily",
+           "level": lvl, "mult": mult, "band_cal": bcs,
+           "published_half": pub, "recomputed_half": rec,
+           "ratio": ratio, "centre": centre, "expected_move_pct": ex,
+           "centre_is_expected_move": ex is not None
+           and abs(centre - ex) <= 0.011}
+    if late:
+        out["late_cutoff"] = True   # 991u B6: recorded so a neutral-level row is visible as one
+    return out, None
 
 
 def _median(q):
@@ -138,6 +161,10 @@ def main(argv=None):
     ap.add_argument("--archive", required=True)
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
+    # 991u B10: validate --archive as an existing directory before any input is read; a missing archive used
+    # to exclude every sweep and still exit 0 with an empty report
+    if not os.path.isdir(a.archive):
+        raise SystemExit("--archive is not an existing directory: %s" % a.archive)
     _doc = json.load(open(a.ledger, encoding="utf-8"))
     if not isinstance(_doc, dict):
         raise SystemExit("ledger document is not a JSON object: %s" % a.ledger)
@@ -159,6 +186,12 @@ def main(argv=None):
                  _as if isinstance(_as, str) and _as else None)
         if ident[0] is None or ident[1] is None:
             excl.append(ident + ("ledger row identity invalid: ticker and as_of must be non-empty text",))
+            continue
+        # 991u B4: the replay loader's sessions check (load_ledger_rows): a day row whose sessions is not 1 is
+        # not comparable with the fixed one-session recomputed half and is excluded (missing counts as not 1)
+        _sess = r.get("sessions")
+        if isinstance(_sess, bool) or _sess != 1:
+            excl.append(ident + ("sessions is %r, not 1" % (_sess,),))
             continue
         sw = r.get("sweep")
         # 991c F2: a row with no sweep identity is excluded before any ensemble path is built, so a stray
@@ -207,7 +240,12 @@ def main(argv=None):
                 excl.append(ident + ("sweep ensemble ticker %r != ledger row ticker %r: %s"
                                      % (_et, ident[0], sw),))
                 continue
-        c, why = classify(r, _ens)
+        # 991u B6: the replay loader's late-cutoff rule (991t F4): a sweep whose cutoff is later than the
+        # row's as_of carries post-cutoff data (sigma60, risk level); the row takes the neutral level in classify
+        _cut = _iso_date(_ens.get("base_date") or _ens.get("date"))
+        _asof = _iso_date(ident[1])
+        _late = bool(_cut and _asof and _asof < _cut)
+        c, why = classify(r, _ens, late=_late)
         if c is None:
             excl.append(ident + (why,))
         else:

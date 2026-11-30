@@ -167,11 +167,15 @@ def load_ledger_rows(ledger_path, archive):
     lexicographically greatest sweep path is kept (the latest dated sweep; the first listed wins a
     tie) and each other row is excluded with a reason, so a cutoff is weighted once, as the capture
     path weights each (cutoff, ticker)."""
-    with open(ledger_path, encoding="utf-8") as fh:
-        try:
-            doc = json.load(fh)
-        except ValueError as e:
-            raise LedgerRefusal("ledger is not valid JSON: %s: %s" % (ledger_path, e))
+    try:
+        with open(ledger_path, encoding="utf-8") as fh:
+            try:
+                doc = json.load(fh)
+            except ValueError as e:
+                raise LedgerRefusal("ledger is not valid JSON: %s: %s" % (ledger_path, e))
+    except OSError as e:
+        # 991u B7: a missing or unreadable --ledger is refused like an invalid one; main() catches LedgerRefusal only
+        raise LedgerRefusal("ledger is unreadable: %s: %s" % (ledger_path, e))
     # 991p Minor 2: the container is validated; a document that is not an object, or a forecasts_detail that
     # is not a list, is refused with a clear error, and an entry that is not an object is excluded by index.
     if not isinstance(doc, dict):
@@ -351,6 +355,11 @@ def load_ledger_rows(ledger_path, archive):
             "naive_half": naive_half,
             # 991n F3: the level is read only from an object risk; any other shape gives the default 1.0
             "mult": 1.0 if _late_level else ens_mod.RISK_MULT.get(
+                ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
+            # 991u B8: the sweep's own level multiplier, unadjusted for a late cutoff. The published band was
+            # built with this one, so measure_ledger_sigma divides the published half by it; `mult` stays the
+            # loader's band input (1.0 on late-cutoff rows).
+            "sweep_mult": ens_mod.RISK_MULT.get(
                 ens["risk"].get("level") if isinstance(ens.get("risk"), dict) else None, 1.0),
             "v2_sigma": sig60, "sig": sig, "sig_n": _nret,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi}
@@ -575,7 +584,9 @@ def score_rows(rows):
                 pub = float("inf")
             if math.isfinite(pub):
                 pairs[-1]["is_pub"] = pub
-                pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
+                # 991u B1: boundary equality is a miss. The ledger's realised move is rounded, so a miss that
+                # rounds onto an endpoint would count as in under <=; only the strict interior is covered.
+                pairs[-1]["in_pub"] = r["pub_lo"] < r["real"] < r["pub_hi"]
     return pairs, excluded, other
 
 
@@ -790,6 +801,10 @@ def main(argv=None):
         if a.captures and a.archive and not a.ledger:
             print("refusing: --archive is ignored without --ledger; use --ledger and --archive, or --captures alone")
             return 2
+    if a.archive is not None and not os.path.isdir(a.archive):
+        # 991u B2: a missing --archive would exclude every sweep and exit 0 with an empty report; refuse up front
+        print("refusing: --archive is not an existing directory: %s" % a.archive)
+        return 2
     try:
         c, excluded, other, res, cond, info = run(
         a.captures, a.source, a.min_cell, a.max_cell, a.descriptive,
