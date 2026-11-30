@@ -17,6 +17,7 @@ must reproduce 186 row for row (checked at run time, the run stops if it does no
 Refuses reps other than 5000, a seed other than 20261125, any cell outside 91-102.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -84,7 +85,15 @@ def build_mom(caps, no_base=None):
                 no_base.append(cap)
             mom[AS.cap_key(cap)] = None
             continue
-        mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, base))
+        # 1006s F7: the location-mean read is bounded at the capture's own as-of date (its cutoff
+        # directory), whatever base_date the ensemble file claims: a later base_date must not admit bars
+        # after the as-of date.
+        try:
+            asof = datetime.date.fromisoformat(os.path.basename(os.path.dirname(cap))[:10]).isoformat()
+        except ValueError:
+            asof = None
+        bound = min(base, asof) if asof else base
+        mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, bound))
     return mom
 
 

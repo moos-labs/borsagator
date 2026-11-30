@@ -232,6 +232,13 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         _raw = d.get("content")
         content = [c for c in _raw if isinstance(c, dict)] if isinstance(_raw, list) else []
         meta["pages_read"] += 1
+        if isinstance(_raw, list) and len(content) != len(_raw):
+            # 1006s A1: a page holding any non-object item is not a verified page: the omitted
+            # disclosures would otherwise become measured zeroes under a valid terminal signal.
+            # Stop unverified (nothing stored, no completion state), never discard and continue.
+            meta["total_elements"] = d.get("totalElements", meta["total_elements"])
+            meta["stopped"] = UNVERIFIED_EMPTY
+            break
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content and isinstance(_raw, list) and _raw:
             # 1006r 4735943530: a page of non-object entries only ([null]) is not a verified empty page,
@@ -478,13 +485,14 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     # marker), not removed. A stop after this point leaves a state that the base reader treats as unfinished
     # (a removed state read as a stateless archive, i.e. measured with no bounds, on rollback), and that
     # this head also never skips (store-pending is in INCOMPLETE_STOPS).
-    if not widened:
-        write_atomic(state_path, json.dumps(dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
-                                                 finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
-    else:
-        # 1006q A2: matching-or-newer disclosure_counts is required for a managed harvest copy.
-        write_atomic(state_path, json.dumps(dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
-                                                 finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
+    # 1006s N1: the pending state is written in one place. 1006q A2: matching-or-newer
+    # disclosure_counts is required for a managed harvest copy.
+    pending = dict(meta, since=effective_since.strftime("%Y-%m-%d"), stopped="store-pending",
+                   finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
+    if stale_run and old_acquired:
+        # 1006s F3: a stale run keeps the stored (newer) acquisition timestamp, not its own.
+        pending["acquired_from"] = old_acquired
+    write_atomic(state_path, json.dumps(pending, indent=1))
     if stale_run and isinstance(old_state, dict):
         st = dict(old_state)
         st["rows"] = len(ordered)
@@ -494,14 +502,38 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
                   finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
     if not widened:
         write_atomic(path, body)
-    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
-                 json.dumps(st, indent=1))
+    # 1006s A2: the marker is cleared BEFORE the final state is written. An interruption between the
+    # two leaves a markerless store-pending state (unfinished for every reader, never skipped), not a
+    # completed state with a marker that a rolled-back harvester (no marker logic) would skip on.
     try:
         os.remove(marker_path)
     except FileNotFoundError:
         pass
     _fsync_dir(os.path.dirname(marker_path))
+    write_atomic(os.path.join(out_dir, "_state", sym + ".json"),
+                 json.dumps(st, indent=1))
     return ordered, st
+
+
+def _resume_still_valid(out_dir, sym, sp, st_before, since):
+    """1006s F5: re-validate the publication right before a resume skip. The state must be unchanged
+    since it was read, no marker may have appeared, and the archive must still hold nothing dated
+    before the state's `since` (a newer publication whose merge filter dropped those rows). Any doubt
+    or read error means refetch."""
+    marker = os.path.join(out_dir, "_state", sym + ".inprogress")
+    try:
+        if os.path.exists(marker):
+            return False
+        st_now, _why = read_state(sp)
+        if st_now != st_before or st_now.get("stopped") in INCOMPLETE_STOPS:
+            return False
+        rows = load_existing(os.path.join(out_dir, sym + ".jsonl"), strict=True).values()
+        floor = dt.datetime.strptime(str(st_now.get("since"))[:10], "%Y-%m-%d")
+        if any((parse_date(r.get("date")) or floor) < floor for r in rows):
+            return False
+        return not os.path.exists(marker)
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def strip_ca(ticker):
@@ -527,7 +559,7 @@ def clean_symbol(sym):
 def year_counts(rows):
     c = {}
     for r in rows:
-        t = parse_date(r["date"])
+        t = parse_date(r.get("date"))     # 1006s F4: a retained dateless record has no date key
         if t is not None:
             c[t.year] = c.get(t.year, 0) + 1
     return dict(sorted(c.items()))
@@ -671,7 +703,8 @@ def main(argv=None):
                 _st = None     # 1006r 4735943559: a marker appeared during read_state: never skip
             # 981 F2: a state that stopped at max_pages (or store-pending, 1006p A1) is incomplete
             # history and never counts as done.
-            if _st is not None and _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS:
+            if _st is not None and _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS \
+                    and _resume_still_valid(a.out, sym, sp, _st, since):
                 print("  %s: skipped (state exists for this --since)" % sym)
                 continue
         try:

@@ -34,6 +34,21 @@ ROWS_JSON = os.path.join(ROOT, "docs", "qrf_score_91plus", "score_cells_91_102.j
 CENTRES_JSON = os.path.join(ROOT, "docs", "qrf_width_91plus", "score_width_91_102.json")
 
 
+CENTRES_README = os.path.join(ROOT, "docs", "qrf_width_91plus", "README.md")
+STALE_CENTRES_NOTE = ("the stored centres (docs/qrf_width_91plus/score_width_91_102.json) are marked STALE in "
+                      "docs/qrf_width_91plus/README.md (r21 denominator, not regenerated)")
+
+
+def centres_stale(readme=CENTRES_README):
+    """1006s F6: True when the centres artifact's README carries a STALE heading. An unreadable
+    README is reported stale too (provenance unknown), never silently clean."""
+    try:
+        with open(readme, encoding="utf-8") as f:
+            return any(l.startswith("#") and "STALE" in l for l in f)
+    except OSError:
+        return True
+
+
 def load_centres(path=CENTRES_JSON):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
@@ -123,6 +138,9 @@ def main(argv=None):
     repairs, excl = split_gaps(gaps)   # 1006c c-3: a rebuilt window is a repair the row survives
     ex = ["excluded: %s" % g for g in list(excl) + list(rejects)] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    stale = centres_stale()
+    if stale:
+        print("STALE INPUT: " + STALE_CENTRES_NOTE)
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; stored centres=%d; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(centres), len(ex)))
@@ -152,7 +170,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": repairs,
+            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": repairs,
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

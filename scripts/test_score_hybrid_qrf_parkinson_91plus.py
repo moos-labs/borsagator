@@ -109,6 +109,48 @@ def test_1006c_c3_repairs_apart():
     assert ok
 
 
+def test_1006s_f6_stale_centres_provenance():
+    """1006s F6: the report prints STALE INPUT and the json carries stale_centres while the centres
+    artifact's README marks it STALE."""
+    import contextlib, io, json, tempfile
+    HQ = getattr(M, "HQ", M)
+    class _Res(dict):
+        def __missing__(self, k):
+            return (None, None) if k.endswith("_cutoff") else (0 if k in ("n", "cutoffs", "tickers") else None)
+    saved = (M.A.find_captures if hasattr(M, "A") else None, M.R.build_rows, M.S.evaluate, HQ.load_centres)
+    with tempfile.TemporaryDirectory() as d:
+        js = os.path.join(d, "out.json")
+        stale_readme = os.path.join(d, "stale.md")
+        open(stale_readme, "w").write("# x\n## STALE after 1005i i-2 (r21 denominator)\n")
+        clean_readme = os.path.join(d, "clean.md")
+        open(clean_readme, "w").write("# x\nfine\n")
+        check("1006s F6: a STALE heading marks the centres stale", HQ.centres_stale(stale_readme) is True)
+        check("1006s F6: a README without it is not stale", HQ.centres_stale(clean_readme) is False)
+        check("1006s F6: an unreadable README is treated stale (provenance unknown)",
+              HQ.centres_stale(os.path.join(d, "missing.md")) is True)
+        buf = io.StringIO()
+        _fc0 = HQ.A.find_captures
+        HQ.A.find_captures = lambda roots, mc=None, xc=None, rejects=None: []
+        M.R.build_rows = lambda caps, c2: ([], [])
+        M.S.evaluate = lambda pairs, reps, seed: {h: _Res() for h in M.HORIZONS}
+        _mlc = M.load_centres
+        HQ.load_centres = lambda: {}
+        M.load_centres = lambda: {}
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--captures", "x", "--json", js])
+        finally:
+            M.R.build_rows, M.S.evaluate, HQ.load_centres = saved[1], saved[2], saved[3]
+            M.load_centres = _mlc
+            HQ.A.find_captures = _fc0
+        out = buf.getvalue()
+        check("1006s F6: main returns 0 in the stubbed run", rc == 0, out[-300:])
+        check("1006s F6: a STALE INPUT line is printed", "STALE INPUT" in out, out[:300])
+        data = json.load(open(js)) if os.path.exists(js) else {}
+        check("1006s F6: the report json carries stale_centres true", data.get("stale_centres") is True, str(list(data)))
+
+
 if __name__ == "__main__":
+    test_1006s_f6_stale_centres_provenance()
     test_1006c_c3_repairs_apart()
     sys.exit(main())

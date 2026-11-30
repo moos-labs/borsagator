@@ -37,6 +37,10 @@ def summarise(directory):
         if os.path.exists(os.path.join(directory, "_state",
                                        os.path.splitext(fn)[0] + ".inprogress")):
             continue
+        # 1006s F1: a markerless unfinished state (store-pending, max_pages, unverified empty page)
+        # is excluded as well, the same rule the ledger reader applies.
+        if DC.state_is_incomplete(directory, os.path.splitext(fn)[0]):
+            continue
         t = os.path.splitext(fn)[0].upper()
         items = parsed = 0
         ids, all_ids, per = set(), set(), {}

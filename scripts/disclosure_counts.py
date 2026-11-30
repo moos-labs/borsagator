@@ -180,6 +180,23 @@ def _stored_since(directory, name):
 READ_TRIES = 3
 
 
+# 1006s F1/F2: states that mark an unfinished harvest. A markerless state with one of these stops
+# is excluded from the ledger counts and the session tables alike.
+INCOMPLETE_STOPS = ("max_pages", "unverified empty page", "store-pending")
+
+
+def state_is_incomplete(directory, stem):
+    """True when DIR/_state/<stem>.json is readable and its stop reason is an incomplete one."""
+    raw = _read_state_raw(directory, stem)
+    if not raw:
+        return False
+    try:
+        st = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(st, dict) and st.get("stopped") in INCOMPLETE_STOPS
+
+
 def _read_state_raw(directory, name):
     """State bytes, b"" when absent or unreadable (the comparison value)."""
     try:
@@ -244,8 +261,9 @@ def _snapshot(directory, stem, filename=None):
                     state = json.loads(raw0.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError):
                     state = None
-                if isinstance(state, dict) and state.get("stopped") == "store-pending":
-                    # 1006q F3: this state is explicitly an unfinished publication,
+                if isinstance(state, dict) and state.get("stopped") in INCOMPLETE_STOPS:
+                    # 1006q F3 / 1006s F2: this state is explicitly an unfinished harvest or publication
+                    # (store-pending, max_pages, unverified empty page),
                     # not a stable measured pair, even if the marker is absent.
                     return None
             _e = _end_from(raw0) if raw0 else None

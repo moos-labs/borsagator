@@ -449,11 +449,35 @@ def test_1006j_j1_rows_after_end_unannotated():
     check("1006j j-1: a plain dict has no end and still annotates", rows4[0]["news_count"] == 0, str(rows4))
 
 
+def test_1006s_f2_markerless_incomplete_stops_excluded():
+    """1006s F2: a markerless max_pages / unverified-empty-page / store-pending state is not a measured
+    ledger pair: the ticker is skipped (never annotated as a zero); a completed state still loads."""
+    for stop, loaded in (("max_pages", False), ("unverified empty page", False),
+                         ("store-pending", False), ("isLast", True)):
+        d = _tmp()
+        os.makedirs(os.path.join(d, "_state"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(rec(1, "12-Nov-2026 10:00")) + "\n")
+        json.dump({"since": "2022-01-01", "stopped": stop}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        c = DC.load_counts(d)
+        check("1006s F2: markerless state stopped=%r %s" % (stop, "loads" if loaded else "is excluded"),
+              ("POUL.CA" in c) == loaded, str(c))
+    rows = [{"ticker": "POUL.CA", "as_of": "2026-11-13"}]
+    DC.annotate_rows(rows, DC.load_counts(d))   # d holds the isLast one; now an excluded one
+    d2 = _tmp()
+    os.makedirs(os.path.join(d2, "_state"))
+    open(os.path.join(d2, "POUL.jsonl"), "w").write("")
+    json.dump({"since": "2022-01-01", "stopped": "max_pages"}, open(os.path.join(d2, "_state", "POUL.json"), "w"))
+    rows2 = [{"ticker": "POUL.CA", "as_of": "2026-11-13"}]
+    DC.annotate_rows(rows2, DC.load_counts(d2))
+    check("1006s F2: an excluded ticker gets no news_count of 0", rows2[0].get("news_count") is None, str(rows2))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
-               test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
+               test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated,
+               test_1006s_f2_markerless_incomplete_stops_excluded):
         fn()
     for t in _TMPS:
         t.cleanup()

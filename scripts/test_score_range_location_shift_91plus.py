@@ -28,6 +28,24 @@ def row(h="day", real=0.0, t="AAA"):
             "v2_sigma": 0.02, "naive_half": 3.0}
 
 
+def test_1006s_f7_read_bounded_at_capture_asof():
+    """1006s F7: a base_date later than the capture's as-of date must not widen the read."""
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB", "/r/cell91/2025-08-15/CCC"]
+    bases = {"AAA": "2025-09-30", "BBB": "2025-08-01", "CCC": "2025-08-15"}
+    seen = {}
+    saved = (M.bs.load_json, M.R.read_ohlc, M.location_mean)
+    M.bs.load_json = lambda path: {"base_date": bases[path.split("/")[4]]}
+    M.R.read_ohlc = lambda cap, base: seen.__setitem__(cap.split("/")[-1], base) or []
+    M.location_mean = lambda ohlc: 0.0
+    try:
+        M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc, M.location_mean = saved
+    check("1006s F7: a later base_date is bounded at the as-of date", seen.get("AAA") == "2025-08-15", str(seen))
+    check("1006s F7: an earlier base_date is kept", seen.get("BBB") == "2025-08-01", str(seen))
+    check("1006s F7: an equal base_date is unchanged", seen.get("CCC") == "2025-08-15", str(seen))
+
+
 def main():
     check("1006b-7: a point difference is None when either RangeSkill is None, a number otherwise",
           M.point_diff(None, 0.1) is None and M.point_diff(0.2, None) is None
@@ -243,4 +261,5 @@ if __name__ == "__main__":
     test_1006f_f2_f3_bounds_and_repairs()
     test_1006f_f4_non_object_ensemble()
     test_1006c_c5_per_capture_keys()
+    test_1006s_f7_read_bounded_at_capture_asof()
     sys.exit(main())

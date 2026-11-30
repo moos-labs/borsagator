@@ -223,11 +223,10 @@ def test_main_reports_incomplete_capture_rejects():
         args=["--captures",d,"--store",d,"--harvest",d,"--decisions",d,"--cpi",d]
         with mock.patch.object(W.S.RM,"load_decisions",return_value=([],[])), mock.patch.object(W.Q,"load_cpi",return_value=[]), mock.patch.object(W.S.DC,"load_counts",return_value={}), mock.patch.object(W,"ROWS_JSON",rows_path):
             out=io.StringIO()
-            try:
-                with contextlib.redirect_stdout(out): W.main(args)
-            except Exception:
-                pass
+            # 1006s F9: a failure inside W.main is not suppressed: an exception fails the test.
+            with contextlib.redirect_stdout(out): rc=W.main(args)
         check("1006q F9: width lists incomplete capture reason", "incomplete capture" in out.getvalue(), out.getvalue())
+        check("1006s F9: W.main returns normally with an int return code", isinstance(rc,int) or rc is None, repr(rc))
 
 
 if __name__ == "__main__":
