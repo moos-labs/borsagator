@@ -30,6 +30,7 @@ import json
 import math
 import re
 import os
+import stat
 import sys
 
 sys.dont_write_bytecode = True
@@ -345,6 +346,37 @@ def _preserve_access(fd, dfd, base, st):
     os.fchmod(fd, st.st_mode & 0o7777)  # last: chown/ACL writes can change the mode bits
 
 
+def canonical_json_path(raw):
+    """1053 F1: validate the path as the user spelled it, then return its canonical destination, or
+    (None, message). realpath alone strips a trailing separator, so `report.json/` would silently name the
+    regular file report.json. Rejected: an empty path, a trailing separator, a leaf of . or .., and any
+    intermediate component that is missing or does not resolve to a directory. The leaf itself may be absent."""
+    seps = tuple(x for x in (os.sep, os.altsep) if x)
+    if not raw or raw.endswith(seps):
+        return None, "refusing: --json must name a file, not a directory path (%s)" % raw
+    parent, leaf = os.path.split(raw)
+    if leaf in ("", ".", ".."):
+        return None, "refusing: --json must name a file, not a directory path (%s)" % raw
+    try:
+        rparent = os.path.realpath(parent or ".", strict=True)
+    except (OSError, RuntimeError):
+        return None, "refusing: --json has a missing or invalid directory component (%s)" % raw
+    if not os.path.isdir(rparent):
+        return None, "refusing: --json has a path component that is not a directory (%s)" % raw
+    # the leaf may be a symlink (resolved, as before) or absent
+    canon = os.path.realpath(os.path.join(rparent, leaf))
+    try:
+        st = os.lstat(canon)
+    except FileNotFoundError:
+        return canon, None
+    except OSError:
+        return None, "refusing: --json cannot be inspected (%s)" % raw
+    if not stat.S_ISREG(st.st_mode):
+        # 1053 F3: pipes, devices, sockets and directories are never replaced; refused before any work runs
+        return None, "refusing: --json names an existing non-regular file (pipe, device or directory); only regular files and new paths are supported (%s)" % raw
+    return canon, None
+
+
 def write_json_atomic(path, obj, recheck=None):
     """1009e: serialise to a temp file in the target directory, then rename over the target, so a failed or
     interrupted write keeps the previous report and leaves no partial file.
@@ -358,9 +390,27 @@ def write_json_atomic(path, obj, recheck=None):
     dirpath = dirpath or "."
     dfd = os.open(dirpath, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     tmp = None
+    wfd = None
     try:
         if not os.path.samestat(os.fstat(dfd), os.stat(dirpath)):
             raise OSError("report directory changed during the write; nothing published")
+        # 1053 F2/F3: atomic replacement is for absent destinations and regular files only. A named pipe,
+        # device, socket, symlink or directory is refused before anything is staged or written, and is left intact.
+        try:
+            dst = os.stat(base, dir_fd=dfd, follow_symlinks=False)
+        except FileNotFoundError:
+            dst = None
+        if dst is not None:
+            if not stat.S_ISREG(dst.st_mode):
+                raise OSError("refusing: --json names an existing non-regular file (pipe, device, symlink or "
+                              "directory); only regular files and new paths are supported (%s)" % path)
+            # write-access check with the filesystem enforcing permissions: a descriptor opened for writing,
+            # no truncation (no O_TRUNC), no symlink following, relative to dfd. Failure aborts before publish.
+            wfd = os.open(base, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                          dir_fd=dfd)
+            wst = os.fstat(wfd)
+            if not stat.S_ISREG(wst.st_mode) or not os.path.samestat(wst, dst):
+                raise OSError("report file changed during the write; nothing published")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         for _ in range(100):
             name = ".report-%s.tmp" % os.urandom(6).hex()
@@ -375,20 +425,25 @@ def write_json_atomic(path, obj, recheck=None):
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(obj, fh, indent=1, allow_nan=False)
             fh.flush()
-            try:
-                st = os.stat(base, dir_fd=dfd, follow_symlinks=False)
-            except FileNotFoundError:
-                st = None
-            if st is not None:
+            if dst is not None:
                 # held descriptors, not pathnames; a failure here aborts the publish
-                _preserve_access(fh.fileno(), dfd, base, st)
+                _preserve_access(fh.fileno(), dfd, base, dst)
         if recheck is not None:
             msg = recheck(dfd)
             if msg:
                 raise OSError(msg)
+        # the destination must still be the file the write check ran against (or still absent)
+        try:
+            now = os.stat(base, dir_fd=dfd, follow_symlinks=False)
+        except FileNotFoundError:
+            now = None
+        if (now is None) != (dst is None) or (now is not None and not os.path.samestat(now, dst)):
+            raise OSError("report file changed during the write; nothing published")
         os.rename(tmp, base, src_dir_fd=dfd, dst_dir_fd=dfd)
         tmp = None
     finally:
+        if wfd is not None:
+            os.close(wfd)
         if tmp is not None:
             try:
                 os.unlink(tmp, dir_fd=dfd)
@@ -444,7 +499,11 @@ def main(argv=None):
     a.min_cell = default[0] if a.min_cell is None else a.min_cell
     a.max_cell = default[1] if a.max_cell is None else a.max_cell
     if a.json:
-        a.json = os.path.realpath(a.json)   # 1053 F2: resolved once; refusal and write share this path
+        # 1053 F1: validate the spelling first; 1053 F2: then resolve once, refusal and write share this path
+        a.json, jmsg = canonical_json_path(a.json)
+        if jmsg:
+            print(jmsg)
+            return 2
     msg = refuse_args(a)
     if msg:
         print(msg)

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import stat
 import sys
 import tempfile
 
@@ -762,6 +763,49 @@ def test_1053_toctou():
               and not [n for n in os.listdir(b) if n.endswith(".tmp")])
 
 
+def test_1053_i_json_destinations():
+    with tempfile.TemporaryDirectory() as d:
+        rep = os.path.join(d, "report.json")
+        open(rep, "w").write('{"keep": 1}')
+        # F1: trailing separator / invalid components do not alias the regular file
+        for label, raw in (("trailing slash", rep + "/"), ("trailing /.", rep + "/."), ("file as directory", rep + "/x.json"),
+                           ("missing intermediate", os.path.join(d, "nope", "r.json")), ("leaf ..", d + "/..")):
+            p, msg = E.canonical_json_path(raw)
+            check("1053i F1: %s rejected" % label, p is None and "refusing" in msg, str(msg))
+        p, msg = E.canonical_json_path(os.path.join(d, "new.json"))
+        check("1053i F1: absent leaf allowed", msg is None and p == os.path.realpath(os.path.join(d, "new.json")), str(msg))
+        p, msg = E.canonical_json_path(rep)
+        check("1053i F1: existing regular file allowed", msg is None and p == os.path.realpath(rep), str(msg))
+        rc, out = run_main(["describe", "--captures", "/x", "--json", rep + "/"])
+        check("1053i F1: main rejects `report.json/`, report untouched",
+              rc == 2 and "refusing" in out and open(rep).read() == '{"keep": 1}', out[:80])
+        # F2: read-only existing report is not replaced
+        os.chmod(rep, 0o444)
+        if os.geteuid() != 0:
+            try:
+                E.write_json_atomic(rep, {"x": 2}); ok = False
+            except OSError:
+                ok = True
+            check("1053i F2: read-only report not replaced, contents kept",
+                  ok and open(rep).read() == '{"keep": 1}' and not [n for n in os.listdir(d) if n.endswith(".tmp")],
+                  str(os.listdir(d)))
+        os.chmod(rep, 0o644)
+        E.write_json_atomic(rep, {"x": 3})
+        check("1053i F2: writable report still replaced, no truncation artefact", json.load(open(rep)) == {"x": 3})
+        # F3: named pipe is refused and left in place
+        fifo = os.path.join(d, "pipe.json")
+        os.mkfifo(fifo)
+        try:
+            E.write_json_atomic(fifo, {"x": 4}); ok = False
+        except OSError as e:
+            ok = "non-regular" in str(e)
+        check("1053i F3: named pipe refused explicitly", ok)
+        check("1053i F3: pipe still a pipe, no temp left",
+              stat.S_ISFIFO(os.lstat(fifo).st_mode) and not [n for n in os.listdir(d) if n.endswith(".tmp")])
+        rc, out = run_main(["describe", "--captures", "/x", "--json", fifo])
+        check("1053i F3: main with a pipe never replaces it", stat.S_ISFIFO(os.lstat(fifo).st_mode))
+
+
 def test_1009k_acl():
     """1009k ARCH: the report's access ACL is copied when it has one, and inherited entries are stripped when not."""
     if not hasattr(os, "getxattr"):
@@ -799,6 +843,7 @@ def test_1009k_acl():
 
 
 def main():
+    test_1053_i_json_destinations()
     test_1009k_acl()
     test_1053_toctou()
     test_1009e_json_guard()
