@@ -42,11 +42,14 @@ Usage:
 """
 import argparse
 import csv
+import datetime
 import json
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +67,9 @@ MIN_CLUSTERS = 10
 COV_BAND = (0.75, 0.85)
 CLEAN_MIN_CELL = 91
 SEEN_MAX_CELL = 90
+HOLDOUT_AFTER = "2023-12-28"   # 995i name for the same bound (ported on the 994 merge-forward)
+LEDGER_NEEDS = ("manifest.json", "realised.json")   # 995i (ported)
+LEDGER_OHLC = (("collected", "pandas-ta", "indicators.csv"), ("collected", "talib", "indicators.csv"))
 SCREEN_END = "2023-12-28"   # 994d: screening windows end here; scoring uses cutoffs AFTER it (prereg)
 
 
@@ -144,6 +150,117 @@ def select_captures(roots, min_cell, max_cell=None, after=None):
                 excl.append((kept[key], "superseded by a later in-range rerun %s" % dp))
             kept[key] = dp
     return [kept[k] for k in sorted(kept)], excl
+
+
+def _unsafe_ticker(tk):
+    """995j j-1: a ticker is later used as a staging directory name, so a path separator, an absolute
+    path (POSIX or Windows) or a '..' component is refused. Ordinary symbols such as AAA.CA are safe."""
+    import ntpath
+    if "/" in tk or "\\" in tk or "\x00" in tk:
+        return True
+    if ntpath.splitdrive(tk)[0]:    # 'C:x' has no separator; a rooted path always has one, caught above
+        return True
+    return ".." in tk.replace("\\", "/").split("/") or tk in (".", "..")
+
+
+def _manifest_cutoff(dp):
+    """995k k-1: (manifest cutoff as YYYY-MM-DD, None) or (None, reason). The cutoff is the first 10
+    characters of manifest.json "cutoff", the same slice bs.score_capture compares to the directory."""
+    mp = os.path.join(dp, "manifest.json")
+    try:
+        with open(mp, encoding="utf-8") as fh:
+            man = json.load(fh)
+    except (OSError, ValueError) as e:
+        return None, "unreadable manifest.json: %s" % type(e).__name__
+    c = man.get("cutoff") if isinstance(man, dict) else None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(c)[:10])   # canonical text only, on every Python version
+    try:
+        if m:
+            return datetime.date(*(int(g) for g in m.groups())).isoformat(), None
+    except ValueError:
+        pass
+    return None, "manifest.json has no valid forecast cutoff"
+
+
+def select_ledger_sweeps(roots):
+    """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
+    at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
+    (kept[(date, TICKER, path)], excluded[(path, reason)]). A sweep that lacks a field the scorer
+    needs is excluded with the missing names, never dropped silently. Latest path wins per
+    (date, ticker), the loser is listed as superseded. Nothing is read from a sweep that is not
+    a dated sweep directory with a root ensemble.json."""
+    found = []
+    for root in roots:
+        for dp, _dn, fn in os.walk(root):
+            if ".tmp-" in dp or ".old-" in dp or "ensemble.json" not in fn:
+                continue
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp))):
+                found.append(dp)
+    kept, excl = {}, []
+    for dp in sorted(set(found)):
+        date = os.path.basename(os.path.dirname(dp))
+        try:
+            with open(os.path.join(dp, "ensemble.json"), encoding="utf-8") as fh:
+                ens = json.load(fh)
+        except (OSError, ValueError) as e:
+            excl.append((dp, "unreadable ensemble.json: %s" % type(e).__name__))
+            continue
+        tk = ens.get("ticker") if isinstance(ens, dict) else None
+        if not isinstance(tk, str) or not tk.strip():
+            excl.append((dp, "ensemble.json has no ticker"))
+            continue
+        if _unsafe_ticker(tk.strip()):
+            excl.append((dp, "ensemble.json ticker is not a safe path component (separator, absolute path or '..')"))
+            continue
+        missing = [n for n in LEDGER_NEEDS if not os.path.exists(os.path.join(dp, n))]
+        if not any(os.path.exists(os.path.join(dp, *o)) for o in LEDGER_OHLC):
+            missing.append("collected/pandas-ta|talib/indicators.csv")
+        if missing:
+            excl.append((dp, "sweep lacks %s (not scorable: the realised outcome is not stored in the sweep)"
+                         % ", ".join(missing)))
+            continue
+        # 995k k-1: the scoring identity is the sweep's MANIFEST forecast cutoff, not the archive
+        # directory date. bs.score_capture requires manifest cutoff == the staged directory name, so a
+        # sweep finished after midnight UTC (directory date = the next day) must be staged and keyed
+        # under its manifest cutoff, or it is skipped as a mismatch and never scored.
+        date, why = _manifest_cutoff(dp)
+        if date is None:
+            excl.append((dp, why))
+            continue
+        key = (date, tk.strip().upper())
+        if key in kept:
+            excl.append((kept[key], "superseded by a later sweep %s" % dp))
+        kept[key] = dp
+    return [(k[0], k[1], kept[k]) for k in sorted(kept)], excl
+
+
+def stage_ledger(sweeps, tmp, failures=None):
+    """Copy each kept sweep into the numbered-capture-free layout <tmp>/<date>/<TICKER>/ that
+    the shared scorer reads (root ensemble.json becomes digest/ensemble.json).
+    995o 2: a staging failure on one sweep (an unreadable file, a directory where a file should be)
+    removes that sweep's partial staged directory and records (sweep path, reason) in `failures`
+    when given; the remaining sweeps are still staged."""
+    out = []
+    for date, tk, sp in sweeps:
+        dst = os.path.join(tmp, date, tk)
+        try:
+            os.makedirs(os.path.join(dst, "digest"))
+            for n in LEDGER_NEEDS:
+                shutil.copy(os.path.join(sp, n), os.path.join(dst, n))
+            shutil.copy(os.path.join(sp, "ensemble.json"), os.path.join(dst, "digest", "ensemble.json"))
+            for rel in LEDGER_OHLC + (("collected", "kronos", "forecast.csv"),):
+                src = os.path.join(sp, *rel)
+                if os.path.exists(src):
+                    os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
+                    shutil.copy(src, os.path.join(dst, *rel))
+        except OSError as e:
+            shutil.rmtree(dst, ignore_errors=True)
+            if failures is None:
+                raise
+            failures.append((sp, "staging failed: %s" % type(e).__name__))
+            continue
+        out.append(dst)
+    return out
 
 
 def cov_overlaps(ci, band=COV_BAND):
@@ -406,10 +523,20 @@ def score_rows(rows):
             continue
         ch = R.half_pct(se, HORIZON, k, r["mult"])
         v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
+        # 995f (ported on the 994 merge-forward): the interval scores are computed BEFORE the pair is appended;
+        # a finite realised move such as 1e308 can overflow every Winkler score to infinity (RangeSkill would be
+        # inf/inf = NaN and reach the JSON), so a non-finite score excludes the row with a reason.
+        try:
+            sc = (R.row_is(r, r["naive_half"]), R.row_is(r, v2), R.row_is(r, ch))
+        except (OverflowError, ValueError):
+            sc = (float("nan"),)
+        if len(sc) != 3 or not all(math.isfinite(x) for x in sc):
+            excluded.append({"ticker": r["ticker"], "as_of": r["as_of"],
+                             "cell": r.get("cell"), "reason": "non-finite interval score"})
+            continue
         pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
                       "horizon": HORIZON,
-                      "is_naive": R.row_is(r, r["naive_half"]),
-                      "is_v2": R.row_is(r, v2), "is_ch": R.row_is(r, ch),
+                      "is_naive": sc[0], "is_v2": sc[1], "is_ch": sc[2],
                       "in_naive": abs(r["real"]) <= r["naive_half"],
                       "in_v2": abs(r["real"]) <= v2,
                       "in_ch": abs(r["real"]) <= ch})
@@ -503,6 +630,35 @@ def render(source, descriptive, cap_info, c, excluded, other, res, cond,
     return "\n".join(L)
 
 
+def _merge_dropped(cap_excl, dropped):
+    """995k k-2 on the 994 merge-forward: day rows build_rows(dropped=) lists (pending, invalid, dividend gap) join
+    the 994e excluded list. Where 994e already lists the same cell/ticker/as_of/horizon (dividend_gap, invalid) its
+    entry is kept (994 side wording) and the dropped duplicate is not added, so no row is counted twice."""
+    have = {(e.get("cell"), e.get("ticker"), e.get("as_of"), e.get("horizon")) for e in cap_excl}
+    extra = [d for d in dropped if d.get("horizon") == HORIZON
+             and (d.get("cell"), d.get("ticker"), d.get("as_of"), d.get("horizon")) not in have]
+    return extra + list(cap_excl)
+
+
+def _cap_pre_excl(cap_excl):
+    """994e/994i i-4 (shared by the cells path and the ported 995 sweep path): the excluded day rows from
+    build_rows(excluded=...), one per capture/day; whole-capture ("all") records of one capture are combined
+    into one entry that keeps every reason in order, joined by "; "."""
+    pre_excl, merged = [], {}
+    for e in cap_excl:
+        if e["horizon"] not in (HORIZON, "all"):
+            continue
+        ent = {"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
+        if e["horizon"] == "all":
+            k_ = (e["cell"], e["ticker"], e["as_of"])
+            if k_ in merged:
+                merged[k_]["reason"] += "; " + e["reason"]
+                continue
+            merged[k_] = ent
+        pre_excl.append(ent)
+    return pre_excl
+
+
 def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         ledger=None, archive=None, counts_only=False):
     pre_excl = []
@@ -511,29 +667,34 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
                                                         None if descriptive else SCREEN_END)
         kept, excl = [], []
         allc = 0
+    elif source == "ledger":
+        # 995i/995o (ported on the 994 merge-forward): the forward-ledger sweep layout read from --captures.
+        # Dropped rows are listed through build_rows(excluded=...) exactly like the cells path (994e), so both
+        # paths agree on what was dropped.
+        other0 = 0
+        sweeps, excl = select_ledger_sweeps(captures)
+        tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
+        try:
+            stage_fail = []
+            kept = stage_ledger(sweeps, tmp, stage_fail)
+            excl = excl + stage_fail
+            allc = len(kept) + len(excl)
+            cap_excl = []
+            dropped = []
+            rows, gaps = R.build_rows(kept, kept, excluded=cap_excl, dropped=dropped)
+            cap_excl = _merge_dropped(cap_excl, dropped)
+            pre_excl = _cap_pre_excl(cap_excl)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     else:
         kept, excl = select_captures(captures, min_cell, max_cell,
                                        None if descriptive else SCREEN_END)
         allc = len(kept) + len(excl)
         cap_excl = []
-        rows, gaps = R.build_rows(kept, kept, excluded=cap_excl)
-        # 994e: matured dividend-gap day rows are registered exclusions: identity kept, same shape
-        # and reason as the ledger path (other horizons are not this challenger's scope)
-        # 994i i-4: one excluded day row per capture/day. Several whole-capture ("all") records for the
-        # same capture (one per gap message) are combined into one entry that keeps every reason, in
-        # order, joined by "; ". Day-horizon records (dividend_gap, invalid) are unchanged.
-        pre_excl, merged = [], {}
-        for e in cap_excl:
-            if e["horizon"] not in (HORIZON, "all"):
-                continue
-            ent = {"ticker": e["ticker"], "as_of": e["as_of"], "cell": e["cell"], "reason": e["reason"]}
-            if e["horizon"] == "all":
-                k_ = (e["cell"], e["ticker"], e["as_of"])
-                if k_ in merged:
-                    merged[k_]["reason"] += "; " + e["reason"]
-                    continue
-                merged[k_] = ent
-            pre_excl.append(ent)
+        dropped = []
+        rows, gaps = R.build_rows(kept, kept, excluded=cap_excl, dropped=dropped)
+        cap_excl = _merge_dropped(cap_excl, dropped)
+        pre_excl = _cap_pre_excl(cap_excl)
         other0 = 0
     pairs, excluded, other = score_rows(rows)
     excluded = pre_excl + excluded
@@ -583,9 +744,14 @@ def main(argv=None):
             print("refusing: --descriptive reads cells up to %d only"
                   % SEEN_MAX_CELL)
             return 2
-    elif a.min_cell < CLEAN_MIN_CELL:
+    elif a.source == "cells" and a.min_cell < CLEAN_MIN_CELL:   # 995m (ported): the ledger source ignores cell bounds
         print("refusing: scoring needs --min-cell >= %d (cells below are "
               "seen; use --descriptive)" % CLEAN_MIN_CELL)
+        return 2
+    if a.source == "cells" and a.max_cell is not None and a.min_cell > a.max_cell:
+        # 995m F1 (ported): the ledger source ignores both cell bounds, so an inverted pair is refused for cells only
+        print("refusing: --min-cell %d is above --max-cell %d (no cell can match)"
+              % (a.min_cell, a.max_cell))
         return 2
     if a.source == "ledger" and a.ledger and not a.archive:
         print("refusing: --ledger needs --archive")
