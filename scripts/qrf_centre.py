@@ -354,6 +354,9 @@ def coverage(cells_dir, counts, decisions, cpi):
                "has_harvest": t in counts}
         if t in counts:
             f = build_features(counts[t], sessions, i, decisions, cpi)
+            # 1006p B5: CPI is evaluated at the cutoff date, the other features at the last session
+            # (1005t t-1, as scored_vector): a release published on the Friday as_of was missed here.
+            f["cpi"], f["cpi_chg"] = cpi_at(cpi, a)
             row["feature_defined"] = {k: f[k] is not None for k in FEATURES}
             row["usable_vector"] = to_vector(f) is not None
             row["train_rows"] = {

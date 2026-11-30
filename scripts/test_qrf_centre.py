@@ -312,7 +312,20 @@ def test_1006i_i1_coverage_end_unmeasured():
     check("i-1: effective_end of a plain dict is None", Q.effective_end({}) is None)
 
 
+def test_1006p_b5_coverage_cpi_at_cutoff():
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "cell1_score_v2.json"), "w") as fh:
+            fh.write(json.dumps({"forecasts_detail": [{"ticker": "ETEL.CA", "as_of": "2023-12-29", "horizon": "day"}]}))
+        cpi = [{"value": 30.0 + i, "observed": "2023-0%d-01" % (i + 6), "published": p}
+               for i, p in enumerate(["2023-09-10", "2023-10-10", "2023-11-10", "2023-12-29"])]
+        counts = {"ETEL.CA": {"2023-06-01": 1, "2023-12-28": 1}}
+        r0 = Q.coverage(d, counts, [], cpi)[0]
+        check("1006p B5: Friday as_of with a fourth CPI release published that Friday: cpi_chg is defined (cutoff-date CPI, as scored_vector)",
+              r0["session_used"] == "2023-12-28" and r0["feature_defined"]["cpi_chg"] is True and r0["feature_defined"]["cpi"] is True, r0)
+
+
 def main():
+    test_1006p_b5_coverage_cpi_at_cutoff()
     test_1006g_g5_since_dec_non_session_decision()
     test_1006i_i1_coverage_end_unmeasured()
     test_1006f_f1_measured_start()
