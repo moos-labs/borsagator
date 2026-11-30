@@ -111,9 +111,13 @@ def _fake_rows(n_clusters, per=2):
 
 
 def _run_with(rows, descriptive, reps=200):
+    with tempfile.TemporaryDirectory() as d:
+        return _run_with_in_directory(rows, descriptive, reps, d)
+
+
+def _run_with_in_directory(rows, descriptive, reps, d):
     orig = R.build_rows
     R.build_rows = lambda caps, refs=None, dropped=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
-    d = tempfile.mkdtemp()
     for n in (91, 92):
         p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
         os.makedirs(os.path.join(p, "digest"))
@@ -191,28 +195,39 @@ def test_capture_selection_and_guards():
     check("boundary: --min-cell 90 refused, 91 accepted", r90 == 2 and r91 == 0, str((r90, r91)))
 
 
-def test_991j_f2_descriptive_default_min_cell():
-    d = tempfile.mkdtemp()
-    for cell, ct in ((60, "2026-01-05"), (91, "2026-01-06")):
-        p = os.path.join(d, "x-cell%d" % cell, ct, "T0")
-        os.makedirs(os.path.join(p, "digest"))
-        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
-            open(os.path.join(p, f), "w").write("{}")
-    seen = []
-    orig = R.build_rows
-    R.build_rows = lambda caps, refs=None, excluded=None, dropped=None: seen.append([os.path.basename(os.path.dirname(os.path.dirname(c))) for c in caps]) or ([], [])
+def test_991l_temporary_directories_are_cleaned():
+    old_tempdir = tempfile.tempdir
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            r1 = E.main(["score", "--captures", d, "--descriptive"])
-            r2 = E.main(["score", "--captures", d, "--descriptive", "--min-cell", "61"])
-            r3 = E.main(["score", "--captures", d])
-            r4 = E.main(["score", "--captures", d, "--min-cell", "60"])
+        with tempfile.TemporaryDirectory() as root:
+            tempfile.tempdir = root
+            _run_with(_fake_rows(3), True)
+            check("991l F2: _run_with removes its temporary capture tree", os.listdir(root) == [], str(os.listdir(root)))
     finally:
-        R.build_rows = orig
-    check("991j F2: descriptive with no --min-cell reads the seen cell 60 (and not 91); scoring reads 91 (and not 60)",
-          (r1, r3) == (0, 0) and seen[0] == ["x-cell60"] and seen[-1] == ["x-cell91"], str((r1, r3, seen)))
-    check("991j F2: an explicit descriptive --min-cell is kept (61 drops cell 60); scoring below 91 is still refused",
-          r2 == 0 and seen[1] == [] and r4 == 2 and len(seen) == 3, str((r2, r4, seen)))
+        tempfile.tempdir = old_tempdir
+
+
+def test_991j_f2_descriptive_default_min_cell():
+    with tempfile.TemporaryDirectory() as d:
+        for cell, ct in ((60, "2026-01-05"), (91, "2026-01-06")):
+            p = os.path.join(d, "x-cell%d" % cell, ct, "T0")
+            os.makedirs(os.path.join(p, "digest"))
+            for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+                open(os.path.join(p, f), "w").write("{}")
+        seen = []
+        orig = R.build_rows
+        R.build_rows = lambda caps, refs=None, excluded=None, dropped=None: seen.append([os.path.basename(os.path.dirname(os.path.dirname(c))) for c in caps]) or ([], [])
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                r1 = E.main(["score", "--captures", d, "--descriptive"])
+                r2 = E.main(["score", "--captures", d, "--descriptive", "--min-cell", "61"])
+                r3 = E.main(["score", "--captures", d])
+                r4 = E.main(["score", "--captures", d, "--min-cell", "60"])
+        finally:
+            R.build_rows = orig
+        check("991j F2: descriptive with no --min-cell reads the seen cell 60 (and not 91); scoring reads 91 (and not 60)",
+              (r1, r3) == (0, 0) and seen[0] == ["x-cell60"] and seen[-1] == ["x-cell91"], str((r1, r3, seen)))
+        check("991j F2: an explicit descriptive --min-cell is kept (61 drops cell 60); scoring below 91 is still refused",
+              r2 == 0 and seen[1] == [] and r4 == 2 and len(seen) == 3, str((r2, r4, seen)))
 
 
 def test_out_of_range_cells_not_read():
@@ -1136,6 +1151,7 @@ def main():
     for t in (test_991j_f2_descriptive_default_min_cell, test_band_arithmetic, test_exclusions, test_conditions, test_cluster_gate,
               test_output_order_and_words, test_capture_selection_and_guards,
               test_out_of_range_cells_not_read, test_991d_sessions_not_one_excluded, test_ledger_loader,
+              test_991l_temporary_directories_are_cleaned,
               test_991a_bounds_before_dedup, test_991a_render_counts_only,
               test_991b_naive_and_finite, test_991b_cutoff_after, test_991h_gaps_and_nonfinite, test_991k_ledger_loader_findings,
               test_995a_bounds_before_dedup, test_995a_overlap_only_coverage, test_995e_non_finite_realised_move, test_995f_nonfinite_interval_score, test_995k_manifest_cutoff_identity, test_995i_findings, test_995j_unsafe_ledger_ticker, test_995l_l1_fit_and_score_report_dropped_rows, test_995m_f1_inverted_bound_is_for_cell_scoring_only, test_995o_incomplete_captures_and_staging_failures, test_995b_scorer_gaps_propagate, test_995k_dropped_rows_accounted, test_991c_inverted_band_and_symlinked_files):

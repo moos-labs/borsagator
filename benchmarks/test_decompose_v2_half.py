@@ -11,7 +11,31 @@ def check(n, c, d=""):
 def row(lo, hi): return {"ticker": "T", "as_of": "2026-11-25", "range_low_pct": lo, "range_high_pct": hi}
 def ens(**k):
     e = {"risk": {"level": "none"}, "horizons": {"day": {"expected_move_pct": 0.0}}}; e.update(k); return e
+def test_991l_overflowing_json_integers():
+    huge = 10 ** 400
+    try:
+        c, why = D.classify(row(-1.0, 1.0), ens(sigma_daily=huge))
+    except Exception as exc:
+        c, why = "RAISED", repr(exc)
+    check("991l F1: oversized sigma is excluded without raising", c is None and "sigma" in (why or ""), str((c, why)))
+    try:
+        c, why = D.classify(row(-1.0, huge), ens(sigma_daily=0.02))
+    except Exception as exc:
+        c, why = "RAISED", repr(exc)
+    check("991l F1: oversized band endpoint is excluded without raising", c is None and "band" in (why or ""), str((c, why)))
+    e = ens(sigma_daily=0.02)
+    e["horizons"]["day"]["expected_move_pct"] = huge
+    try:
+        c, why = D.classify(row(-1.0, 1.0), e)
+    except Exception as exc:
+        c, why = "RAISED", repr(exc)
+    check("991l F1: oversized expected move is normalized to None", isinstance(c, dict) and c["expected_move_pct"] is None, str((c, why)))
+    ordinary = D.classify(row(-2, 2), ens(sigma_daily=2))[0]
+    check("991l F1: ordinary integer and float inputs still classify", ordinary is not None and ordinary["published_half"] == 2.0)
+
+
 def main():
+    test_991l_overflowing_json_integers()
     K = D.K
     c, _ = D.classify(row(-2.0, 2.0), ens(sigma60_daily=0.02, sigma_daily=0.5, formula="v2-594"))
     check("recomputed uses sigma60 first", abs(c["recomputed_half"] - K * 0.02 * 100) < 1e-9, str(c))

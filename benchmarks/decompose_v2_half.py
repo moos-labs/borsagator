@@ -28,12 +28,22 @@ import ensemble as ens_mod  # noqa: E402
 K = ens_mod.V2_BAND_K["day"]
 
 
+def _is_finite_number(value):
+    """True for finite JSON numbers; oversized integers cannot convert to float."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def classify(row, ens):
     """Per-row dict, or (None, reason)."""
     sig = ens.get("sigma60_daily") or ens.get("sigma_daily")
     if not sig:
         return None, "no sigma in sweep ensemble.json"
-    if not (isinstance(sig, (int, float)) and not isinstance(sig, bool) and math.isfinite(sig)):
+    if not _is_finite_number(sig):
         return None, "non-finite sigma in sweep ensemble.json"
     if sig <= 0:
         # 991d d-1: a negative sigma would give a negative recomputed half and ratio
@@ -48,7 +58,7 @@ def classify(row, ens):
     # 991d d-2: a null, missing or non-numeric endpoint is a row exclusion, not a TypeError or KeyError
     if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (lo, hi)):
         return None, "missing or non-numeric published band endpoint"
-    if not (math.isfinite(lo) and math.isfinite(hi)):
+    if not (_is_finite_number(lo) and _is_finite_number(hi)):
         return None, "non-finite published band"
     if hi < lo:
         # 991c F1: an inverted band has no valid half-width (a negative published half and ratio would enter the
@@ -60,12 +70,12 @@ def classify(row, ens):
     # about 5.7e-322), so no ZeroDivisionError path exists. A non-finite pub makes ratio non-finite as well
     # (rec is finite or inf, never 0), so pub needs no separate term; centre and rec do.
     ratio = pub / rec
-    if not all(math.isfinite(x) for x in (centre, rec, ratio)):
+    if not all(_is_finite_number(x) for x in (centre, rec, ratio)):
         # 991c c-4: a finite-looking input can still give an infinite derived measurement (sigma_daily 1e-320
         # makes pub / rec overflow); it would reach the JSON as Infinity. The row is excluded with a reason.
         return None, "non-finite derived measurement (published half, centre, recomputed half or their ratio)"
     ex = hz.get("expected_move_pct")
-    if not (isinstance(ex, (int, float)) and not isinstance(ex, bool) and math.isfinite(ex)):
+    if not _is_finite_number(ex):
         ex = None       # 991b: a non-finite or non-numeric expected move never reaches the JSON
     return {"ticker": row["ticker"], "as_of": row["as_of"],
             "era": ens.get("formula") or "none",
