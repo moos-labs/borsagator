@@ -77,9 +77,14 @@ def _json_asof(value):
     """994z F2: a ledger may carry a non-finite as_of (json.load accepts NaN/Infinity). NaN and
     Infinity are not JSON: the identity is recorded as None so excluded_rows stays valid JSON, and
     the reason still says why the row is out."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    return value
+    return _json_id(value)
+
+
+def _json_id(value):
+    """994ac F2: identity fields (ticker, as_of, sweep) of a ledger exclusion are normalized before
+    the record is created: a string is kept, any other value (a non-finite float from json.load, a
+    number, a list) becomes None, so strict JSON serialization of the report cannot raise."""
+    return value if isinstance(value, str) else None
 
 
 def _read_ohlc_resolved(sdir, base_date, resolved):
@@ -569,7 +574,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
             # exclusion with its reason, whatever its date, and none is scored. Pending rows stay a
             # maturity skip below.
             why_ = r.get("invalid_reason") if r.get("status") == "invalid" else r.get("error")
-            excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
+            excluded.append({"ticker": _json_id(r.get("ticker")), "as_of": _json_asof(r.get("as_of")), "sweep": _json_id(r.get("sweep")), "cell": None,
                              "reason": "ledger status=%s: %s" % (
                                  r.get("status"), why_ if why_ else "no reason recorded")})
             continue
@@ -579,22 +584,22 @@ def load_ledger_rows(ledger_path, archive, after=None):
         if after is not None:
             d_ = str(r.get("as_of") or "")[:10]
             if not _is_real_date(d_):
-                excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
+                excluded.append({"ticker": _json_id(r.get("ticker")), "as_of": _json_asof(r.get("as_of")), "sweep": _json_id(r.get("sweep")), "cell": None,
                                  "reason": "no valid as_of date: the cutoff cannot be checked against %s" % after})
                 continue
             if d_ <= after:
-                excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
+                excluded.append({"ticker": _json_id(r.get("ticker")), "as_of": _json_asof(r.get("as_of")), "sweep": _json_id(r.get("sweep")), "cell": None,
                                  "reason": "cutoff %s on or before %s (screening window, outside the "
                                            "registered scope)" % (d_, after)})
                 continue
         if r.get("dividend_gap"):
             # 994d d-2: a matured dividend-gap row is a registered exclusion; keep its identity
-            excluded.append({"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"), "cell": None,
+            excluded.append({"ticker": _json_id(r.get("ticker")), "as_of": _json_asof(r.get("as_of")), "sweep": _json_id(r.get("sweep")), "cell": None,
                              "reason": "dividend_gap"})
             continue
         lo, hi = r.get("range_low_pct"), r.get("range_high_pct")
         real = r.get("realized_move_pct")
-        who = {"ticker": r.get("ticker"), "as_of": _json_asof(r.get("as_of")), "sweep": r.get("sweep"),
+        who = {"ticker": _json_id(r.get("ticker")), "as_of": _json_asof(r.get("as_of")), "sweep": _json_id(r.get("sweep")),
                "cell": None}
         if any(R.bs.fnum(v) is None for v in (lo, hi, real)):
             # 994b item 4: None and non-finite (NaN, Infinity) are both refused at load time
@@ -782,7 +787,7 @@ def score_rows(rows):
         if reason:
             # 994z F3: the scoring-stage exclusion keeps the row's sweep, as the loader's records do
             excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
-                             "sweep": r.get("sweep"), "cell": r.get("cell"), "reason": reason})
+                             "sweep": _json_id(r.get("sweep")), "cell": r.get("cell"), "reason": reason})
             continue
         ch = R.half_pct(se, HORIZON, k, r["mult"])
         v2 = R.half_pct(r["v2_sigma"], HORIZON, k, r["mult"])
@@ -795,7 +800,7 @@ def score_rows(rows):
             sc = (float("nan"),)
         if len(sc) != 3 or not all(math.isfinite(x) for x in sc):
             excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
-                             "sweep": r.get("sweep"), "cell": r.get("cell"),
+                             "sweep": _json_id(r.get("sweep")), "cell": r.get("cell"),
                              "reason": "non-finite interval score"})
             continue
         pairs.append({"ticker": r["ticker"], "as_of": r["as_of"],
@@ -820,7 +825,7 @@ def score_rows(rows):
                 pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
             else:
                 excluded.append({"ticker": r["ticker"], "as_of": _json_asof(r["as_of"]),
-                                 "sweep": r.get("sweep"), "cell": r.get("cell"),
+                                 "sweep": _json_id(r.get("sweep")), "cell": r.get("cell"),
                                  "reason": "non-finite published reference score: left out of the published "
                                            "column only (the primary pair is still scored)"})
     return pairs, excluded, other

@@ -1840,7 +1840,8 @@ def test_995w_findings():
     json.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-11-06")]}, open(lp, "w"))
     drows, dex, _g, _o = E.load_ledger_rows(lp, dd)
     sroot = _td()
-    sw = _mk_sweep(sroot, "2026-11-06", "r1", "T1",
+    # 994ac F3: manifest cutoff Nov 5, row as_of Nov 6, so using the manifest cutoff for sigma is detectable
+    sw = _mk_sweep(sroot, "2026-11-06", "r1", "T1", cutoff="2026-11-05",
                    ens=json.dumps(dict(e_, ticker="T1")))
     shutil.copy(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), os.path.join(sw, "collected", "pandas-ta", "indicators.csv"))
     seen = []
@@ -1898,6 +1899,24 @@ def test_994z_findings():
     check("994z F1: both routes agree on which row passes the holdout screen",
           [r["ticker"] for r in rows] == [x[1] for x in sw] == ["AAA"]
           and [e["ticker"] for e in dex] == ["BBB"], str((rows, dex, sw)))
+
+    # 994ac F2: every ledger exclusion identity is normalized; a non-finite sweep/ticker/as_of
+    # (or a non-string) is None, strings are kept, and the report serializes under strict JSON
+    d = _td()
+    lp = os.path.join(d, "led.json")
+    inf = float("inf")
+    json.dump({"forecasts_detail": [
+        _lrow(inf, inf, as_of=inf), _lrow(["x"], 5, as_of=7), _lrow("OKT", inf, as_of="2026-11-06")]}, open(lp, "w"))
+    rows, ex, _g, _o = E.load_ledger_rows(lp, d, E.SCREEN_END)
+    try:
+        txt = json.dumps(ex, allow_nan=False)
+        ok_ = True
+    except ValueError:
+        txt, ok_ = "", False
+    check("994ac F2: exclusions with a non-finite sweep serialize under strict JSON", ok_ and rows == [] and len(ex) == 3, str(ex))
+    check("994ac F2: invalid identity fields are null, valid strings kept",
+          ok_ and all(e["sweep"] is None for e in ex) and ex[2]["ticker"] == "OKT" and ex[2]["as_of"] == "2026-11-06"
+          and ex[0]["ticker"] is None and ex[1]["as_of"] is None, str(ex))
 
     # F2: a non-finite as_of never reaches the JSON report as a NaN literal
     d = _td()
