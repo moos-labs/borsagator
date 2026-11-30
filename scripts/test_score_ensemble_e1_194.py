@@ -664,10 +664,14 @@ def test_1009e_json_guard():
             os.unlink(jf_probe)
             # a normal report still writes, and leaves no temp file behind
             jf = os.path.join(d, "report.json")
+            listing_before = sorted(os.listdir(d))
             rc, out = run_main(base + ["--json", jf])
             check("1009e: ordinary --json path still writes a valid report", rc == 0 and json.load(open(jf)).get("mode") == "score")
+            listing_after = sorted(os.listdir(d))
             check("1009e: no temp file left after a good write",
-                  sorted(os.listdir(d)) == sorted(os.listdir(d)) and not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+                  listing_after == sorted(listing_before + ["report.json"])
+                  and not [n for n in listing_after if n.endswith(".tmp")],
+                  "before=%s after=%s" % (listing_before, listing_after))
             # a failed write keeps the previous report and cleans its temp file
             good = open(jf, "rb").read()
             real_replace = os.rename
