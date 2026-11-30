@@ -92,8 +92,10 @@ def build(caps):
         if cap_key(cap) not in accepted:
             continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        base = str(ens.get("base_date") or "")[:10] if isinstance(ens, dict) else ""
-        if not S.RM.valid_date(base):
+        # 1006p B14: the canonical date from bs.ensemble_base_date (base build()), not a raw [:10] slice:
+        # " 2025-08-15 " sliced to " 2025-08-1" and the capture was rejected although its date is valid.
+        base = bs.ensemble_base_date(ens)
+        if base is None or not S.RM.valid_date(base):
             # 1006g g-3: R.read_ohlc applies its <= base_date bound only for a non-empty date, so a
             # capture without a valid base date is never read without a cutoff (side sigmas could use
             # post-cutoff bars). Not enriched; recorded as a gap (an exclusion). Design choice, mine.

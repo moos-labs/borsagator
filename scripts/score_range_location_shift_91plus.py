@@ -78,7 +78,7 @@ def build_mom(caps, no_base=None):
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
         if not isinstance(ens, dict):
             ens = None
-        base = str((ens or {}).get("base_date") or "")[:10]
+        base = bs.ensemble_base_date(ens)     # 1006p B14: the canonical date, as AS.build reads it
         if not base:
             if no_base is not None:
                 no_base.append(cap)
@@ -117,7 +117,8 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell)   # 1006o caps_in: the 05:11 decision
+    rejects = []     # 1006p B18: an in-range capture missing a scoring input is listed with its reason, not skipped silently
+    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
     rows, gaps, sig = AS.build(caps)
     no_base = []
     mom = build_mom(caps, no_base)
@@ -127,7 +128,7 @@ def main(argv=None):
     c1, info = shifted_centres(rows, centres, sig, mom, LAMBDA)
     pairs, _ = HA.hybrid_pairs(rows, want, c1, sig)                    # A, lam 0.25
     repairs, excl_gaps = AS.split_gaps(gaps)   # 1006f f-3: a rebuilt window is a repair, its rows are scored
-    ex = ["excluded: %s" % g for g in excl_gaps] + dropped
+    ex = ["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in excl_gaps] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
@@ -144,7 +145,9 @@ def main(argv=None):
     print("\n".join(ex))
     print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
-    print("NO LOCATION MEAN (ensemble.json missing, not an object or without base_date; shift 0, rows still scored): %d" % len(no_base))
+    # 1006p B17: a capture with no valid base_date gets no side sigmas (AS.build lists it as an exclusion),
+    # so its rows are excluded as "under N valid bars"; "rows still scored" was false.
+    print("NO LOCATION MEAN (ensemble.json missing, not an object or without base_date; the capture gets no side sigmas, so its rows are excluded, not scored): %d" % len(no_base))
     print("\n".join("no location mean: %s" % c for c in no_base))
     print("SHIFT per row (pp): M, shift, 186 centre, A centre")
     for p in pairs:

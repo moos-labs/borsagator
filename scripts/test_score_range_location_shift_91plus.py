@@ -197,7 +197,49 @@ def test_1006f_f4_non_object_ensemble():
     check("f-4: no_base is optional", mom2 == mom)
 
 
+def test_1006p_b17_b18():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    good = os.path.join(d, "a-cell91", "2025-08-15", "AAA")
+    bad = os.path.join(d, "a-cell91", "2025-08-15", "BBB")      # no realised.json
+    for p, fl in ((good, ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))),
+                  (bad, ("manifest.json", os.path.join("digest", "ensemble.json")))):
+        os.makedirs(os.path.join(p, "digest"))
+        for f in fl:
+            open(os.path.join(p, f), "w").write("{}")
+
+    class Stop(Exception):
+        pass
+
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows, M.S.evaluate)
+    M.AS.build = lambda cs: ([], [], {})
+    M.HA.load_centres = lambda: {}
+    M.build_mom = lambda cs, nb=None: (nb.append(good) if nb is not None else None) or {}
+    M.HA.hybrid_pairs = lambda *a, **k: ([], [])
+    M.same_rows = lambda p, q: True
+    M.S.evaluate = lambda *a, **k: (_ for _ in ()).throw(Stop())
+    buf = io.StringIO()
+    try:
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
+    finally:
+        M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1006p B18: a capture lacking realised.json is listed in EXCLUSIONS with the missing file",
+          "excluded: incomplete capture %s: missing realised.json" % bad in text and "exclusions=1" in text, text[-700:])
+    check("1006p B17: the no-location-mean message does not claim the rows are still scored",
+          "rows still scored" not in text.split("NO LOCATION MEAN")[1].split("\n")[0]
+          and "excluded" in text.split("NO LOCATION MEAN")[1].split("\n")[0], text[-700:])
+
+
 if __name__ == "__main__":
+    test_1006p_b17_b18()
+
     test_1006f_f2_f3_bounds_and_repairs()
     test_1006f_f4_non_object_ensemble()
     test_1006c_c5_per_capture_keys()

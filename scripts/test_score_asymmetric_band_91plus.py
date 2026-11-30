@@ -57,7 +57,25 @@ def test_1006p_caps_in_recursive():
         got = M.caps_in([root], 91, 102, rej)
         check("1006p B15: an incomplete nested capture is listed in rejects", got == [] and len(rej) == 1 and "realised.json" in rej[0], str(rej))
 
+def test_1006p_b14_base_date_is_canonical():
+    caps = ["/r/cell91/2025-08-15/AAA"]
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas)
+    M.R.build_rows = lambda c, r: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "AAA"}], [])
+    M.bs.load_json = lambda path: {"base_date": " 2025-08-15 "}
+    reads = []
+    M.R.read_ohlc = lambda cap, base: reads.append(base) or cap
+    M.side_sigmas = lambda ohlc: ("sig",)
+    try:
+        _, gaps, sig = M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc, M.side_sigmas = saved
+    check("1006p B14: a padded base_date is canonicalised (bs.ensemble_base_date), the capture is enriched, no gap",
+          sig == {(91, "2025-08-15", "AAA"): ("sig",)} and reads == ["2025-08-15"] and gaps == [], str((sig, reads, gaps)))
+
+
 def main():
+    test_1006p_b14_base_date_is_canonical()
+
     test_1006p_caps_in_recursive()
     rep, exc = M.split_gaps(["a: realised window rebuilt (x)", "b: no price file"])
     check("1006b-4: rebuilt-window notices are repairs and kept out of exclusions",
