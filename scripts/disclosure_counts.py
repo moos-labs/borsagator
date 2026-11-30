@@ -114,6 +114,16 @@ def _since_from(raw):
         return None
 
 
+def _since_is_invalid(raw):
+    """1006v F2: True when the state is a JSON object carrying a `since` key whose value is not a
+    valid YYYY-MM-DD date (a missing key is the full-history harvest, not invalid)."""
+    try:
+        st = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(st, dict) and "since" in st and _since_from(raw) is None
+
+
 def _end_from(raw):
     """1006i i-1: the harvest coverage end (naive Cairo-local datetime, UTC + 2 h) from a state
     file's `acquired_from` (else `finished_at`), or None when absent or unparseable."""
@@ -294,7 +304,12 @@ def _snapshot(directory, stem, filename=None):
                 _e = _max_stamp_end(lines)
                 if _e is None:
                     _unknown = True  # 1006u F2: the last-resort fallback found no stamp: unknown, not unbounded
-            return ((_since_from(raw0) if raw0 else None), _e, lines, _unknown)
+            _since = _since_from(raw0) if raw0 else None
+            if _since is None and raw0 and _since_is_invalid(raw0):
+                # 1006v F2: a managed state that names a `since` which does not parse bounds nothing:
+                # the start is unknown, not unbounded history.
+                _unknown = True
+            return (_since, _e, lines, _unknown)
     return None
 
 
