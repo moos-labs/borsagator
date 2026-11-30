@@ -40,6 +40,6 @@ jobs:
           github_action_config.handle_push_trigger: "true"
           github_action_config.push_commands: '["/review"]'
           github_action_config.push_trigger_ignore_merge_commits: "false"
-          config.model: "nvidia_nim/qwen/qwen2.5-coder-32b-instruct"
+          config.model: "nvidia_nim/nvidia/llama-3.3-nemotron-super-49b-v1"
           config.custom_model_max_tokens: "131072"
-          config.fallback_models: '["nvidia_nim/meta/llama-3.3-70b-instruct"]'
+          config.fallback_models: '["nvidia_nim/qwen/qwen2.5-coder-32b-instruct"]'
