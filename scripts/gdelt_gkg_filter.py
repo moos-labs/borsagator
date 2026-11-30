@@ -611,7 +611,7 @@ def _finalize_db(out, sweep=True):
 # keeps the metadata of every row group in memory until close, so the number
 # of row groups is what grows with shard size. Each group is built from one
 # in-memory batch, so group size is also capped to keep the batch bounded.
-MIN_GROUP_ROWS = 10000
+MIN_GROUP_ROWS = 2000
 MAX_GROUP_ROWS = 100000
 MAX_ROW_GROUPS = 2000
 

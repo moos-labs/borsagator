@@ -588,6 +588,12 @@ def test_finalize_bounded_memory():
             "runpy.run_path(os.path.join(root, 'scripts',"
             " 'gdelt_gkg_filter.py'), run_name='__main__')\n"
             "try:\n"
+            "    for l in open('/proc/self/status'):\n"
+            "        if l.startswith('VmHWM:'):\n"
+            "            print('PEAK_HWM_KB=%s' % l.split()[1], file=sys.stderr)\n"
+            "except OSError:\n"
+            "    pass\n"
+            "try:\n"
             "    import resource\n"
             "    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
             "    print('PEAK_RSS_RAW=%d PLATFORM=%s' % (raw, sys.platform),"
@@ -599,14 +605,23 @@ def test_finalize_bounded_memory():
         check("finalize child exits clean", child.returncode == 0,
               child.stderr[-500:])
         peak = 0
+        hwm = 0
         rss_seen = False
         for ln in child.stderr.splitlines():
+            if ln.startswith("PEAK_HWM_KB="):
+                # The child's own high-water mark. ru_maxrss is inherited
+                # across fork/exec on Linux, so it reads this test process's
+                # peak (~275 MB from building the fixtures), not the
+                # finalizer's (INS-FIX-1049g).
+                hwm = int(ln.split("=")[1])
             if ln.startswith("PEAK_RSS_RAW="):
                 rss_seen = True
                 m = re.match(r"PEAK_RSS_RAW=(\d+) PLATFORM=(\S+)", ln)
                 if m:
                     peak = _maxrss_kb(int(m.group(1)), m.group(2))
         check("finalize child reported peak RSS or marked it unavailable", rss_seen)
+        if hwm:
+            peak = hwm
         if peak:  # no resource module (non-POSIX): skip the ceiling check
             check("finalize peak RSS bounded on large shard",
                   0 < peak <= MAX_KB,
@@ -968,6 +983,15 @@ def test_row_group_cap():
           30_000_000 // G._row_group_rows(30_000_000) <= G.MAX_ROW_GROUPS)
     check("group size never exceeds the batch ceiling",
           G._row_group_rows(10**12) == G.MAX_GROUP_ROWS)
+    # INS-FIX-1049g: a small group keeps the finalizer's own peak RSS under
+    # the 250 MB cap (228.7 MB measured at 2000 rows, 264.6 MB at 10000),
+    # and F1 still holds: 2000-row groups need <= MAX_ROW_GROUPS groups for
+    # up to MAX_ROW_GROUPS * MIN_GROUP_ROWS (4M) rows.
+    check("min row-group size pinned at 2000 rows (peak RSS cap)",
+          G.MIN_GROUP_ROWS == 2000, "MIN_GROUP_ROWS=%r" % G.MIN_GROUP_ROWS)
+    check("test-volume shards stay far under the group cap at that size",
+          -(-400_000 // G._row_group_rows(400_000)) <= G.MAX_ROW_GROUPS
+          and -(-4_000_000 // G._row_group_rows(4_000_000)) <= G.MAX_ROW_GROUPS)
     if _matches_name() != "matches.parquet":
         return
     import pyarrow.parquet as pq
