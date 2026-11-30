@@ -912,6 +912,16 @@ check("ref= and utm_* tracking keys are still stripped",
       mil.canonical_url("https://ex.com/a?ref=x&utm_source=y")
       == mil.canonical_url("https://ex.com/a"))
 
+# F2 (1045 review): named tracking keys match exactly; ref_id / partner_id are content
+for _k in ("ref_id", "partner_id", "ref-id", "smid_x", "gclid_2"):
+    check("%s= is not a tracking key" % _k,
+          mil.canonical_url("https://ex.com/a?%s=1" % _k)
+          != mil.canonical_url("https://ex.com/a?%s=2" % _k))
+check("exact tracking keys and utm_* family still stripped",
+      mil.canonical_url("https://ex.com/a?ref=x&partner=p&gclid=g&fbclid=f"
+                        "&mc_cid=1&mc_eid=2&cmpid=c&ncid=n&smid=s&utm_medium=m")
+      == mil.canonical_url("https://ex.com/a"))
+
 # F6 (1045g): exactly opposite vectors give a zero centroid; fail loudly
 _a = vec(7)
 _opp = [-x for x in _a]

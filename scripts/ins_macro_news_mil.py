@@ -234,8 +234,9 @@ def date_str(row):
 # --------------------------------------------------------------------------
 # Stage 1a: canonical URL hash + first-seen UTC across both streams
 # --------------------------------------------------------------------------
-_TRACKING_PREFIXES = ("utm_", "gclid", "fbclid", "mc_cid", "mc_eid", "ref",
-                      "cmpid", "ncid", "smid", "partner")
+_TRACKING_PREFIXES = ("utm_",)  # a family: utm_source, utm_medium, ...
+_TRACKING_KEYS = frozenset(("gclid", "fbclid", "mc_cid", "mc_eid", "ref",
+                            "cmpid", "ncid", "smid", "partner"))
 
 
 def canonical_url(url):
@@ -276,8 +277,7 @@ def canonical_url(url):
         if not part:
             continue
         key = part.split("=", 1)[0].lower()
-        if any(key == p or key.startswith(p if p.endswith("_") else p + "_")
-               or key.startswith(p + "-") for p in _TRACKING_PREFIXES):
+        if key in _TRACKING_KEYS or key.startswith(_TRACKING_PREFIXES):
             continue
         params.append(part)
     # sort by key only: Python's sort is stable, so the order of repeated
