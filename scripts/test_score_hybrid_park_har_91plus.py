@@ -95,6 +95,25 @@ def test_1006r_padded_base_date_kept():
         check("1006r 4735943575: a whitespace-padded canonical base_date is kept", pk == [dd] and pex == [], str((pk, pex)))
 
 
+def test_1006y_f6_cutoff_forms():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        def cap(name, base, cutoff):
+            dd = os.path.join(root, name)
+            os.makedirs(os.path.join(dd, "digest"))
+            open(os.path.join(dd, "digest", "ensemble.json"), "w").write('{"base_date": "%s", "date": "%s"}' % (base, cutoff))
+            return dd
+        basic = cap("BASIC", "2025-08-20", "20250815")
+        week = cap("WEEK", "2025-08-20", "2025-W33-5")
+        ok_basic = cap("OKB", "2025-08-15", "20250815")
+        ok_week = cap("OKW", "2025-08-15", "2025-W33-5")
+        kept, ex = H.valid_cutoff_caps([basic, week, ok_basic, ok_week])
+        check("1006y F6: a base_date after a basic-form or week-date cutoff is excluded", kept == [ok_basic, ok_week] and len(ex) == 2, str((kept, ex)))
+        check("1006y F6: the exclusion names the normalised cutoff", all("2025-08-15" in e for e in ex), str(ex))
+        check("1006y F6: _canon_date forms", H._canon_date("20250815") == "2025-08-15" and H._canon_date("2025-W33-5") == "2025-08-15"
+              and H._canon_date("2025W335T00:00") == "2025-08-15" and H._canon_date("2025-227") == "2025-08-15" and H._canon_date("nope") is None)
+
+
 def test_1006j_j3_cutoff_required():
     import tempfile, contextlib, io
     with tempfile.TemporaryDirectory() as root:
@@ -255,4 +274,5 @@ if __name__ == "__main__":
     test_1006d_d3_repairs_apart()
     test_1006r_padded_base_date_kept()
     test_1006j_j3_cutoff_required()
+    test_1006y_f6_cutoff_forms()
     sys.exit(main())

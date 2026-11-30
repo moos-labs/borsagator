@@ -365,6 +365,17 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_repairs(repairs, pairs):
+    """1006y F7: (repairs of captures with a scored pair, the rest). A capture dir is .../<as_of>/<TICKER>;
+    a rebuilt-window notice is "<capture dir>: realised window rebuilt ...". The REPAIRS heading claims
+    "rows still scored", so only the first list goes under it."""
+    keys = {(str(p["ticker"]).upper(), str(p["as_of"])[:10]) for p in pairs}
+    def scored(g):
+        cap = os.path.normpath(str(g).split(": realised window rebuilt", 1)[0])
+        return (os.path.basename(cap).upper(), os.path.basename(os.path.dirname(cap))) in keys
+    return [g for g in repairs if scored(g)], [g for g in repairs if not scored(g)]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -424,8 +435,15 @@ def main(argv=None):
         print("  %s: %s" % (t, tinfo[t]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
+    # 1006y F7: the heading claims "rows still scored", so it lists only the repairs of captures that
+    # produced a scored pair (capture dir = .../<as_of>/<TICKER>). A rebuilt-window notice for a capture
+    # whose rows were all excluded above is printed apart, under its own heading.
+    repairs_scored, repairs_unscored = split_repairs(repairs, pairs)
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs_scored))
+    print("\n".join("repaired: %s" % g for g in repairs_scored))
+    if repairs_unscored:
+        print("REPAIR NOTICES FOR CAPTURES WITH NO SCORED ROW (the capture is excluded above): %d" % len(repairs_unscored))
+        print("\n".join("not scored: %s" % g for g in repairs_unscored))
     res = evaluate(pairs, a.reps, a.seed)
     print("DESCRIPTIVE ONLY cells %d-%d, QRF centre with frozen v2 width, %d reps seed %d, "
           "cutoff-clustered bootstrap" % (a.min_cell, a.max_cell, a.reps, a.seed))
@@ -440,7 +458,8 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": [str(g) for g in repairs],
+            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": [str(g) for g in repairs_scored],
+                       "repairs_unscored": [str(g) for g in repairs_unscored],
                        "training_rows": fit_info, "training_tickers": tinfo,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

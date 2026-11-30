@@ -517,6 +517,16 @@ def test_1006p_b6_b7_repairs_and_rejects():
           "excluded: /x/c: realised window rebuilt" not in out and "exclusions=2" in out and "REPAIRS" in out, out)
 
 
+def test_1006y_f7_repairs_only_scored():
+    pairs = [{"ticker": "AAA.CA", "as_of": "2025-08-15", "horizon": "1d"}]
+    good = "/x/2025-08-15/AAA.CA: realised window rebuilt to 21 sessions from price.csv"
+    bad = "/x/2025-08-15/BBB.CA: realised window rebuilt to 21 sessions from price.csv"
+    other = "/x/2025-08-16/AAA.CA: realised window rebuilt to 21 sessions from price.csv"
+    sc, un = S.split_repairs([good, bad, other], pairs)
+    check("1006y F7: only repairs of captures with a scored pair go under the REPAIRS heading", sc == [good] and un == [bad, other], str((sc, un)))
+    check("1006y F7: no pairs -> nothing is claimed scored", S.split_repairs([good], [])[0] == [])
+
+
 def main():
     test_1006p_b6_b7_repairs_and_rejects()
 
@@ -537,6 +547,7 @@ def main():
     test_1006a_f9_cache_fingerprint()
     test_1006m_m3_cache_keyed_by_leaf_rule()
     test_boot_and_refusals()
+    test_1006y_f7_repairs_only_scored()
     print("test_score_qrf_centre_91plus: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

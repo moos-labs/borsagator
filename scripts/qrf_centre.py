@@ -211,7 +211,10 @@ def load_cpi(path):
                 v = float(r["value"])
             except (TypeError, ValueError, KeyError):
                 continue
-            if not math.isfinite(v) or not RM.valid_date(r.get("published_date")):
+            # 1006y F5: an observed date that is missing or not a calendar date cannot be ordered; reject the
+            # row here, before the sort, instead of raising on a missing column or sorting a None/garbage key.
+            if (not math.isfinite(v) or not RM.valid_date(r.get("published_date"))
+                    or not RM.valid_date(r.get("observed_date"))):
                 continue
             rows.append({"value": v, "observed": r["observed_date"],
                          "published": r["published_date"]})

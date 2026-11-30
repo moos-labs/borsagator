@@ -108,8 +108,9 @@ def _since_from(raw):
     try:
         st = json.loads(raw.decode("utf-8"))
         s = st.get("since") if isinstance(st, dict) else None
-        dt.datetime.strptime(s, "%Y-%m-%d")
-        return s
+        # 1006y F1: strptime accepts "2026-1-5"; the callers compare the result as a YYYY-MM-DD string,
+        # so return the canonical zero-padded form, never the raw text.
+        return dt.datetime.strptime(s, "%Y-%m-%d").date().isoformat()
     except (ValueError, TypeError, AttributeError):
         return None
 
@@ -201,6 +202,19 @@ READ_TRIES = 3
 # harvest_mubasher_announcements imports both names from here, so a new stop cannot diverge.
 UNVERIFIED_EMPTY = "unverified empty page"
 INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY, "store-pending")
+# 1006y ARCH-1: the stop reasons of a harvest that read to its natural end. A state that carries a
+# `stopped` value outside this set (null, "no CASE company id", a reason a rolled-back or newer harvester
+# wrote) is not proof of completion, so a reused interrupted archive beside it is unmeasured.
+COMPLETE_STOPS = ("isLast", "empty page", "reached before --since")
+
+
+def stop_is_unfinished(state):
+    """1006y ARCH-1: True when a state object records a stop reason that is not a completed one. A state
+    with no `stopped` key at all is the legacy format and is not judged here."""
+    if not isinstance(state, dict) or "stopped" not in state:
+        return False
+    s = state.get("stopped")
+    return s in INCOMPLETE_STOPS or s not in COMPLETE_STOPS
 
 
 def state_is_incomplete(directory, stem):
@@ -212,7 +226,7 @@ def state_is_incomplete(directory, stem):
         st = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return False
-    return isinstance(st, dict) and st.get("stopped") in INCOMPLETE_STOPS
+    return stop_is_unfinished(st)
 
 
 def _read_state_raw(directory, name):
@@ -288,7 +302,8 @@ def _snapshot(directory, stem, filename=None):
                     state = json.loads(raw0.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError):
                     state = None
-                if isinstance(state, dict) and state.get("stopped") in INCOMPLETE_STOPS:
+                if stop_is_unfinished(state):
+                    # 1006y ARCH-1: also any other non-completion stop reason.
                     # 1006q F3 / 1006s F2: this state is explicitly an unfinished harvest or publication
                     # (store-pending, max_pages, unverified empty page),
                     # not a stable measured pair, even if the marker is absent.

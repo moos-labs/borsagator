@@ -140,9 +140,6 @@ def cache_complete(cache, ad, h, sub, store, counts, decisions, cpi, pool, n_tre
         # requiring a cache entry made it permanently incomplete (--budget runs exited 3 there
         # forever). Nothing can be fitted, so there is nothing left to wait for.
         return True
-    ent = cache.get("%s %s" % (ad, h))
-    if ent is None or ent.get("n") is None:
-        return False
     need = {}
     for r in sub:
         if not r.get("v2_sigma"):
@@ -150,6 +147,14 @@ def cache_complete(cache, ad, h, sub, store, counts, decisions, cpi, pool, n_tre
         x, _why = S.scored_vector(store, r["ticker"], ad, counts, decisions, cpi)
         if x is not None:
             need[r["ticker"]] = x
+    if not need:
+        # 1006y ARCH-2: training rows exist but no prediction row of this group is eligible (no v2_sigma,
+        # no disclosure file, no usable vector). S.centres builds no fit for it and caches nothing, so
+        # requiring a cache entry made a finished group look unfinished after the budget expired.
+        return True
+    ent = cache.get("%s %s" % (ad, h))
+    if ent is None or ent.get("n") is None:
+        return False
     if ent.get("fp") != S.fingerprint(tr, n_trees, need):
         return False
     return all(tk in ent["c"] for tk in need)

@@ -182,7 +182,7 @@ class Pacer:
 
 
 # 1006t F5: one shared definition (1006n G5: no completion state, never stored)
-from disclosure_counts import INCOMPLETE_STOPS, UNVERIFIED_EMPTY  # noqa: E402
+from disclosure_counts import INCOMPLETE_STOPS, UNVERIFIED_EMPTY, stop_is_unfinished  # noqa: E402
 
 
 def lookup_cid(sym, base, get):
@@ -335,7 +335,13 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             meta["stopped"] = "reached before --since"
             break
         if _islast is True:
-            meta["stopped"] = "isLast"
+            # 1006y F2: a terminal page is not proof of a complete list when the feed's own totalElements
+            # says more items exist than were read (the empty-page branch already applies this rule).
+            _te2 = meta["total_elements"]
+            if isinstance(_te2, int) and not isinstance(_te2, bool) and _te2 >= 0 and items_read < _te2:
+                meta["stopped"] = UNVERIFIED_EMPTY
+            else:
+                meta["stopped"] = "isLast"
             break
     else:
         meta["stopped"] = "max_pages"
@@ -456,6 +462,12 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     except (TypeError, ValueError):
         stale_run = False
     effective_since = since
+    if stale_run and not os.path.exists(path) and not (
+            isinstance(old_state, dict) and old_state.get("stopped") in INCOMPLETE_STOPS):
+        # 1006y F3: the newer run's archive JSONL is missing, so there is nothing of its coverage to
+        # preserve: its cutoff (since, acquired_from, finished_at) must not be claimed for rows this
+        # older run alone holds. Publish as an ordinary run with this run's own range and metadata.
+        stale_run = False
     if stale_run:
         # 1006r 4735943537: never finalise from another run's unfinished state.
         if isinstance(old_state, dict) and old_state.get("stopped") in INCOMPLETE_STOPS:
@@ -675,8 +687,21 @@ def count_row(out_dir, sym):
         return _reason_row(sym, "unavailable (unreadable state)")
     if not isinstance(st, dict):
         return _reason_row(sym, "unavailable (state is not an object)")
-    if st.get("stopped") in INCOMPLETE_STOPS:     # 1006r 4735943553: same exclusion as load_counts()
+    if stop_is_unfinished(st):     # 1006r 4735943553: same exclusion as load_counts() (1006y: any non-completion stop)
         return _reason_row(sym, "unmeasured (%s)" % st.get("stopped"))
+    # 1006y F4: the row counts items since 2022-01-01 and per year, so the stored cutoff must reach back
+    # that far and the archive must hold nothing the cutoff excludes. A state whose `since` is later than
+    # 2022-01-01 (or not a valid date) cannot support these counts; a dated row before the stored
+    # `since` means the archive belongs to another publication. Not stored as a count, never a zero.
+    if "since" in st:
+        try:
+            _floor = dt.datetime.strptime(str(st.get("since")), "%Y-%m-%d")
+        except ValueError:
+            return _reason_row(sym, "unavailable (stored since is not a valid date)")
+        if _floor > dt.datetime(2022, 1, 1):
+            return _reason_row(sym, "unmeasured (stored since %s is after 2022-01-01)" % _floor.date().isoformat())
+        if any((parse_date(r.get("date")) or _floor) < _floor for r in rows):
+            return _reason_row(sym, "unavailable (archive holds rows before the stored since)")
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows

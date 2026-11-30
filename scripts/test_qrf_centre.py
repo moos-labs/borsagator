@@ -350,6 +350,20 @@ def test_1006u_f3_end_unknown_unmeasured():
     check("1006u F3: control: the same counts without end_unknown are numeric", Q.build_features(ok, sess, i, dec, [])["d5"] is not None)
 
 
+def test_1006y_f5_cpi_observed_date():
+    with tempfile.TemporaryDirectory() as d:
+        pth = os.path.join(d, "cpi.csv")
+        with open(pth, "w") as f:
+            f.write("observed_date,published_date,value\n2023-01-01,2023-02-10,10\n,2023-03-10,11\n"
+                    "2023-3,2023-04-10,12\ngarbage,2023-05-10,13\n2023-05-01,2023-06-10,14\n")
+        rows = Q.load_cpi(pth)
+        check("1006y F5: rows with a missing or invalid observed date are rejected before the sort",
+              [r["value"] for r in rows] == [10.0, 14.0], str(rows))
+        with open(pth, "w") as f:
+            f.write("published_date,value\n2023-02-10,10\n")
+        check("1006y F5: a CSV with no observed_date column yields no rows, not a KeyError", Q.load_cpi(pth) == [])
+
+
 def main():
     test_1006u_f3_end_unknown_unmeasured()
     test_1006r_cpi_at_publication_order()
@@ -360,6 +374,7 @@ def main():
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()
     test_1006b_3_coverage_empty()
+    test_1006y_f5_cpi_observed_date()
     for fn in (test_qrf, test_1006m_m3_leaves_hold_original_rows, test_walk_forward, test_features, test_vector, test_cells):
         fn()
     print("test_qrf_centre: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))

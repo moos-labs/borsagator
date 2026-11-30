@@ -179,6 +179,27 @@ def test_1006o_o11_group_without_training_rows_is_complete():
           C.cache_complete({}, "2025-08-15", "1d", [], None, None, None, None, {"1d": []}) is True)
 
 
+def test_1006y_arch2_group_without_eligible_rows_is_complete():
+    """1006y ARCH-2: training rows exist but no prediction row of the group is eligible: S.centres fits and
+    caches nothing, so after the budget expires the group is complete, not incomplete."""
+    pool = {"1d": [("2025-08-01", [1.0], 0.1)]}
+    sub = [{"ticker": "AAA.CA", "as_of": "2025-08-15", "horizon": "1d", "v2_sigma": 0.0}]
+    check("1006y ARCH-2: no eligible prediction row with training rows is complete",
+          C.cache_complete({}, "2025-08-15", "1d", sub, None, None, None, None, pool) is True)
+    o = C.S.scored_vector
+    C.S.scored_vector = lambda *a, **k: (None, "no disclosure file")
+    try:
+        sub2 = [{"ticker": "NVDA", "as_of": "2025-08-15", "horizon": "1d", "v2_sigma": 0.2}]
+        check("1006y ARCH-2: rows with no usable vector are complete too",
+              C.cache_complete({}, "2025-08-15", "1d", sub2, None, None, None, None, pool) is True)
+        C.S.scored_vector = lambda *a, **k: ([1.0], None)
+        sub3 = [{"ticker": "AAA.CA", "as_of": "2025-08-15", "horizon": "1d", "v2_sigma": 0.2}]
+        check("1006y ARCH-2: control: an eligible row with no cache entry is still incomplete",
+              C.cache_complete({}, "2025-08-15", "1d", sub3, None, None, None, None, pool) is False)
+    finally:
+        C.S.scored_vector = o
+
+
 def test_1006p_b9_b10_b11():
     import contextlib
     import io
@@ -291,6 +312,7 @@ if __name__ == "__main__":
     test_main_lists_incomplete_capture_rejects()
 
     test_1006o_o11_group_without_training_rows_is_complete()
+    test_1006y_arch2_group_without_eligible_rows_is_complete()
     test_1006f_f5_bounds_before_dedup()
     test_residual_rows()
     test_band_pairs_with_fixed_q()

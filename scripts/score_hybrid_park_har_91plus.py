@@ -41,6 +41,27 @@ sys.modules["lhar"] = L
 _spec.loader.exec_module(L)
 
 
+def _canon_date(s):
+    """1006y F6: YYYY-MM-DD for a leading calendar date written as 2025-08-15, 20250815, 2025-W33-5,
+    2025W335 or an ordinal 2025-227 (a time suffix is ignored); None when the text is not one."""
+    import datetime as _dt
+    import re
+    s = str(s).strip()
+    try:
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})(?!\d)", s) or re.match(r"(\d{4})(\d{2})(\d{2})(?!\d)", s)
+        if m:
+            return _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        m = re.match(r"(\d{4})-?W(\d{2})-?([1-7])(?!\d)", s)
+        if m:
+            return _dt.date.fromisocalendar(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        m = re.match(r"(\d{4})-?(\d{3})(?!\d)", s)
+        if m:
+            return (_dt.date(int(m.group(1)), 1, 1) + _dt.timedelta(days=int(m.group(2)) - 1)).isoformat()
+    except ValueError:
+        return None
+    return None
+
+
 def valid_cutoff_caps(caps):
     """1006j j-3: (kept caps, exclusion lines). HAR enrichment trains on bars up to the capture's
     ensemble.base_date; an empty or invalid one would make R.read_ohlc accept every dated bar,
@@ -79,12 +100,15 @@ def valid_cutoff_caps(caps):
             except (OSError, ValueError):
                 rl = None
             dd = str((ens.get("date") if isinstance(ens, dict) else None)
-                     or (rl.get("cutoff") if isinstance(rl, dict) else None) or "")
-            if len(dd) >= 10:
-                try:
-                    late = _dt.date.fromisoformat(dd[:10]).isoformat() == dd[:10] and bd[:10] > dd[:10]
-                except ValueError:
-                    late = False
+                     or (rl.get("cutoff") if isinstance(rl, dict) else None) or "").strip()
+            if dd:
+                # 1006y F6: the cutoff may be written in basic form (20250815) or as an ISO week date
+                # (2025-W33-5); the old canonical round-trip test read those as "no cutoff" and skipped the
+                # late check. Normalise to YYYY-MM-DD first; text that is not a date at all is not a cutoff.
+                dd_n = _canon_date(dd)
+                if dd_n is not None:
+                    dd = dd_n
+                    late = bd[:10] > dd
         if late:
             ex.append("excluded capture %s: ensemble.base_date %s is after the scoring cutoff %s, HAR enrichment refused"
                       % (cap, bd[:10], dd[:10]))

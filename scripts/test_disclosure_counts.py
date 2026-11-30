@@ -569,6 +569,30 @@ def test_1006v_f1_f2_present_empty_and_invalid_since():
     check("1006v F2: control: valid since and end stay known", c["POUL.CA"].end_unknown is False, str(c))
 
 
+def test_1006y_f1_arch1():
+    check("1006y F1: a non-padded since is returned canonical", DC._since_from(b'{"since": "2026-1-5"}') == "2026-01-05")
+    check("1006y F1: a padded since is unchanged", DC._since_from(b'{"since": "2026-01-05"}') == "2026-01-05")
+    # the range match compares strings: 2026-1-5 must not read as later than 2026-01-20 ('1-5' > '01-')
+    check("1006y F1: _rows_before agrees on a canonical since",
+          DC._rows_before(['{"date": "10-Jan-2026 09:00"}'], "2026-01-05") is False
+          and DC._rows_before(['{"date": "03-Jan-2026 09:00"}'], "2026-01-05") is True)
+    for v, want in ((None, True), ("no CASE company id", True), ("max_pages", True), ("isLast", False),
+                    ("empty page", False), ("reached before --since", False)):
+        check("1006y ARCH-1: stop %r unfinished=%s" % (v, want), DC.stop_is_unfinished({"stopped": v}) is want)
+    check("1006y ARCH-1: a legacy state without a stopped key is not judged", DC.stop_is_unfinished({"since": "2022-01-01"}) is False)
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write('{"id": "1", "date": "05-Jan-2023 09:00"}\n')
+        with open(os.path.join(d, "_state", "AAA.json"), "w") as f:
+            json.dump({"since": "2022-01-01", "acquired_from": "2026-11-02T00:00:00+00:00", "stopped": "interrupted"}, f)
+        check("1006y ARCH-1: an archive beside a state with an unknown stop reason is unmeasured",
+              "AAA.CA" not in DC.load_counts(d))
+        with open(os.path.join(d, "_state", "AAA.json"), "w") as f:
+            json.dump({"since": "2022-01-01", "acquired_from": "2026-11-02T00:00:00+00:00", "stopped": "isLast"}, f)
+        check("1006y ARCH-1: control: a completed stop is measured", "AAA.CA" in DC.load_counts(d))
+
+
 def main():
     for fn in (test_parse_and_session_rule, test_load_and_dedup,
                test_annotate_rows_additive, test_ledger_hook_is_env_gated,
@@ -577,6 +601,7 @@ def main():
                test_1006s_f2_markerless_incomplete_stops_excluded, test_1006t_f1_managed_unknown_end_unannotated,
                test_1006u_f1_f2_unreadable_and_empty_fallback, test_1006v_f1_f2_present_empty_and_invalid_since):
         fn()
+    test_1006y_f1_arch1()
     for t in _TMPS:
         t.cleanup()
     print("test_disclosure_counts: %d passed, %d failed"

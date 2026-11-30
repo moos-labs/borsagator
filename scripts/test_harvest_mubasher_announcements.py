@@ -50,7 +50,7 @@ def fake(pages, search_items=None, calls=None):
                      {"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
         p = int(url.rsplit("page=", 1)[1])
         content = pages[p] if p < len(pages) else []
-        return {"data": {"content": content, "totalElements": 99,
+        return {"data": {"content": content, "totalElements": sum(len(c) for c in pages),   # 1006y F2: a consistent feed
                          "isLast": p >= len(pages) - 1}}
     return get
 
@@ -95,7 +95,11 @@ def test_harvest():
         return {"data": {"content": [], "totalElements": 0, "isLast": True}}
     rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), _get0, sleep=lambda s: None)
     check("empty page stops", m["stopped"] == "empty page" and rows == {})
-    rows, m = run([[]])   # 1006u F4: totalElements=99 is not met by 0 items, so isLast alone no longer verifies
+    def _get99(url):    # 1006u F4: totalElements=99 is not met by 0 items, so isLast alone no longer verifies
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [], "totalElements": 99, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), _get99, sleep=lambda s: None)
     check("empty page contradicting totalElements is unverified", m["stopped"] == H.UNVERIFIED_EMPTY and rows == {}, str(m))
     # order violation reported
     _, m = run([[item(9, "10-Mar-2022 09:00")], [item(8, "11-Mar-2022 09:00")]])
@@ -909,6 +913,7 @@ def test_1006r_findings():
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "_state"))
         H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2023-01-01", "stopped": "isLast"}))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "kept"))) + "\n")   # 1006y F3: the newer archive exists
         try:
             H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
             ok = False
@@ -1001,6 +1006,7 @@ def test_1006s_findings():
         os.makedirs(os.path.join(d, "_state"))
         sp = os.path.join(d, "_state", "POUL.json")
         H.write_atomic(sp, json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2022-01-01", "stopped": "isLast"}))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "kept"))) + "\n")   # 1006y F3: the newer archive exists
         states = []
         orig = H.write_atomic
         def spy(path, text):
@@ -1297,7 +1303,47 @@ def test_1006v_f3_total_elements_null_keeps_last_usable():
           m["total_elements"] == 99 and m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
 
 
+def test_1006y_findings():
+    since = dt.datetime(2022, 1, 1)
+    def getter(total, last=True):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": last, "totalElements": total}}
+        return get
+    _, m = H.harvest_ticker("POUL", H.BASE, since, getter(5), sleep=lambda s: None)
+    check("1006y F2: a terminal page short of totalElements is unverified", m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    _, m = H.harvest_ticker("POUL", H.BASE, since, getter(1), sleep=lambda s: None)
+    check("1006y F2: control: items read == totalElements stops at isLast", m["stopped"] == "isLast", str(m))
+    # F3: the newer run's archive is missing: its cutoff is not preserved
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps(
+        {"acquired_from": "2026-11-02T00:00:00+00:00", "finished_at": "2026-11-02T00:05:00+00:00",
+         "since": "2021-01-01", "stopped": "isLast"}))
+    _, st = H._store_claimed(d, "POUL", {"1": H.to_row(item(1, "01-Jan-2023 09:00"))},
+                             {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, since)
+    check("1006y F3: missing newer archive: the published since is this run's, not the newer state's",
+          st["since"] == "2022-01-01" and st.get("acquired_from") == "2026-11-01T00:00:00+00:00", str(st))
+    # F4: count_row refuses a row its stored cutoff contradicts
+    for sn, ok in (("2022-01-01", True), ("2023-06-01", False)):
+        d = tempdir()
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Jan-2023 09:00"))) + "\n")
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": sn, "stopped": "isLast", "cid": 62}))
+        r = H.count_row(d, "POUL")
+        check("1006y F4: since %s -> %s" % (sn, "counted" if ok else "refused"),
+              (r.get("rows_since_2022") == 1) if ok else (r.get("rows_since_2022") is None and "since" in str(r.get("stop_reason"))), str(r))
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Jan-2022 09:00"))) + "\n")
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": "2022-06-01", "stopped": "isLast"}))
+    r = H.count_row(d, "POUL")
+    check("1006y F4: an archive row before the stored since is refused", r.get("rows_since_2022") is None, str(r))
+
+
 def main():
+    test_1006y_findings()
     test_1006u_findings()
     test_1006t_findings()
     test_1006s_findings()
