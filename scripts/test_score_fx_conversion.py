@@ -58,6 +58,33 @@ def test_slots():
     check("month slot adds month-of-year buckets", "all" in C.buckets(mo, "month") and "moy01" in C.buckets(mo, "month"))
 
 
+def test_990u_missing_expected_labels():
+    # A sparse training history lacks most calendar-month buckets; all registered labels must still be emitted.
+    sessions = []
+    for year, month in ((2025, 1), (2026, 1), (2026, 2)):
+        day = datetime.date(year, month, 1)
+        while day.month == month:
+            if day.weekday() < 5:
+                sessions.append((day.isoformat(), 100.0 + len(sessions)))
+            day += datetime.timedelta(days=1)
+    original = C.load
+    C.load = lambda data, name, asof, egp, counts=None: sessions
+    try:
+        res = C.run("unused", "2026-04-01", reps=20)
+    finally:
+        C.load = original
+    month_cells = {k: v for k, v in res["cells"].items() if "|month|" in k}
+    week_cells = {k: v for k, v in res["cells"].items() if "|week|" in k}
+    check("990u F3: month slot emits all, each of 12 calendar-month labels, including absent training buckets",
+          all("EURUSD|month|moy%02d" % m in month_cells for m in range(1, 13))
+          and all(month_cells["EURUSD|month|moy%02d" % m].get("abstain") == "train_n_under_30"
+                  and month_cells["EURUSD|month|moy%02d" % m]["train_n"] == (1 if m == 1 else 0)
+                  for m in range(1, 13)),
+          str(sorted(month_cells)))
+    check("990u F3: week slot emits all even if no training bucket exists", all(k.endswith("|all") for k in week_cells)
+          and bool(week_cells), str(sorted(week_cells)))
+
+
 def test_score_bucket():
     hold = hold_rows(0.5)
     r = C.score_bucket(train_rows(0.2), hold, 0.07, reps=200)
@@ -361,6 +388,7 @@ def main():
     test_990b()
     test_review_990a()
     test_slots()
+    test_990u_missing_expected_labels()
     test_score_bucket()
     test_990k_gate()
     test_990n_grid_independent()

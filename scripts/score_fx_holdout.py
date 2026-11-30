@@ -18,6 +18,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
@@ -366,6 +367,21 @@ def render(res):
 valid_asof = D.valid_asof
 
 
+def _atomic_write(path, write):
+    """Write and validate beside the destination before replacing the previous report."""
+    parent = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".%s." % os.path.basename(path), suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            write(f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -389,14 +405,13 @@ def main(argv=None):
         print("refusing: %s" % e)
         return 2
     ids = res.pop("cutoff_identities", [])      # never part of the counts-only report
-    with open(a.out_json, "w") as f:
-        json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
-    with open(a.out_md, "w") as f:
-        f.write(render(res))
+    _atomic_write(a.out_json, lambda f: json.dump(res, f, indent=1, sort_keys=True, allow_nan=False))
+    _atomic_write(a.out_md, lambda f: f.write(render(res)))
     if a.out_cutoffs_json:
-        with open(a.out_cutoffs_json, "w") as f:
-            json.dump({"asof_utc_date": a.asof, "note": "cutoff identities of counts-only groups; do not join to the all_rows records in a counts-only release",
-                       "cutoff_identities": ids}, f, indent=1, sort_keys=True, allow_nan=False)
+        cutoff_doc = {"asof_utc_date": a.asof, "note": "cutoff identities of counts-only groups; do not join to the all_rows records in a counts-only release",
+                      "cutoff_identities": ids}
+        _atomic_write(a.out_cutoffs_json,
+                      lambda f: json.dump(cutoff_doc, f, indent=1, sort_keys=True, allow_nan=False))
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill on the hold-out; treat as leakage/bug")
         return 3

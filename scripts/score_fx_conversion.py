@@ -222,7 +222,12 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
             tb, hbk = buckets(tr, slot), buckets(ho, slot)
             # 990p F2: the day slot scores ALL five expected weekday labels; a label with no training rows
             # gets an empty list and is recorded as a train_n_under_30 abstention (not silently absent)
-            labels = ["dow%d" % i for i in range(5)] if slot == "day" else []
+            if slot == "day":
+                labels = ["dow%d" % i for i in range(5)]
+            elif slot == "week":
+                labels = ["all"]
+            else:
+                labels = ["all"] + ["moy%02d" % i for i in range(1, 13)]
             labels += [b for b in tb if b not in labels]
             for b in labels:
                 out["cells"]["%s|%s|%s" % (n, slot, b)] = score_bucket(tb.get(b, []), hbk.get(b, []), COST_RT[cls], reps, seed)

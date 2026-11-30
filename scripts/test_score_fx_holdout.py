@@ -331,6 +331,8 @@ def test_990b():
     out = os.path.join(d, "o.json")
     saved_run = H.run
     H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    with open(out, "w") as f:
+        f.write("previous report")
     raised = None
     try:
         H.main(["--data", d, "--asof", "2026-04-01", "--out-json", out, "--out-md", out + ".md"])
@@ -339,7 +341,43 @@ def test_990b():
     finally:
         H.run = saved_run
     txt = open(out).read() if os.path.exists(out) else ""
-    check("H main: a NaN reaching the JSON writer is refused and no NaN token is written", raised is not None and "NaN" not in txt, repr(raised))
+    check("H main: a NaN reaching JSON serialization is refused and the previous report survives",
+          raised is not None and txt == "previous report", repr(raised))
+
+
+def test_990u_atomic_report_writes():
+    # Main's serialization failure must not truncate a pre-existing JSON report.
+    d = tmpdir()
+    out = os.path.join(d, "existing.json")
+    with open(out, "w") as f:
+        f.write("previous report")
+    saved_run = H.run
+    H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
+    try:
+        try:
+            H.main(["--data", d, "--asof", "2026-04-01", "--out-json", out, "--out-md", out + ".md"])
+            error = None
+        except ValueError as e:
+            error = e
+    finally:
+        H.run = saved_run
+    check("990u F4: main's JSON failure preserves the pre-existing report",
+          error is not None and open(out).read() == "previous report", repr(error))
+    # Every atomic writer retains its destination when serialization/rendering fails.
+    for label, writer in (("json", lambda path: H._atomic_write(path, lambda f: json.dump({"x": float("nan")}, f, allow_nan=False))),
+                          ("markdown", lambda path: H._atomic_write(path, lambda f: (_ for _ in ()).throw(ValueError("render failed")))),
+                          ("cutoffs", lambda path: H._atomic_write(path, lambda f: json.dump({"x": float("inf")}, f, allow_nan=False)))):
+        d = tmpdir()
+        out = os.path.join(d, label)
+        with open(out, "w") as f:
+            f.write("previous report")
+        try:
+            writer(out)
+            error = None
+        except ValueError as e:
+            error = e
+        check("990u F4: %s writer failure preserves the existing report" % label,
+              error is not None and open(out).read() == "previous report", repr(error))
 
 
 def test_990e_e1():
@@ -407,6 +445,7 @@ if __name__ == "__main__":
         test_990b()
         test_990d()
         test_990e_e1()
+        test_990u_atomic_report_writes()
         test_990s_pin()
     finally:
         cleanup_tmpdirs()

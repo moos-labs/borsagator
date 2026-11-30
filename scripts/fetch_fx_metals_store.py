@@ -430,7 +430,7 @@ def publish_dir(stage, final):
     the two renames: then `final` stays absent and <final>.old-<pid>-<id> holds the previous generation.
     sweep_stranded() below puts it back at the next start; until then readers see no store."""
     import fcntl
-    final = os.path.abspath(final)
+    final = os.path.realpath(final)
     lockp = final + ".publish.lock"
     lf = open(lockp, "a+")
     try:
@@ -454,7 +454,9 @@ def publish_dir(stage, final):
         except BaseException:
             os.rename(old, final)
             raise
-        shutil.rmtree(old, ignore_errors=True)
+        trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
+        os.rename(old, trash)
+        shutil.rmtree(trash, ignore_errors=True)
     finally:
         # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
         # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
@@ -492,14 +494,17 @@ def pinned_store(final):
     sweep_stranded does at the next harvest), so a scorer never reads a store that is absent only because a
     publish died. Yields `final` unchanged."""
     import fcntl
-    final = os.path.abspath(final)
-    olds = _stranded_olds(final) if os.path.isdir(os.path.dirname(final)) else []
-    if not os.path.isdir(final) and not olds:
-        yield final          # no store and nothing to recover: the reader reports its own missing input
+    final = os.path.realpath(final)
+    if not os.path.isdir(os.path.dirname(final)):
+        yield final          # no parent to recover: the reader reports its own missing input
         return
     lf = open(final + ".publish.lock", "a+")
     try:
         fcntl.flock(lf, fcntl.LOCK_EX)        # waits out a publisher in flight, excludes the next one
+        olds = _stranded_olds(final)
+        if not os.path.isdir(final) and not olds:
+            yield final      # no store and nothing to recover: the reader reports its own missing input
+            return
         _restore_stranded_locked(final, olds)
         yield final
     finally:
@@ -578,7 +583,7 @@ def sweep_stranded(final):
     present, leftovers are only listed (a publisher that finished its renames but was killed before rmtree), never
     deleted by this sweep: deleting a previous generation is the publisher's job, and an operator can remove it."""
     import fcntl
-    final = os.path.abspath(final)
+    final = os.path.realpath(final)
     out = []
     if not os.path.isdir(os.path.dirname(final)):
         return out

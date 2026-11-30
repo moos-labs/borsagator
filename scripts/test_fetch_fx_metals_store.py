@@ -528,6 +528,90 @@ def run():
                   refused is not None and "publish.lock" in refused, str(refused))
         F.publish_dir(stg, fin)
         check("990s: the publish goes through once the reader releases the store", os.path.isdir(fin))
+    # 990u F1: equivalent paths through a symlinked parent must share one publish lock.
+    with tempfile.TemporaryDirectory() as d:
+        real_parent = os.path.join(d, "real")
+        os.makedirs(real_parent)
+        nested = os.path.join(real_parent, "nested")
+        os.makedirs(nested)
+        alias_parent = os.path.join(d, "alias")
+        os.symlink(nested, alias_parent)
+        fin_real = os.path.join(real_parent, "store")
+        # Kernel resolution follows the symlink before interpreting ..; abspath's lexical
+        # normalization does not, so the old lock-path construction diverged here.
+        fin_alias = os.path.join(alias_parent, "..", "store")
+        os.makedirs(fin_real)
+        open(os.path.join(fin_real, F.STORE_MARKER), "w").close()
+        stg = os.path.join(d, "stage")
+        os.makedirs(stg)
+        open(os.path.join(stg, F.STORE_MARKER), "w").close()
+        script = ("import sys\nsys.path.insert(0, %r)\nimport fetch_fx_metals_store as F\n"
+                  "try:\n F.publish_dir(%r, %r)\nexcept F.StoreRefused:\n sys.exit(7)\nsys.exit(0)\n") % (
+                      os.path.dirname(os.path.abspath(__file__)), stg, fin_alias)
+        with F.pinned_store(fin_real):
+            rc = __import__("subprocess").run([sys.executable, "-c", script], check=False).returncode
+        check("990u F1: reader through real parent excludes publisher through symlink parent", rc == 7, str(rc))
+
+    # 990u F2: stranded generations are listed only after taking the reader lock.
+    import threading
+    with tempfile.TemporaryDirectory() as d:
+        fin = os.path.join(d, "store")
+        old1 = fin + ".old-1-a"
+        os.makedirs(old1)
+        open(os.path.join(old1, F.STORE_MARKER), "w").close()
+        entered, done = threading.Event(), threading.Event()
+        original_scan = F._stranded_olds
+        def signal_scan(path):
+            result = original_scan(path)
+            entered.set()
+            return result
+        F._stranded_olds = signal_scan
+        result = []
+        def reader():
+            with F.pinned_store(fin):
+                result.append(os.path.isdir(fin))
+            done.set()
+        lock = open(fin + ".publish.lock", "a+")
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        th = threading.Thread(target=reader)
+        try:
+            th.start()
+            entered.wait(2)
+            newer = fin + ".old-2-b"
+            os.makedirs(newer)
+            open(os.path.join(newer, F.STORE_MARKER), "w").close()
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+            th.join(3)
+            F._stranded_olds = original_scan
+        check("990u F2: reader scans stranded generations after acquiring the lock and restores the newest",
+              done.is_set() and os.path.isdir(fin) and os.path.exists(os.path.join(fin, F.STORE_MARKER))
+              and not os.path.exists(newer), str((done.is_set(), os.path.isdir(fin))))
+
+    # 990u F5: cleanup must move a completed old generation out of the recovery namespace before deletion.
+    with tempfile.TemporaryDirectory() as d:
+        fin, stg = os.path.join(d, "store"), os.path.join(d, "stage")
+        for path in (fin, stg):
+            os.makedirs(path)
+            open(os.path.join(path, F.STORE_MARKER), "w").close()
+        removed = []
+        original_rm, original_exchange = F.shutil.rmtree, F._exchange
+        F._exchange = lambda a, b: False
+        def capture_rm(path, *args, **kwargs):
+            removed.append(path)
+            return original_rm(path, *args, **kwargs)
+        F.shutil.rmtree = capture_rm
+        try:
+            F.publish_dir(stg, fin)
+        finally:
+            F.shutil.rmtree = original_rm
+            F._exchange = original_exchange
+        check("990u F5: prior generation is renamed outside .old namespace before rmtree",
+              len(removed) == 1 and ".trash-" in os.path.basename(removed[0])
+              and not F.glob.glob(fin + ".old-*"), str(removed))
+
     # 990s finding 4: a reader recovers a store left stranded by a publish killed between its two renames
     with tempfile.TemporaryDirectory() as d:
         fin = os.path.join(d, "store")
