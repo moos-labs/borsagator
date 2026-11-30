@@ -1227,7 +1227,11 @@ def claim(job):
     # worker-version or job-kind gate. The 959bb A1 guard that leaves an unplaceable gdelt-fetch
     # job open exists only in this code; a base-revision worker would claim it and publish the
     # terminal unknown-job failure. Drain/isolate old workers before submitting GDELT jobs during
-    # promotion or rollback. A capability/version gate in claim() is deferred.
+    # promotion or rollback. 959di A2: a capability gate in claim() was reviewed and NOT added: a gate
+    # in this code only protects once every worker runs it, and the unsafe actor is the base-revision
+    # worker, which has no gate and claims the job anyway. A real fix needs the queue entry to carry a
+    # required-capability field that old workers also honour, which they cannot be taught. The
+    # operational mitigation above remains the control.
     # Issue #391: a malformed queue entry must be quarantined with
     # evidence, never raised out of claim() into the cycle. Before
     # this guard, job["id"]/job["job"] raised KeyError here — before
@@ -5323,6 +5327,9 @@ def _gdelt_run_progress(arch, run_path):
     return n
 
 
+GDELT_SUPERSEDED_MARKER = "superseded.json"
+
+
 def _gdelt_pick_published_ranked(arch, src_id, mode, strict=False, window=None, digests=None):
     """The PUBLISHED runs for src_id on the fetched origin/archive tree
     (worker-runs/DATE/RUN__<job-id>, with a gdelt-state dir), as a list of
@@ -5452,7 +5459,11 @@ def _gdelt_pick_published_ranked(arch, src_id, mode, strict=False, window=None, 
         if _no_cfg is not None:
             _incompat = (run_path, "channel", _no_cfg)
             continue
-        _cands.append((_gdelt_run_progress(arch, run_path), run_path, names))
+        # 959di A1: a run whose producing attempt was found superseded after its push carries a
+        # marker (_gdelt_mark_superseded). It is demoted below every unmarked run, never dropped.
+        _sup = bool(_git_out(arch, "ls-tree", "--name-only", GDELT_RESTORE_REF,
+                             run_path + "/" + GDELT_SUPERSEDED_MARKER).decode("utf-8", "replace").strip())
+        _cands.append((_gdelt_run_progress(arch, run_path), run_path, names, _sup))
     if not _cands:
         # 959cc F15: GdeltRestoreMismatch is raised only when state-bearing runs
         # EXIST but none is compatible; no published runs at all stays the None
@@ -5477,7 +5488,7 @@ def _gdelt_pick_published_ranked(arch, src_id, mode, strict=False, window=None, 
         return []
     # 959ag-9 ranking, then 959dh F9: equal progress keeps the publication order above (newest
     # first), exactly as the single-best pick chose it.
-    _cands.sort(key=lambda c: -c[0])
+    _cands.sort(key=lambda c: (c[3], -c[0]))   # 959di A1: unmarked first, then progress
     return [(c[1], c[2]) for c in _cands]
 
 
@@ -5486,6 +5497,46 @@ def _gdelt_pick_published(arch, src_id, mode, strict=False, window=None, digests
     _ranked = _gdelt_pick_published_ranked(arch, src_id, mode, strict=strict,
                                            window=window, digests=digests)
     return _ranked[0] if _ranked else None
+
+
+def _gdelt_mark_superseded(job, publication_id):
+    """959di A1: best-effort amendment after a publication. publish() fences the push with a claim
+    check, but a peer can still reclaim between that check and the push landing, and the archive
+    branch cannot be updated atomically with the queue branch. The caller re-checks the claim
+    after the push; when it was superseded, the run of publication_id gets a marker commit that
+    _gdelt_pick_published_ranked demotes. Returns True when the marker is on the remote archive.
+    A failure (or an unverifiable claim, which the caller never marks) leaves the run unmarked:
+    the pre-existing R244-A1 bounds (done marker bound to the producing attempt) still hold."""
+    arch = ROOT / "archive-push"
+    try:
+        if not isinstance(publication_id, str) or not publication_id:
+            return False
+        hit = None
+        for mf in sorted((arch / "worker-runs").glob("*/*__%s/manifest.json" % job["id"])):
+            try:
+                if json.loads(mf.read_text()).get("publication_id") == publication_id:
+                    hit = mf.parent
+            except (OSError, ValueError, AttributeError):
+                continue
+        if hit is None:
+            return False
+        (hit / GDELT_SUPERSEDED_MARKER).write_text(json.dumps(
+            {"publication_id": publication_id, "job": job["id"], "at": now(),
+             "reason": "producing claim attempt superseded after the push"}))
+        rel = str(hit.relative_to(arch))
+        if (sh("git -C %s add -- %s" % (arch, shlex.quote(rel)), timeout=60).returncode != 0
+                or sh("git -C %s commit -m %s" % (arch, shlex.quote("mark superseded " + hit.name)),
+                      timeout=60).returncode != 0
+                or not push_archive(arch)):
+            _publish_clean_residue(arch)
+            return False
+        return True
+    except Exception:   # noqa: BLE001 - best effort, never raised into the publish path
+        try:
+            _publish_clean_residue(arch)
+        except Exception:   # noqa: BLE001
+            pass
+        return False
 
 
 def _gdelt_binding(state_dir):
@@ -10514,6 +10565,7 @@ def _execute_body(job):
         # 959ad-9: one unique publication id per attempt, generated at attempt
         # start; it goes into the published manifest and the retained candidate.
         manifest["publication_id"] = uuid.uuid4().hex
+        manifest["claim_attempt"] = _ADMITTED_ATTEMPT.get(job["id"])   # 959di A1: the producing attempt
         _attempt_intent_ident = _gdelt_intent_identity(job["id"])   # 959aj-8
         _gdelt_prepub_mark(job["id"])   # 959ap-10: durable pre-publication phase
         manifest["tools"] = run_gdelt_fetch(job, workdir)
@@ -10627,6 +10679,10 @@ def _execute_body(job):
                     # exist, but never a done marker for the wrong attempt or command. Binding the push itself to the
                     # claim revision would need a cross-branch atomic update and is not attempted here.
                     archive_sha = publish(job, workdir, manifest)
+                    if archive_sha and not _claim_still_owned_remote(job["id"]) \
+                            and _REMOTE_CLAIM_VERDICT.get(job["id"]) == "superseded":
+                        # 959di A1: superseded after the push landed: demote the run as a restore point
+                        _gdelt_mark_superseded(job, manifest.get("publication_id"))
         except (subprocess.TimeoutExpired, OSError):
             # 959q F3: an OSError is NOT proof the push did not land; same
             # unconfirmed-publication recovery as a timeout.

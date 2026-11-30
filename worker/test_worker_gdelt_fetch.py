@@ -10190,6 +10190,7 @@ def test_959az2_f5_direct_git_tests_are_isolated():
           seen == (None, os.devnull), str(seen))
     check("959az2 F5: the inherited variable is restored after the wrapped test", after == "/nonexistent/index", str(after))
     test_959dh_worker_findings()
+    test_959di_superseded_checkpoint()
     check("959az2 F5: test_restore_from_dated_dirs is wrapped (direct calls are isolated)",
           getattr(test_restore_from_dated_dirs, "__wrapped__", None) is not None)
 
@@ -10581,6 +10582,40 @@ def test_959dh_worker_findings():
     check("959di F12: stall probe verdict is exposed through landed_out and the default call is unchanged",
           "landed_out" in inspect.signature(worker._gdelt_note_incomplete).parameters,
           str(inspect.signature(worker._gdelt_note_incomplete)))
+
+
+@_git_isolated
+def test_959di_superseded_checkpoint():
+    """959di A1: a published run records its producing claim attempt; a run whose producing
+    attempt was found superseded after the push is marked, and the restore picker prefers an
+    unmarked run over it even when the marked run has more progress."""
+    _fixtures_env()
+    _ensure_remote()
+    arch = worker.ROOT / "archive-push"
+    jid = "di-a1"
+    _make_archive_run("2026-11-28", "100000", "x", jid, "f1\n",
+                      manifest={"publication_id": "good", "claim_attempt": "B"})
+    _make_archive_run("2026-11-28", "110000", "x", jid, "f1\nf2\nf3\n",
+                      manifest={"publication_id": "stale", "claim_attempt": "A"})
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    p0 = worker._gdelt_pick_published(arch, jid, "fixtures")
+    check("959di A1 control: unmarked runs still rank by progress", p0 is not None and "110000" in p0[0], str(p0 and p0[0]))
+    o = (worker._claim_still_owned_remote,)
+    try:
+        worker._REMOTE_CLAIM_VERDICT[jid] = "superseded"
+        ok = worker._gdelt_mark_superseded({"id": jid}, "stale")
+    finally:
+        worker._REMOTE_CLAIM_VERDICT.pop(jid, None)
+    _git("fetch", "origin", "+refs/heads/archive:refs/remotes/origin/archive", cwd=arch)
+    p1 = worker._gdelt_pick_published(arch, jid, "fixtures")
+    check("959di A1: the amendment push succeeds", ok is True, str(ok))
+    check("959di A1: a superseded run is not the restore point although it has more progress",
+          p1 is not None and "100000" in p1[0], str(p1 and p1[0]))
+    ranked = worker._gdelt_pick_published_ranked(arch, jid, "fixtures")
+    check("959di A1: the superseded run stays selectable as a last resort (no publication is lost)",
+          len(ranked) == 2 and "110000" in ranked[1][0], str([r[0] for r in ranked]))
+    check("959di A1: an unknown publication id marks nothing",
+          worker._gdelt_mark_superseded({"id": jid}, "nope") is False)
 
 
 def main():
