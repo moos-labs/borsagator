@@ -299,6 +299,87 @@ def main():
     return 1 if N["fail"] else 0
 
 
+def test_1005b_10_none_rangeskill_difference():
+    import contextlib
+    import io
+    import tempfile
+    saved = (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+             M.HA.hybrid_pairs)
+    M.HA.load_centres = lambda: {}
+    M.A.find_captures = lambda *a, **k: []   # merged main() passes `rejects` (1004e); stub accepts it
+
+    M.AS.build = lambda caps: ([], [], {})
+    M.build_mom = lambda caps, no_base=None: {}
+    M.shifted_centres = lambda *a, **k: ({}, {})
+    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
+    err, rc, buf = None, None, io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = M.main(["--captures", "x", "--json", os.path.join(d, "o.json")])
+            except Exception as e:
+                err = e
+    finally:
+        (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
+         M.HA.hybrid_pairs) = saved
+    check("1005b-10: an empty selection (RangeSkill None) does not raise on the difference", err is None, repr(err))
+    check("1005b-10: the point-difference line prints n/a", "A minus 186 RangeSkill: n/a" in buf.getvalue(), buf.getvalue()[-300:])
+
+
+def test_1005k_4_no_base_date_never_reads_uncut_bars():
+    import contextlib, io, tempfile
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB"]
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    calls = []
+    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: calls.append((cap, base)) or bars(100, c=12.0)
+    nb = []
+    try:
+        mom = M.build_mom(caps, nb)
+        mom_bare = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    k_a, k_b = (91, "2025-08-15", "AAA"), (91, "2025-08-15", "BBB")
+    check("1005k k-4: the capture without base_date is never read (no read_ohlc call with an empty cutoff)",
+          all(b == "2025-08-15" for _c, b in calls) and not any(c.endswith("AAA") for c, _b in calls), str(calls))
+    check("1005k k-4: its mean is None and it is reported in no_base; the other capture keeps its mean",
+          mom[k_a] is None and mom[k_b] == 1.0 and [k for k, _c in nb] == [k_a], str((mom, nb)))
+    # main's third k-4 check (bare call still enters a None mean) is NOT ported: the merged tree
+    # deliberately keeps bare-call entries absent (the branch main-interface check asserts
+    # build_mom([ca, cb]) == {}). The bare call above still feeds check 1's no-uncut-read coverage.
+    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
+    kept, gaps2 = M.drop_no_base(rows, ["old gap"], nb)
+    check("1005k k-4: drop_no_base removes only that capture's rows and lists the capture once",
+          [r["ticker"] for r in kept] == ["BBB"] and len(gaps2) == 2 and gaps2[0] == "old gap"
+          and "/r/cell91/2025-08-15/AAA" in gaps2[1] and "no base_date" in gaps2[1], str((kept, gaps2)))
+    # main's two main-wiring k-4 checks are NOT ported: the merged main() deliberately does not
+    # wire build_mom(caps, no_base) + drop_no_base (no_base captures are rejected upstream by
+    # AS.build / R.build_rows; see the build_mom docstring). drop_no_base itself is checked above
+    # and the 1005p p-3 checks below.
+
+
+def test_1005p_3_no_base_capture_listed_once():
+    cap = "/r/cell91/2025-08-15/AAA"
+    k = (91, "2025-08-15", "AAA")
+    rej = "%s: ensemble.json is not an object or has no valid base_date, capture rejected" % cap
+    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
+    kept, gaps = M.drop_no_base(rows, ["old gap", rej], [(k, cap)])
+    check("1005p p-3: a capture already rejected for its base_date keeps its single original record",
+          [r["ticker"] for r in kept] == ["BBB"] and gaps == ["old gap", rej], str(gaps))
+    other = "%s: no usable pre-cutoff OHLC history" % cap
+    kept, gaps = M.drop_no_base(rows, [other], [(k, cap)])
+    check("1005p p-3: a capture with no base_date line yet gets exactly one", len(gaps) == 2 and gaps[0] == other
+          and "no base_date" in gaps[1], str(gaps))
+    kept, gaps = M.drop_no_base(rows, ["/r/cell91/2025-08-15/AAAB: no valid base_date"], [(k, cap)])
+    check("1005p p-3: a different capture's base_date line does not suppress this one's record", len(gaps) == 2, str(gaps))
+    ex = M.S.gap_report(gaps, [])[1]
+    check("1005p p-3: the exclusion count through the shared reporter is not overstated", len(ex) == 2, str(ex))
+
+
 if __name__ == "__main__":
     test_1004a_bounds_and_repairs()
+    test_1005p_3_no_base_capture_listed_once()
+    test_1005k_4_no_base_date_never_reads_uncut_bars()
+    test_1005b_10_none_rangeskill_difference()
     sys.exit(main())
