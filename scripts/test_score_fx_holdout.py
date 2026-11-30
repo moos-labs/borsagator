@@ -154,7 +154,14 @@ def test_all():
     check("month half scales with sqrt(21)", abs(rows1[0]["half_v2"] - 1.20 * rows1[0]["sigma"] * math.sqrt(21) * 100) < 1e-9)
     # full run: gate passes on a noisy series, numbers present, cross-rate counts beside the cross rows
     res, _d = run_dir()
-    check("gate passes: every zero-move skill is negative", not res["gate"]["stop_positive_skill"] and all(g["range_skill_zero_move_vs_naive"] < 0 for g in res["gate"]["zero_move"]) and len(res["gate"]["zero_move"]) > 0)
+    check("gate passes: every zero-move skill is negative", not res["gate"]["stop_positive_skill"] and all(g["range_skill_zero_move_vs_naive"] < 0 for g in res["gate"]["zero_move"] if not g["value_withheld_counts_only"]) and len(res["gate"]["zero_move"]) > 0)
+    # A12: a counts-only group keeps its gate decision but publishes no zero-move number
+    zm = res["gate"]["zero_move"]
+    cnt = {(c, h) for c, v in res["cells"].items() for h, x in v["horizons"].items() if x.get("counts_only") is True}
+    wh = [g for g in zm if (g["cell"], g["horizon"] + "/" + g["rows"]) in cnt]
+    check("A12: counts-only groups withhold range_skill_zero_move_vs_naive but keep positive_skill",
+          all(g["range_skill_zero_move_vs_naive"] is None and g["value_withheld_counts_only"] and "positive_skill" in g for g in wh)
+          and all(g["range_skill_zero_move_vs_naive"] is not None for g in zm if g not in wh), str((len(wh), len(zm))))
     day = res["cells"]["EURUSD"]["horizons"]["day/all_rows"]
     check("under 10 mature clusters (Jan-Mar = 2 of 3) the cell is counts only, no skill or CI", day["counts_only"] is True and "range_skill_v2_vs_naive" not in day and "range_skill_ci95" not in day, str(day))
     check("rows list carries every row with cell and maturity flag", any(x["cell"] == "EURUSD" and not x["matured"] for x in res["rows"]))

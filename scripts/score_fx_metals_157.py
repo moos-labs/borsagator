@@ -286,10 +286,10 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
             rets, j = [], i
             while j >= 1 and len(rets) < D.SIGMA_WINDOW:
                 if not fl[j]:
-                    rets.append(math.log(cl[j] / cl[j - 1]))
+                    rets.append(D.log_ratio(cl[j - 1], cl[j]))
                 j -= 1
         else:
-            rets = [math.log(cl[j] / cl[j - 1]) for j in range(max(1, i - D.SIGMA_WINDOW + 1), i + 1) if not fl[j]]
+            rets = [D.log_ratio(cl[j - 1], cl[j]) for j in range(max(1, i - D.SIGMA_WINDOW + 1), i + 1) if not fl[j]]
         matured = i + h < len(cl)
         if not matured:
             pend.add(dates[i][:7])
@@ -300,7 +300,7 @@ def metal_rows(sess, h, sigma_mode="last60_unflagged"):
         else:
             m = sum(rets) / len(rets)
             sigma = math.sqrt(sum((x - m) ** 2 for x in rets) / (len(rets) - 1))
-            real = math.log(cl[i + h] / cl[i]) * 100 if matured else None
+            real = D.log_ratio(cl[i], cl[i + h]) * 100 if matured else None
             rows.append({"cutoff": dates[i], "cluster": dates[i][:7], "real": real, "sigma": sigma, "matured": matured})
         i += h
     return rows, drop

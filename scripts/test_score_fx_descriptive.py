@@ -78,7 +78,7 @@ def run():
     flat = [1.0 + 0.0001 * (i % 3) for i in range(100)]
     flat[80] = 1.5
     fl = S.jump_flags(flat)
-    check("jump flag marks only the jump bar (the day after the jump is a reversal, also flagged), none before", fl[80] and not any(fl[:80]))
+    check("jump flag marks only the jump bar (the day after the jump is a reversal, also flagged), none before", fl[80] and fl[81] and not any(fl[:80]))
     # EGP regime filter: sessions before 2024-03-07 and 2024-03-06 are not used
     es = [("2024-03-0%d" % k, 30.0) for k in (4, 5, 6)] + [("2024-03-07", 49.0)]
     check("EGP rows: nothing before the float and no 2024-03-06 survive", S.build_rows(es, 1, True, False)[0] == [])
@@ -364,6 +364,16 @@ def test_990t_other_readers_pinned():
     assert FAIL == fails0, "test_990t_other_readers_pinned: %d check(s) failed" % (FAIL - fails0)
 
 
+def test_a3_committed_json_stale_flag():
+    """A3: the committed descriptive JSON carries a machine-readable stale marker while its report says stale."""
+    import json
+    ev = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "evaluation")
+    j = json.load(open(os.path.join(ev, "fx_first_cells_descriptive.json")))
+    md = open(os.path.join(ev, "fx_first_cells_descriptive.md")).read()
+    check("A3: the report is marked stale and the JSON has stale.pending_regeneration true",
+          "STALENESS CAVEAT" in md and j.get("stale", {}).get("pending_regeneration") is True, str(j.get("stale")))
+
+
 def test_990x_f10_atomic_report():
     """990x F10: a NaN in the result must not destroy the previous valid report."""
     fails0 = FAIL
@@ -393,6 +403,28 @@ def test_990x_f10_atomic_report():
             S.run, S.render = real_run, real_render
         check("990x F10: a valid run replaces both reports", rc == 0 and '"ok": 1' in open(oj).read() and open(om).read() == "new md"
               and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
+        # A10: the MD replace fails after the JSON replace: the JSON is rolled back, so the pair stays one generation
+        open(oj, "w").write('{"prev": 2}')
+        open(om, "w").write("previous md 2")
+        real_replace = os.replace
+        def failing_replace(src, dst):
+            if dst == om:
+                raise OSError("simulated MD replace failure")
+            return real_replace(src, dst)
+        os.replace = failing_replace
+        S.run, S.render = (lambda data: {"ok": 3}), (lambda res: "newer md")
+        try:
+            try:
+                S.main(["--data", d, "--out-json", oj, "--out-md", om])
+                err2 = None
+            except OSError as e:
+                err2 = e
+        finally:
+            os.replace = real_replace
+            S.run, S.render = real_run, real_render
+        check("A10: an MD replace failure rolls the JSON back to the previous generation, no temp or rollback file left",
+              err2 is not None and open(oj).read() == '{"prev": 2}' and open(om).read() == "previous md 2"
+              and sorted(os.listdir(d)) == ["r.json", "r.md"], str((err2, os.listdir(d))))
     assert FAIL == fails0, "test_990x_f10_atomic_report: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
@@ -476,6 +508,7 @@ def test_f3_non_numeric_close():
 if __name__ == "__main__":
     test_f3_non_numeric_close()
     test_990x_f10_atomic_report()
+    test_a3_committed_json_stale_flag()
     test_990b()
     test_990s_mature_bounds()
     test_f8_log_ratio()

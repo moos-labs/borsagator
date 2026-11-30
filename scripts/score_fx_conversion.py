@@ -33,11 +33,28 @@ def sign(x):
     return 1 if x > 0 else (-1 if x < 0 else 0)
 
 
-def boot_lower(vals, reps=D.REPS, seed=D.SEED):
-    """2.5th percentile of the bootstrap mean (iid rows)."""
+def boot_lower(vals, reps=D.REPS, seed=D.SEED, clusters=None):
+    """2.5th percentile of the bootstrap mean. A13 (pre-registration section 6, block bootstrap): when
+    `clusters` (one label per value, the calendar month of the slot start) is given, whole clusters are
+    resampled with replacement and the mean is taken over every drawn row, so serial dependence inside a
+    month is kept. Without labels it falls back to the iid row bootstrap (kept only for callers that have none)."""
     rng = random.Random(seed)
-    n = len(vals)
-    means = sorted(sum(vals[rng.randrange(n)] for _ in range(n)) / n for _ in range(reps))
+    if clusters is None:
+        n = len(vals)
+        means = sorted(sum(vals[rng.randrange(n)] for _ in range(n)) / n for _ in range(reps))
+        return means[int(0.025 * reps)]
+    groups = {}
+    for v, c in zip(vals, clusters):
+        groups.setdefault(c, []).append(v)
+    keys = sorted(groups)
+    sums = [sum(groups[k]) for k in keys]
+    cnts = [len(groups[k]) for k in keys]
+    m = len(keys)
+    means = []
+    for _ in range(reps):
+        idx = [rng.randrange(m) for _ in range(m)]
+        means.append(sum(sums[i] for i in idx) / sum(cnts[i] for i in idx))
+    means.sort()
     return means[int(0.025 * reps)]
 
 
@@ -117,20 +134,35 @@ def score_bucket(train, hold, cost, reps=D.REPS, seed=D.SEED):
         # own eligibility (|training mean| above that grid cost, enough mature rows and clusters).
         rec["abstain"] = "training_mean_not_above_cost"
     if len(mature) < MIN_N or len(clusters) < MIN_CLUSTERS:
-        if not default_abstain:
-            rec["counts_only"] = True
+        rec["counts_only"] = True      # A5: counts-only whether or not the default cost also abstains
         return rec
     gains = [d * r[3] for r in mature]
-    edge = boot_lower(gains, reps, seed)
+    cl = [r[0][:7] for r in mature]
+    edge = boot_lower(gains, reps, seed, cl)
+    long_base = sum(r[3] for r in mature) / len(mature)
+    # A11: the base means are recorded for every cell that passes the maturity gates, abstaining or not
+    rec["long_base_mean_pct"] = long_base
+    rec["short_base_mean_pct"] = -long_base
     if default_abstain:
         rec["grid_edge_pct"] = edge      # not conservative_edge_pct: the cell is not a scored cell at the default cost
     else:
         rec["mean_gain_pct"] = sum(gains) / len(gains)
         rec["conservative_edge_pct"] = edge
-        rec["long_base_mean_pct"] = sum(r[3] for r in mature) / len(mature)
-        rec["short_base_mean_pct"] = -rec["long_base_mean_pct"]
         rec["cost_rt_pct"] = cost
         rec["lower_gt_cost"] = rec["conservative_edge_pct"] > cost
+        # A14 (pre-registration section 6): net = gain minus round-trip cost, and skill = net minus each registered
+        # benchmark, with a block-bootstrap lower bound. hold_base: keep the base currency (USD for USDEGP), no
+        # conversion, no cost. hold_quote: keep the quote currency (EGP for USDEGP), valued in base terms.
+        # convert_at_slot_start: always convert base to quote at slot start and back, no prediction, costs paid.
+        rec["net_gain_pct"] = rec["mean_gain_pct"] - cost
+        rec["benchmark_hold_base_mean_pct"] = long_base
+        rec["benchmark_hold_quote_mean_pct"] = -long_base
+        rec["benchmark_convert_at_slot_start_net_mean_pct"] = long_base - cost
+        for nm, bench in (("hold_base", [r[3] for r in mature]), ("hold_quote", [-r[3] for r in mature]),
+                          ("convert_at_slot_start", [r[3] - cost for r in mature])):
+            per_row = [g - cost - b for g, b in zip(gains, bench)]
+            rec["skill_vs_%s_pct" % nm] = sum(per_row) / len(per_row)
+            rec["skill_vs_%s_ci_lower_pct" % nm] = boot_lower(per_row, reps, seed, cl)
     # 990l l-3: section 6 per grid value. A grid result is true only when BOTH the predicted move (the
     # training mean) and the conservative edge exceed that grid cost. Where |training mean| <= the grid
     # cost the grid result abstains: it is false, named in grid_abstentions and counted.
@@ -188,7 +220,7 @@ def score_triangle(resid, cost_rt, reps=D.REPS, seed=D.SEED):
         return rec
     gains = [d * v for _, v in hold]
     rec["mean_residual_gain_pct"] = sum(gains) / len(gains)
-    rec["conservative_edge_pct"] = boot_lower(gains, reps, seed)
+    rec["conservative_edge_pct"] = boot_lower(gains, reps, seed, [dt[:7] for dt, _ in hold])
     rec["lower_gt_cost"] = rec["conservative_edge_pct"] > cycle_cost
     return rec
 

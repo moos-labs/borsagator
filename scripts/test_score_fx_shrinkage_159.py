@@ -362,6 +362,31 @@ def test_990p_f3_f4():
         check("990p F4: the NO FIT report is published before its exit code (0)", rc == 0 and os.path.exists(os.path.join(d, "nf.json")))
 
 
+def test_fitted_gate_trips_exit_3():
+    """A fitted run (real fit_pair, not forced to None) where the zero-move gate fires: stop_positive_skill is
+    True, the report is published and main exits 3. The gate decision is forced through zero_move_check."""
+    import json
+    names = [c[0] for c in Z.H.CELLS]
+    with tempfile.TemporaryDirectory() as d:
+        for i, n in enumerate(names):
+            write_series(d, n, 7 + i, False)
+        for extra in ("USDSAR", "USDAED"):
+            write_series(d, extra, 99, False)
+        orig = Z.H.zero_move_check
+        Z.H.zero_move_check = lambda tuples: (0.25, True)
+        try:
+            res = Z.run(d, "2026-07-01", reps=50)
+            out = os.path.join(d, "trip.json")
+            rc = Z.main(["--data", d, "--asof", "2026-07-01", "--out-json", out])
+        finally:
+            Z.H.zero_move_check = orig
+        check("fitted gate case: a real fit exists (not NO FIT)", "a" in res["fit"] and res["gate"].get("evaluated") is not False, str(res["fit"].get("result")))
+        check("fitted gate case: stop_positive_skill is True and a zero-move entry fired",
+              res["gate"]["stop_positive_skill"] is True and any(z["positive_skill"] for z in res["gate"]["zero_move"]), str(res["gate"])[:300])
+        check("fitted gate case: main exits 3 and publishes the report first", rc == 3 and os.path.exists(out)
+              and json.load(open(out))["gate"]["stop_positive_skill"] is True)
+
+
 def main():
     test_990p_f3_f4()
     test_990g_g3_row_level_exclusion()
@@ -372,6 +397,7 @@ def main():
     test_baseline_quantiles_and_flag_edges()
     test_challenger_and_fit()
     test_fit_is_training_only_and_end_to_end()
+    test_fitted_gate_trips_exit_3()
     print("test_score_fx_shrinkage_159: %d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)
 

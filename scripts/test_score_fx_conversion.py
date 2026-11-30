@@ -108,9 +108,28 @@ def test_score_bucket():
     r = C.score_bucket(train_rows(0.2), hold, 0.07, reps=200)
     check("unmatured row is counted and not scored", r["unmatured"] == 1 and r["n"] == 48)
     # noisy gains: the conservative edge sits below the mean
-    noisy = [(d, w, m, 0.5 + (0.4 if i % 2 else -0.4)) for i, (d, w, m, _) in enumerate(hold_rows(0.5))]
+    noisy = [(d, w, m, 0.5 + (0.4 if (i // 4) % 2 else -0.4)) for i, (d, w, m, _) in enumerate(hold_rows(0.5))]
     r = C.score_bucket(train_rows(0.2), noisy, 0.07, reps=300)
     check("noisy gains: conservative edge below the mean", r["conservative_edge_pct"] < r["mean_gain_pct"] - 0.01, str(r))
+    # A13: the bootstrap resamples whole month clusters, not single rows. Two clusters of identical values give the
+    # same lower bound as the cluster means; an iid row bootstrap would differ when rows share a month.
+    vals = [1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0]
+    cl8 = ["a"] * 4 + ["b"] * 4
+    blk = C.boot_lower(vals, 400, 7, cl8)
+    iid = C.boot_lower(vals, 400, 7)
+    check("A13: block bootstrap resamples whole clusters (lower bound is -1, the all-b draw), iid bootstrap does not",
+          abs(blk + 1.0) < 1e-12 and iid > -1.0, str((blk, iid)))
+    # A14: registered benchmarks and skill with a block CI on a scored cell, and base means on a default-abstaining cell
+    check("A14: scored cell carries hold_base, hold_quote and convert_at_slot_start benchmarks with skill and CI",
+          all(k in r for k in ("benchmark_hold_base_mean_pct", "benchmark_hold_quote_mean_pct", "benchmark_convert_at_slot_start_net_mean_pct",
+                               "skill_vs_hold_base_pct", "skill_vs_hold_quote_ci_lower_pct", "skill_vs_convert_at_slot_start_ci_lower_pct"))
+          and abs(r["skill_vs_convert_at_slot_start_pct"] - (r["mean_gain_pct"] - r["long_base_mean_pct"])) < 1e-9, str(r))
+    ra = C.score_bucket(train_rows(0.05), hold_rows(0.5), 0.07, reps=100)
+    check("A11: a default-cost-abstaining cell that passes the maturity gates still carries both base means",
+          ra.get("abstain") == "training_mean_not_above_cost" and "grid_edge_pct" in ra
+          and abs(ra["long_base_mean_pct"] - 0.5) < 1e-12 and abs(ra["short_base_mean_pct"] + 0.5) < 1e-12, str(ra))
+    rb = C.score_bucket(train_rows(0.05), hold_rows(0.5, months=9), 0.07, reps=100)
+    check("A5: a default-abstaining cell under the maturity gates is also counts_only", rb.get("abstain") == "training_mean_not_above_cost" and rb.get("counts_only") is True, str(rb))
 
 
 def test_990k_gate():
@@ -163,7 +182,7 @@ def test_990n_grid_independent():
     check("990n n-1: renderer counts the abstained cell at grid 0.1 (by-grid totals)", "By grid value: 0.1: 2, 0.5: 1, 1: 0, 2: 0." in md, md.split("\n")[6] if len(md.split("\n")) > 6 else md)
     check("990n n-1: renderer grid abstentions come from per-grid eligibility, no double count",
           "(|training mean| not above it): 0.1: 0, 0.5: 1, 1: 2, 2: 2." in md, md)
-    check("990n n-1: Cells line keeps abstain once per cell, scored only c", "3 total, 1 scored (n>=30 and >=10 clusters), 0 counts only, 2 abstain" in md, md)
+    check("990n n-1: Cells line keeps abstain once per cell, scored only c", "3 total, 1 scored (n>=30 and >=10 clusters), 1 counts only, 1 abstain" in md, md)
 
 
 def test_triangles():
@@ -338,14 +357,23 @@ def test_990l_grid_and_artifacts():
     ab = [c for c in cells if c.get("abstain") == "training_mean_not_above_cost" and c.get("train_n", 0) >= C.MIN_TRAIN]
     mat = [c for c in ab if c.get("n", 0) >= C.MIN_N and c.get("clusters", 0) >= C.MIN_CLUSTERS]
     check("990o: the committed run has default-cost abstentions past the floor, and some meet the maturity gates", len(ab) > 0 and len(mat) > 0, str((len(ab), len(mat))))
-    check("990o: every such abstention carries direction, n, unmatured and clusters",
-          all(k in c for c in ab for k in ("direction", "n", "unmatured", "clusters")),
-          str([c for c in ab if not all(k in c for k in ("direction", "n", "unmatured", "clusters"))][:1]))
+    def missing_counts(c):
+        """A15: the real validation. Keys a default-cost abstention must carry, and counts_only when under the gates."""
+        miss = [k for k in ("direction", "n", "unmatured", "clusters") if k not in c]
+        if c.get("n", 0) < C.MIN_N or c.get("clusters", 0) < C.MIN_CLUSTERS:
+            if c.get("counts_only") is not True:
+                miss.append("counts_only")
+        return miss
+    check("990o/A5: every such abstention carries direction, n, unmatured and clusters, and counts_only when under the gates",
+          not any(missing_counts(c) for c in ab), str([c for c in ab if missing_counts(c)][:1]))
     check("990o: every one meeting the maturity gates carries lower_gt_grid (all four values) and grid_abstentions",
           all(set(c.get("lower_gt_grid", {})) == {"0.1", "0.5", "1", "2"} and "grid_abstentions" in c and "grid_edge_pct" in c for c in mat),
           str([c for c in mat if "lower_gt_grid" not in c][:1]))
-    check("990o: the artifact check itself bites: a record without the counts is detected",
-          not all(k in {"abstain": "training_mean_not_above_cost", "train_n": 95} for k in ("direction", "n", "unmatured", "clusters")))
+    bad = {"abstain": "training_mean_not_above_cost", "train_n": 95}
+    bad_under = {"abstain": "training_mean_not_above_cost", "train_n": 95, "direction": 1, "n": 10, "unmatured": 0, "clusters": 3}
+    good = dict(bad_under, counts_only=True)
+    check("990o/A15: the validation itself bites: it flags a record without the counts and an under-gate record without counts_only",
+          missing_counts(bad) == ["direction", "n", "unmatured", "clusters", "counts_only"] and missing_counts(bad_under) == ["counts_only"] and missing_counts(good) == [])
     sys.path.insert(0, here)
     import render_fx_conversion_md as R
     with open(os.path.join(ev, "fx_conversion_run.md")) as f:

@@ -7,7 +7,7 @@ import sys
 
 CAVEATS = (
     "Caveats: Friday sessions are thin in the hold-out data (Yahoo dates many Friday bars as Sunday; the "
-    "registered session rule merges Sunday into Monday), so the Friday bucket is counts only. Month-start "
+    "registered session rule merges Sunday into Monday), so Friday cells are mostly abstentions that carry counts (train_n_under_30 or training_mean_not_above_cost). Month-start "
     "and month-of-year buckets are counts only or abstain (training rows under 30). The triangular residual "
     "is a close-timing difference between separately quoted series, not a tradable gain. Per-cell numbers: "
     "evaluation/fx_conversion_run.json.")
@@ -19,7 +19,7 @@ def render(j):
     counts_only = [k for k, v in cells.items() if v.get("counts_only")]
     reasons = {}
     for v in cells.values():
-        if "abstain" in v:
+        if "abstain" in v and not v.get("counts_only"):      # A5: a cell with counts is counted once, as counts only
             reasons[v["abstain"]] = reasons.get(v["abstain"], 0) + 1
     n_abs = sum(reasons.values())
     cost = j["cost_rt_pct"]
@@ -37,6 +37,9 @@ def render(j):
          "cell or grid value acts only when |training mean| exceeds the cost, otherwise it abstains (counted)."
          % (j["holdout_start"], j["asof"], j["reps"], j["seed"], cost["major"], cost["egp"], "/".join(grid)), ""]
     why = ", ".join("%s %d" % (r, c) for r, c in sorted(reasons.items()))
+    if j.get("stale"):
+        L.append("> STALE (INS-FIX-990ad): %s" % j["stale"]["reason"])
+        L.append("")
     L.append("Cells: %d total, %d scored (n>=30 and >=10 clusters), %d counts only, %d abstain (%s)."
              % (len(cells), len(scored), len(counts_only), n_abs, why))
     L.append("Scored cells with conservative edge > registered cost: %d. By grid value: %s."

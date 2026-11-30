@@ -354,13 +354,38 @@ def main(argv=None):
     # so a NaN (or any render/serialise failure) leaves the previous valid report intact.
     json_text = json.dumps(res, indent=2, sort_keys=True, allow_nan=False)
     md_text = render(res)
-    for path, text in ((a.out_json, json_text), (a.out_md, md_text)):
-        tmp = "%s.tmp-%d" % (path, os.getpid())
-        try:
+    # A10: one generation. Both temp files are written first, then both replaced; if the second replace
+    # fails the first destination is rolled back to its previous content (or removed if it did not exist).
+    pairs = [(a.out_json, json_text), (a.out_md, md_text)]
+    tmps = {}
+    try:
+        for path, text in pairs:
+            tmp = "%s.tmp-%d" % (path, os.getpid())
+            tmps[path] = tmp
             with open(tmp, "w") as f:
                 f.write(text)
-            os.replace(tmp, path)
-        finally:
+        old = {}
+        for path, _ in pairs:
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    old[path] = f.read()
+        done = []
+        try:
+            for path, _ in pairs:
+                os.replace(tmps[path], path)
+                done.append(path)
+        except BaseException:
+            for path in done:
+                if path in old:
+                    rb = "%s.rollback-%d" % (path, os.getpid())
+                    with open(rb, "wb") as f:
+                        f.write(old[path])
+                    os.replace(rb, path)
+                else:
+                    os.unlink(path)
+            raise
+    finally:
+        for tmp in tmps.values():
             if os.path.lexists(tmp):
                 os.unlink(tmp)
     return 0

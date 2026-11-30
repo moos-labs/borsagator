@@ -2,14 +2,14 @@
 """FX / metals daily harvest, phase 1 (INS-IMPROVE-151, #972). LLM-free.
 
 FX: one canonical CSV per asset (date,high,low,close,volume,adjclose, same
-header as fetch_ohlcv_store.py) from the Yahoo chart API, 8 verified spot
+header as fetch_ohlcv_store.py) from the Yahoo chart API, 13 verified spot
 symbols.
 
 METALS ARE A LABELLED RESEARCH PROXY, NOT SPOT AND NOT THE LBMA AM FIXING.
 They come from Yahoo's COMEX continuous front-month FUTURES GC=F (gold) and
 SI=F (silver), for model development only. The product stays spot-only until
 a verified spot source exists. Every proxy artefact says so: file names end
-_FUTURES_PROXY, a 7th column `proxy` repeats the label on every row, and
+_FUTURES_PROXY, the 8th column `proxy` (after the 7th, `roll_window`) repeats the label on every row, and
 FROZEN_DEFINITIONS.json records it. No Frankfurter metal series is used.
 
 Futures facts verified live 2026-11-28 (chart API): instrumentType FUTURE,
@@ -399,17 +399,14 @@ def store_csv_names():
 
 
 def looks_like_store(path):
-    """990p F8: an existing --out is replaceable only when it carries the store marker, or (a store written
-    before the marker existed) holds nothing but the files this fetcher writes: its own CSV names and
-    FROZEN_DEFINITIONS.json. 990q: a .csv file of any other name is foreign, so a CSV-only directory such as one
-    holding savings.csv is not a store and is never replaced or deleted."""
+    """990p F8: an existing --out is replaceable only when it carries the store marker. There is no filename-only
+    fallback: a directory holding just EURUSD.csv (a name this fetcher also writes) could be a hand-curated file
+    and must never be replaced or deleted (an empty directory is fine). A marker-less legacy store has to be marked by hand first."""
     if os.path.islink(path) or not os.path.isdir(path):
         return False
-    names = os.listdir(path)
-    if STORE_MARKER in names:
+    if os.path.isfile(os.path.join(path, STORE_MARKER)):
         return True
-    own = store_csv_names()
-    return all(n in _STORE_FILE_OK or (n in own and os.path.isfile(os.path.join(path, n))) for n in names)
+    return not os.listdir(path)      # an empty directory holds nothing to lose
 
 
 def validate_out(path):

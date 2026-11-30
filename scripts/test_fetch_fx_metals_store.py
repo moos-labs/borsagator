@@ -306,7 +306,7 @@ def run():
     F._exchange = real_exch
     # atomic exchange (when the platform has it): the final path holds the new generation and no leftovers remain
     d5 = tempfile.mkdtemp(); fin5 = os.path.join(d5, "f"); stg5 = os.path.join(d5, "s")
-    os.makedirs(fin5); open(os.path.join(fin5, "USDEGP.csv"), "w").write("1")
+    os.makedirs(fin5); open(os.path.join(fin5, "USDEGP.csv"), "w").write("1"); open(os.path.join(fin5, F.STORE_MARKER), "w").write("m")
     os.makedirs(stg5); open(os.path.join(stg5, "USDSAR.csv"), "w").write("2")
     if F._exchange(stg5, fin5):
         F._exchange(stg5, fin5)    # undo the probe swap
@@ -370,13 +370,17 @@ def run():
         ref9 = True
     check("990q: publish_dir refuses a CSV-only non-store directory and leaves it intact",
           ref9 and os.listdir(fin9) == ["savings.csv"] and os.listdir(stg9) == ["USDEGP.csv"], str(os.listdir(d7)))
-    # 990q: a genuine marker-less legacy store is still replaced (the fix must not break old stores)
+    # A1: a marker-less directory holding only EURUSD.csv (a fetcher filename) is refused and left intact
     fin10 = os.path.join(d7, "legacy10"); stg10 = os.path.join(d7, "s10")
-    os.makedirs(fin10); open(os.path.join(fin10, "USDEGP.csv"), "w").write("old")
-    os.makedirs(stg10); open(os.path.join(stg10, "USDEGP.csv"), "w").write("new")
-    F.publish_dir(stg10, fin10)
-    check("990q: a genuine marker-less legacy store is still replaced",
-          open(os.path.join(fin10, "USDEGP.csv")).read() == "new", str(os.listdir(d7)))
+    os.makedirs(fin10); open(os.path.join(fin10, "EURUSD.csv"), "w").write("curated")
+    os.makedirs(stg10); open(os.path.join(stg10, "EURUSD.csv"), "w").write("new")
+    try:
+        F.publish_dir(stg10, fin10)
+        ref10 = False
+    except F.StoreRefused:
+        ref10 = True
+    check("A1: publish_dir refuses a marker-less EURUSD.csv-only directory and leaves the curated file intact",
+          ref10 and open(os.path.join(fin10, "EURUSD.csv")).read() == "curated", str(os.listdir(d7)))
     with open(os.path.join(fin7, F.STORE_MARKER), "w") as mk7:      # 990x F11: write() returns 1, so `write() or f()` never called f()
         mk7.write("m")
     marked7 = F.looks_like_store(fin7)
@@ -386,11 +390,16 @@ def run():
     d8 = tempfile.mkdtemp(); leg = os.path.join(d8, "legacy"); os.makedirs(leg)
     for n_ in ("USDEGP.csv", "EURUSD.csv", "XAUUSD_FUTURES_PROXY.csv", "SAREGP_DERIVED.csv", "FROZEN_DEFINITIONS.json"):
         open(os.path.join(leg, n_), "w").write("x")
-    check("990q: looks_like_store accepts a marker-less legacy store of this fetcher's own files",
-          F.looks_like_store(leg), str(os.listdir(leg)))
+    check("A1: a marker-less directory of this fetcher's own files is NOT a store (marker required)",
+          not F.looks_like_store(leg), str(os.listdir(leg)))
+    solo = os.path.join(d8, "solo"); os.makedirs(solo); open(os.path.join(solo, "EURUSD.csv"), "w").write("x")
+    check("A1: a directory holding only EURUSD.csv is not a store", not F.looks_like_store(solo), str(os.listdir(solo)))
+    open(os.path.join(leg, F.STORE_MARKER), "w").write("m")
+    check("A1: the same directory with the marker is a store", F.looks_like_store(leg), str(os.listdir(leg)))
+    os.unlink(os.path.join(leg, F.STORE_MARKER))
     os.unlink(os.path.join(leg, "FROZEN_DEFINITIONS.json"))
-    check("990q: a marker-less store is still a store without FROZEN_DEFINITIONS.json",
-          F.looks_like_store(leg), str(os.listdir(leg)))
+    check("A1: still not a store without marker and without FROZEN_DEFINITIONS.json",
+          not F.looks_like_store(leg), str(os.listdir(leg)))
     open(os.path.join(leg, "savings.csv"), "w").write("x")
     check("990q: one unrelated .csv makes the directory not a store", not F.looks_like_store(leg), str(os.listdir(leg)))
     only = os.path.join(d8, "onlycsv"); os.makedirs(only); open(os.path.join(only, "savings.csv"), "w").write("x")
@@ -502,7 +511,7 @@ def run():
           not os.path.lexists(fin15) and os.path.isdir(o15) and len(l15) == 1 and "skipped" in l15[0], str(l15))
     # the startup sweep runs from main() before anything reads --out (fetch failure keeps the run from publishing)
     d16 = tempfile.mkdtemp(); fin16 = os.path.join(d16, "store"); o16 = fin16 + ".old-7-dddd"
-    os.makedirs(o16); open(os.path.join(o16, "USDEGP.csv"), "w").write("old16")
+    os.makedirs(o16); open(os.path.join(o16, "USDEGP.csv"), "w").write("old16"); open(os.path.join(o16, F.STORE_MARKER), "w").write("m")
     # ARCH-2 (6112464884): recovery needs the publication record naming the stranded generation
     open(fin16 + ".publish.lock", "w").write(json.dumps({"seq": 1, "state": "moving", "old": os.path.basename(o16)}))
     _real_fetch = F.Y.fetch

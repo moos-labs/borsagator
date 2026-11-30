@@ -104,14 +104,14 @@ def build_rows(sessions, h, egp, drop_jumps):
             warm.append({"cutoff": dates[i], "reason": "only %d prior returns, SIGMA_WINDOW is %d" % (i, D.SIGMA_WINDOW)})
             i += h
             continue
-        rets = [math.log(closes[j] / closes[j - 1]) for j in range(i - D.SIGMA_WINDOW + 1, i + 1)]
+        rets = [D.log_ratio(closes[j - 1], closes[j]) for j in range(i - D.SIGMA_WINDOW + 1, i + 1)]
         mean = sum(rets) / len(rets)
         sigma = math.sqrt(sum((x - mean) ** 2 for x in rets) / (len(rets) - 1))
         end = min(i + h, len(closes) - 1)
         if drop_jumps and any(flags[i - D.SIGMA_WINDOW + 1:end + 1]):
             dropped += 1
         else:
-            real = math.log(closes[i + h] / closes[i]) * 100 if matured else None
+            real = D.log_ratio(closes[i], closes[i + h]) * 100 if matured else None
             rows.append({"cutoff": dates[i], "cluster": dates[i][:7], "real": real,
                          "sigma": sigma, "matured": matured})
         i += h
@@ -279,8 +279,11 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         z, fires = zero_move_check(cl)
         ok = not fires
         failed = failed or not ok
+        # A12: the gate decision stays for every group, but the numeric value is withheld below MIN_CLUSTERS
+        # (a counts-only group must not publish a score); undefined_zero_naive_loss still reflects the real value.
         out["gate"]["zero_move"].append({"cell": name, "horizon": hname, "rows": vname, "n": len(scored),
-                                         "range_skill_zero_move_vs_naive": z, "positive_skill": not ok,
+                                         "range_skill_zero_move_vs_naive": z if len(cl) >= MIN_CLUSTERS else None,
+                                         "value_withheld_counts_only": len(cl) < MIN_CLUSTERS, "positive_skill": not ok,
                                          "undefined_zero_naive_loss": z is None})
     out["gate"]["stop_positive_skill"] = failed
     if failed:

@@ -96,6 +96,7 @@
   "AEDEGP_DERIVED|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.022733586425937334,
@@ -272,6 +273,7 @@
   "AUDUSD|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": 1,
    "n": 17,
    "train_mean_pct": 0.004880211053293886,
@@ -281,6 +283,7 @@
   "AUDUSD|month|all": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 10,
+   "counts_only": true,
    "direction": -1,
    "n": 10,
    "train_mean_pct": -0.05968899076448866,
@@ -453,6 +456,7 @@
   "EUREGP|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.12107946647111731,
@@ -629,6 +633,7 @@
   "EURGBP|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.02178919160440709,
@@ -810,6 +815,7 @@
   "EURJPY|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.05617108084925051,
@@ -994,6 +1000,7 @@
   "EURUSD|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.01931013221717136,
@@ -1003,6 +1010,7 @@
   "EURUSD|month|all": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 10,
+   "counts_only": true,
    "direction": 1,
    "n": 10,
    "train_mean_pct": 0.05939226138581504,
@@ -1175,6 +1183,7 @@
   "GBPEGP|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.12625525827112136,
@@ -1351,6 +1360,7 @@
   "GBPUSD|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": 1,
    "n": 17,
    "train_mean_pct": 0.002698920390045463,
@@ -1360,6 +1370,7 @@
   "GBPUSD|month|all": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 10,
+   "counts_only": true,
    "direction": -1,
    "n": 10,
    "train_mean_pct": -0.06299667625749542,
@@ -1532,6 +1543,7 @@
   "SAREGP_DERIVED|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.05427173523209996,
@@ -1708,6 +1720,7 @@
   "USDCAD|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": 1,
    "n": 17,
    "train_mean_pct": 0.018284067578536928,
@@ -1889,6 +1902,7 @@
   "USDCHF|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.013137999665196543,
@@ -2070,6 +2084,7 @@
   "USDEGP|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.01831390607737487,
@@ -2246,6 +2261,7 @@
   "USDJPY|day|dow4": {
    "abstain": "training_mean_not_above_cost",
    "clusters": 4,
+   "counts_only": true,
    "direction": -1,
    "n": 17,
    "train_mean_pct": -0.032433578751295926,
@@ -2429,6 +2445,11 @@
  },
  "reps": 5000,
  "seed": 20261125,
+ "stale": {
+  "counts_only_patched_by_hand": 16,
+  "pending_regeneration": true,
+  "reason": "counts_only was added to the 16 default-cost-abstaining cells under the maturity gates from their recorded n and clusters. The bootstrap is now a month-cluster block bootstrap, base means and the three registered benchmarks were added, so every edge, long_base_mean_pct and skill field here predates the current scorer. Regenerate from the pinned FX store snapshot, which is not in the repo."
+ },
  "triangles": {
   "EUREGP": {
    "abstain": "training_mean_not_above_cycle_cost",

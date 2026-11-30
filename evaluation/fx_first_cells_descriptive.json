@@ -317,6 +317,10 @@
   "naive_k": 1.2816,
   "reps": 5000,
   "seed": 20261125,
+  "stale": {
+    "pending_regeneration": true,
+    "reason": "Numbers are NOT regenerated with the current scorer. Cells end last_cutoff 2025-12-30 and clusters 81/18 are stale; pending regeneration from the pinned FX store snapshot, which is not in the repo. See the STALENESS CAVEAT in fx_first_cells_descriptive.md (INS-FIX-990y)."
+  },
   "train_start": "2019-01-01",
   "v2_k": {
     "day": 1.15,

@@ -40,7 +40,7 @@ def baseline(closes, flags, i, step, drop_flagged):
     moves = []
     for t in range(i - step, max(i - step - BASE_WINDOW, -1), -1):
         if not (drop_flagged and any(flags[t + 1:t + step + 1])):
-            moves.append(math.log(closes[t + step] / closes[t]) * 100)
+            moves.append(D.log_ratio(closes[t], closes[t + step]) * 100)
     if len(moves) < MIN_MOVES:
         return None
     moves.sort()
@@ -192,10 +192,13 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
         scored = select_scored(rows, mature)
         if not scored:
             continue
-        z, fires = H.zero_move_check(S.tuples(scored, mature))
+        zcl = S.tuples(scored, mature)
+        z, fires = H.zero_move_check(zcl)
         failed = failed or fires
+        # A12: keep the gate decision, withhold the numeric value for a counts-only group (< MIN_CLUSTERS)
         out["gate"]["zero_move"].append({"cell": name, "horizon": hname, "rows": vname, "n": len(scored),
-                                         "range_skill_zero_move_vs_naive": z, "positive_skill": fires})
+                                         "range_skill_zero_move_vs_naive": z if len(zcl) >= H.MIN_CLUSTERS else None,
+                                         "value_withheld_counts_only": len(zcl) < H.MIN_CLUSTERS, "positive_skill": fires})
     out["gate"]["stop_positive_skill"] = failed
     if failed:
         return out

@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# A8: cutoff identities of counts-only groups must not be published; write them with --out-cutoffs-json outside the repo
+evaluation/fx_holdout_cutoff_identities.json
