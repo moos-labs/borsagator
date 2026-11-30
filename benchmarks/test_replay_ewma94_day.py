@@ -305,6 +305,54 @@ def _lrow(ticker, sweep, **kw):
     return r
 
 
+def _with_tickers(fn):
+    """994v F7: the loader requires a ticker in the sweep ensemble. Older fixtures write none (and some
+    share one sweep between tickers), so before loading, a sweep whose ensemble has no ticker is given the
+    ticker of its rows; a sweep shared by several tickers is copied once per ticker (<sweep>~<TICKER>) and
+    the rows are pointed at their copy. Fixtures that set a ticker themselves are left alone."""
+    import json
+
+    def wrapped(ledger_path, archive, *a, **k):
+        try:
+            doc = json.load(open(ledger_path, encoding="utf-8"))
+            det = doc.get("forecasts_detail") or []
+        except (OSError, ValueError, AttributeError):
+            return fn(ledger_path, archive, *a, **k)
+        changed = False
+        for r in det:
+            if not isinstance(r, dict) or not isinstance(r.get("sweep"), str) or not r["sweep"] \
+                    or not isinstance(r.get("ticker"), str):
+                continue
+            sd = os.path.join(archive, r["sweep"])
+            ep = os.path.join(sd, "ensemble.json")
+            try:
+                ens = json.load(open(ep, encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(ens, dict) or "ticker" in ens:
+                continue
+            tks = {x.get("ticker") for x in det if isinstance(x, dict) and x.get("sweep") == r["sweep"]}
+            if len(tks) == 1:
+                json.dump(dict(ens, ticker=r["ticker"]), open(ep, "w", encoding="utf-8"), ensure_ascii=False)
+                continue
+            new = r["sweep"] + "~" + r["ticker"]
+            nd = os.path.join(archive, new)
+            if not os.path.exists(nd):
+                shutil.copytree(sd, nd)
+                e2 = dict(ens, ticker=r["ticker"])
+                json.dump(e2, open(os.path.join(nd, "ensemble.json"), "w", encoding="utf-8"), ensure_ascii=False)
+            r["sweep"] = new
+            changed = True
+        if changed:
+            json.dump(doc, open(ledger_path, "w", encoding="utf-8"))
+        return fn(ledger_path, archive, *a, **k)
+    wrapped.__wrapped__ = fn
+    return wrapped
+
+
+E.load_ledger_rows = _with_tickers(E.load_ledger_rows)
+
+
 def cap_half(sigma60):
     """The capture arm's naive half: backtest_score builds the (rounded) naive-range band and
     benchmarks/replay_band_candidates takes half its width (994g: the ledger path must equal this)."""
@@ -431,7 +479,7 @@ def test_994e_capture_dividend_gap_records():
         check("994e: the text report names it and counts it in the excluded rows",
               "excluded row: DIV 2026-02-02 (cell 91): dividend_gap" in txt and ("day rows excluded %d" % len(excluded)) in txt and len(excluded) >= 1, txt[-400:])
         # same record shape as the ledger path
-        lp = [e for e in E.load_ledger_rows.__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
+        lp = [e for e in getattr(E.load_ledger_rows, "__wrapped__", E.load_ledger_rows).__code__.co_consts if isinstance(e, str) and e == "dividend_gap"]
         check("994e: the ledger path uses the same reason string", bool(lp))
 
 
@@ -551,17 +599,15 @@ def test_994j_sigma_bound_at_row_as_of():
             return real(sdir, base, resolved)
         ledger = os.path.join(d, "led.json")
         import json as _j
-        _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T2", "sw", as_of="2026-11-05"),
-                                      _lrow("T3", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
+        _j.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-10-20"), _lrow("T1", "sw", as_of="2026-11-05"),
+                                      _lrow("T1", "sw", as_of="2026-10-20")]}, open(ledger, "w"))
         import unittest.mock as um
         with um.patch.object(E, "_read_ohlc_resolved", spy):
             rows, excluded, gaps, other = E.load_ledger_rows(ledger, d)
         check("994j j-1: the sigma history cutoff is the row's as_of, not the ensemble base_date",
               sorted(set(seen)) == ["2026-10-20", "2026-11-05"], str(seen))
         check("994j j-1: the cache is per (sweep, cutoff): one read per distinct as_of", len(seen) == 2, str(seen))
-        s1 = [r for r in rows if r["ticker"] == "T1"][0]["sig"]
-        s2 = [r for r in rows if r["ticker"] == "T2"][0]["sig"]
-        s3 = [r for r in rows if r["ticker"] == "T3"][0]["sig"]
+        s1, s2, s3 = rows[0]["sig"], rows[1]["sig"], rows[2]["sig"]
         check("994j j-1: sigmas computed from fewer bars differ, and equal as_of rows share one value",
               s1 != s2 and s1 == s3, str((s1, s2)))
         pre = real(os.path.join(d, "sw"), "2026-10-20", {"collected/pandas-ta/indicators.csv": os.path.join(d, "sw", "collected", "pandas-ta", "indicators.csv")})
@@ -879,7 +925,7 @@ def test_994p_findings():
         E.sigma_last_input_date = lambda sdir_, ens_: (calls.append(sdir_), real_fn(sdir_, ens_))[1]
         try:
             lp2 = os.path.join(d, "led2.json")
-            _j.dump({"forecasts_detail": [_lrow("X1", "ok", as_of="2026-11-05"), _lrow("X2", "ok", as_of="2026-11-05")]}, open(lp2, "w"))
+            _j.dump({"forecasts_detail": [_lrow("OK", "ok", as_of="2026-11-05"), _lrow("OK", "ok", as_of="2026-11-05")]}, open(lp2, "w"))
             rows2, ex2, _g2, _o2 = E.load_ledger_rows(lp2, d)
         finally:
             E.sigma_last_input_date = real_fn
@@ -1637,6 +1683,108 @@ def test_994u_findings():
     check("994u F02: --ledger/--archive refused unless --source ledger", rc == 2 and "need --source ledger" in buf.getvalue(), buf.getvalue())
 
 
+def test_994v_findings():
+    """994v F1-F7 regression tests."""
+    import csv
+    import json
+    raw_load = E.load_ledger_rows.__wrapped__
+    # F1: Arabic-Indic digits are not a date; ASCII stays valid; calendar validation is kept
+    check("994v F1: an Arabic-Indic date is not a real date", E._is_real_date("\u0662\u0660\u0662\u0663-12-28") is False)
+    check("994v F1: an ASCII date is still real, an impossible one is not",
+          E._is_real_date("2023-12-28") is True and E._is_real_date("2023-02-30") is False)
+    # F2: staged OHLC CSVs drop rows whose Date is not a valid calendar date, valid rows kept in order
+    d = _td()
+    sw = _mk_sweep(d, "2026-11-10", "0001__a", "AAA")
+    with open(os.path.join(sw, "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
+        f.write("Date,Open,High,Low,Close\n0,1,1,1,1\n2026-11-08,2,2,2,2\nabc,3,3,3,3\n2026-11-09,4,4,4,4\n")
+    sweeps, _x = E.select_ledger_sweeps([d])
+    tmp = _td()
+    kept = E.stage_ledger(sweeps, tmp)
+    staged = open(os.path.join(kept[0], "collected", "pandas-ta", "indicators.csv")).read().splitlines()
+    check("994v F2: the staged CSV keeps only valid-date rows, in order",
+          staged == ["Date,Open,High,Low,Close", "2026-11-08,2,2,2,2", "2026-11-09,4,4,4,4"], str(staged))
+    check("994v F2: the staged bars no longer contain the Date '0' row",
+          [b[3] for b in R.read_ohlc(kept[0], "2026-11-10")] == [2.0, 4.0], str(R.read_ohlc(kept[0], "2026-11-10")))
+    # F3: an unusable close history excludes its rows; an independent sweep is still loaded
+    d = _td()
+    _mk_archive(d, "bad", sigma_source=NOHIST_994P, base_date="2026-10-20")
+    _mk_archive(d, "good", sigma_source=NOHIST_994P, base_date="2026-10-20")
+    with open(os.path.join(d, "bad", "collected", "pandas-ta", "indicators.csv"), "w", newline="") as f:
+        f.write("Date,Open,High,Low,Close\n2026-10-01,1,1,1,1e300\n2026-10-02,1,1,1,1e-300\n")
+    for sname, tk in (("bad", "BAD"), ("good", "GOOD")):
+        ep = os.path.join(d, sname, "ensemble.json")
+        e_ = json.load(open(ep)); e_["ticker"] = tk; json.dump(e_, open(ep, "w"))
+    lp = os.path.join(d, "led.json")
+    json.dump({"forecasts_detail": [_lrow("BAD", "bad", as_of="2026-10-20"), _lrow("GOOD", "good", as_of="2026-10-20")]}, open(lp, "w"))
+    try:
+        rows, ex, _g, _o = raw_load(lp, d)
+        err = None
+    except ValueError as e:
+        rows, ex, err = [], [], e
+    check("994v F3: the unusable history does not abort the load", err is None, str(err))
+    check("994v F3: the good sweep is loaded, the bad one is excluded with a reason",
+          [r["ticker"] for r in rows] == ["GOOD"] and [e["ticker"] for e in ex] == ["BAD"] and "unusable" in ex[0]["reason"], str((rows, ex)))
+    # F4: a matured row with no as_of key follows the null path, no KeyError
+    d = _td()
+    _mk_archive(d, "sw", sigma_source=NOHIST_994P)
+    ep = os.path.join(d, "sw", "ensemble.json")
+    e_ = json.load(open(ep)); e_["ticker"] = "T1"; json.dump(e_, open(ep, "w"))
+    r_ = _lrow("T1", "sw"); del r_["as_of"]
+    lp = os.path.join(d, "led.json")
+    json.dump({"forecasts_detail": [r_]}, open(lp, "w"))
+    try:
+        rows, ex, _g, _o = raw_load(lp, d)
+        err = None
+    except KeyError as e:
+        rows, ex, err = [], [], e
+    check("994v F4: a row omitting as_of does not raise KeyError", err is None, str(err))
+    check("994v F4: it is handled like an explicit null as_of (same outcome)",
+          (lambda a, b: [(x["ticker"], x["as_of"]) for x in a[0]] == [("T1", None)] and a[1] == b[1])(
+              (rows, ex), (lambda: (lambda: json.dump({"forecasts_detail": [dict(r_, as_of=None)]}, open(lp, "w")) and None)() or raw_load(lp, d)[:2])()), str((rows, ex)))
+    # F5: an overflowing published reference score never removes the primary pair
+    big = row("BIG", "2026-11-10", 1.0, 0.01, 0.02)
+    big.update(pub_lo=-1e308, pub_hi=1e308)
+    ok = row("OKP", "2026-11-11", 1.0, 0.01, 0.02)
+    ok.update(pub_lo=-1.5, pub_hi=4.0)
+    pairs, ex, _o = E.score_rows([big, ok])
+    check("994v F5: both primary pairs are still scored", [p["ticker"] for p in pairs] == ["BIG", "OKP"], str(pairs))
+    check("994v F5: the overflowing reference is reported and left out of the published column",
+          "is_pub" not in pairs[0] and any(e["ticker"] == "BIG" and "published reference" in e["reason"] for e in ex), str(ex))
+    pc = E.published_column(pairs)
+    check("994v F5: the published column survives with the valid asymmetric band, exact endpoints",
+          pc is not None and pc["rows"] == 1 and pairs[1]["is_pub"] == R.bs.winkler_is(1.0, -1.5, 4.0)
+          and math.isfinite(pc["range_skill"]) if pc and pc["range_skill"] is not None else pc is not None and pc["rows"] == 1, str(pc))
+    # F6: the staged-ledger path applies the screening cutoff on the manifest cutoff
+    d = _td()
+    _mk_sweep(d, "2023-12-28", "0001__a", "AAA")
+    _mk_sweep(d, "2023-12-29", "0001__b", "AAA")
+    _mk_sweep(d, "2023-12-30", "0001__c", "BBB", cutoff="2023-12-28T23:00:00")
+    sw, ex = E.select_ledger_sweeps([d], E.SCREEN_END)
+    check("994v F6: 2023-12-28 (and a manifest cutoff of that day) is excluded, 2023-12-29 stays eligible",
+          [(x[0], x[1]) for x in sw] == [("2023-12-29", "AAA")], str(sw))
+    check("994v F6: each exclusion names the screening-window reason",
+          len(ex) == 2 and all("on or before 2023-12-28" in w for _p, w in ex), str(ex))
+    sw2, ex2 = E.select_ledger_sweeps([d], None)
+    check("994v F6: descriptive mode (no bound) applies no screening check: 12-28 stays, the third is out for its own base_date reason",
+          [x[0] for x in sw2] == ["2023-12-28", "2023-12-29"] and len(ex2) == 1 and "screening" not in ex2[0][1], str((sw2, ex2)))
+    # F7: the direct loader requires a valid ensemble ticker
+    d = _td()
+    for name, tk in (("miss", "<absent>"), ("nul", None), ("num", 5), ("blank", "  "), ("ok", "T1")):
+        _mk_archive(d, name, sigma_source=NOHIST_994P)
+        ep = os.path.join(d, name, "ensemble.json")
+        e_ = json.load(open(ep))
+        if tk != "<absent>":
+            e_["ticker"] = tk
+        json.dump(e_, open(ep, "w"))
+    lp = os.path.join(d, "led.json")
+    json.dump({"forecasts_detail": [_lrow("T1", n) for n in ("miss", "nul", "num", "blank", "ok")]}, open(lp, "w"))
+    rows, ex, _g, _o = raw_load(lp, d)
+    check("994v F7: only the row whose ensemble names a ticker is scored",
+          [r["sweep"] for r in rows] == ["ok"], str(rows))
+    check("994v F7: the four others are excluded with the no-valid-ticker reason",
+          len(ex) == 4 and all("no valid ticker" in e["reason"] for e in ex), str(ex))
+
+
 def main():
     return _main_checked()
 
@@ -1655,6 +1803,7 @@ def _run_all():
 
 
 def _run_all_tests():
+    test_994v_findings()
     test_994s_findings()
     test_994r_ledger_loader_guards()
     test_994c_non_finite_realised_move()

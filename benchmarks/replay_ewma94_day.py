@@ -60,7 +60,8 @@ import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
 
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# 994v F1: ASCII digits only ([0-9]); \d would also match Arabic-Indic and other Unicode digits
+_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 def _is_real_date(value):
     """True only for a canonical, calendar-valid YYYY-MM-DD date."""
@@ -251,13 +252,16 @@ def _sweep_history_problem(sp, ens, date):
     return None
 
 
-def select_ledger_sweeps(roots):
+def select_ledger_sweeps(roots, after=None):
     """995i i-2: discovery for the forward-ledger sweep layout (sweeps/<date>/<run>/ensemble.json
     at the sweep root, no numbered capture directory, no digest/ subfolder). Returns
     (kept[(date, TICKER, path)], excluded[(path, reason)]). A sweep that lacks a field the scorer
     needs is excluded with the missing names, never dropped silently. Latest path wins per
     (date, ticker), the loser is listed as superseded. Nothing is read from a sweep that is not
-    a dated sweep directory with a root ensemble.json."""
+    a dated sweep directory with a root ensemble.json.
+    994v F6: with after="YYYY-MM-DD" (scoring runs pass SCREEN_END) a sweep whose MANIFEST cutoff is on
+    or before it is excluded before staging and before the supersede step, with its reason; the next
+    day stays eligible. None (descriptive mode) applies no date check."""
     found = []
     for root in roots:
         for dp, _dn, fn in os.walk(root):
@@ -299,6 +303,10 @@ def select_ledger_sweeps(roots):
         if date is None:
             excl.append((dp, why))
             continue
+        if after is not None and date <= after:
+            excl.append((dp, "cutoff %s on or before %s (screening window, outside the registered scope)"
+                         % (date, after)))
+            continue
         why = _sweep_history_problem(dp, ens, date)
         if why:
             excl.append((dp, why))     # ineligible: never supersedes an earlier eligible sweep
@@ -308,6 +316,30 @@ def select_ledger_sweeps(roots):
             excl.append((kept[key], "superseded by a later sweep %s" % dp))
         kept[key] = dp
     return [(k[0], k[1], kept[k]) for k in sorted(kept)], excl
+
+
+def _copy_ohlc_dated(src, dst):
+    """994v F2: copy an indicator CSV keeping only rows whose Date is a valid calendar date, so an
+    undated or malformed Date ("0", "abc") never reaches the shared read_ohlc and the sigmas. Valid rows
+    are kept unchanged and in order. A file whose header or encoding cannot be read is copied as is
+    (the downstream readers already refuse it)."""
+    try:
+        with open(src, newline="", encoding="utf-8") as fh:
+            rd = csv.DictReader(fh)
+            names = rd.fieldnames
+            rows = list(rd)
+    except (OSError, csv.Error, UnicodeDecodeError):
+        shutil.copy(src, dst)
+        return
+    if not names or "Date" not in names:
+        shutil.copy(src, dst)
+        return
+    with open(dst, "w", newline="", encoding="utf-8") as out:
+        w = csv.DictWriter(out, fieldnames=names, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            if _is_real_date(str(r.get("Date") or "")[:10]):
+                w.writerow({k: r.get(k) for k in names})
 
 
 def stage_ledger(sweeps, tmp, failures=None):
@@ -343,7 +375,10 @@ def stage_ledger(sweeps, tmp, failures=None):
                     if src is None:
                         raise ValueError("%s resolves outside the sweep" % relative)
                     os.makedirs(os.path.join(dst, *rel[:-1]), exist_ok=True)
-                    shutil.copy(src, os.path.join(dst, *rel))
+                    if rel in LEDGER_OHLC:
+                        _copy_ohlc_dated(src, os.path.join(dst, *rel))
+                    else:
+                        shutil.copy(src, os.path.join(dst, *rel))
         except (OSError, ValueError) as e:
             shutil.rmtree(dst, ignore_errors=True)
             if failures is None:
@@ -546,10 +581,18 @@ def load_ledger_rows(ledger_path, archive, after=None):
                     cache[ckey] = ("unsafe-indicator", {}, base)
                 else:
                     # Use only validated resolved files; read the already-resolved paths directly.
-                    cache[ckey] = (ens, R.sigmas(_read_ohlc_resolved(sdir, base, resolved)), base)
+                    try:
+                        cache[ckey] = (ens, R.sigmas(_read_ohlc_resolved(sdir, base, resolved)), base)
+                    except (ValueError, OverflowError, ZeroDivisionError) as e:
+                        # 994v F3: an unusable close history (e.g. 1e300 then 1e-300 gives a 0.0 ratio and
+                        # math.log raises) excludes this history's rows, not the whole load
+                        cache[ckey] = ("unusable-history", type(e).__name__, base)
             else:
                 cache[ckey] = (ens, {}, base)
         ens, sig, base = cache[ckey]
+        if ens == "unusable-history":
+            excluded.append(dict(who, reason="sweep close history unusable for sigma (%s): %s" % (sig, sweep)))
+            continue
         if ens == "unsafe-indicator":
             excluded.append(dict(who, reason="sweep indicator CSV resolves outside the sweep: %s" % sweep))
             continue
@@ -570,7 +613,11 @@ def load_ledger_rows(ledger_path, archive, after=None):
         # 994p p-1: base_date ONLY. The ensemble's `date` (the run day) is not a base date and must
         # not stand in for an unreadable one (with base_date null and date == as_of it would pass).
         ens_ticker = (ens or {}).get("ticker")
-        if isinstance(ens_ticker, str) and ens_ticker.strip().upper() != str(r.get("ticker") or "").strip().upper():
+        if not isinstance(ens_ticker, str) or not ens_ticker.strip():
+            # 994v F7: the sigma comes from this ensemble, so it must name a ticker (as archive discovery requires)
+            excluded.append(dict(who, reason="sweep ensemble.json has no valid ticker: %s" % sweep))
+            continue
+        if ens_ticker.strip().upper() != str(r.get("ticker") or "").strip().upper():
             excluded.append(dict(who, reason="ledger ticker %s does not match sweep ensemble ticker %s" % (r.get("ticker"), ens_ticker)))
             continue
         _bd = str((ens or {}).get("base_date") or "")[:10]
@@ -613,7 +660,7 @@ def load_ledger_rows(ledger_path, archive, after=None):
             # 994u F04: an inverted published interval is excluded, not scored (one row is never both)
             excluded.append(dict(who, reason="published interval inverted (lo > hi); row excluded, not scored"))
             continue
-        row_asof = r["as_of"]
+        row_asof = r.get("as_of")
         cutoff_key = str(row_asof)[:10] if _is_real_date(str(row_asof)[:10]) else boundary
         rows.append({
             "cell": None, "ticker": r["ticker"], "as_of": row_asof, "cluster_key": cutoff_key,
@@ -677,9 +724,20 @@ def score_rows(rows):
         if r.get("pub_lo") is not None and r.get("pub_hi") is not None and r["pub_lo"] <= r["pub_hi"]:
             # 168d (c): the published band exactly (centre and width), as a
             # reference column only; not a challenger or a keep-rule input.
-            pairs[-1]["is_pub"] = R.bs.winkler_is(r["real"], r["pub_lo"],
-                                                  r["pub_hi"])
-            pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
+            # 994v F5: the reference score is validated before it joins the published aggregation; an
+            # overflowing one (bounds +-1e308) is reported and left out of the published column only, the
+            # primary pair stays scored.
+            try:
+                is_pub = R.bs.winkler_is(r["real"], r["pub_lo"], r["pub_hi"])
+            except (OverflowError, ValueError):
+                is_pub = float("nan")
+            if isinstance(is_pub, (int, float)) and math.isfinite(is_pub):
+                pairs[-1]["is_pub"] = is_pub
+                pairs[-1]["in_pub"] = r["pub_lo"] <= r["real"] <= r["pub_hi"]
+            else:
+                excluded.append({"ticker": r["ticker"], "as_of": r["as_of"], "cell": r.get("cell"),
+                                 "reason": "non-finite published reference score: left out of the published "
+                                           "column only (the primary pair is still scored)"})
     return pairs, excluded, other
 
 
@@ -806,7 +864,7 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
         # Dropped rows are listed through build_rows(excluded=...) exactly like the cells path (994e), so both
         # paths agree on what was dropped.
         other0 = 0
-        sweeps, excl = select_ledger_sweeps(captures)
+        sweeps, excl = select_ledger_sweeps(captures, None if descriptive else SCREEN_END)
         tmp = tempfile.mkdtemp(prefix="ledger-sweeps-")
         try:
             stage_fail = []
