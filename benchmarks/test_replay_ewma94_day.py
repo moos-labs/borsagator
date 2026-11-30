@@ -97,7 +97,7 @@ def _fake_rows(n_clusters, per=2):
 
 def _run_with(rows, descriptive, reps=200):
     orig = R.build_rows
-    R.build_rows = lambda caps, refs=None, excluded=None, dropped=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
+    R.build_rows = lambda caps, refs=None, excluded=None, dropped=None, sigma_cut=None: (rows, ["capX: no usable pre-cutoff OHLC history"])
     with tempfile.TemporaryDirectory() as d:
         for n in (91, 92):
             p = os.path.join(d, "x-cell%d" % n, "2026-01-05", "T%d" % n)
@@ -269,7 +269,7 @@ def test_out_of_range_cells_not_read():
             open(os.path.join(p, f), "w").write("{}")
         seen = []
         orig = R.build_rows
-        R.build_rows = lambda caps, refs=None, excluded=None, dropped=None: seen.append(list(caps)) or ([], [])
+        R.build_rows = lambda caps, refs=None, excluded=None, dropped=None, sigma_cut=None: seen.append(list(caps)) or ([], [])
         try:
             E.run([d], "cells", 48, 90, True, 10, 1)
         finally:
@@ -325,6 +325,15 @@ def _with_tickers(fn):
                 continue
             sd = os.path.join(archive, r["sweep"])
             ep = os.path.join(sd, "ensemble.json")
+            # 995w R245-08: never write outside the archive (escaping, absolute or symlinked sweep paths are
+            # boundary fixtures for the loader; the wrapper leaves them untouched)
+            try:
+                _ab = os.path.realpath(archive)
+                _sd = os.path.realpath(sd)
+                if os.path.commonpath([_ab, _sd]) != _ab or _sd == _ab or "\x00" in r["sweep"]:
+                    continue
+            except (ValueError, OSError):
+                continue
             try:
                 ens = json.load(open(ep, encoding="utf-8"))
             except (OSError, ValueError):
@@ -464,7 +473,7 @@ def test_994e_capture_dividend_gap_records():
               and all(e["reason"] == "dividend_gap" and e["as_of"] == "2026-02-02" and e["cell"] == 91 for e in ex), str(ex))
         check("994e: pending rows and other entrants are not recorded", not any(e["ticker"] in ("PEND", "V2DIV") for e in ex))
         # E.run: the capture path surfaces the day records identically to the ledger path
-        def fake_build(caps, refs=None, excluded=None, dropped=None):
+        def fake_build(caps, refs=None, excluded=None, dropped=None, sigma_cut=None):
             if excluded is not None:
                 excluded.extend(ex)
             return rows, []
@@ -516,7 +525,7 @@ def test_994h_capture_gaps_recorded():
         rows5, ex5, _g5, _r, _g = build(lambda staged: ([], []))
         check("994h: no rows and no gap is still recorded, with a stated reason", len(ex5) == 1 and "no rows and no reason" in ex5[0]["reason"], str(ex5))
         # E.run carries it into the excluded list
-        def fake_build(caps, refs=None, excluded=None, dropped=None):
+        def fake_build(caps, refs=None, excluded=None, dropped=None, sigma_cut=None):
             excluded.extend(ex)
             return [], []
         with um.patch.object(R, "build_rows", fake_build):
@@ -693,7 +702,7 @@ def test_994i_findings():
             check("994i i-2: a pending row is not an exclusion", ex == [] and rows == [], str((rows, ex)))
             # i-4: several gap messages for one capture are one excluded day row with every reason
             def fake_build(gaps_):
-                def fb(caps, refs=None, excluded=None, dropped=None):
+                def fb(caps, refs=None, excluded=None, dropped=None, sigma_cut=None):
                     for g_ in gaps_:
                         excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "all", "reason": "capture not scored: " + g_})
                     return [], []
@@ -703,7 +712,7 @@ def test_994i_findings():
                 c, excluded, other_, res, cond, info = E.run([cap], "cells", 91, None, False, 10, 1, counts_only=True)
             check("994i i-4: three gap messages for one capture are one excluded row with all reasons in order",
                   len(excluded) == 1 and excluded[0]["reason"] == "capture not scored: a; capture not scored: b; capture not scored: c", str(excluded))
-            def fb2(caps, refs=None, excluded=None, dropped=None):
+            def fb2(caps, refs=None, excluded=None, dropped=None, sigma_cut=None):
                 for t_, g_ in (("T91", "a"), ("T92", "b"), ("T91", "c")):
                     excluded.append({"cell": 91, "ticker": t_, "as_of": "2026-02-02", "horizon": "all", "reason": g_})
                 excluded.append({"cell": 91, "ticker": "T91", "as_of": "2026-02-02", "horizon": "day", "reason": "dividend_gap"})
@@ -1203,7 +1212,7 @@ def test_995i_findings():
     check("i-1: without the bound the old capture is kept (select_captures default unchanged)", old in E.select_captures([d], 91)[0])
     seen = {}
     saved = R.build_rows
-    R.build_rows = lambda caps, refs=None, dropped=None, excluded=None: (seen.setdefault("k", list(caps)) and [], [])
+    R.build_rows = lambda caps, refs=None, dropped=None, excluded=None, sigma_cut=None: (seen.setdefault("k", list(caps)) and [], [])
     try:
         E.run([d], "cells", 91, None, False, 10, 1)
     finally:
@@ -1236,7 +1245,7 @@ def test_995i_findings():
     check("i-2: the cells layout is not discovered as a ledger sweep", E.select_ledger_sweeps([d3]) == ([], []))
     # run(): the ledger source stages the layout the scorer reads and reports counts, never an empty silent list
     seen2 = {}
-    R.build_rows = lambda caps, refs=None, dropped=None, excluded=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
+    R.build_rows = lambda caps, refs=None, dropped=None, excluded=None, sigma_cut=None: (seen2.update(k=list(caps), ok=[os.path.exists(os.path.join(c, "digest", "ensemble.json")) and os.path.exists(os.path.join(c, "realised.json")) and os.path.exists(os.path.join(c, "collected", "pandas-ta", "indicators.csv")) for c in caps], names=[os.path.join(os.path.basename(os.path.dirname(c)), os.path.basename(c)) for c in caps]) or [], [])
     try:
         c, ex, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
     finally:
@@ -1276,7 +1285,7 @@ def test_995l_l1_fit_and_score_report_dropped_rows():
     seen = {}
     drop = [{"cell": 91, "ticker": "AAA", "as_of": "2026-01-05", "horizon": "day", "reason": "not matured (status pending)"},
             {"cell": 91, "ticker": "BBB", "as_of": "2026-01-05", "horizon": "day", "reason": "dividend gap inside the horizon"}]
-    def fake_build(caps, ref=None, dropped=None, excluded=None):
+    def fake_build(caps, ref=None, dropped=None, excluded=None, sigma_cut=None):
         seen["dropped"] = dropped
         if dropped is not None:
             dropped.extend(dict(x) for x in drop)
@@ -1426,7 +1435,7 @@ def test_995o_incomplete_captures_and_staging_failures():
     # run(): the failed sweep is listed among the excluded captures, counted, and run does not raise
     os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))
     saved = E.R.build_rows
-    E.R.build_rows = lambda caps, caps2, dropped=None, excluded=None: ([], [])
+    E.R.build_rows = lambda caps, caps2, dropped=None, excluded=None, sigma_cut=None: ([], [])
     # 995p F3: run() stages into THIS test's own temp root (tempfile.tempdir is pointed at it for the call), and the
     # cleanup assertion below looks only there, never at other ledger-sweeps-* directories of the system tempdir
     own_root = _td()
@@ -1538,7 +1547,7 @@ def test_995k_dropped_rows_accounted():
     dl = _td()
     _mk_sweep(dl, "2026-11-21", "r1", "AAA.CA")
     orig = E.R.build_rows
-    def stub(caps, refs=None, dropped=None, excluded=None):
+    def stub(caps, refs=None, dropped=None, excluded=None, sigma_cut=None):
         if dropped is not None:
             dropped.append({"cell": None, "ticker": "AAA.CA", "as_of": "2026-11-21", "horizon": "day", "reason": "not matured (status pending)"})
         return [], []
@@ -1620,7 +1629,7 @@ def test_994t_review_findings():
     with tempfile.TemporaryDirectory() as d:
         _mk_capture(d, "a", 60, "2026-01-05", "AAA")
         seen=[]; orig=R.build_rows
-        R.build_rows=lambda caps, refs=None, excluded=None, dropped=None: (seen.append(list(caps)) or ([], []))
+        R.build_rows=lambda caps, refs=None, excluded=None, dropped=None, sigma_cut=None: (seen.append(list(caps)) or ([], []))
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 rc=E.main(["score", "--descriptive", "--captures", d, "--counts-only"])
@@ -1738,9 +1747,12 @@ def test_994v_findings():
     except KeyError as e:
         rows, ex, err = [], [], e
     check("994v F4: a row omitting as_of does not raise KeyError", err is None, str(err))
+    json.dump({"forecasts_detail": [dict(r_, as_of=None)]}, open(lp, "w"))
+    rows_b, ex_b, _g2, _o2 = raw_load(lp, d)
+    # 995w R245-06: the explicit-null rows (rows_b) are compared too, not only the omitted case and the exclusions
     check("994v F4: it is handled like an explicit null as_of (same outcome)",
-          (lambda a, b: [(x["ticker"], x["as_of"]) for x in a[0]] == [("T1", None)] and a[1] == b[1])(
-              (rows, ex), (lambda: (lambda: json.dump({"forecasts_detail": [dict(r_, as_of=None)]}, open(lp, "w")) and None)() or raw_load(lp, d)[:2])()), str((rows, ex)))
+          [(x["ticker"], x["as_of"]) for x in rows] == [("T1", None)]
+          and [(x["ticker"], x["as_of"]) for x in rows_b] == [("T1", None)] and ex == ex_b == [], str((rows, ex, rows_b, ex_b)))
     # F5: an overflowing published reference score never removes the primary pair
     big = row("BIG", "2026-11-10", 1.0, 0.01, 0.02)
     big.update(pub_lo=-1e308, pub_hi=1e308)
@@ -1785,6 +1797,110 @@ def test_994v_findings():
           len(ex) == 4 and all("no valid ticker" in e["reason"] for e in ex), str(ex))
 
 
+def test_995w_findings():
+    """995w R245-01..R245-08 regression tests (R245-04 is in scripts/test_replay_band_candidates.py;
+    R245-06 and R245-08 are test-only fixes above)."""
+    import json
+    import unittest.mock as um
+    import shutil
+    # R245-01: a non-ASCII manifest cutoff is excluded, not accepted as an ASCII date
+    d = _td()
+    sw = _mk_sweep(d, "2026-11-06", "r1", "T1", cutoff="\u0662\u0660\u0662\u0666-\u0661\u0661-\u0660\u0666")
+    dt, why = E._manifest_cutoff(sw)
+    check("995w R245-01: Arabic-Indic manifest cutoff is refused", dt is None and "valid forecast cutoff" in (why or ""), str((dt, why)))
+    sweeps, excl = E.select_ledger_sweeps([d])
+    check("995w R245-01: the sweep is excluded with the cutoff reason", sweeps == [] and len(excl) == 1 and "valid forecast cutoff" in excl[0][1], str((sweeps, excl)))
+    sw2 = _mk_sweep(_td(), "2026-11-06", "r1", "T1")
+    check("995w R245-01: an ASCII cutoff still parses", E._manifest_cutoff(sw2) == ("2026-11-06", None))
+    # R245-02: a symlinked collected/<tool> or collected is refused before listing; no outside names leak
+    root = _td()
+    outside = os.path.join(root, "outside")
+    os.makedirs(outside)
+    for n in ("a.csv", "A.CSV"):
+        open(os.path.join(outside, n), "w").write("Date,Close\n2026-11-01,1\n")
+    s1 = os.path.join(root, "s1")
+    os.makedirs(os.path.join(s1, "collected"))
+    os.symlink(outside, os.path.join(s1, "collected", "pandas-ta"))
+    ld, why = E.sigma_last_input_date(s1, {"sigma_source": "pandas-ta/a.csv (x"})
+    check("995w R245-02: symlinked tool dir is unverifiable, outside file names not listed",
+          ld is None and "outside the sweep" in why and "A.CSV" not in why and "ambiguous" not in why, str((ld, why)))
+    s2 = os.path.join(root, "s2")
+    os.makedirs(s2)
+    os.makedirs(os.path.join(outside, "pandas-ta"))
+    for n in ("a.csv", "A.CSV"):
+        open(os.path.join(outside, "pandas-ta", n), "w").write("x")
+    os.symlink(outside, os.path.join(s2, "collected"))
+    ld, why = E.sigma_last_input_date(s2, {"sigma_source": "pandas-ta/a.csv (x"})
+    check("995w R245-02: symlinked collected dir is unverifiable, no ambiguity listing",
+          ld is None and "outside the sweep" in why and "A.CSV" not in why, str((ld, why)))
+    # R245-03: a non-dict risk does not abort the load; multiplier 1.0
+    for bad in ("shock", ["shock"], 5, True):
+        dd = _td()
+        sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P)
+        e_ = json.load(open(os.path.join(sd, "ensemble.json")))
+        e_["ticker"] = "T1"
+        e_["risk"] = bad
+        json.dump(e_, open(os.path.join(sd, "ensemble.json"), "w"))
+        lp = os.path.join(dd, "l.json")
+        json.dump({"forecasts_detail": [_lrow("T1", "sw")]}, open(lp, "w"))
+        try:
+            rows, ex, _g, _o = E.load_ledger_rows(lp, dd)
+            err = None
+        except Exception as e:
+            rows, ex, err = [], [], e
+        check("995w R245-03: risk=%r does not abort the load, mult 1.0" % (bad,),
+              err is None and len(rows) == 1 and rows[0]["mult"] == 1.0, str((err, rows, ex)))
+    # R245-08: the ticker-filling test wrapper never writes into a file outside the archive
+    root = _td()
+    arch = os.path.join(root, "arch")
+    os.makedirs(arch)
+    out_sd = _mk_archive(root, "outside", sigma_source=NOHIST_994P)
+    os.symlink(out_sd, os.path.join(arch, "link"))
+    before = open(os.path.join(out_sd, "ensemble.json"), "rb").read()
+    lp = os.path.join(root, "l.json")
+    json.dump({"forecasts_detail": [_lrow("ESC", "../outside"), _lrow("ABS", out_sd), _lrow("LNK", "link")]}, open(lp, "w"))
+    E.load_ledger_rows(lp, arch)
+    check("995w R245-08: out-of-archive fixture sweeps are not modified by the wrapper",
+          open(os.path.join(out_sd, "ensemble.json"), "rb").read() == before)
+    # R245-05: --archive without --ledger is refused (exit 2, names --ledger)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = E.main(["score", "--source", "ledger", "--archive", "/nonexistent", "--captures", "/nonexistent"])
+    check("995w R245-05: --archive without --ledger exits 2 naming --ledger", rc == 2 and "--ledger" in buf.getvalue(), buf.getvalue())
+    # R245-07: staged and direct routes cut the sigma history at the row's as_of, not the base_date
+    dd = _td()
+    sd = _mk_archive(dd, "sw", sigma_source=NOHIST_994P, base_date="2026-11-05")
+    e_ = json.load(open(os.path.join(sd, "ensemble.json")))
+    e_["ticker"] = "T1"
+    json.dump(e_, open(os.path.join(sd, "ensemble.json"), "w"))
+    lp = os.path.join(dd, "l.json")
+    json.dump({"forecasts_detail": [_lrow("T1", "sw", as_of="2026-11-06")]}, open(lp, "w"))
+    drows, dex, _g, _o = E.load_ledger_rows(lp, dd)
+    sroot = _td()
+    sw = _mk_sweep(sroot, "2026-11-06", "r1", "T1",
+                   ens=json.dumps(dict(e_, ticker="T1")))
+    shutil.copy(os.path.join(sd, "collected", "pandas-ta", "indicators.csv"), os.path.join(sw, "collected", "pandas-ta", "indicators.csv"))
+    seen = []
+    orig = R.build_rows
+
+    def spy(*a, **k):
+        out = orig(*a, **k)
+        seen.extend(out[0])
+        return out
+    scored = [{"entrant": "naive-range", "status": "matured", "dividend_gap": None, "ticker": "T1", "as_of": "2026-11-06",
+               "horizon": "day", "realized_move_pct": 1.0, "range_low_pct": -2.0, "range_high_pct": 2.0}]
+    with um.patch.object(R, "build_rows", spy), um.patch.object(R.bs, "score_capture", lambda st: (scored, [])), \
+            um.patch.object(R, "_extend_realised", lambda st, p: False), um.patch.object(R.A, "_stage", lambda c, n, t: c):
+        E.run([sroot], "ledger", 91, None, False, 10, 1)
+    base_cut = R.sigmas(R.read_ohlc(sw, "2026-11-05"))["ewma94"]
+    check("995w R245-07: direct route scores one row cut at as_of", len(drows) == 1, str((drows, dex)))
+    check("995w R245-07: staged route scores one row", len(seen) == 1, str(seen))
+    if drows and seen:
+        check("995w R245-07: staged and direct ewma94 sigmas agree (as_of 2026-11-06, base_date 2026-11-05)",
+              seen[0]["sig"]["ewma94"] == drows[0]["sig"]["ewma94"] and seen[0]["sig"]["ewma94"] != base_cut,
+              str((seen[0]["sig"]["ewma94"], drows[0]["sig"]["ewma94"], base_cut)))
+
+
 def main():
     return _main_checked()
 
@@ -1803,6 +1919,7 @@ def _run_all():
 
 
 def _run_all_tests():
+    test_995w_findings()
     test_994v_findings()
     test_994s_findings()
     test_994r_ledger_loader_guards()

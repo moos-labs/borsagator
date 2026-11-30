@@ -289,7 +289,7 @@ def endpoint_date(session_dates, as_of, horizon):
 
 
 def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
-               pending=None, excluded=None, dropped=None):
+               pending=None, excluded=None, dropped=None, sigma_cut=None):
     """One row per matured, non-gap (capture, horizon) with realised
     move, naive band, v2 sigma, and each candidate's daily sigma.
     gaps carries every real exclusion, including the rejection reasons
@@ -421,7 +421,24 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             gaps.append("%s: ensemble.json is not an object or has no valid "
                         "base_date, capture rejected" % cap)
             continue
-        sig = sigmas(read_ohlc(cap, bdate))
+        cut_ = bdate
+        if sigma_cut is not None:
+            # 995w R245-07: caller-supplied sigma cutoff (the ledger row's as_of); base_date stays validated above
+            cut_ = sigma_cut(cap) or bdate
+        try:
+            sig = sigmas(read_ohlc(cap, cut_))
+        except (ValueError, OverflowError, ZeroDivisionError) as e:
+            # 995w R245-04: an unusable close history (1e300 then 1e-300 gives a 0.0 ratio, math.log raises)
+            # excludes this capture with a reason instead of aborting the run
+            gaps.append("%s: close history unusable for sigma (%s), capture rejected" % (cap, type(e).__name__))
+            if excluded is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                         "as_of": r["as_of"], "horizon": r["horizon"],
+                                         "reason": "close history unusable for sigma (%s)" % type(e).__name__})
+            continue
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)

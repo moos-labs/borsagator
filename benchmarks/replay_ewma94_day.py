@@ -224,7 +224,7 @@ def _manifest_cutoff(dp):
     except (OSError, ValueError) as e:
         return None, "unreadable manifest.json: %s" % type(e).__name__
     c = man.get("cutoff") if isinstance(man, dict) else None
-    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(c)[:10])   # canonical text only, on every Python version
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", str(c)[:10])   # 995w R245-01: ASCII digits only ([0-9]), not Unicode \d
     try:
         if m:
             parsed = datetime.date(*(int(g) for g in m.groups())).isoformat()
@@ -423,6 +423,16 @@ def sigma_last_input_date(sdir, ens):
     if tool in (".", "..") or any(c in name for c in "/\\\x00") or name in (".", ".."):
         return None, "sigma_source %s/%s is not a plain tool and file name" % (tool, name)
     tdir = os.path.join(sdir, "collected", tool)
+    # 995w R245-02: tdir containment is checked BEFORE it is listed, so a symlinked collected/ or
+    # collected/<tool> never has its (outside) file names read or put in the ambiguity reason.
+    try:
+        _sw = os.path.realpath(sdir)
+        _bs = os.path.realpath(os.path.join(sdir, "collected"))
+        _td = os.path.realpath(tdir)
+        if (os.path.commonpath([_sw, _bs]) != _sw or os.path.commonpath([_bs, _td]) != _bs):
+            return None, "sigma_source directory %s resolves outside the sweep" % tool
+    except (ValueError, OSError):
+        return None, "sigma_source directory %s is not readable in the sweep" % tool
     try:
         # 994r F1: every case-insensitive match is collected; more than one (e.g. a.csv and A.CSV) makes the
         # source ambiguous, so it is unverifiable rather than whichever sorts first.
@@ -667,7 +677,8 @@ def load_ledger_rows(ledger_path, archive, after=None):
             "horizon": HORIZON, "real": real,
             "naive_half": naive_half,
             "mult": ens_mod.RISK_MULT.get(
-                (ens.get("risk") or {}).get("level"), 1.0),
+                # 995w R245-03: a non-dict risk (string, list, number, bool) has no level: multiplier 1.0
+                (ens.get("risk").get("level") if isinstance(ens.get("risk"), dict) else None), 1.0),
             "v2_sigma": A._sigma60(ens), "sig": sig,
             "sweep": sweep, "pub_lo": lo, "pub_hi": hi})
     if skipped:
@@ -873,7 +884,10 @@ def run(captures, source, min_cell, max_cell, descriptive, reps, seed,
             allc = len(kept) + len(excl)
             cap_excl = []
             dropped = []
-            rows, gaps = R.build_rows(kept, kept, excluded=cap_excl, dropped=dropped)
+            # 995w R245-07: staged sweeps are named <tmp>/<manifest cutoff>/<TICKER>; the sigma history is cut at
+            # that cutoff (the row's as_of), exactly as load_ledger_rows does, not at the ensemble base_date
+            rows, gaps = R.build_rows(kept, kept, excluded=cap_excl, dropped=dropped,
+                                      sigma_cut=lambda cap: os.path.basename(os.path.dirname(cap)))
             cap_excl = _merge_dropped(cap_excl, dropped)
             pre_excl = _cap_pre_excl(cap_excl)
         finally:
@@ -953,6 +967,10 @@ def main(argv=None):
         return 2
     if a.source == "ledger" and a.ledger and not a.archive:
         print("refusing: --ledger needs --archive")
+        return 2
+    if a.source == "ledger" and a.archive and not a.ledger:
+        # 995w R245-05: symmetric to the check above; without --ledger the archive would be silently ignored
+        print("refusing: --archive needs --ledger")
         return 2
     if not (a.source == "ledger" and a.ledger) and not a.captures:
         print("refusing: --captures required")
