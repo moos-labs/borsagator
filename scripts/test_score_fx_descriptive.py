@@ -1,4 +1,5 @@
 """Fixed synthetic checks for scripts/score_fx_descriptive.py."""
+import contextlib
 import csv
 import math
 import os
@@ -276,9 +277,88 @@ def test_990s_mature_bounds():
     assert FAIL == fails0, "test_990s_mature_bounds: %d check(s) failed" % (FAIL - fails0)
 
 
+
+def test_990t_stranded_store():
+    """990t (the one 990s partial, CodeRabbit review 6106560007 arch Trivial 2): the descriptive scorer
+    reads the store under the store's publish pin, so a generation stranded by a publish killed between
+    its two renames is restored before the read instead of the run dying on a missing store."""
+    import fetch_fx_metals_store as F
+    fails0 = FAIL
+    with tempfile.TemporaryDirectory() as d:
+        store = os.path.join(d, "store")
+        os.mkdir(store)
+        open(os.path.join(store, F.STORE_MARKER), "w").close()
+        rows = [("2018-12-03", 1.1), ("2018-12-04", 1.2)]   # pre-start: loadable, zero sessions kept
+        for n in ("EURUSD", "USDJPY", "USDEGP"):
+            write(os.path.join(store, n + ".csv"), rows)
+        # a publish killed between its two renames: final absent, the previous generation stranded
+        stranded = store + ".old-4321-deadbeef"
+        os.rename(store, stranded)
+        seen = []
+        orig = F.pinned_store
+
+        @contextlib.contextmanager
+        def rec(path):
+            seen.append(os.path.abspath(path))
+            with orig(path) as p:
+                yield p
+
+        S.F.pinned_store = rec
+        try:
+            res = S.run(store, reps=10)
+        finally:
+            S.F.pinned_store = orig
+        check("990t: run() reads the store under pinned_store",
+              seen == [os.path.abspath(store)], str(seen))
+        check("990t: a stranded generation is restored before the read (cells returned, no FileNotFoundError)",
+              isinstance(res, dict) and set(res["cells"]) == {"EURUSD", "USDJPY", "USDEGP"}, str(type(res)))
+        check("990t: the restore is real on disk (final exists again, the stranded directory is consumed)",
+              os.path.isdir(store) and not os.path.lexists(stranded))
+        check("990t: the recovered store is the one read (its pre-start rows load and filter to 0 sessions)",
+              isinstance(res, dict) and all(c["sessions"] == 0 for c in res["cells"].values()))
+    assert FAIL == fails0, "test_990t_stranded_store: %d check(s) failed" % (FAIL - fails0)
+
+
+def test_990t_other_readers_pinned():
+    """990t: the other direct store readers take the same pin on their whole store read."""
+    import fetch_fx_metals_store as F
+    import score_fx_conversion as C
+    import score_fx_metals_157 as M
+    import score_fx_shrinkage_159 as K
+    fails0 = FAIL
+    with tempfile.TemporaryDirectory() as d:
+        store = os.path.join(d, "store")
+        for label, fn in (("conversion", lambda: C.run(store, "2026-04-01", reps=2)),
+                          ("metals_157 fx", lambda: M.run_fx(store, "2026-04-01", reps=2)),
+                          ("metals_157 metals", lambda: M.run_metals(store, "2026-04-01", reps=2)),
+                          ("shrinkage_159", lambda: K.run(store, "2026-04-01", reps=2))):
+            seen = []
+            orig = F.pinned_store
+
+            @contextlib.contextmanager
+            def rec(path):
+                seen.append(os.path.abspath(path))
+                with orig(path) as p:
+                    yield p
+
+            F.pinned_store = rec
+            try:
+                try:
+                    fn()
+                except Exception:
+                    pass   # the pin is taken before any read; an empty store failing later is not this check
+            finally:
+                F.pinned_store = orig
+            check("990t: %s reads the store under pinned_store" % label,
+                  seen == [os.path.abspath(store)], str(seen))
+    assert FAIL == fails0, "test_990t_other_readers_pinned: %d check(s) failed" % (FAIL - fails0)
+
+
 if __name__ == "__main__":
     test_990b()
     test_990s_mature_bounds()
+    test_990t_stranded_store()
+    test_990t_other_readers_pinned()
     rc = run()
     print("test_score_fx_descriptive: %d passed, %d failed" % (PASS, FAIL))
     sys.exit(rc)
