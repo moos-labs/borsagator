@@ -157,10 +157,15 @@ def http_get(url, timeout=30, retries=3, sleep=time.sleep):
                 raise Fatal("HTTP %d for %s" % (e.code, url))
             last = e
         except (urllib.error.URLError, OSError, ValueError,
-                http.client.IncompleteRead) as e:
+                http.client.HTTPException) as e:
             # 1006f f-7: a truncated body (IncompleteRead inherits HTTPException, not OSError or
             # ValueError) is retried like a network error; after the last attempt it leaves
             # through the OSError below, so main records the failed ticker.
+            # 1006aa F1: catch HTTPException itself, not only IncompleteRead: BadStatusLine and
+            # LineTooLong (a malformed status line from the server) are not OSError and used to
+            # escape http_get past main()'s per-ticker OSError catch, aborting the whole batch.
+            # HTTPException is a superset of IncompleteRead, and HTTPError is still handled by
+            # the earlier clause first (including the 401/403/404 Fatal path).
             last = e
         sleep(2 ** a * 2)
     raise OSError("giving up on %s: %s" % (url, last))

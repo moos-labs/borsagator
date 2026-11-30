@@ -1441,7 +1441,107 @@ def test_1006z_findings():
           H._resume_still_valid(d, "POUL", sp, legacy, since) is True)
 
 
+def test_1006aa_f1_httpexception():
+    import http.client
+
+    class Op:
+        """An opener that raises each BaseException in seq, else returns a Resp over the body."""
+        def __init__(self, seq):
+            self.seq, self.n = list(seq), 0
+
+        def open(self, req, timeout=None):
+            self.n += 1
+            s = self.seq.pop(0)
+            if isinstance(s, BaseException):
+                raise s
+
+            class Resp:
+                def __enter__(self2):
+                    return self2
+
+                def __exit__(self2, *a):
+                    return False
+
+                def read(self2):
+                    return s
+            return Resp()
+
+    # F1: a malformed status line (BadStatusLine: HTTPException, not OSError) is retried like a
+    # network error and the fetch succeeds on the next attempt.
+    saved, naps = H._opener, []
+    try:
+        H._opener = Op([http.client.BadStatusLine("bogus"), b'{"ok": 1}'])
+        got = H.http_get("https://x.example/a", sleep=naps.append)
+        check("1006aa F1: a BadStatusLine on the first attempt is retried and the fetch succeeds",
+              got == {"ok": 1} and H._opener.n == 2 and naps == [2], (got, H._opener.n, naps))
+        # F1: exhausting retries ends as an OSError, so main()'s per-ticker OSError catch records
+        # the ticker instead of an uncaught BadStatusLine escaping and aborting the batch.
+        H._opener = Op([http.client.BadStatusLine("bogus")] * 3)
+        try:
+            H.http_get("https://x.example/a", sleep=naps.append)
+            raised = None
+        except OSError as e:
+            raised = e
+        check("1006aa F1: three BadStatusLines end in OSError (giving up), not an uncaught BadStatusLine",
+              isinstance(raised, OSError) and not isinstance(raised, http.client.HTTPException)
+              and "giving up" in str(raised) and H._opener.n == 3, repr(raised))
+    finally:
+        H._opener = saved
+
+    # F1 end to end: one ticker whose requests all hit BadStatusLine fails that ticker
+    # (per-ticker OSError) and the batch continues with the next ticker.
+    class MainOp:
+        def __init__(self):
+            self.n = 0
+
+        def open(self, req, timeout=None):
+            self.n += 1
+            url = req.full_url
+            if "POUL" in url:
+                raise http.client.BadStatusLine("bogus")
+            if "/search/global" in url:
+                body = {"data": {"companies": {"items": [{"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+            else:
+                pg = int(url.rsplit("page=", 1)[1])
+                body = {"data": {"content": [item(1, "03-Jan-2023 09:00")] if pg == 0 else [],
+                                 "totalElements": 1, "isLast": pg == 0}}
+
+            class Resp:
+                def __enter__(self2):
+                    return self2
+
+                def __exit__(self2, *a):
+                    return False
+
+                def read(self2):
+                    return json.dumps(body).encode()
+            return Resp()
+
+    orig_get, saved_op = H.http_get, H._opener
+    real_get = H.http_get
+
+    def fast_get(url, **k):
+        k.setdefault("sleep", lambda s: None)     # skip the retry backoff; keep the retry logic
+        return real_get(url, **k)
+
+    d = tempdir()
+    H.http_get, H._opener = fast_get, MainOp()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get, H._opener = orig_get, saved_op
+    out = buf.getvalue()
+    check("1006aa F1: persistent BadStatusLine fails only that ticker; the batch continues",
+          rc == 3 and "POUL: failed" in out and "giving up" in out
+          and os.path.exists(os.path.join(d, "FAIT.jsonl")), out)
+    check("1006aa F1: nothing was published for the failed ticker",
+          not os.path.exists(os.path.join(d, "POUL.jsonl"))
+          and not os.path.exists(os.path.join(d, "_state", "POUL.json")), out)
+
+
 def main():
+    test_1006aa_f1_httpexception()
     test_1006z_findings()
     test_1006y_findings()
     test_1006u_findings()
