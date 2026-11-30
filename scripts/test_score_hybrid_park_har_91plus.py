@@ -85,6 +85,16 @@ def test_1006c_c1_bounds_before_dedup():
         assert ok
 
 
+def test_1006r_padded_base_date_kept():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        dd = os.path.join(root, "padded")
+        os.makedirs(os.path.join(dd, "digest"))
+        open(os.path.join(dd, "digest", "ensemble.json"), "w").write('{"base_date": " 2025-08-15 "}')
+        pk, pex = H.valid_cutoff_caps([dd])
+        check("1006r 4735943575: a whitespace-padded canonical base_date is kept", pk == [dd] and pex == [], str((pk, pex)))
+
+
 def test_1006j_j3_cutoff_required():
     import tempfile, contextlib, io
     with tempfile.TemporaryDirectory() as root:
@@ -243,5 +253,6 @@ if __name__ == "__main__":
     test_1006n_g3_cutoff_from_realised()
     test_1006c_c1_bounds_before_dedup()
     test_1006d_d3_repairs_apart()
+    test_1006r_padded_base_date_kept()
     test_1006j_j3_cutoff_required()
     sys.exit(main())

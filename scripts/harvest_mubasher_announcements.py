@@ -106,8 +106,13 @@ def to_row(item):
     iid = item.get("id")
     if iid is None or str(iid) == "":
         return None
-    text, links = html_to_text(item.get("description"))
-    return {"id": str(iid), "headline": (item.get("headline") or "").strip(),
+    desc = item.get("description")
+    text, links = html_to_text(desc if isinstance(desc, str) else "")
+    # 1006r 4735943520: a non-string headline (numeric, list) is coerced, never an AttributeError that
+    # escapes the per-ticker handler and stops the batch.
+    hl = item.get("headline")
+    hl = "" if hl is None or isinstance(hl, (dict, list)) else str(hl)
+    return {"id": str(iid), "headline": hl.strip(),
             "date": item.get("date") or item.get("dateTime") or "",
             "text": text, "attachments": links}
 
@@ -180,6 +185,9 @@ def lookup_cid(sym, base, get):
     items = comp.get("items") if isinstance(comp, dict) else None
     if not isinstance(items, list):
         raise OSError("company lookup for %s returned no result set" % sym)
+    # 1006r 4735943524: [None] (non-object entries only) is a failed lookup, not "no CASE match".
+    if items and not any(isinstance(i, dict) for i in items):
+        raise OSError("company lookup for %s returned no usable result entries" % sym)
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if isinstance(i, dict) and i.get("symbol") == want
             and i.get("market") == "CASE"]
@@ -225,6 +233,11 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
         content = [c for c in _raw if isinstance(c, dict)] if isinstance(_raw, list) else []
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
+        if not content and isinstance(_raw, list) and _raw:
+            # 1006r 4735943530: a page of non-object entries only ([null]) is not a verified empty page,
+            # whatever isLast says: never publish an empty archive from it.
+            meta["stopped"] = UNVERIFIED_EMPTY
+            break
         if not content:
             # 1006n G5: an empty page is a genuine end only when the response carried a content list AND
             # says it is the end (isLast true) or its totalElements is a count already met by the items
@@ -293,6 +306,10 @@ def _fsync_dir(path):
         os.close(fd)
 
 
+class StaleCoverage(OSError):
+    """1006r: a stale run that cannot honestly cover the requested range or finalise another run's state."""
+
+
 class StoreBusy(OSError):
     """1006n G6: another writer holds this ticker's claim."""
 
@@ -331,9 +348,11 @@ def write_atomic(path, text):
     _fsync_dir(os.path.dirname(path) or ".")
 
 
-def load_existing(path):
+def load_existing(path, strict=False):
     out = {}
-    if os.path.exists(path):
+    # 1006r 4735943543: strict readers (count_row) open the file unconditionally, so a vanished
+    # archive raises FileNotFoundError (an OSError) instead of reading as an empty archive.
+    if strict or os.path.exists(path):
         with open(path, "rb") as f:
             for raw in f:
                 try:
@@ -394,6 +413,19 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
         stale_run = False
     effective_since = since
     if stale_run:
+        # 1006r 4735943537: never finalise from another run's unfinished state.
+        if isinstance(old_state, dict) and old_state.get("stopped") in INCOMPLETE_STOPS:
+            raise StaleCoverage("%s: newer run's state is still %s; not finalised by this older run"
+                                % (sym, old_state.get("stopped")))
+        # 1006r 4735943532: the stored coverage starts later than the requested --since, so the
+        # requested range stays unmeasured: report it, never success.
+        try:
+            _os = dt.date.fromisoformat(str(old_state.get("since"))[:10]) if isinstance(old_state, dict) and old_state.get("since") else None
+        except ValueError:
+            _os = None
+        if _os is not None and _os > since.date():
+            raise StaleCoverage("%s: stored coverage starts %s, later than requested %s; range unmeasured"
+                                % (sym, _os.isoformat(), since.date().isoformat()))
         # An older, slower harvest may add missing IDs but cannot overwrite rows
         # or move any coverage metadata backward from a newer acquisition.
         for iid, row in new_rows.items():
@@ -537,7 +569,7 @@ def count_row(out_dir, sym):
         try:
             with open(sp, "rb") as f:
                 raw0 = f.read()
-            rows = list(load_existing(jp).values())
+            rows = list(load_existing(jp, strict=True).values())
             with open(sp, "rb") as f:
                 raw1 = f.read()
         except OSError:
@@ -554,6 +586,8 @@ def count_row(out_dir, sym):
         return _reason_row(sym, "unavailable (unreadable state)")
     if not isinstance(st, dict):
         return _reason_row(sym, "unavailable (state is not an object)")
+    if st.get("stopped") in INCOMPLETE_STOPS:     # 1006r 4735943553: same exclusion as load_counts()
+        return _reason_row(sym, "unmeasured (%s)" % st.get("stopped"))
     yc = year_counts(rows)
     # 981 F4: only rows dated on or after 2022-01-01 (undated rows excluded).
     since_2022 = sum(1 for r in rows
@@ -633,6 +667,8 @@ def main(argv=None):
                 and not os.path.exists(os.path.join(a.out, "_state", sym + ".inprogress")):
             # 1006p #4/A3: a checked reader: an unreadable, invalid or non-object state refetches
             _st, _why = read_state(sp)
+            if os.path.exists(os.path.join(a.out, "_state", sym + ".inprogress")):
+                _st = None     # 1006r 4735943559: a marker appeared during read_state: never skip
             # 981 F2: a state that stopped at max_pages (or store-pending, 1006p A1) is incomplete
             # history and never counts as done.
             if _st is not None and _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS:

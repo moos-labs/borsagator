@@ -258,7 +258,7 @@ def test_1006d_d1_main_wires_the_capture_keys():
 
 def test_1006q_f7_canonical_base_date():
     with tempfile.TemporaryDirectory() as root:
-        cap = os.path.join(root, "2026-01-01", "x-cell40", "2025-01-01", "A")
+        cap = os.path.join(root, "2026-01-01", "x-cell91", "2025-01-01", "A")
         os.makedirs(os.path.join(cap, "digest"))
         for f in ("manifest.json", "realised.json"):
             open(os.path.join(cap, f), "w").write("{}")
@@ -269,9 +269,11 @@ def test_1006q_f7_canonical_base_date():
         saved = (M.AS.side_sigmas, M.R.read_ohlc, M.R.build_rows, M.S.evaluate)
         M.AS.side_sigmas = lambda bars: S0
         M.R.read_ohlc = lambda c, base: seen.append(base) or []
-        row = {"horizon":"day", "ticker":"A", "as_of":"2025-01-01", "real":0.1, "mult":1.0, "v2_sigma":0.01, "naive_half":2.0}
+        row = {"horizon":"day", "ticker":"A", "as_of":"2025-01-01", "cell":91, "real":0.1, "mult":1.0, "v2_sigma":0.01, "naive_half":2.0}
         M.R.build_rows = lambda a,b: ([row], [])
-        M.S.evaluate = lambda *a, **k: {}
+        _res = {"n": 1, "cutoffs": 1, "tickers": 1, "cov_qrf": 0.9, "cov_qrf_ci_cutoff": [0.8, 1.0], "rs_qrf": 0.1,
+                "rs_qrf_ci_cutoff": [0.0, 0.2], "cov_v2": 0.9, "rs_v2": 0.1, "delta": 0.0, "delta_ci_cutoff": [0.0, 0.0]}
+        M.S.evaluate = lambda *a, **k: {"day": dict(_res)}
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = M.main(["score", "--captures", root, "--m-file", mf])
@@ -360,6 +362,7 @@ def test_1006p_b16_main_lists_rejects():
 
 
 def main():
+    test_1006q_f7_canonical_base_date()     # 1006r 4735943595: invoked from main()
     test_1006p_b16_main_lists_rejects()
 
     test_1006p_caps_in_recursive_and_rejects()

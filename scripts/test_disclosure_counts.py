@@ -14,6 +14,14 @@ sys.path.insert(0, HERE)
 import disclosure_counts as DC  # noqa: E402
 
 CHECKS = {"pass": 0, "fail": 0}
+_TMPS = []
+
+
+def _tmp():
+    """1006r 4735943582: every fixture directory is a TemporaryDirectory, cleaned up at the end of main()."""
+    t = tempfile.TemporaryDirectory()
+    _TMPS.append(t)
+    return t.name
 
 
 def check(name, ok, detail=""):
@@ -126,13 +134,13 @@ def test_1006m_m1_m2():
             f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     # m-1: both spellings of the extension load; the state file is found by the original stem
     for fname in ("POUL.jsonl", "POUL.JSONL"):
-        d = tempfile.mkdtemp()
+        d = _tmp()
         mk(d, fname)
         per = DC.load_counts(d).get("POUL.CA")
         check("1006m m-1: %s loads with its state start" % fname,
               per is not None and sum(per.values()) == 1 and per.start == "2022-01-01", str(per))
     # m-1: _snapshot itself takes the discovered filename
-    d = tempfile.mkdtemp()
+    d = _tmp()
     mk(d, "POUL.JSONL")
     # 1006o o-15: on a case-insensitive filesystem "POUL.jsonl" resolves to "POUL.JSONL", so the
     # stem-only call legitimately finds the file. Detect the filesystem first instead of assuming.
@@ -143,7 +151,7 @@ def test_1006m_m1_m2():
     # m-2: a marker that appears DURING the first read (after load_counts' own pre-check) is never accepted
     orig = DC._read_state_raw
     for when in (1, 2):
-        d = tempfile.mkdtemp()
+        d = _tmp()
         mk(d, "POUL.jsonl")
         n = {"i": 0}
         def racing(directory, name, _w=when, _d=d, _n=n):
@@ -159,12 +167,12 @@ def test_1006m_m1_m2():
         check("1006m m-2: a marker appearing at state read %d (unchanged bytes and file identity) leaves the ticker unmeasured" % when,
               "POUL.CA" not in out, str(out))
     # a marker already present when the snapshot starts (it began after load_counts' own check) is refused too
-    d = tempfile.mkdtemp()
+    d = _tmp()
     mk(d, "POUL.jsonl")
     open(os.path.join(d, "_state", "POUL.inprogress"), "w").close()
     check("1006m m-2: _snapshot itself refuses a pair while the marker is present", DC._snapshot(d, "POUL", "POUL.jsonl") is None)
     # control: no marker, same shape is measured
-    d = tempfile.mkdtemp()
+    d = _tmp()
     mk(d, "POUL.jsonl")
     check("1006m m-2 control: with no marker the pair is accepted", "POUL.CA" in DC.load_counts(d))
 
@@ -182,7 +190,7 @@ def test_1006n_g1_state_reread_after_final_marker_check():
     orig = DC._read_state_raw
     # a stateless pair (both reads empty, the legacy shape); a whole publication (JSONL replaced, state written,
     # marker already removed) completes right after the second read and the final marker check
-    d = tempfile.mkdtemp()
+    d = _tmp()
     with open(os.path.join(d, "POUL.jsonl"), "w") as f:
         f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     n = {"i": 0}
@@ -202,7 +210,7 @@ def test_1006n_g1_state_reread_after_final_marker_check():
     check("1006n G1: a publication finishing after the second state read is caught by the third read, retried, and the pair is the new one",
           per is not None and per.start == "2023-06-01" and sum(per.values()) == 2 and n["i"] >= 6, str(per and (per.start, dict(per), n)))
     # a marker that appears at the third (post-check) read is refused: the ticker stays unmeasured
-    d2 = tempfile.mkdtemp()
+    d2 = _tmp()
     with open(os.path.join(d2, "POUL.jsonl"), "w") as f:
         f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     os.makedirs(os.path.join(d2, "_state"), exist_ok=True)
@@ -220,7 +228,7 @@ def test_1006n_g1_state_reread_after_final_marker_check():
         DC._read_state_raw = orig
     check("1006n G1: a marker appearing at the third state read leaves the ticker unmeasured", "POUL.CA" not in out2, str(out2))
     # control: a stable stateless pair is still measured with no stored bounds (986i)
-    d3 = tempfile.mkdtemp()
+    d3 = _tmp()
     with open(os.path.join(d3, "POUL.jsonl"), "w") as f:
         f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     o3 = DC.load_counts(d3).get("POUL.CA")
@@ -228,7 +236,7 @@ def test_1006n_g1_state_reread_after_final_marker_check():
 
 
 def test_1006q_store_pending_is_unmeasured():
-    d = tempfile.mkdtemp()
+    d = _tmp()
     os.makedirs(os.path.join(d, "_state"))
     with open(os.path.join(d, "POUL.jsonl"), "w") as f:
         f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
@@ -252,7 +260,7 @@ def test_986l_snapshot_pair():
             for r in items:
                 f.write(json.dumps(r) + "\n")
         os.replace(jp + ".tmp", jp)
-    d = tempfile.mkdtemp()
+    d = _tmp()
     write(d, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
     orig = DC._read_state_raw
     calls = {"n": 0}
@@ -270,7 +278,7 @@ def test_986l_snapshot_pair():
     check("986l: a publication between the reads is retried, start and rows come from the same side",
           per is not None and per.start == "2023-06-01" and sum(per.values()) == 2, str(per and (per.start, dict(per))))
     # a JSONL-only publication (state bytes unchanged) is detected by the file identity
-    d4 = tempfile.mkdtemp()
+    d4 = _tmp()
     write(d4, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
     k = {"n": 0}
     def jsonl_only(directory, name):
@@ -299,12 +307,12 @@ def test_986l_snapshot_pair():
         DC._read_state_raw = orig
     check("986l: a pair that never stabilises is skipped, not mixed", "POUL.CA" not in out, str(out))
     # plain behaviour: no state -> start None; read-only dir -> nothing created
-    d2 = tempfile.mkdtemp()
+    d2 = _tmp()
     with open(os.path.join(d2, "POUL.jsonl"), "w") as f:
         f.write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
     per = DC.load_counts(d2)["POUL.CA"]
     check("986l: no state keeps start None and the plain counts", per.start is None and sum(per.values()) == 1)
-    d3 = tempfile.mkdtemp()
+    d3 = _tmp()
     write(d3, "2022-01-01", [rec(1, "10-Nov-2026 09:00")])
     before = sorted(os.listdir(d3)) + sorted(os.listdir(os.path.join(d3, "_state")))
     os.chmod(os.path.join(d3, "_state"), 0o555)
@@ -388,7 +396,7 @@ def test_1006i_i1_end_from_state():
     check("i-1: end exactly at a Thursday close counts that session; a minute earlier does not",
           L(_dt.datetime(2026, 11, 12, 14, 30)) == "2026-11-12" and L(_dt.datetime(2026, 11, 12, 14, 29)) == "2026-11-11")
     check("i-1: no end, no bound", L(None) is None)
-    d = tempfile.mkdtemp()
+    d = _tmp()
     os.makedirs(os.path.join(d, "_state"))
     json.dump({"since": "2022-01-01", "finished_at": "2026-11-10T10:00:00+00:00"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
     open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(rec(1, "10-Nov-2026 09:00")) + "\n")
@@ -396,14 +404,15 @@ def test_1006i_i1_end_from_state():
     check("i-1: load_counts carries the coverage end and the start", per.end == _dt.datetime(2026, 11, 10, 12, 0) and per.start == "2022-01-01", str((per.end, per.start)))
     # 1006k i-1 (Moos): acquired_from, then finished_at, then the max item stamp as a last resort only
     def end_for(state, rows):
-        dd = tempfile.mkdtemp()
+        dd = _tmp()
         os.makedirs(os.path.join(dd, "_state"))
         json.dump(state, open(os.path.join(dd, "_state", "POUL.json"), "w"))
         open(os.path.join(dd, "POUL.jsonl"), "w").write("".join(json.dumps(rec(i, st)) + "\n" for i, st in enumerate(rows, 1)))
         return DC.load_counts(dd)["POUL.CA"].end
     items = ["05-Nov-2026 09:00", "09-Nov-2026 11:15", "07-Nov-2026 10:00"]
+    _legacy_end = end_for({"since": "2022-01-01"}, items)
     check("1006k i-1: a legacy state with neither acquired_from nor finished_at resolves its end from the max item stamp",
-          end_for({"since": "2022-01-01"}, items) == _dt.datetime(2026, 11, 9, 11, 15), str(end_for({"since": "2022-01-01"}, items)))
+          _legacy_end == _dt.datetime(2026, 11, 9, 11, 15), str(_legacy_end))
     check("1006k i-1: finished_at is NOT overridden by the max item stamp",
           end_for({"since": "2022-01-01", "finished_at": "2026-11-10T10:00:00+00:00"}, items) == _dt.datetime(2026, 11, 10, 12, 0))
     check("1006k i-1: acquired_from is NOT overridden by the max item stamp",
@@ -446,6 +455,8 @@ def main():
                test_1006m_m1_m2, test_1006n_g1_state_reread_after_final_marker_check, test_1006q_store_pending_is_unmeasured, test_986l_snapshot_pair, test_1006i_i1_end_from_state, test_986m_rows_before_start_unannotated,
                test_1006g_g4_first_partial_session, test_1006j_j1_rows_after_end_unannotated):
         fn()
+    for t in _TMPS:
+        t.cleanup()
     print("test_disclosure_counts: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))
     sys.exit(1 if CHECKS["fail"] else 0)

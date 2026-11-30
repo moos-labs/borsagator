@@ -90,8 +90,9 @@ class TickerCounts(dict):
     measured for it (the `since` stored in _state/<T>.json), or None when no
     readable state names one. 986i: a harvest narrowed with --since holds no
     older items, so earlier sessions are unmeasured, not zero. 1006i i-1: `end` is the
-    harvest's coverage end as a naive Cairo-local datetime (the state's `finished_at`, a UTC
-    instant, plus 2 hours, the earlier of Cairo's two offsets, so the bound is conservative), or
+    harvest's coverage end as a naive Cairo-local datetime (the state's `acquired_from`, else
+    `finished_at` for a legacy state written before `acquired_from` existed; a UTC instant, plus
+    2 hours, the earlier of Cairo's two offsets, so the bound is conservative), or
     None when no readable state names one. Sessions after it are unmeasured, not zero."""
     start = None
     end = None

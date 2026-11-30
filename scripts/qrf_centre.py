@@ -222,7 +222,10 @@ def load_cpi(path):
 def cpi_at(cpi, as_of):
     """(latest CPI YoY published <= as_of, change vs the value 3 releases
     earlier) or (None, None) when absent; the change needs 4 releases."""
-    ok = [r for r in cpi if r["published"] <= as_of]
+    # 1006r 4735943572: "latest" and "3 releases earlier" are by PUBLICATION order (a revised row
+    # published later is the latest release), not observation-date order.
+    ok = sorted((r for r in cpi if r["published"] <= as_of),
+                key=lambda r: (r["published"], r["observed"]))
     if not ok:
         return None, None
     chg = ok[-1]["value"] - ok[-4]["value"] if len(ok) >= 4 else None

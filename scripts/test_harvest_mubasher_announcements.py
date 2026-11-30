@@ -2,6 +2,8 @@
 """Offline tests for harvest_mubasher_announcements (fixed synthetic pages)."""
 import datetime as dt
 import atexit
+import contextlib
+import io
 import json
 import os
 import sys
@@ -788,7 +790,7 @@ def test_1006q_findings():
             ok = True
         check("1006q A1: invalid company id rejected (%r)" % (bad,), ok)
     try:
-        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), lambda url: {} if "/search/global" in url else [], sleep=lambda _: None)
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), lambda url: ({"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}} if "/search/global" in url else []), sleep=lambda _: None)
         ok = False
     except OSError:
         ok = True
@@ -827,7 +829,100 @@ def test_1006q_findings():
               seen.index("POUL.inprogress") < seen.index("POUL.jsonl") < seen.index("POUL.json"), str(seen))
 
 
+def test_1006r_findings():
+    # 4735943520: numeric headline never raises
+    r = H.to_row({"id": 5, "headline": 12345, "description": 7, "date": "01-Jan-2023 09:00"})
+    check("1006r 4735943520: numeric headline/description coerced, no AttributeError", r is not None and r["headline"] == "12345" and r["text"] == "", str(r))
+    # 4735943524: [null] search result is a failed lookup
+    try:
+        H.lookup_cid("POUL", H.BASE, lambda url: {"data": {"companies": {"items": [None]}}})
+        ok = False
+    except OSError:
+        ok = True
+    check("1006r 4735943524: [null]-only search result raises OSError (failed lookup)", ok)
+    # 4735943530: [null] terminal page is not a verified empty page
+    def get_null(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [None], "isLast": True, "totalElements": 0}}
+    rows, meta = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get_null, sleep=lambda _: None)
+    check("1006r 4735943530: [null] terminal page stops as unverified empty", meta["stopped"] == H.UNVERIFIED_EMPTY, str(meta))
+    # 4735943532: stale run with later stored since is unmeasured, not success
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2023-01-01", "stopped": "isLast"}))
+        try:
+            H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            ok = False
+        except H.StaleCoverage:
+            ok = True
+        check("1006r 4735943532: stale run with narrower stored coverage raises StaleCoverage", ok)
+    # 4735943537: never finalise from another run's pending state
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        H.write_atomic(sp, json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2022-01-01", "stopped": "store-pending"}))
+        try:
+            H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            ok = False
+        except H.StaleCoverage:
+            ok = True
+        check("1006r 4735943537: stale run refuses a pending old state, which stays pending",
+              ok and json.load(open(sp))["stopped"] == "store-pending" and not os.path.exists(os.path.join(d, "_state", "POUL.inprogress")))
+    # 4735943553: count_row excludes store-pending
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2022-01-01", "stopped": "store-pending"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        row = H.count_row(d, "POUL")
+        check("1006r 4735943553: store-pending state yields a reason-only row", "n_2022" not in row and "store-pending" in row.get("stop_reason", ""), str(row))
+    # 4735943543: archive vanishing at read time is unavailable, not zero
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2022-01-01", "stopped": "isLast"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        jp = os.path.join(d, "POUL.jsonl")
+        open(jp, "w").write("")
+        real = os.path.exists
+        calls = {"n": 0}
+        def vanishing(path):
+            r = real(path)
+            if path == jp:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    os.remove(jp)       # the archive disappears right after the single existence check
+                    return True
+            return r
+        os.path.exists = vanishing
+        try:
+            row = H.count_row(d, "POUL")
+        finally:
+            os.path.exists = real
+        check("1006r 4735943543: archive vanishing after the check reports unavailable, not zero", "n_2022" not in row and row.get("stop_reason", "").startswith("unavailable"), str(row))
+    # 4735943559: a marker appearing during read_state means no skip
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        json.dump({"since": "2022-01-01", "stopped": "isLast"}, open(sp, "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        marker = os.path.join(d, "_state", "POUL.inprogress")
+        orig = H.read_state
+        def racing(path):
+            open(marker, "w").write("{}")
+            return orig(path)
+        H.read_state = racing
+        fetched = []
+        o_h = H.harvest_ticker
+        H.harvest_ticker = lambda *a, **k: fetched.append(1) or ({}, {"cid": None, "symbol": "POUL", "stopped": "no CASE company id", "pages_read": 0})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.read_state, H.harvest_ticker = orig, o_h
+        check("1006r 4735943559: marker rechecked after read_state, ticker is refetched", fetched == [1], str(fetched))
+
+
 def main():
+    test_1006r_findings()
     test_1006q_findings()
     test_1006p_harvest()
     test_1006o_fixes()

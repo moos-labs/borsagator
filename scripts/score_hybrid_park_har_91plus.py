@@ -55,6 +55,8 @@ def valid_cutoff_caps(caps):
         except (OSError, ValueError):
             ens = None
         bd = ens.get("base_date") if isinstance(ens, dict) else None
+        if isinstance(bd, str):
+            bd = bd.strip()     # 1006r 4735943575: strip BEFORE slicing and the canonical check
         ok = False
         if isinstance(bd, str) and len(bd) >= 10:
             try:

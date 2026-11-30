@@ -324,7 +324,21 @@ def test_1006p_b5_coverage_cpi_at_cutoff():
               r0["session_used"] == "2023-12-28" and r0["feature_defined"]["cpi_chg"] is True and r0["feature_defined"]["cpi"] is True, r0)
 
 
+def test_1006r_cpi_at_publication_order():
+    # 4735943572: a revision of an older observation published later is the latest release
+    cpi = [{"value": 10.0, "observed": "2023-01-01", "published": "2023-02-10"},
+           {"value": 11.0, "observed": "2023-02-01", "published": "2023-03-10"},
+           {"value": 12.0, "observed": "2023-03-01", "published": "2023-04-10"},
+           {"value": 13.0, "observed": "2023-04-01", "published": "2023-05-10"},
+           {"value": 99.0, "observed": "2023-03-01", "published": "2023-06-10"}]   # revision of March, published last
+    cpi.sort(key=lambda r: (r["observed"], r["published"]))   # the loader's observation-date order
+    v, chg = Q.cpi_at(cpi, "2023-06-30")
+    check("1006r 4735943572: latest = last PUBLISHED row (the revision), change vs 3 releases earlier",
+          v == 99.0 and chg == 99.0 - 11.0, str((v, chg)))
+
+
 def main():
+    test_1006r_cpi_at_publication_order()
     test_1006p_b5_coverage_cpi_at_cutoff()
     test_1006g_g5_since_dec_non_session_decision()
     test_1006i_i1_coverage_end_unmeasured()

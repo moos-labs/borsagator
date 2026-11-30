@@ -37,11 +37,11 @@ Almurakib's investment formula, as published, sums market value + dividends (rec
 
 ### amal_nzf — explained-divergence
 
-The 25% figure is an ESTIMATION proxy for this method's base, published for when the per-share zakatable-assets figure cannot be found (NZF's own condition; AAOIFI Std 35 allows estimation for shares, art. 4/2/4). The ACME fixture carries the company's actual figures, so our calculator applies the method itself (base 400,000 -> 10,000) instead of estimating it from market value. A proxy is not the base; the delta prices the estimation error the proxy accepts.
+The 25% figure is an ESTIMATION proxy for this method's base, published for when the per-share zakatable-assets figure cannot be found (NZF's own condition; AAOIFI Std 35 allows estimation for shares, art. 4/2/4). The ACME fixture carries the company's actual figures, so our calculator applies the method itself (base 400,000 -> 10,000) instead of estimating it from market value. A proxy is not the base; the delta prices the estimation error the proxy accepts. Partial model: 10,000 is not the complete INVESTMENT-method result. The data model carries neither inventory (stock for sale, which AAOIFI Std 35 zakatable assets include) nor the company-level liability deduction, so the base omits both.
 
 ### zakatcalc — explained-divergence
 
-The 30% figure is an ESTIMATION proxy for this method's base, published for when the per-share zakatable-assets figure cannot be found (NZF's own condition; AAOIFI Std 35 allows estimation for shares, art. 4/2/4). The ACME fixture carries the company's actual figures, so our calculator applies the method itself (base 400,000 -> 10,000) instead of estimating it from market value. A proxy is not the base; the delta prices the estimation error the proxy accepts.
+The 30% figure is an ESTIMATION proxy for this method's base, published for when the per-share zakatable-assets figure cannot be found (NZF's own condition; AAOIFI Std 35 allows estimation for shares, art. 4/2/4). The ACME fixture carries the company's actual figures, so our calculator applies the method itself (base 400,000 -> 10,000) instead of estimating it from market value. A proxy is not the base; the delta prices the estimation error the proxy accepts. Partial model: 10,000 is not the complete INVESTMENT-method result. The data model carries neither inventory (stock for sale, which AAOIFI Std 35 zakatable assets include) nor the company-level liability deduction, so the base omits both.
 
 ### kashif — unavailable
 
