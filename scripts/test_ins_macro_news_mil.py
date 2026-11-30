@@ -1032,6 +1032,18 @@ except Exception:
     _f1_ok = False
 check("walk_forward refuses unresolved geo evidence with a replay/rebuild hint",
       _f1_ok)
+# F3 (1045 review): no work after the last selected day of a sampled run
+_f3_calls = []
+def _f3_embedder(texts):
+    _f3_calls.append(len(texts))
+    return [vec(5 + len(_f3_calls)) for _ in texts]
+_f3_rows = [row("2024050%d120000" % d, url="https://ex.com/f3-%d" % d)
+            for d in range(1, 6)]
+_f3_out = yc.run(_f3_rows, tickers, _f3_embedder, lambda r: r.get("url", ""),
+                 days=1)
+check("sampled run stops embedding after the last selected day",
+      _f3_out["sampled"] is True and len(_f3_calls) == 1,
+      (_f3_calls, _f3_out.get("days_run")))
 
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(0 if CHECKS["fail"] == 0 else 1)

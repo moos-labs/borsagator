@@ -174,7 +174,12 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
     # the embedding dedup keeps its 24h survivors across builds too, so a
     # near-duplicate pair straddling midnight is compared (F-1045c-3)
     emb_seen = []
+    last_selected = max(build_days) if build_days else None
     for d in assigned:
+        # nothing after the last selected day can affect a built day, so the
+        # sampled-out tail is not embedded at all
+        if last_selected is not None and d > last_selected:
+            break
         # the window reaches back far enough that a lagged run still sees the
         # rows whose availability day is d (a row can be up to lag+1 days old)
         window = []
