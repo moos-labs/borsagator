@@ -281,7 +281,57 @@ def test_995n_part_b_uses_scored_tickers():
     check("995n n-1: Part B receives exactly the scored Part A tickers (sorted)", got == [["A", "D"]] and not M.variant_pairs([rows[-1]], "row", True) and len(M.variant_pairs([rows[-1]], "row", False)) == 1, str(got))
 
 
+def test_995p_f1_f2():
+    import contextlib
+    import io
+    import json
+    import tempfile
+    # F1: a screen pair with a non-finite interval score is dropped and listed; the aggregate skill stays defined
+    good = {"ticker": "A", "horizon": "day", "as_of": "2024-02-01", "real": 1.0, "in_ch": True, "in_v2": True, "is_ch": 1.0, "is_naive": 2.0, "is_v2": 1.5}
+    bad_real = dict(good, ticker="B", as_of="2024-02-02", is_ch=float("inf"), is_v2=float("inf"), is_naive=float("inf"))
+    bad_is = dict(good, ticker="C", as_of="2024-02-03", is_v2=float("nan"))
+    bad_ch = dict(good, ticker="D", as_of="2024-02-04", is_ch=float("nan"))
+    bad_nv = dict(good, ticker="E", as_of="2024-02-05", is_naive=float("inf"))
+    saved = (M.S.screen_pairs, M.S.load)
+    M.S.load = lambda h, x: {}
+    M.S.screen_pairs = lambda by, regime=None: {"ewma94": [good, bad_real, bad_is, bad_ch, bad_nv]}
+    try:
+        pb = M.part_b("h", ["A", "B", "C", "D", "E"])
+    finally:
+        M.S.screen_pairs, M.S.load = saved
+    check("995p F1: only the finite pair is counted and its skill is defined",
+          pb["all"]["rows"] == 1 and pb["all"]["rs_ch"] is not None and pb["cell_tickers_only"]["rows"] == 1, str(pb["all"]))
+    check("995p F1: the four non-finite pairs (each score alone, and all) are listed with ticker, as_of and reason",
+          sorted((x["ticker"], x["as_of"]) for x in pb["dropped_pairs"]) == [("B", "2024-02-02"), ("C", "2024-02-03"), ("D", "2024-02-04"), ("E", "2024-02-05")]
+          and all("non-finite" in x["reason"] for x in pb["dropped_pairs"]), str(pb["dropped_pairs"]))
+    check("995p F1: the date range covers the kept pairs only", pb["as_of_range"] == ["2024-02-01", "2024-02-01"], str(pb["as_of_range"]))
+    # F2: in-range exclusions are kept and listed in the text and JSON reports; range-filter exclusions are not
+    rs = (M.E.select_captures, M.R.build_rows, M.part_b)
+    M.E.select_captures = lambda c, lo, hi: ([], [("/c/2026-11-20/AAA", "missing realised.json"),
+                                                  ("/c/2026-11-20/BBB", "superseded by a later in-range rerun /c/2026-11-21/BBB"),
+                                                  ("/c/x/CCC", "cell 3 below min-cell 48"), ("/c/x/DDD", "unnumbered capture")])
+    M.R.build_rows = lambda k, r: ([], [])
+    M.part_b = lambda h, t: {"all": M.summary([]), "cell_tickers_only": M.summary([]), "as_of_range": None, "dropped_pairs": []}
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "o.json")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = M.main(["--captures", "x", "--history", "y", "--json", out])
+            js = json.load(open(out))
+    finally:
+        M.E.select_captures, M.R.build_rows, M.part_b = rs
+    txt = buf.getvalue()
+    check("995p F2: the text report lists the two in-range exclusions with reasons and not the range-filter ones",
+          rc == 0 and "IN-RANGE CAPTURES NOT SCORED (select_captures): 2" in txt and "AAA: missing realised.json" in txt
+          and "BBB: superseded" in txt and "CCC" not in txt and "DDD" not in txt, txt[-500:])
+    check("995p F2: the JSON report carries the same list",
+          [(x["path"].rsplit("/", 1)[-1], x["reason"].split(" ")[0]) for x in js["in_range_captures_not_scored"]] == [("AAA", "missing"), ("BBB", "superseded")],
+          str(js.get("in_range_captures_not_scored")))
+
+
 def main():
+    test_995p_f1_f2()
     test_995n_part_b_uses_scored_tickers()
     test_995g_dropped_rows_listed()
     test_995h_builder_gaps_reported()

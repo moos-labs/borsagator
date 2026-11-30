@@ -155,11 +155,21 @@ def tkey(t):
 
 
 def part_b(history, tickers):
-    pairs = [p for p in S.screen_pairs(S.load(history, []), regime="post")["ewma94"]
-             if p["horizon"] == "day"]
+    raw = [p for p in S.screen_pairs(S.load(history, []), regime="post")["ewma94"]
+           if p["horizon"] == "day"]
+    # 995p F1: a pair whose realised return (or any interval score) is not finite is dropped BEFORE counting, so
+    # the aggregate skill stays defined, and is listed with its reason (never silent). A non-finite realised
+    # return shows up as a non-finite interval score on the pair, which is what is checked.
+    pairs, dropped_pairs = [], []
+    for p in raw:
+        if all(math.isfinite(p[k]) for k in ("is_naive", "is_v2", "is_ch")):
+            pairs.append(p)
+        else:
+            dropped_pairs.append({"ticker": p["ticker"], "as_of": p["as_of"],
+                                  "reason": "non-finite realised return or interval score"})
     keys = {tkey(t) for t in tickers}
     sub = [p for p in pairs if tkey(p["ticker"]) in keys]
-    return {"all": summary(pairs), "cell_tickers_only": summary(sub),
+    return {"all": summary(pairs), "cell_tickers_only": summary(sub), "dropped_pairs": dropped_pairs,
             # 995a: no post-regime pairs (history ends before BREAK_DATE, or no pair for the
             # cell tickers) gives None, which the output shows as "none", never min() of nothing
             "as_of_range": ([min(p["as_of"] for p in pairs), max(p["as_of"] for p in pairs)]
@@ -183,7 +193,12 @@ def main(argv=None):
     if a.max_cell > E.SEEN_MAX_CELL:
         print("refusing: reads cells up to %d only" % E.SEEN_MAX_CELL)
         return 2
-    kept, _ = E.select_captures(a.captures, a.min_cell, a.max_cell)
+    kept, excluded = E.select_captures(a.captures, a.min_cell, a.max_cell)
+    # 995p F2: in-range exclusions (a capture inside the cell range that was not scored: missing realised.json,
+    # or superseded by a later rerun) are kept and listed with their reason in both reports; out-of-range and
+    # unnumbered captures are the range filter working as asked and stay out of the list.
+    in_range_excl = [{"path": pth, "reason": why} for pth, why in excluded
+                     if not (why.startswith("unnumbered") or why.startswith("cell ") or why.startswith("cutoff "))]
     rows, gaps = R.build_rows(kept, kept)
     rows = [r for r in rows if r["horizon"] == "day"]
     pa = part_a(rows)
@@ -210,12 +225,18 @@ def main(argv=None):
     # no rows; others are notes such as a rebuilt realised window) are part of the report, in
     # builder order, so a smaller population is explained. Design choice mine: all messages are
     # listed, not only rejections, because the builder does not tag them.
+    dp_ = pb.get("dropped_pairs", [])
+    L.append("SCREEN PAIRS DROPPED (non-finite realised return or interval score): %d" % len(dp_))
+    L += ["  %s %s: %s" % (x["ticker"], x["as_of"], x["reason"]) for x in dp_]
+    L.append("IN-RANGE CAPTURES NOT SCORED (select_captures): %d" % len(in_range_excl))
+    L += ["  %s: %s" % (x["path"], x["reason"]) for x in in_range_excl]
     L.append("BUILDER GAPS (build_rows, in-range captures): %d" % len(gaps))
     L += ["  %s" % g_ for g_ in gaps]
     print("\n".join(L))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"part_a": pa, "part_b": pb, "build_gaps": [str(g_) for g_ in gaps]}, fh, indent=1)
+            json.dump({"part_a": pa, "part_b": pb, "build_gaps": [str(g_) for g_ in gaps],
+                       "in_range_captures_not_scored": in_range_excl}, fh, indent=1)
     return 0
 
 

@@ -6,6 +6,7 @@ import importlib.util
 import io
 import math
 import os
+import shutil
 import re
 import sys
 import tempfile
@@ -571,13 +572,30 @@ def test_995o_incomplete_captures_and_staging_failures():
     os.remove(os.path.join(s2, "realised.json")); os.mkdir(os.path.join(s2, "realised.json"))
     saved = E.R.build_rows
     E.R.build_rows = lambda caps, caps2, dropped=None: ([], [])
+    # 995p F3: run() stages into THIS test's own temp root (tempfile.tempdir is pointed at it for the call), and the
+    # cleanup assertion below looks only there, never at other ledger-sweeps-* directories of the system tempdir
+    own_root = tempfile.mkdtemp()
+    old_tempdir, staged_made = tempfile.tempdir, []
+    real_mkdtemp = tempfile.mkdtemp
+    def spy_mkdtemp(*a, **k):
+        d_ = real_mkdtemp(*a, **k)
+        if str(k.get("prefix", "")).startswith("ledger-sweeps-"):
+            staged_made.append(d_)
+        return d_
+    tempfile.tempdir = own_root
+    tempfile.mkdtemp = spy_mkdtemp
     try:
         c, excluded, other, res, cond, info = E.run([d2], "ledger", 91, None, False, 10, 1)
     finally:
+        tempfile.mkdtemp = real_mkdtemp
+        tempfile.tempdir = old_tempdir
         E.R.build_rows = saved
     check("995o 2: run reports the staging failure as an excluded capture with the reason and counts it",
           (s2, "staging failed: IsADirectoryError") in info["excluded"] and info["found"] == 3 and info["kept"] == 2, str(info))
-    check("995o 2: the staged temp directory is gone after run", not any(n.startswith("ledger-sweeps-") and os.path.exists(os.path.join(tempfile.gettempdir(), n, "2026-11-22")) for n in os.listdir(tempfile.gettempdir())))
+    check("995o 2 (995p F3): this run's staging directory was created under its own root and is gone after run",
+          len(staged_made) == 1 and os.path.dirname(staged_made[0]) == own_root and not os.path.exists(staged_made[0])
+          and not [n for n in os.listdir(own_root) if n.startswith("ledger-sweeps-")], str((staged_made, os.listdir(own_root))))
+    shutil.rmtree(own_root, ignore_errors=True)
     # 3: the corrected provenance wording is in the prereg
     pr = open(os.path.join(ROOT, "docs", "ewma94_day_challenger_prereg.md"), encoding="utf-8").read()
     check("995o 3: the prereg states both sigma sources and that the histories may differ",
