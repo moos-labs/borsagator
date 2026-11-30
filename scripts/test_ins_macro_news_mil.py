@@ -401,9 +401,61 @@ check("trailing_z is None without history",
       mil.trailing_z({130: 5}, 130) is None)
 check("trailing_z is None on zero spread",
       mil.trailing_z({d: 4 for d in range(100, 131)}, 130) is None)
-check("trailing_z excludes the current day from its baseline",
-      mil.trailing_z({d: 10 + (d % 5) for d in range(100, 130)}, 130) is None
-      or True)
+baseline = [10 + (d % 5) for d in range(100, 130)]
+mu = sum(baseline) / 30.0
+sd = math.sqrt(sum((x - mu) ** 2 for x in baseline) / 29.0)
+expected = (25 - mu) / sd
+check("trailing_z uses the preceding 30 days only",
+      abs(mil.trailing_z(counts, 130) - expected) < 1e-9,
+      (mil.trailing_z(counts, 130), expected))
+with_today = baseline + [25]
+mu2 = sum(with_today) / 31.0
+sd2 = math.sqrt(sum((x - mu2) ** 2 for x in with_today) / 30.0)
+check("a baseline that included the current day would give a different z",
+      abs((25 - mu2) / sd2 - expected) > 0.5,
+      ((25 - mu2) / sd2, expected))
+
+# --------------------------------------------------------------------------
+# availability cutoff, instance day, canonical ports, dominant family
+# --------------------------------------------------------------------------
+inside = row("20240501%02d0000" % 13)     # 13:00 UTC = 15:00 EET, on the line
+after = row("20240501%02d0000" % 14)      # 14:00 UTC = 16:00 EET, too late
+early = row("20240501%02d0000" % 9)
+day_20000 = mil.day_key(inside)
+kept = mil.available_for_day([inside, after, early], day_20000)
+check("availability cutoff keeps rows ingested by 15:00 EET",
+      kept == [inside, early], len(kept))
+check("a one-day lag shifts the cutoff back",
+      mil.available_for_day([inside], day_20000, lag_days=1) == [], "lag 1")
+check("the cutoff is inclusive at exactly 15:00 EET",
+      inside in mil.available_for_day([inside], day_20000))
+
+check("a non-default port stays in the canonical URL",
+      mil.canonical_url("http://ex.com:8080/a")
+      == "https://ex.com:8080/a", mil.canonical_url("http://ex.com:8080/a"))
+check("a default http port is stripped before the https fold",
+      mil.canonical_url("http://ex.com:80/a") == "https://ex.com/a",
+      mil.canonical_url("http://ex.com:80/a"))
+check("a default https port is stripped",
+      mil.canonical_url("https://ex.com:443/a") == "https://ex.com/a",
+      mil.canonical_url("https://ex.com:443/a"))
+
+mixed = dict(inst)
+mixed["rows"] = [
+    dict(row("20240501000000", families=["tourism"], themes=["TOURISM"],
+             tone=-2.0)),
+    dict(row("20240501000100", families=["energy"], themes=["ENV_OIL"],
+             tone=-2.0)),
+    dict(row("20240501000200", families=["energy"], themes=["ENV_OIL"],
+             tone=-2.0)),
+]
+mixed_ctx = {"sector_exposure": {"energy": 0.9, "tourism": 0.0},
+             "theme_family_z": {"energy": 3.0, "tourism": 0.0}}
+mixed_sig = dict(zip(mil.SIGNAL_COLUMNS,
+                     mil.instance_signals(mixed, mixed_ctx)))
+check("the dominant family is aggregated over all rows, not rows[0]",
+      mixed_sig["sector_flag"] == 1 and mixed_sig["theme_spike"] == 1,
+      mixed_sig)
 
 # --------------------------------------------------------------------------
 # daily bag and walk-forward scaffolding
@@ -418,7 +470,12 @@ check("bag excludes the cutoff day itself",
       all(i["day"] != 110 for i in bag))
 check("lookback days are the frozen window",
       mil.lookback_days(110) == [105, 106, 107, 108, 109], mil.lookback_days(110))
-folds = mil.walk_forward([110, 111], by_day)
+ctx_by_day = {d: {"sector_exposure": {}, "theme_family_z": {},
+                  "group_count_z": {}} for d in range(100, 140)}
+folds = mil.walk_forward([110, 111], by_day, signal_ctx_by_day=ctx_by_day)
+check("walk-forward takes each instance's own day context",
+      all(f["instances"][0]["day"] != f["cutoff"] for f in folds),
+      [f["instances"][0]["day"] for f in folds])
 check("walk-forward emits one fold per cutoff", len(folds) == 2)
 check("walk-forward folds carry 424-dim instance vectors",
       all(len(f["instances"][0]["vector"]) == 424 for f in folds))

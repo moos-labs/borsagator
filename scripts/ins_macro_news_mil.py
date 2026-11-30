@@ -238,6 +238,7 @@ def canonical_url(url):
         u = "http://" + u
     scheme, rest = u.split("://", 1)
     scheme = scheme.lower()
+    original_scheme = scheme
     if scheme == "http":
         scheme = "https"  # one document, whichever scheme it was published on
     frag = ""
@@ -252,9 +253,11 @@ def canonical_url(url):
     else:
         host, path = rest[:slash], rest[slash:]
     host = host.lower()
-    if host.endswith(":80") and scheme == "http":
+    # strip the default port for the scheme the URL was published under, not
+    # for the folded scheme; any other port is part of the document's identity
+    if host.endswith(":80") and original_scheme == "http":
         host = host[:-3]
-    if host.endswith(":443") and scheme == "https":
+    elif host.endswith(":443") and original_scheme == "https":
         host = host[:-4]
     params = []
     for part in query.split("&"):
@@ -578,11 +581,34 @@ def _condense_tree(n, edges, min_cluster_size):
     point_death = [max_lambda] * n
 
     def build(ref_):
+        """A merge becomes a new condensed node only when both sides are
+        clusters in their own right. When exactly one side qualifies, that
+        child keeps its identity and the small side falls out of it at this
+        merge's lambda (the identity-preserving absorption HDBSCAN's condensed
+        tree uses). A merge whose union first reaches min_cluster_size with no
+        qualifying side starts a new node."""
         kind, val = ref_
         merge = merges[val]
+        qualifying = [c for c in merge["children"]
+                      if _ref_size(c, merges) >= min_cluster_size]
+        if len(qualifying) == 1:
+            keep = qualifying[0]
+            small = [c for c in merge["children"] if c != keep]
+            idx = build(keep)
+            for child in small:
+                for p in _ref_points(child, merges):
+                    nodes[idx]["fallen"].append((p, merge["birth"]))
+                    point_death[p] = merge["birth"]
+                nodes[idx]["points"].extend(_ref_points(child, merges))
+            return idx
         idx = len(nodes)
         nodes.append({"birth": merge["birth"], "children": [], "parent": None,
                       "size": merge["size"], "fallen": [], "points": []})
+        if not qualifying:
+            # the union first reaches min_cluster_size here: this merge is the
+            # cluster's birth, and its points are members, not noise
+            nodes[idx]["points"] = list(merge["points"])
+            return idx
         for child in merge["children"]:
             if _ref_size(child, merges) >= min_cluster_size:
                 cidx = build(child)
@@ -650,10 +676,9 @@ def hdbscan_labels(points, min_cluster_size=HDBSCAN_MIN_CLUSTER_SIZE,
             total += nodes[c]["size"] * (nodes[c]["birth"] - birth)
             child_points += nodes[c]["size"]
         for _p, lam in node["fallen"]:
-            # A point that falls out as a singleton is counted to the end of
-            # the tree, as both reference implementations do; a point inside a
-            # child cluster leaves the parent at that child's birth.
-            total += max(max_lambda - birth, 0.0)
+            # a point that falls out of this cluster leaves at its own
+            # departure lambda, not at the global maximum
+            total += max(lam - birth, 0.0)
         rest = node["size"] - child_points - len(node["fallen"])
         if rest > 0:
             total += rest * max(max_lambda - birth, 0.0)
@@ -862,7 +887,18 @@ def instance_signals(inst, ctx):
         for f in row_families(r):
             if f not in fams:
                 fams.append(f)
-    family = row_family(rows[0]) if rows else None
+    # the dominant family is aggregated over every row in the instance, with
+    # a deterministic tie rule (fewest rows loses, then family name)
+    family_counts = {}
+    for r in rows:
+        fam = row_family(r)
+        if fam:
+            family_counts[fam] = family_counts.get(fam, 0) + 1
+    if family_counts:
+        best = max(family_counts.values())
+        family = sorted(f for f, c in family_counts.items() if c == best)[0]
+    else:
+        family = None
     hot = inst["alias_onehot"]
     sig = {}
     sig["alias_present"] = 1 if any(hot) else 0
@@ -913,9 +949,18 @@ def instance_signals(inst, ctx):
 # Daily bag construction and walk-forward scaffolding
 # --------------------------------------------------------------------------
 def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
-                          theme_map=None):
+                          theme_map=None, instance_day=None, lag_days=0):
     """One day of the feed: dedup -> embed -> dedup -> group -> cluster ->
-    instances. `rows` must already be that day's (plus the 24h dedup tail)."""
+    instances.
+
+    `rows` may include the previous day as a dedup tail. With `instance_day`
+    set, only the rows that survive dedup AND belong to that day are grouped,
+    clustered and turned into instances; the tail contributes nothing but
+    duplicate suppression. `lag_days` applies the 15:00 EET availability
+    cutoff before anything else.
+    """
+    if instance_day is not None:
+        rows = available_for_day(rows, instance_day, lag_days=lag_days)
     if theme_map:
         rows = attach_theme_map(rows, theme_map)
     kept, stats_url = dedup_by_url(rows)
@@ -923,18 +968,42 @@ def build_daily_instances(rows, tickers, embedder=None, text_fn=None,
         raise SpecOpen("build_daily_instances needs an embedder; see embed_text")
     embedded = embed_rows(kept, text_fn or embed_text, embedder)
     kept2, stats_emb = dedup_by_embedding(embedded)
+    if instance_day is not None:
+        kept2 = [r for r in kept2 if day_key(r) == instance_day]
     groups, stats_group = group_rows(kept2)
     gvecs = group_vectors(groups)
     keys = list(gvecs.keys())
     labels = hdbscan_labels([gvecs[k] for k in keys])
-    instances = build_instances(groups, gvecs, labels, tickers,
-                                day=day_key(kept2[0]) if kept2 else None)
+    instances = build_instances(
+        groups, gvecs, labels, tickers,
+        day=instance_day if instance_day is not None
+        else (day_key(kept2[0]) if kept2 else None))
     stats = {"url_dedup": stats_url, "embedding_dedup": stats_emb,
              "grouping": stats_group,
              "clusters": len({l for l in labels if l != -1}),
              "singletons": sum(1 for i in instances if i["singleton"]),
              "instances": len(instances)}
     return instances, stats
+
+
+AVAILABILITY_CUTOFF_HOUR_EET = 15
+
+
+def available_for_day(rows, day, lag_days=0,
+                      cutoff_hour=AVAILABILITY_CUTOFF_HOUR_EET):
+    """Rows whose GKG ingestion timestamp is inside the frozen availability
+    cutoff: features for day T+1 use only rows ingested by 15:00 EET on T
+    (EGX closes 14:30). `lag_days` shifts the cutoff back for the 0/1/2-day
+    lag sensitivity the pre-registration requires before the lag is fixed.
+
+    GDELT timestamps are UTC; EET is UTC+2.
+    """
+    limit = (day - lag_days) * 86400 + cutoff_hour * 3600
+    out = []
+    for row in rows:
+        if _ts_seconds(row["date"]) + 2 * 3600 <= limit:
+            out.append(row)
+    return out
 
 
 def lookback_days(t, window=EVENT_WINDOW):
@@ -966,9 +1035,10 @@ def walk_forward(cutoffs, instances_by_day, signal_ctx_by_day=None,
     folds = []
     for t in cutoffs:
         bag = bag_for_cutoff(instances_by_day, t, window)
-        ctx = (signal_ctx_by_day or {}).get(t, {})
         features = []
         for inst in bag:
+            # each instance carries its own day's context, never the cutoff's
+            ctx = (signal_ctx_by_day or {}).get(inst["day"], {})
             features.append({
                 "day": inst["day"],
                 "cluster": inst["cluster"],

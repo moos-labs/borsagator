@@ -139,7 +139,7 @@ def check_shapes(instances):
 
 
 def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
-        theme_map=None):
+        theme_map=None, lag_days=0):
     by_day = day_windows(rows, day_fn)
     keys = sorted(by_day)
     if days:
@@ -153,9 +153,11 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         if not window:
             continue
         try:
+            # the previous day is a dedup tail only: instances come from this
+            # day's surviving rows and carry this day's label
             instances, stats = mil.build_daily_instances(
                 window, tickers, embedder=embedder, text_fn=text_fn,
-                theme_map=theme_map)
+                theme_map=theme_map, instance_day=d, lag_days=lag_days)
         except mil.SpecOpen as exc:
             return {"blocked": str(exc), "days_run": len(report),
                     "per_day": report}
@@ -179,9 +181,29 @@ def run(rows, tickers, embedder, text_fn, days=None, day_fn=mil.day_key,
         "expected_per_day": 120,
         "singletons_total": sum(r["singletons"] for r in report),
         "shape_problems": sum(len(r["problems"]) for r in report),
+        "lag_days": lag_days,
         "per_day": report,
     }
+    summary["ok"] = summary["days_run"] >= 1 and summary["shape_problems"] == 0
     return summary
+
+
+def lag_sensitivity(rows, tickers, embedder, text_fn, days=None,
+                    theme_map=None, lags=(0, 1, 2)):
+    """The pre-registration requires the 0/1/2-day lag sensitivity check
+    before the lag is fixed. It reports; it does not choose."""
+    out = {}
+    for lag in lags:
+        res = run(rows, tickers, embedder, text_fn, days=days,
+                  theme_map=theme_map, lag_days=lag)
+        out[str(lag)] = {
+            "days_run": res.get("days_run", 0),
+            "instances_per_day_mean": res.get("instances_per_day_mean", 0),
+            "instances_total": res.get("instances_total", 0),
+            "shape_problems": res.get("shape_problems", 0),
+            "ok": res.get("ok", False),
+        }
+    return out
 
 
 def self_test():
@@ -225,6 +247,8 @@ def main(argv=None):
                     choices=PROVISIONAL_TEXT_PRESETS)
     ap.add_argument("--embedder", default="stub", choices=("stub", "fastembed"))
     ap.add_argument("--days", type=int, default=30)
+    ap.add_argument("--lag", type=int, default=0,
+                    help="availability lag in days (0/1/2); -1 runs all three")
     ap.add_argument("--date-prefix")
     ap.add_argument("--themes", default=os.path.join(
         os.path.dirname(HERE), "evaluation", "gdelt_macro_themes.csv"))
@@ -239,8 +263,14 @@ def main(argv=None):
     rows = load_rows(args.macro, args.company, args.date_prefix)
     embedder = stub_embedder() if args.embedder == "stub" else fastembed_embedder()
     theme_map = mil.theme_family_map(args.themes) if os.path.exists(args.themes) else None
-    out = run(rows, tickers, embedder, text_for_row(args.text), days=args.days,
-              theme_map=theme_map)
+    if args.lag == -1:
+        out = {"lag_sensitivity": lag_sensitivity(
+            rows, tickers, embedder, text_for_row(args.text), days=args.days,
+            theme_map=theme_map)}
+        out["ok"] = all(v["ok"] for v in out["lag_sensitivity"].values())
+    else:
+        out = run(rows, tickers, embedder, text_for_row(args.text),
+                  days=args.days, theme_map=theme_map, lag_days=args.lag)
     out["provisional_text_preset"] = args.text
     out["note"] = ("provisional: the embedding text field is an open point of "
                    "the pre-registration; this run is a shape check, not a "
@@ -250,7 +280,7 @@ def main(argv=None):
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(text)
     print(text)
-    return 0 if out.get("shape_problems", 1) == 0 else 1
+    return 0 if out.get("ok") else 1
 
 
 if __name__ == "__main__":
