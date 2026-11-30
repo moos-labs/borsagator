@@ -5300,6 +5300,32 @@ def test_959x_worker_findings():
     check("959x F5: with the intent released the old workdir is prunable again", not wd.exists())
     ip.unlink(missing_ok=True)
 
+    # 959dg: prune_out never goes through a shell and survives a vanished entry
+    _decoy = worker.OUT / "dg-a"; _decoy.mkdir(parents=True, exist_ok=True)
+    _odd = worker.OUT / "dg-a dg-b"; _odd.mkdir(parents=True, exist_ok=True)
+    _meta = worker.OUT / "dg-m;touch dg-pwned"; _meta.mkdir(parents=True, exist_ok=True)
+    os.utime(_odd, (1, 1)); os.utime(_meta, (1, 1))
+    worker.prune_out()
+    check("959dg: an old workdir whose name holds a space is removed whole", not _odd.exists())
+    check("959dg: a young sibling named by one word of that name is NOT deleted", _decoy.exists())
+    check("959dg: a metacharacter name is removed without running a command",
+          not _meta.exists() and not (worker.OUT / "dg-pwned").exists() and not Path("dg-pwned").exists())
+    _sh.rmtree(_decoy, ignore_errors=True)
+    _rt = worker.OUT / "dg-vanish"; _rt.mkdir(parents=True, exist_ok=True)
+    _real_rmtree = worker.shutil.rmtree
+    def _gone(path, *a, **k):
+        raise FileNotFoundError(path)
+    os.utime(_rt, (1, 1))
+    worker.shutil.rmtree = _gone
+    try:
+        worker.prune_out(); _ok = True
+    except Exception:
+        _ok = False
+    finally:
+        worker.shutil.rmtree = _real_rmtree
+    check("959dg: an entry that vanishes during prune does not abort the pass", _ok)
+    _sh.rmtree(_rt, ignore_errors=True)
+
     # F9: a crash after the record write, before the halves are renamed back: the intent is NOT released
     jid = "x-f9"
     wd = worker.OUT / jid

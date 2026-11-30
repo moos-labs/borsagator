@@ -10780,8 +10780,17 @@ def prune_out():
             continue
         if d.is_dir() and _gdelt_has_bound_parked(d):
             continue   # 959x F5
-        if d.is_dir() and d.stat().st_mtime < cutoff:
-            sh(f"rm -rf {d}", timeout=120)
+        # 959dg: no shell (an unquoted `rm -rf {d}` split a name holding a space or metacharacter
+        # and could delete OTHER paths under OUT), and a directory that vanishes between listing
+        # and stat, or a failed removal, is logged and skipped, never aborting the pass.
+        try:
+            if d.is_symlink() or not d.is_dir() or d.stat().st_mtime >= cutoff:
+                continue
+            shutil.rmtree(d)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            print(f"prune_out: could not remove {d.name}: {e}", file=sys.stderr, flush=True)
 
 
 def reclaim_stale_claims():
