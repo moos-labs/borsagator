@@ -106,7 +106,22 @@ def test_1006o_o13_o14():
     check("1006o o-14: identical output paths are refused", rc == 2, "rc=%s" % rc)
 
 
+def test_1006p_b4_hardlink():
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+    a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+    open(a, "w").write("keep\n")
+    os.link(a, b)
+    rc = S.main([d, "--summary", a, "--sessions", b])
+    check("1006p B4: hard-linked outputs are refused (samefile)", rc == 2, "rc=%s" % rc)
+    check("1006p B4: the shared file is untouched", open(a).read() == "keep\n")
+    rc = S.main([d, "--summary", os.path.join(d, "x.tsv"), "--sessions", os.path.join(d, "y.tsv")])
+    check("1006p B4: distinct outputs are still written", rc in (0, None) and os.path.exists(os.path.join(d, "y.tsv")))
+
+
 def main():
+    test_1006p_b4_hardlink()
     test_1006o_o13_o14()
     test_summarise()
     test_1005b_11_id_less_records()

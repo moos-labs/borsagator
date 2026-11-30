@@ -90,7 +90,13 @@ def main(argv=None):
     a = ap.parse_args(argv)
     # 1006o o-14: the two outputs are written in sequence, so identical destinations would truncate
     # the summary with the sessions table and still report success.
-    if os.path.realpath(a.summary) == os.path.realpath(a.sessions):
+    # 1006p B4: hard-linked outputs have different real paths but are one file, so compare with samefile
+    _same = os.path.realpath(a.summary) == os.path.realpath(a.sessions)
+    try:
+        _same = _same or os.path.samefile(a.summary, a.sessions)
+    except OSError:
+        pass        # one of them does not exist yet: the realpath check above decides
+    if _same:
         print("refusing: --summary and --sessions resolve to the same file (%s)"
               % os.path.realpath(a.summary))
         return 2

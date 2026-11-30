@@ -97,6 +97,8 @@ def html_to_text(raw):
 
 def to_row(item):
     """API item -> store row, or None without an id."""
+    if not isinstance(item, dict):      # 1006p #2
+        return None
     iid = item.get("id")
     if iid is None or str(iid) == "":
         return None
@@ -158,7 +160,7 @@ class Pacer:
 
 
 UNVERIFIED_EMPTY = "unverified empty page"
-INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY)    # 1006n G5: no completion state, never stored
+INCOMPLETE_STOPS = ("max_pages", UNVERIFIED_EMPTY, "store-pending")    # 1006n G5: no completion state, never stored
 
 
 def lookup_cid(sym, base, get):
@@ -177,7 +179,15 @@ def lookup_cid(sym, base, get):
     want = ALIASES.get(sym, sym)
     hits = [i for i in items if isinstance(i, dict) and i.get("symbol") == want
             and i.get("market") == "CASE"]
-    return hits[0]["id"] if hits else None
+    if not hits:
+        return None
+    # 1006p #1: a CASE hit with no usable id is a FAILED lookup, not "no match": it raises OSError so
+    # main() marks the ticker incomplete and goes on (never a KeyError escaping the batch, never a
+    # silent None that lets the run exit 0 with the ticker unstored).
+    cid = hits[0].get("id")
+    if cid is None or str(cid) == "":
+        raise OSError("company lookup for %s returned a CASE hit with no id" % sym)
+    return cid
 
 
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
@@ -201,7 +211,10 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
     for p in range(max_pages):
         d = (get("%s/companyProfiles/%s/announcements?size=%d&page=%d"
                  % (base, cid, size, p)) or {}).get("data") or {}
-        content = d.get("content") or []
+        # 1006p #2: [None] (or any list of non-objects) is truthy but holds no item: drop non-dict
+        # entries so it reads as an empty page instead of crashing in to_row.
+        _raw = d.get("content")
+        content = [c for c in _raw if isinstance(c, dict)] if isinstance(_raw, list) else []
         meta["pages_read"] += 1
         meta["total_elements"] = d.get("totalElements", meta["total_elements"])
         if not content:
@@ -216,7 +229,7 @@ def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
             _bad_last = "isLast" in d and not isinstance(d.get("isLast"), bool)
             verified = isinstance(d.get("content"), list) and not _bad_last and (
                 d.get("isLast") is True
-                or (isinstance(_te, int) and not isinstance(_te, bool) and items_read >= _te))
+                or (isinstance(_te, int) and not isinstance(_te, bool) and _te >= 0 and items_read >= _te))
             meta["stopped"] = "empty page" if verified else UNVERIFIED_EMPTY
             break
         # 1006o o-5: the non-empty branch used truthy `if d.get(isLast):`, so the string "false"
@@ -333,6 +346,28 @@ def store(out_dir, sym, new_rows, meta, since):
         os.close(fd)
 
 
+def _id_sort_key(iid):
+    """1006p A2: ASCII digits only. str.isdigit() is True for superscript and circled digits that int()
+    rejects, which raised ValueError before any write."""
+    s = str(iid)
+    return int(s) if s.isascii() and s.isdigit() else 0
+
+
+def read_state(sp):
+    """1006p A3: (state dict, None) or (None, reason). An unreadable file (OSError), invalid JSON
+    (ValueError) or valid JSON that is not an object is a refetch, never an exception."""
+    try:
+        with open(sp, encoding="utf-8") as fh:
+            st = json.load(fh)
+    except OSError as e:
+        return None, "state unreadable (%s)" % type(e).__name__
+    except ValueError as e:
+        return None, "state invalid (%s)" % type(e).__name__
+    if not isinstance(st, dict):
+        return None, "state is not a JSON object (%s)" % type(st).__name__
+    return st, None
+
+
 def _store_claimed(out_dir, sym, new_rows, meta, since):
     path = os.path.join(out_dir, sym + ".jsonl")
     merged = load_existing(path)
@@ -342,8 +377,7 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     # parseable date cannot be placed and is kept.
     merged = {k: r for k, r in merged.items()
               if (parse_date(r.get("date")) or since) >= since}
-    ordered = sorted(merged.values(), key=lambda r: int(r["id"])
-                     if r["id"].isdigit() else 0, reverse=True)
+    ordered = sorted(merged.values(), key=lambda r: _id_sort_key(r["id"]), reverse=True)
     body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered)
     body.encode("utf-8")
     # 1006a F1: the old completion state is removed (durably) BEFORE the archive
@@ -357,11 +391,12 @@ def _store_claimed(out_dir, sym, new_rows, meta, since):
     # that would read as measured with no bounds (zero counts).
     marker_path = os.path.join(out_dir, "_state", sym + ".inprogress")
     write_atomic(marker_path, json.dumps({"symbol": sym, "started": dt.datetime.now(dt.timezone.utc).isoformat()}))
-    try:
-        os.remove(state_path)
-    except FileNotFoundError:
-        pass
-    _fsync_dir(os.path.dirname(state_path))
+    # 1006p A1: the old state is REPLACED by a store-pending state (the base format, never a completion
+    # marker), not removed. A stop after this point leaves a state that the base reader treats as unfinished
+    # (a removed state read as a stateless archive, i.e. measured with no bounds, on rollback), and that
+    # this head also never skips (store-pending is in INCOMPLETE_STOPS).
+    write_atomic(state_path, json.dumps(dict(meta, since=since.strftime("%Y-%m-%d"), stopped="store-pending",
+                                             finished_at=dt.datetime.now(dt.timezone.utc).isoformat()), indent=1))
     write_atomic(path, body)
     st = dict(meta, rows=len(ordered), since=since.strftime("%Y-%m-%d"),
               finished_at=dt.datetime.now(dt.timezone.utc).isoformat())
@@ -474,6 +509,7 @@ def write_table(out_dir, syms, path):
         r = count_row(out_dir, sym)
         lines.append("\t".join("" if r.get(c) is None else str(r.get(c))
                                for c in TABLE_COLS))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)   # 1006p B1
     write_atomic(path, "\n".join(lines) + "\n")
     print("\n".join(lines))
 
@@ -531,15 +567,13 @@ def main(argv=None):
         if not a.force and os.path.exists(sp) \
                 and os.path.exists(os.path.join(a.out, sym + ".jsonl")) \
                 and not os.path.exists(os.path.join(a.out, "_state", sym + ".inprogress")):
-            try:
-                _st = json.load(open(sp))
-                # 981 F2: a state that stopped at max_pages is incomplete
-                # history and never counts as done.
-                if _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS:
-                    print("  %s: skipped (state exists for this --since)" % sym)
-                    continue
-            except ValueError:
-                pass
+            # 1006p #4/A3: a checked reader: an unreadable, invalid or non-object state refetches
+            _st, _why = read_state(sp)
+            # 981 F2: a state that stopped at max_pages (or store-pending, 1006p A1) is incomplete
+            # history and never counts as done.
+            if _st is not None and _st.get("since") == a.since and _st.get("stopped") not in INCOMPLETE_STOPS:
+                print("  %s: skipped (state exists for this --since)" % sym)
+                continue
         try:
             rows, meta = harvest_ticker(sym, a.base, since,
                                         pacer, pause=a.pause)
