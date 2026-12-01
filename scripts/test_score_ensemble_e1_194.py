@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import stat
 import sys
 import tempfile
 
@@ -15,6 +16,16 @@ sys.path.insert(0, HERE)
 import score_ensemble_e1_194 as E  # noqa: E402
 
 PASSED = FAILED = 0
+
+
+def _setfacl(argv, **kw):
+    """1053 m3: setfacl is optional. Where it is not installed the probe counts as 'cannot set an ACL here'
+    (non-zero return code, so the ACL-dependent checks are skipped) instead of raising FileNotFoundError."""
+    import subprocess
+    try:
+        return subprocess.run(argv, **kw)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(argv, 127, b"", b"setfacl not installed")
 
 
 def check(name, cond, detail=""):
@@ -562,7 +573,533 @@ def test_1009d_single_read():
               rc == 0 and sorted(opens) == sorted(p[x] for x in ("a", "h", "s")), str(opens))
 
 
+def test_1009e_json_guard():
+    # 1009e: --json must not name an input or the registry (realpath, so a symlink does not slip by), and the
+    # report is written through a temp file + os.replace so a failed write keeps the previous report.
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
+        reg = os.path.join(d, "registry.json")
+        with open(reg, "w") as fh:
+            fh.write('{"inputs": {}}')
+        link = os.path.join(d, "link.json")
+        os.symlink(reg, link)
+        saved_paths = (E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON)
+        E.REGISTRY_JSON = reg
+        base = ["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        try:
+            before = {k: open(v, "rb").read() for k, v in list(p.items()) + [("reg", reg)]}
+            for label, target in (("registry", reg), ("registry via symlink", link), ("asym input", p["a"]),
+                                  ("hybrid input", p["h"]), ("shift input", p["s"]),
+                                  ("default asym", saved_paths[1]), ("default hybrid", saved_paths[2]),
+                                  ("default shift", saved_paths[3])):
+                dflt = os.path.exists(target) and target in saved_paths[1:]
+                snap = open(target, "rb").read() if dflt else None
+                rc, out = run_main(base + ["--json", target])
+                check("1009e: --json = %s is refused (rc 2, refusing)" % label, rc == 2 and "refusing" in out, out[:80])
+                if dflt:
+                    check("1009e: default %s untouched" % label, open(target, "rb").read() == snap)
+            after = {k: open(v, "rb").read() for k, v in list(p.items()) + [("reg", reg)]}
+            check("1009e: refused runs leave inputs and registry byte-identical", before == after)
+            # describe mode takes its --json guard too
+            rc, out = run_main(["describe", "--captures", "/x", "--json", reg])
+            check("1009e: describe --json = registry is refused", rc == 2 and "refusing" in out, out[:80])
+            check("1009e: describe refusal leaves registry intact", open(reg, "rb").read() == before["reg"])
+            # 1053 F1: --json beneath a capture root (and the root itself) is refused in describe mode
+            croot = os.path.join(d, "caps")
+            os.makedirs(os.path.join(croot, "2024-01-02", "AAA", "digest"))
+            for label, target in (("capture ensemble.json", os.path.join(croot, "2024-01-02", "AAA", "digest", "ensemble.json")),
+                                  ("capture root", croot), ("new file under capture root", os.path.join(croot, "out.json"))):
+                rc, out = run_main(["describe", "--captures", croot, "--json", target])
+                check("1053 F1: describe --json = %s is refused" % label, rc == 2 and "refusing" in out, out[:80])
+            check("1053 F1: refusal wrote nothing under the capture root", not os.path.exists(os.path.join(croot, "out.json")))
+            # 1053g F1: capture files that are symlinks to files outside the root are protected inputs too
+            outside = os.path.join(d, "outside")
+            os.makedirs(outside)
+            sroot = os.path.join(d, "scaps")
+            cdir = os.path.join(sroot, "2024-01-02", "AAA")
+            os.makedirs(os.path.join(cdir, "digest"))
+            for rel, nm in (("realised.json", "r.json"), ("manifest.json", "m.json"), (os.path.join("digest", "ensemble.json"), "e.json")):
+                tgt = os.path.join(outside, nm)
+                with open(tgt, "w") as fh:
+                    fh.write('{"keep": 1}')
+                os.symlink(tgt, os.path.join(cdir, rel))
+                snap = open(tgt, "rb").read()
+                rc, out = run_main(["describe", "--captures", sroot, "--json", tgt])
+                check("1053g F1: describe --json = symlinked capture %s target is refused" % rel,
+                      rc == 2 and "refusing" in out and "input" in out, out[:80])
+                check("1053g F1: symlink target %s untouched" % rel, open(tgt, "rb").read() == snap)
+            rc, out = run_main(["describe", "--captures", sroot, "--json", os.path.join(outside, "unrelated.json")])
+            check("1053g F1: an unrelated outside path is not refused by the symlink check", "input or the registry" not in out, out[:80])
+            # 1009h F1: describe reads every selected capture's price.csv, so a symlinked price.csv
+            # target is a protected input too, exactly like the three JSON files above
+            ptgt = os.path.join(outside, "history.csv")
+            with open(ptgt, "w") as fh:
+                fh.write("date,close\n2024-01-02,1.0\n")
+            os.symlink(ptgt, os.path.join(cdir, "price.csv"))
+            psnap = open(ptgt, "rb").read()
+            rc, out = run_main(["describe", "--captures", sroot, "--json", ptgt])
+            check("1009h F1: describe --json = symlinked capture price.csv target is refused",
+                  rc == 2 and "refusing" in out, out[:80])
+            check("1009h F1: symlinked price.csv target untouched", open(ptgt, "rb").read() == psnap)
+            # 1053h F1: describe also reads collected/pandas-ta/indicators.csv, collected/talib/indicators.csv
+            # and collected/kronos/forecast.csv through symlinks; each backing file is a protected input
+            for rel, nm in (("collected/pandas-ta/indicators.csv", "ind.csv"), ("collected/talib/indicators.csv", "tal.csv"),
+                            ("collected/kronos/forecast.csv", "fc.csv")):
+                ctgt = os.path.join(outside, nm)
+                with open(ctgt, "w") as fh:
+                    fh.write("date,close\n2024-01-02,1.0\n")
+                os.makedirs(os.path.dirname(os.path.join(cdir, rel)), exist_ok=True)
+                os.symlink(ctgt, os.path.join(cdir, rel))
+                csnap = open(ctgt, "rb").read()
+                rc, out = run_main(["describe", "--captures", sroot, "--json", ctgt])
+                check("1053h F1: describe --json = symlinked capture %s target is refused" % rel,
+                      rc == 2 and "refusing" in out, out[:80])
+                check("1053h F1: symlinked %s target untouched" % rel, open(ctgt, "rb").read() == csnap)
+            # 1053 F2: the destination is resolved once, before refusal, and the same path is written
+            rp = []
+            real_rp = os.path.realpath
+            def counting_rp(x, *a_, **k_):
+                if x == jf_probe:
+                    rp.append(x)
+                return real_rp(x, *a_, **k_)
+            jf_probe = os.path.join(d, "probe.json")
+            os.path.realpath = counting_rp
+            try:
+                rc, out = run_main(base + ["--json", jf_probe])
+            finally:
+                os.path.realpath = real_rp
+            # 1053 (TOCTOU): main resolves once; the publish step re-resolves once more, right before the rename
+            check("1053 F2: --json resolved in main and re-resolved once before publish", rc == 0 and len(rp) == 2, str(len(rp)))
+            os.unlink(jf_probe)
+            # a normal report still writes, and leaves no temp file behind
+            jf = os.path.join(d, "report.json")
+            listing_before = sorted(os.listdir(d))
+            rc, out = run_main(base + ["--json", jf])
+            check("1009e: ordinary --json path still writes a valid report", rc == 0 and json.load(open(jf)).get("mode") == "score")
+            listing_after = sorted(os.listdir(d))
+            check("1009e: no temp file left after a good write",
+                  listing_after == sorted(listing_before + ["report.json"])
+                  and not [n for n in listing_after if n.endswith(".tmp")],
+                  "before=%s after=%s" % (listing_before, listing_after))
+            # a failed write keeps the previous report and cleans its temp file
+            good = open(jf, "rb").read()
+            real_replace = os.rename
+
+            def boom(src, dst, **k):
+                raise OSError("simulated interrupted write")
+            os.rename = boom
+            try:
+                try:
+                    run_main(base + ["--json", jf])
+                    raised = False
+                except OSError:
+                    raised = True
+            finally:
+                os.rename = real_replace
+            check("1009e: failed write surfaces the error", raised)
+            check("1009e: failed write keeps the previous report intact", open(jf, "rb").read() == good)
+            check("1009e: failed write leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+            # a report that cannot be serialised never replaces the previous one
+            real_dump = json.dump
+
+            def bad_dump(obj, fh, **k):
+                fh.write("{partial")
+                raise ValueError("simulated serialise failure")
+            json.dump = bad_dump
+            try:
+                try:
+                    run_main(base + ["--json", jf])
+                except ValueError:
+                    pass
+            finally:
+                json.dump = real_dump
+            check("1009e: serialise failure keeps the previous report", open(jf, "rb").read() == good)
+            check("1009e: serialise failure leaves no temp file", not [n for n in os.listdir(d) if n.endswith(".tmp")], str(os.listdir(d)))
+            # 1009h F2: an atomic replace keeps the previous report's mode and ownership where feasible
+            os.chmod(jf, 0o640)
+            pre = os.stat(jf)   # 1009k F1: ownership is compared with the report before the rewrite
+            rc, out = run_main(base + ["--json", jf])
+            st = os.stat(jf)
+            check("1009h F2: re-written report keeps the previous file's mode (not the mkstemp 0600)",
+                  rc == 0 and (st.st_mode & 0o7777) == 0o640, oct(st.st_mode & 0o7777))
+            check("1009h F2: re-written report keeps the previous file's ownership",
+                  (st.st_uid, st.st_gid) == (pre.st_uid, pre.st_gid), "%s:%s" % (st.st_uid, st.st_gid))
+        finally:
+            E.REGISTRY_JSON, E.ASYM_JSON, E.HYBRID_JSON, E.SHIFT_JSON = saved_paths
+            restore(saved_reg)
+
+
+def test_1053_toctou():
+    with tempfile.TemporaryDirectory() as d:
+        a = os.path.join(d, "a"); b = os.path.join(d, "b"); os.makedirs(a)
+        tgt = os.path.join(a, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        check("1053: plain write works", json.load(open(tgt)) == {"x": 1})
+        # ancestor renamed between check and publish: recheck sees it, nothing is published anywhere
+        def swap(dfd):
+            os.rename(a, b); os.makedirs(a)
+            return E._publish_recheck(type("A", (), {"json": tgt})())(dfd)
+        try:
+            E.write_json_atomic(tgt, {"x": 2}, recheck=swap)
+            ok = False
+        except OSError:
+            ok = True
+        check("1053 F1: renamed ancestor aborts the publish", ok)
+        check("1053 F1: nothing lands in the new directory", os.listdir(a) == [], str(os.listdir(a)))
+        check("1053 F1: moved report untouched, no temp left",
+              json.load(open(os.path.join(b, "r.json"))) == {"x": 1} and not [n for n in os.listdir(b) if n.endswith(".tmp")])
+        # refusal recheck failure aborts and leaves the old report
+        try:
+            E.write_json_atomic(os.path.join(b, "r.json"), {"x": 3}, recheck=lambda dfd: "refusing: test")
+            ok = False
+        except OSError:
+            ok = True
+        check("1053 F2: recheck refusal aborts publish", ok and json.load(open(os.path.join(b, "r.json"))) == {"x": 1})
+        # F4: ownership/mode copy failure fails the publish
+        real = os.fchown
+        os.fchown = lambda *x: (_ for _ in ()).throw(PermissionError("sim"))
+        try:
+            st = os.stat(os.path.join(b, "r.json"))
+            real_fstat = os.fstat
+            class S:  # make the staged file look differently owned so fchown is attempted
+                pass
+            os.fstat = lambda fd: (lambda r: type("R", (), {"st_uid": r.st_uid + 1, "st_gid": r.st_gid,
+                                   "st_mode": r.st_mode, "st_dev": r.st_dev, "st_ino": r.st_ino})())(real_fstat(fd))
+            try:
+                E.write_json_atomic(os.path.join(b, "r.json"), {"x": 4}); ok = False
+            except (OSError, AttributeError):
+                ok = True
+        finally:
+            os.fchown = real; os.fstat = real_fstat
+        check("1053 F4: failed ownership copy fails the publish, old report kept",
+              ok and json.load(open(os.path.join(b, "r.json"))) == {"x": 1}
+              and not [n for n in os.listdir(b) if n.endswith(".tmp")])
+
+
+def test_1053_i_json_destinations():
+    with tempfile.TemporaryDirectory() as d:
+        rep = os.path.join(d, "report.json")
+        open(rep, "w").write('{"keep": 1}')
+        # F1: trailing separator / invalid components do not alias the regular file
+        for label, raw in (("trailing slash", rep + "/"), ("trailing /.", rep + "/."), ("file as directory", rep + "/x.json"),
+                           ("missing intermediate", os.path.join(d, "nope", "r.json")), ("leaf ..", d + "/..")):
+            p, msg = E.canonical_json_path(raw)
+            check("1053i F1: %s rejected" % label, p is None and "refusing" in msg, str(msg))
+        p, msg = E.canonical_json_path(os.path.join(d, "new.json"))
+        check("1053i F1: absent leaf allowed", msg is None and p == os.path.realpath(os.path.join(d, "new.json")), str(msg))
+        p, msg = E.canonical_json_path(rep)
+        check("1053i F1: existing regular file allowed", msg is None and p == os.path.realpath(rep), str(msg))
+        rc, out = run_main(["describe", "--captures", "/x", "--json", rep + "/"])
+        check("1053i F1: main rejects `report.json/`, report untouched",
+              rc == 2 and "refusing" in out and open(rep).read() == '{"keep": 1}', out[:80])
+        # F2: read-only existing report is not replaced
+        os.chmod(rep, 0o444)
+        if os.geteuid() != 0:
+            try:
+                E.write_json_atomic(rep, {"x": 2}); ok = False
+            except OSError:
+                ok = True
+            check("1053i F2: read-only report not replaced, contents kept",
+                  ok and open(rep).read() == '{"keep": 1}' and not [n for n in os.listdir(d) if n.endswith(".tmp")],
+                  str(os.listdir(d)))
+        os.chmod(rep, 0o644)
+        E.write_json_atomic(rep, {"x": 3})
+        check("1053i F2: writable report still replaced, no truncation artefact", json.load(open(rep)) == {"x": 3})
+        # F3: named pipe is refused and left in place
+        fifo = os.path.join(d, "pipe.json")
+        os.mkfifo(fifo)
+        try:
+            E.write_json_atomic(fifo, {"x": 4}); ok = False
+        except OSError as e:
+            ok = "non-regular" in str(e)
+        check("1053i F3: named pipe refused explicitly", ok)
+        check("1053i F3: pipe still a pipe, no temp left",
+              stat.S_ISFIFO(os.lstat(fifo).st_mode) and not [n for n in os.listdir(d) if n.endswith(".tmp")])
+        rc, out = run_main(["describe", "--captures", "/x", "--json", fifo])
+        check("1053i F3: main with a pipe never replaces it", stat.S_ISFIFO(os.lstat(fifo).st_mode))
+
+
+def test_1009k_acl():
+    """1009k ARCH: the report's access ACL is copied when it has one, and inherited entries are stripped when not."""
+    if not hasattr(os, "getxattr"):
+        return
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        real_get, real_rm, real_set = os.getxattr, os.removexattr, os.setxattr
+        calls = {"rm": [], "set": []}
+        os.removexattr = lambda p, n, *x, **k: calls["rm"].append(n)
+        os.setxattr = lambda p, n, v, *x, **k: calls["set"].append((n, v))
+        def no_acl(p, *x, **k):
+            raise OSError(61, "no data")
+        os.getxattr = no_acl
+        try:
+            E.write_json_atomic(tgt, {"x": 2})
+            check("1009k ARCH: inherited ACL stripped when the report has none",
+                  calls["rm"] == [E._ACL_XATTR] and calls["set"] == [], str(calls))
+            calls["rm"].clear()
+            os.getxattr = lambda p, *x, **k: b"acl-bytes"
+            E.write_json_atomic(tgt, {"x": 3})
+            check("1009k ARCH: report ACL copied when present",
+                  calls["set"] == [(E._ACL_XATTR, b"acl-bytes")] and calls["rm"] == [], str(calls))
+            def fail_set(*x, **k):
+                raise PermissionError("sim")
+            os.setxattr = fail_set
+            try:
+                E.write_json_atomic(tgt, {"x": 4}); ok = False
+            except OSError:
+                ok = True
+        finally:
+            os.getxattr, os.removexattr, os.setxattr = real_get, real_rm, real_set
+        check("1009k ARCH: ACL copy failure fails the publish, old report kept",
+              ok and json.load(open(tgt)) == {"x": 3} and not [n for n in os.listdir(d) if n.endswith(".tmp")])
+
+
+def test_1053m_acl_unreadable():
+    """1053m F1: an existing report whose ACL cannot be inspected aborts the publish; nothing is stripped or applied."""
+    if not hasattr(os, "getxattr"):
+        return
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        real_open, real_rm = os.open, os.removexattr
+        calls = []
+        def deny_read(path, flags, *a, **k):
+            if path == "r.json" and (flags & 3) == os.O_RDONLY:
+                raise PermissionError(13, "denied")
+            return real_open(path, flags, *a, **k)
+        os.open = deny_read
+        os.removexattr = lambda p, n, *x, **k: calls.append(n)
+        try:
+            try:
+                E.write_json_atomic(tgt, {"x": 2}); ok = False
+            except OSError:
+                ok = True
+        finally:
+            os.open, os.removexattr = real_open, real_rm
+        check("1053m F1: unreadable ACL on an existing report raises, no ACL strip",
+              ok and not calls and json.load(open(tgt)) == {"x": 1} and not [n for n in os.listdir(d) if n.endswith(".tmp")],
+              str((ok, calls, os.listdir(d))))
+        # real ACL (user::-w-,user:trusted:r--) when setfacl and an unprivileged owner are available
+        import subprocess
+        if os.geteuid() != 0:
+            try:
+                r = _setfacl(["setfacl", "-m", "u::-w-,u:nobody:r--", tgt], capture_output=True)
+            except OSError:
+                r = None
+            if r is not None and r.returncode == 0:
+                try:
+                    E.write_json_atomic(tgt, {"x": 3}); ok = False
+                except OSError:
+                    ok = True
+                os.chmod(tgt, 0o600)
+                check("1053m F1: real write-only owner ACL aborts, report unchanged", ok and json.load(open(tgt)) == {"x": 1})
+
+
+def test_1053n_acl_errors_and_mode_race():
+    """1053n G1: only ENODATA/ENOTSUP from removexattr are ignored; other errors abort. G2: a mode change on the
+    report during staging aborts the publish instead of being reverted."""
+    import errno as _errno
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        os.chmod(tgt, 0o640)
+        def tmps():
+            return [n for n in os.listdir(d) if n.endswith(".tmp")]
+        if hasattr(os, "getxattr"):
+            real_rm = os.removexattr
+            try:
+                for code in (_errno.ENODATA, _errno.ENOTSUP):
+                    def rm_absent(*a, _c=code, **k):
+                        raise OSError(_c, "absent")
+                    os.removexattr = rm_absent
+                    E.write_json_atomic(tgt, {"x": code})
+                    check("1053n G1: errno %d from removexattr is ignored" % code, json.load(open(tgt)) == {"x": code})
+                for code in (_errno.EIO, _errno.EPERM, _errno.EACCES):
+                    def rm_fail(*a, _c=code, **k):
+                        raise OSError(_c, "boom")
+                    os.removexattr = rm_fail
+                    before = json.load(open(tgt))
+                    try:
+                        E.write_json_atomic(tgt, {"x": "new"}); ok = False
+                    except OSError:
+                        ok = True
+                    check("1053n G1: errno %d from removexattr aborts, report kept" % code,
+                          ok and json.load(open(tgt)) == before and not tmps())
+            finally:
+                os.removexattr = real_rm
+            # real directory default ACL that the staged 0600 file would otherwise inherit and unmask
+            if os.geteuid() != 0:
+                r = _setfacl(["setfacl", "-d", "-m", "u:nobody:r--", d], capture_output=True)
+                if r.returncode == 0:
+                    os.chmod(tgt, 0o640)
+                    E.write_json_atomic(tgt, {"x": "acl"})
+                    g = subprocess.run(["getfacl", "-c", tgt], capture_output=True, text=True).stdout
+                    check("1053n G1: real inherited default ACL not granted on the replacement",
+                          "nobody" not in g and stat.S_IMODE(os.stat(tgt).st_mode) == 0o640, g)
+                    _setfacl(["setfacl", "-k", d], capture_output=True)
+        # G2: owner tightens 0640 -> 0600 while staging (the recheck hook runs after staging, before publication)
+        os.chmod(tgt, 0o640)
+        before = json.load(open(tgt))
+        def tighten(dfd):
+            os.chmod(tgt, 0o600)
+            return None
+        try:
+            E.write_json_atomic(tgt, {"x": "race"}, recheck=tighten); ok = False
+        except OSError:
+            ok = True
+        check("1053n G2: mode tightened during staging aborts, no 0640 restored",
+              ok and json.load(open(tgt)) == before and stat.S_IMODE(os.stat(tgt).st_mode) == 0o600 and not tmps())
+        # unchanged destination still publishes
+        os.chmod(tgt, 0o640)
+        E.write_json_atomic(tgt, {"x": "fine"}, recheck=lambda dfd: None)
+        check("1053n G2: unchanged mode publishes", json.load(open(tgt)) == {"x": "fine"})
+        # ACL change during staging aborts
+        if hasattr(os, "getxattr") and os.geteuid() != 0:
+            def add_acl(dfd):
+                _setfacl(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+                return None
+            probe = _setfacl(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+            if probe.returncode == 0:
+                _setfacl(["setfacl", "-b", tgt], capture_output=True)
+                os.chmod(tgt, 0o640)
+                try:
+                    E.write_json_atomic(tgt, {"x": "acl2"}, recheck=add_acl); ok = False
+                except OSError:
+                    ok = True
+                check("1053n G2: ACL changed during staging aborts", ok and json.load(open(tgt)) == {"x": "fine"})
+
+
+def test_1053m_json_empty():
+    """1053m F2: --json "" is validated and refused (2); an omitted --json still disables JSON output."""
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        base = ["--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"]]
+        rc, out = run_main(["describe", "--captures", "x", "--json", ""] + base)
+        check("1053m F2: --json '' returns status 2 with a message", rc == 2 and out.strip() != "", out)
+        src = open(E.__file__).read()
+        check("1053m F2: no truthiness gate on a.json remains", "if a.json:" not in src and src.count("if a.json is not None:") == 2)
+        rc, out = run_main(["describe", "--captures", "x"] + base)
+        check("1053m F2: omitted --json is not refused for its path", "--json" not in out, out)
+
+
+def test_1053_fix_round():
+    # M1: a NEW report is 0644 whatever the umask; an existing report keeps its own mode.
+    old_umask = os.umask(0o077)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            fresh = os.path.join(d, "fresh.json")
+            E.write_json_atomic(fresh, {"x": 1})
+            check("1053 M1: fresh path publishes at 0644 (umask 077)",
+                  stat.S_IMODE(os.stat(fresh).st_mode) == 0o644, oct(os.stat(fresh).st_mode))
+            os.chmod(fresh, 0o640)
+            E.write_json_atomic(fresh, {"x": 2})
+            check("1053 M1: an existing report keeps its mode (0640)",
+                  stat.S_IMODE(os.stat(fresh).st_mode) == 0o640)
+            check("1053 M1: no staging file left", not [n for n in os.listdir(d) if n.endswith(".tmp")])
+    finally:
+        os.umask(old_umask)
+    # m1: a leaf symlink whose target's parent is missing is refused (it would only fail later, unvalidated).
+    with tempfile.TemporaryDirectory() as d:
+        link = os.path.join(d, "r.json")
+        os.symlink(os.path.join(d, "nope", "x.json"), link)
+        p, msg = E.canonical_json_path(link)
+        check("1053 m1: symlink resolving into a missing parent refused", p is None and "refusing" in msg, str(msg))
+        rc, out = run_main(["describe", "--captures", "/x", "--json", link])
+        check("1053 m1: main refuses it with exit 2, nothing created",
+              rc == 2 and not os.path.exists(os.path.join(d, "nope")), out[:100])
+        os.mkdir(os.path.join(d, "real"))
+        os.symlink(os.path.join(d, "real", "x.json"), os.path.join(d, "ok.json"))
+        p, msg = E.canonical_json_path(os.path.join(d, "ok.json"))
+        check("1053 m1: symlink into an existing directory still allowed",
+              msg is None and p == os.path.realpath(os.path.join(d, "real", "x.json")), str(msg))
+        os.symlink(os.path.join(d, "afile"), os.path.join(d, "dirfile.json"))
+        open(os.path.join(d, "afile"), "w").write("x")
+        os.symlink(os.path.join(d, "afile", "y.json"), os.path.join(d, "notdir.json"))
+        p, msg = E.canonical_json_path(os.path.join(d, "notdir.json"))
+        check("1053 m1: symlink whose parent is a file refused", p is None and "refusing" in msg, str(msg))
+    # m2: destination identical (device+inode) to an input read earlier is refused before publication.
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
+        try:
+            hl = os.path.join(d, "alias.json")
+            os.link(p["a"], hl)              # a hard link: a different path, the same inode, same realpath-free
+            before = open(p["a"], "rb").read()
+            try:
+                run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"],
+                          "--json", hl])
+                err = None
+            except OSError as e:     # a recheck refusal surfaces as OSError, as the other publish refusals do
+                err = str(e)
+            check("1053 m2: hard link to an input refused, nothing published",
+                  err is not None and "same file as an input" in err and open(p["a"], "rb").read() == before
+                  and not [n for n in os.listdir(d) if n.endswith(".tmp")], str(err))
+            ok_target = os.path.join(d, "o.json")
+            rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"],
+                                "--json", ok_target])
+            check("1053 m2: an unrelated destination still publishes", rc == 0 and os.path.exists(ok_target), out[-200:])
+        finally:
+            restore(saved_reg)
+        # unit: the recheck compares the identity snapshot taken at read time
+        t = os.path.join(d, "t.json")
+        open(t, "w").write("{}")
+        st = os.stat(t)
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            chk = E._publish_recheck(type("A", (), {"json": t, "captures": None, "asym_json": "", "hybrid_json": "",
+                                                    "shift_json": ""})(), {(st.st_dev, st.st_ino)})
+            msg = chk(dfd)
+            check("1053 m2: recheck refuses a snapshotted identity", msg and "same file" in msg, str(msg))
+        finally:
+            os.close(dfd)
+    # m3: the setfacl probe cannot raise where setfacl is missing.
+    old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = ""
+    try:
+        r = _setfacl(["setfacl", "-m", "u:nobody:r--", "/nonexistent"], capture_output=True)
+        check("1053 m3: missing setfacl returns non-zero, no FileNotFoundError", r.returncode != 0)
+    finally:
+        os.environ["PATH"] = old_path
+    # m4 (#1101): where os.getxattr is absent, publishing over an existing report works and acl is bound.
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        os.chmod(tgt, 0o640)
+        saved = getattr(os, "getxattr", None)
+        had = hasattr(os, "getxattr")
+        if had:
+            del os.getxattr
+        try:
+            try:
+                E.write_json_atomic(tgt, {"x": 2}); ok = True
+            except UnboundLocalError:
+                ok = False
+            check("1053 m4: overwrite works with os.getxattr absent (no UnboundLocalError)",
+                  ok and json.load(open(tgt)) == {"x": 2} and stat.S_IMODE(os.stat(tgt).st_mode) == 0o640)
+            fd = os.open(os.path.join(d, "stage"), os.O_WRONLY | os.O_CREAT, 0o600)
+            dfd = os.open(d, os.O_RDONLY)
+            try:
+                check("1053 m4: _preserve_access returns None when xattrs are unsupported",
+                      E._preserve_access(fd, dfd, "r.json", os.stat(tgt)) is None)
+            finally:
+                os.close(fd); os.close(dfd)
+        finally:
+            if had:
+                os.getxattr = saved
+
+
 def main():
+    test_1053_fix_round()
+    test_1053m_acl_unreadable()
+    test_1053n_acl_errors_and_mode_race()
+    test_1053m_json_empty()
+    test_1053_i_json_destinations()
+    test_1009k_acl()
+    test_1053_toctou()
+    test_1009e_json_guard()
     test_1009b()
     test_1009d_single_read()
     test_1009c()
