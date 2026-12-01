@@ -1,0 +1,12 @@
+{
+ "symbol": "IFAP",
+ "cid": 685,
+ "pages_read": 3,
+ "total_elements": 840,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 234,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:05:27.505397+00:00"
+}

@@ -47,7 +47,7 @@ def make_capture(root, run, cutoff, ticker, closes, sigma=0.02,
                "base_date": cutoff, "sessions": sessions,
                "index_gap": "synthetic"},
               open(os.path.join(d, "realised.json"), "w"))
-    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0,
+    json.dump({"ticker": ticker, "date": cutoff, "base_price": 100.0, "base_date": cutoff,
                "sigma_daily": sigma, "sigma60_daily": sigma,
                "risk": {"level": "none", "price_mult": 1.0,
                         "conf_cap": 0.6},
@@ -76,6 +76,29 @@ def test_winkler_and_skill():
     check("skill empty", A.range_skill([], "v2") is None)
     check("skill zero naive",
           A.range_skill([{"is_v2": 1.0, "is_naive": 0.0}], "v2") is None)
+
+
+def test_995g_nonfinite_sums():
+    big = 1e308
+    both = [{"is_naive": big, "is_v1": big, "is_v2": big}] * 2          # each row finite, both totals inf
+    cand = [{"is_naive": 1.0, "is_v1": big, "is_v2": big}] * 2          # naive finite, candidate total inf
+    nav = [{"is_naive": big, "is_v1": 1.0, "is_v2": 1.0}] * 2           # naive total inf, candidate finite
+    tiny = [{"is_naive": 1e-320, "is_v1": 1e300, "is_v2": 1e300}]       # finite sums, ratio overflows
+    check("995g g-1: both totals overflow gives None, not nan", A.range_skill(both, "v2") is None)
+    check("995g g-1: finite naive over an overflowed candidate total gives None, not -inf", A.range_skill(cand, "v2") is None)
+    check("995g g-1: an overflowed naive total gives None, not a misleading 1.0", A.range_skill(nav, "v2") is None)
+    check("995g g-1: finite sums whose ratio overflows give None", A.range_skill(tiny, "v2") is None)
+    ok = [{"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0}] * 2
+    check("995g g-1: finite results are unchanged", abs(A.range_skill(ok, "v2") - 0.5) < 1e-12)
+    # bootstrap: a draw with an undefined skill is dropped, never nan
+    mix = [dict(p, ticker="T%d" % i, as_of="2026-01-0%d" % (i + 1)) for i, p in enumerate(both)]
+    bd = A.block_bootstrap(mix, reps=20, seed=1)
+    check("995g g-1: overflowed draws are dropped from the bootstrap (no nan, no inf)",
+          bd["v2"] == [] and bd["diff"] == [], str(bd))
+    mixed = [{"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0, "ticker": "A", "as_of": "2026-01-01"},
+             {"is_naive": 2.0, "is_v1": 2.0, "is_v2": 1.0, "ticker": "B", "as_of": "2026-01-02"}]
+    bd2 = A.block_bootstrap(mixed, reps=20, seed=1)
+    check("995g g-1: all draws finite for finite rows", len(bd2["v2"]) == 20 and all(math.isfinite(x) for x in bd2["v2"]))
 
 
 def test_frozen_v2_band():
@@ -163,6 +186,25 @@ def test_verdict_rules():
     check("negative", A.verdict(60, 6, -0.2) == "DO NOT ADOPT")
 
 
+def test_max_cell_applied_before_dedup():
+    with tempfile.TemporaryDirectory() as tmp:
+        closes = [100 + 0.3 * i for i in range(21)]
+        make_capture(tmp, "r1__w5-backtest-436-cell48", "2025-09-30", "AAA.CA", closes)
+        make_capture(tmp, "r2__w5-backtest-436-cell91", "2025-09-30", "AAA.CA", closes)
+        both = A.find_captures([tmp], None)
+        check("unbounded dedup keeps only the latest path (cell91)",
+              len(both) == 1 and "cell91" in both[0], repr(both))
+        low = A.find_captures([tmp], 48, 90)
+        check("max_cell applied before dedup: eligible cell48 survives",
+              len(low) == 1 and "cell48" in low[0], repr(low))
+        high = A.find_captures([tmp], 91, None)
+        check("min-only call unchanged", len(high) == 1 and "cell91" in high[0], repr(high))
+        check("max_cell is inclusive", len(A.find_captures([tmp], 48, 48)) == 1
+              and "cell48" in A.find_captures([tmp], 48, 48)[0])
+        check("below max_cell excludes cell91 and cell48 when max is 47",
+              A.find_captures([tmp], None, 47) == [])
+
+
 def test_discovery_and_end_to_end():
     with tempfile.TemporaryDirectory() as tmp:
         closes = [100 + 0.3 * i for i in range(21)]
@@ -243,6 +285,54 @@ def test_cutoff_cluster_bootstrap():
           and "cutoff_cluster" in res["day"])
 
 
+def test_dedup_prefers_numbered_and_cell_anchor():
+    check("cell number read from a real archive name",
+          A.cell_number("/a/150649__run-x__w5-backtest-436-cell2-r2/b")
+          == 2)
+    check("rerun suffix kept", A.cell_number("/a/w5-cell49-r2/b") == 49)
+    check("last match wins", A.cell_number("/cell12/x/w5-cell7") == 7)
+    check("component start is anchored", A.cell_number("/a/cell91/b")
+          == 91)
+    check("embedded in a word is not a cell number",
+          A.cell_number("/a/notcell91/b") is None
+          and A.cell_number("/a/cell91x/b") is None
+          and A.cell_number("/a/subcell3-r1/b") is None)
+    with tempfile.TemporaryDirectory() as tmp:
+        closes = [100 + 0.3 * i for i in range(21)]
+        make_capture(tmp, "r1__w5-backtest-436-cell60", "2025-09-30",
+                     "AAA.CA", closes)
+        make_capture(tmp, "zz-rerun-unnumbered", "2025-09-30",
+                     "AAA.CA", closes)
+        make_capture(tmp, "r2__notcell91", "2025-09-30", "BBB.CA", closes)
+        caps = A.find_captures([tmp], 48)
+        a = [c for c in caps if c.endswith("AAA.CA")]
+        check("numbered cell60 wins the dedup over the unnumbered rerun",
+              len(a) == 1 and "cell60" in a[0], repr(a))
+        b = [c for c in A.find_captures([tmp], 100)
+             if c.endswith("BBB.CA")]
+        check("notcell91 is unnumbered, so min-cell does not drop it",
+              len(b) == 1 and A.cell_number(b[0]) is None, repr(b))
+        # 1005a-11: max_cell skips an out-of-range numbered capture BEFORE
+        # ranking, so the in-range one for the same key is selected.
+        make_capture(tmp, "r5__w5-backtest-436-cell95", "2025-10-31",
+                     "CCC.CA", closes)
+        make_capture(tmp, "r6__w5-backtest-436-cell130", "2025-10-31",
+                     "CCC.CA", closes)
+        c = [x for x in A.find_captures([tmp], 48, 102) if x.endswith("CCC.CA")]
+        check("1005a-11: in-range cell95 selected over out-of-range cell130",
+              len(c) == 1 and A.cell_number(c[0]) == 95, repr(c))
+        c2 = [x for x in A.find_captures([tmp], 48) if x.endswith("CCC.CA")]
+        check("1005a-11: without max_cell the later cell130 still wins",
+              len(c2) == 1 and A.cell_number(c2[0]) == 130, repr(c2))
+        c4 = [x for x in A.find_captures([tmp], 48, 95) if x.endswith("CCC.CA")]
+        check("1005a-11: max_cell is inclusive (cell95 kept at max 95)",
+              len(c4) == 1 and A.cell_number(c4[0]) == 95, repr(c4))
+        c3 = [x for x in A.find_captures([tmp], 48, 60)
+              if x.endswith("CCC.CA")]
+        check("1005a-11: no in-range capture leaves the key absent",
+              c3 == [], repr(c3))
+
+
 def test_no_pycache_written():
     bad = []
     for dp, dn, fn in os.walk(ROOT):
@@ -254,14 +344,35 @@ def test_no_pycache_written():
     check("no pycache artefacts", not bad, repr(bad[:3]))
 
 
+def test_995l_l2_undefined_skill_gives_null_difference():
+    def pr(n, v1, v2):
+        return {"is_naive": n, "is_v1": v1, "is_v2": v2}
+    ok = [pr(2.0, 1.5, 1.0), pr(2.0, 1.5, 1.0)]       # v1 skill 0.25, v2 skill 0.5
+    check("995l l-2: defined skills give their difference, unchanged", abs(A._skill_diff(ok) - 0.25) < 1e-12, str(A._skill_diff(ok)))
+    zero = [pr(2.0, 1.0, 1.0)]                        # both skills 0.5: a DEFINED zero difference stays 0.0
+    check("995l l-2: a defined zero difference stays 0.0, not None", A._skill_diff(zero) == 0.0, str(A._skill_diff(zero)))
+    z1 = [pr(2.0, 2.0, 1.0)]                          # v1 skill exactly 0.0 is DEFINED: difference 0.5, not None
+    check("995l l-2: a defined skill of exactly 0.0 is not treated as undefined", A._skill_diff(z1) == 0.5, str(A._skill_diff(z1)))
+    v1u = [pr(2.0, float("inf"), 1.0)]                # v1 undefined (non-finite sum), v2 defined
+    v2u = [pr(2.0, 1.0, float("inf"))]
+    check("995l l-2: premise: the undefined skill is None", A.range_skill(v1u, "v1") is None and A.range_skill(v1u, "v2") is not None)
+    check("995l l-2: an undefined v1 skill gives a null point, not v2 - 0", A._skill_diff(v1u) is None, str(A._skill_diff(v1u)))
+    check("995l l-2: an undefined v2 skill gives a null point, not 0 - v1", A._skill_diff(v2u) is None, str(A._skill_diff(v2u)))
+    check("995l l-2: no pairs gives a null point", A._skill_diff([]) is None)
+
+
 if __name__ == "__main__":
+    test_995l_l2_undefined_skill_gives_null_difference()
     test_winkler_and_skill()
+    test_995g_nonfinite_sums()
     test_frozen_v2_band()
     test_v1_formula()
     test_block_bootstrap_by_ticker()
     test_verdict_rules()
     test_cutoff_cluster_bootstrap()
+    test_max_cell_applied_before_dedup()
     test_discovery_and_end_to_end()
+    test_dedup_prefers_numbered_and_cell_anchor()
     test_no_pycache_written()
     print("test_adoption_594: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

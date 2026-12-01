@@ -141,6 +141,22 @@ check("score: matched worked examples, explained proxy "
       "15/15", t_score_end_to_end)
 
 
+def t_proxy_explanations_disclose_partial_model():
+    # 1006r 4735943608: 10,000 is never presented as the complete INVESTMENT-method result
+    report = zb.score()
+    prox = [c for c in report["comparisons"] if c["kind"] == "numeric-proxy" and c["verdict"] != "unavailable"]
+    assert prox
+    for c in prox:
+        e = c["explanation_en"]
+        assert "not the complete INVESTMENT-method result" in e and "inventory" in e, e
+    import json as _json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sharia_zakat_methods", "investment.json"), encoding="utf-8") as fh:
+        m = _json.load(fh)
+    alt = [a for a in m["documented_alternatives"] if "proxies" in a["label_en"]][0]
+    assert "not the complete INVESTMENT-method result" in alt["note_en"] and "inventory" in alt["note_en"]
+check("proxy explanations (generator and method JSON) disclose the partial model", t_proxy_explanations_disclose_partial_model)
+
+
 def main():
     passed = sum(1 for _, ok, _ in RESULTS if ok)
     print(f"\ntest_sharia_zakat_benchmark: {passed}/"

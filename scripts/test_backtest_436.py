@@ -2664,6 +2664,45 @@ def test_realised_index_window():
 
 
 
+def test_yahoo_symbol_override_gour():
+    """#768 (INS-PARALLEL-001 T3): Yahoo indexes GOUR under its ISIN
+    symbol, not GOUR.CA — fetch_realised must ask the fetcher for
+    EGS540S1C014.CA while the index leg still uses ^EGX30."""
+    print("== yahoo symbol override (GOUR) ==")
+    bt = load_module(os.path.join(HERE, "backtest.py"),
+                     "backtest_gour_override")
+    check("GOUR override is its ISIN symbol",
+          bt.YAHOO_SYMBOL_OVERRIDES.get("GOUR.CA") == "EGS540S1C014.CA")
+    series = synthetic_series(n=820, cutoff="2025-08-04")
+    index_full = [{"date": r["date"],
+                   "close": round(30000.0 + 2.0 * i, 4)}
+                  for i, r in enumerate(series)]
+    seen = []
+    base = _stub_fetcher(series, index_full)
+
+    def recording(ticker):
+        seen.append(ticker)
+        return base(ticker)
+
+    realised, err = bt.fetch_realised(
+        "GOUR.CA", FIXTURE_CUTOFF, fetcher=recording)
+    check("GOUR realised publishes through the override",
+          realised is not None, err)
+    check("stock fetch used the ISIN symbol, not GOUR.CA",
+          "EGS540S1C014.CA" in seen and "GOUR.CA" not in seen,
+          "seen=%r" % (seen,))
+    check("index leg still fetched ^EGX30",
+          "^EGX30" in seen, "seen=%r" % (seen,))
+    # Control: an unmapped ticker passes through unchanged.
+    seen.clear()
+    realised2, err2 = bt.fetch_realised(
+        FIXTURE_TICKER, FIXTURE_CUTOFF, fetcher=recording)
+    check("unmapped ticker passes through unchanged",
+          realised2 is not None and FIXTURE_TICKER in seen
+          and "EGS540S1C014.CA" not in seen,
+          "seen=%r err=%r" % (seen, err2))
+
+
 def test_scorer_689_range_guards():
     """#689: scorer hardening follow-ups from the #676 review —
     fnum() on the range fields (a NaN cannot poison the Winkler
@@ -2760,6 +2799,47 @@ def test_scorer_689_range_guards():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_958t_nonfinite_realised():
+    """958t F1: a NaN realised close at maturity excludes that row as
+    invalid before scoring; finite rows are unchanged; the written JSON
+    has no NaN literal."""
+    print("== scorer 958t non-finite realised ==")
+    sc = load_module(os.path.join(HERE, "backtest_score.py"),
+                     "backtest_score_958t")
+    tmp = tempfile.mkdtemp(prefix="bt436-score-958t-")
+    try:
+        cap, ens, base, after = _fixture_capture(tmp)
+        clean_doc, _ = sc.score_all(os.path.join(tmp, "backtest"))
+        clean = {(r["entrant"], r["horizon"]): r
+                 for r in clean_doc["forecasts_detail"]}
+        rp = os.path.join(cap, "realised.json")
+        rd = json.load(open(rp, encoding="utf-8"))
+        rd["sessions"][0]["close"] = "NaN"      # the day horizon matures here
+        json.dump(rd, open(rp, "w"))
+        doc, md = sc.score_all(os.path.join(tmp, "backtest"))
+        det = {(r["entrant"], r["horizon"]): r for r in doc["forecasts_detail"]}
+        days = [r for k, r in det.items() if k[1] == "day" and k[0] != "index-baseline"]   # index rows use the index series
+        check("958t NaN-close day rows exist and are all invalid, none matured",
+              days and all(r["status"] == "invalid"
+                           and "non-finite" in r.get("invalid_reason", "")
+                           for r in days), str([(r["entrant"], r["status"]) for r in days]))
+        check("958t index-baseline day row (its own series) stays matured",
+              det[("index-baseline", "day")]["status"] == "matured")
+        check("958t finite week/month rows unchanged vs the clean run",
+              all(det[k]["status"] == clean[k]["status"]
+                  and det[k].get("realized_move_pct") == clean[k].get("realized_move_pct")
+                  for k in clean if k[1] != "day" and k in det)
+              and all(k in det for k in clean if k[1] != "day"))
+        out = os.path.join(tmp, "out"); os.makedirs(out)
+        wr = sc._finite_only(doc)
+        txt = json.dumps(wr, allow_nan=False)
+        check("958t strict JSON, no NaN literal", "NaN" not in txt and "Infinity" not in txt)
+        check("958t _finite_only maps NaN/inf to None and leaves finite alone",
+              sc._finite_only({"a": float("nan"), "b": [float("inf"), 1.5]}) == {"a": None, "b": [None, 1.5]})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def run_backtest_checks(verbose=True):
     """Entry point for harness_issue109.py --backtest. Returns
     (passed, failed, failures)."""
@@ -2773,12 +2853,14 @@ def run_backtest_checks(verbose=True):
     test_realised_dropped_close()
     test_realised_close_repair()
     test_realised_close_repair_20240701()
+    test_yahoo_symbol_override_gour()
     test_smoke_and_determinism()
     test_runner_skip_classification_in_cell()
     test_runner_python_override()
     test_scorer()
     test_scorer_v1_capture_missing_entrants()
     test_scorer_689_range_guards()
+    test_958t_nonfinite_realised()
     return CHECKS["pass"], CHECKS["fail"], list(FAILURES)
 
 

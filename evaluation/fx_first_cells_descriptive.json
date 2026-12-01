@@ -1,0 +1,330 @@
+{
+  "cells": {
+    "EURUSD": {
+      "horizons": {
+        "day/all_rows": {
+          "clusters": 81,
+          "clusters_mature": 81,
+          "coverage_naive": 0.8200261780104712,
+          "coverage_naive_ci95": [
+            0.7969875573018992,
+            0.8426461143224149
+          ],
+          "coverage_v2": 0.7709424083769634,
+          "coverage_v2_ci95": [
+            0.7456423499031634,
+            0.7966321243523317
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-12-30",
+          "mean_is_naive": 1.705451785172656,
+          "mean_is_v2": 1.7048558029586818,
+          "n": 1528,
+          "range_skill_ci95": [
+            -0.008690852401711746,
+            0.010314066758941864
+          ],
+          "range_skill_v2_vs_naive": 0.0003494570876502179,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.36462941469935206,
+          "share_up": 0.49149214659685864,
+          "skill_undefined_replicates": 0
+        },
+        "month/all_rows": {
+          "clusters": 70,
+          "clusters_mature": 70,
+          "coverage_naive": 0.7945205479452054,
+          "coverage_naive_ci95": [
+            0.6986301369863014,
+            0.88
+          ],
+          "coverage_v2": 0.7808219178082192,
+          "coverage_v2_ci95": [
+            0.6805555555555556,
+            0.8732394366197183
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-11-07",
+          "mean_is_naive": 7.106181219547863,
+          "mean_is_v2": 7.128580584962416,
+          "n": 73,
+          "range_skill_ci95": [
+            -0.025044901931930763,
+            0.02142839041796396
+          ],
+          "range_skill_v2_vs_naive": -0.0031520960024120637,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 1.6877352323615082,
+          "share_up": 0.5342465753424658,
+          "skill_undefined_replicates": 0
+        },
+        "week/all_rows": {
+          "clusters": 81,
+          "clusters_mature": 81,
+          "coverage_naive": 0.826797385620915,
+          "coverage_naive_ci95": [
+            0.7770491803278688,
+            0.8725490196078431
+          ],
+          "coverage_v2": 0.826797385620915,
+          "coverage_v2_ci95": [
+            0.7770491803278688,
+            0.8725490196078431
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-12-17",
+          "mean_is_naive": 3.692939881259612,
+          "mean_is_v2": 3.6923286230546175,
+          "n": 306,
+          "range_skill_ci95": [
+            -3.1226021027341844e-05,
+            0.0003754783252094551
+          ],
+          "range_skill_v2_vs_naive": 0.00016552075707931824,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.791035473330699,
+          "share_up": 0.4803921568627451,
+          "skill_undefined_replicates": 0
+        }
+      },
+      "load_counts": {
+        "holdout_rows_dropped_at_load": 236,
+        "null_close_rows_dropped_in_window": 0,
+        "weekend_bars_dropped_no_monday": 0,
+        "weekend_bars_merged": 212
+      },
+      "sessions": 1610
+    },
+    "USDEGP": {
+      "horizons": {
+        "day/all_rows": {
+          "clusters": 18,
+          "clusters_mature": 18,
+          "coverage_naive": 0.8545454545454545,
+          "coverage_naive_ci95": [
+            0.7934131736526946,
+            0.9099099099099099
+          ],
+          "coverage_v2": 0.8363636363636363,
+          "coverage_v2_ci95": [
+            0.7800586510263929,
+            0.8869047619047619
+          ],
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2025-12-30",
+          "mean_is_naive": 1.1758306620271657,
+          "mean_is_v2": 1.1520542302714292,
+          "n": 330,
+          "range_skill_ci95": [
+            0.00036002191896744584,
+            0.04380389575155452
+          ],
+          "range_skill_v2_vs_naive": 0.020220965929520163,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.19722241312402547,
+          "share_up": 0.4575757575757576,
+          "skill_undefined_replicates": 0
+        },
+        "day/jump_days_excluded": {
+          "clusters": 7,
+          "clusters_mature": 6,
+          "counts_only": true,
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2025-12-30",
+          "n": 96,
+          "rows_dropped_for_jump_days": 255
+        },
+        "month/all_rows": {
+          "clusters": 16,
+          "clusters_mature": 16,
+          "coverage_naive": 0.8125,
+          "coverage_naive_ci95": [
+            0.625,
+            1.0
+          ],
+          "coverage_v2": 0.8125,
+          "coverage_v2_ci95": [
+            0.625,
+            1.0
+          ],
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2025-11-10",
+          "mean_is_naive": 4.577204202414591,
+          "mean_is_v2": 4.5597116699398486,
+          "n": 16,
+          "range_skill_ci95": [
+            -0.04614890369458169,
+            0.06367041198501877
+          ],
+          "range_skill_v2_vs_naive": 0.0038216631159944114,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 1.0798438573191704,
+          "share_up": 0.5,
+          "skill_undefined_replicates": 0
+        },
+        "month/jump_days_excluded": {
+          "clusters": 3,
+          "clusters_mature": 3,
+          "counts_only": true,
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2024-08-27",
+          "n": 3,
+          "rows_dropped_for_jump_days": 13
+        },
+        "week/all_rows": {
+          "clusters": 18,
+          "clusters_mature": 18,
+          "coverage_naive": 0.9090909090909091,
+          "coverage_naive_ci95": [
+            0.8507462686567164,
+            0.9682539682539683
+          ],
+          "coverage_v2": 0.9090909090909091,
+          "coverage_v2_ci95": [
+            0.8507462686567164,
+            0.9682539682539683
+          ],
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2025-12-22",
+          "mean_is_naive": 2.3628782400913426,
+          "mean_is_v2": 2.3614033736609086,
+          "n": 66,
+          "range_skill_ci95": [
+            0.0003100260494816043,
+            0.000997919072541098
+          ],
+          "range_skill_v2_vs_naive": 0.0006241821543784276,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.4505603995924662,
+          "share_up": 0.4090909090909091,
+          "skill_undefined_replicates": 0
+        },
+        "week/jump_days_excluded": {
+          "clusters": 6,
+          "clusters_mature": 5,
+          "counts_only": true,
+          "first_cutoff": "2024-06-13",
+          "last_cutoff": "2025-12-22",
+          "n": 18,
+          "rows_dropped_for_jump_days": 52
+        }
+      },
+      "load_counts": {
+        "holdout_rows_dropped_at_load": 236,
+        "null_close_rows_dropped_in_window": 0,
+        "weekend_bars_dropped_no_monday": 0,
+        "weekend_bars_merged": 212
+      },
+      "sessions": 1610
+    },
+    "USDJPY": {
+      "horizons": {
+        "day/all_rows": {
+          "clusters": 81,
+          "clusters_mature": 81,
+          "coverage_naive": 0.8174083769633508,
+          "coverage_naive_ci95": [
+            0.7901155327342747,
+            0.8447368421052631
+          ],
+          "coverage_v2": 0.7768324607329843,
+          "coverage_v2_ci95": [
+            0.7457969065232011,
+            0.8071661237785016
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-12-30",
+          "mean_is_naive": 2.1458057457830177,
+          "mean_is_v2": 2.1377157041710597,
+          "n": 1528,
+          "range_skill_ci95": [
+            -0.006036528685251952,
+            0.014276254978473069
+          ],
+          "range_skill_v2_vs_naive": 0.003770164949859378,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.4320175750247814,
+          "share_up": 0.5314136125654451,
+          "skill_undefined_replicates": 0
+        },
+        "month/all_rows": {
+          "clusters": 70,
+          "clusters_mature": 70,
+          "coverage_naive": 0.7945205479452054,
+          "coverage_naive_ci95": [
+            0.6944444444444444,
+            0.881578947368421
+          ],
+          "coverage_v2": 0.7808219178082192,
+          "coverage_v2_ci95": [
+            0.676056338028169,
+            0.8732394366197183
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-11-07",
+          "mean_is_naive": 9.856903902661264,
+          "mean_is_v2": 9.85448238655131,
+          "n": 73,
+          "range_skill_ci95": [
+            -0.01956133882912936,
+            0.02322319458102129
+          ],
+          "range_skill_v2_vs_naive": 0.00024566701003359004,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 1.9671150059516476,
+          "share_up": 0.5616438356164384,
+          "skill_undefined_replicates": 0
+        },
+        "week/all_rows": {
+          "clusters": 81,
+          "clusters_mature": 81,
+          "coverage_naive": 0.7973856209150327,
+          "coverage_naive_ci95": [
+            0.7459807073954984,
+            0.8459016393442623
+          ],
+          "coverage_v2": 0.7973856209150327,
+          "coverage_v2_ci95": [
+            0.7459807073954984,
+            0.8459016393442623
+          ],
+          "first_cutoff": "2019-03-26",
+          "last_cutoff": "2025-12-17",
+          "mean_is_naive": 4.75496878651714,
+          "mean_is_v2": 4.754668898587617,
+          "n": 306,
+          "range_skill_ci95": [
+            -0.00014526996431052375,
+            0.0002927314522048752
+          ],
+          "range_skill_v2_vs_naive": 6.306832767721815e-05,
+          "rows_dropped_for_jump_days": 0,
+          "rw_mean_abs_move_pp": 0.981286623503136,
+          "share_up": 0.5555555555555556,
+          "skill_undefined_replicates": 0
+        }
+      },
+      "load_counts": {
+        "holdout_rows_dropped_at_load": 237,
+        "null_close_rows_dropped_in_window": 0,
+        "weekend_bars_dropped_no_monday": 0,
+        "weekend_bars_merged": 212
+      },
+      "sessions": 1610
+    }
+  },
+  "holdout_start": "2026-01-01",
+  "naive_k": 1.2816,
+  "reps": 5000,
+  "seed": 20261125,
+  "stale": {
+    "pending_regeneration": true,
+    "reason": "Numbers are NOT regenerated with the current scorer. Cells end last_cutoff 2025-12-30 and clusters 81/18 are stale; pending regeneration from the pinned FX store snapshot, which is not in the repo. See the STALENESS CAVEAT in fx_first_cells_descriptive.md (INS-FIX-990y)."
+  },
+  "train_start": "2019-01-01",
+  "v2_k": {
+    "day": 1.15,
+    "month": 1.2,
+    "week": 1.28
+  }
+}

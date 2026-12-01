@@ -4,7 +4,7 @@
 
 > Out of scope for this backtest (design §5.2): sentiment/news (no complete historical headline archive exists), agent/LLM (training knowledge leaks the future), fundamentals (no verified point-in-time statement vintages), and validation / backtest-category tools (qlib, vectorbt, backtrader) which are not direction voters. Only price-forecast (Kronos) and technicals (pandas-ta voter + talib cross-check) are scored, separately and as a 2-family ensemble.
 
-**Forecasts found: 1137 · matured: 1137 · pending: 0 · invalid: 0 · captures: 67**
+**Forecasts found: 1659 · matured: 1659 · pending: 0 · invalid: 0 · captures: 96**
 
 No quality claim is made for any (entrant, horizon) cell with n < 10 matured rows. Backtest n never counts toward the forward ledger's D4 threshold (n ≥ 30 matured).
 
@@ -12,38 +12,38 @@ No quality claim is made for any (entrant, horizon) cell with n < 10 matured row
 
 | Ticker | Found | Matured | Pending | Invalid |
 |---|---|---|---|---|
-| COMI.CA | 180 | 180 | 0 | 0 |
-| ETEL.CA | 180 | 180 | 0 | 0 |
-| HRHO.CA | 165 | 165 | 0 | 0 |
-| NVDA | 249 | 249 | 0 | 0 |
-| SWDY.CA | 183 | 183 | 0 | 0 |
-| TMGH.CA | 180 | 180 | 0 | 0 |
+| COMI.CA | 270 | 270 | 0 | 0 |
+| ETEL.CA | 267 | 267 | 0 | 0 |
+| HRHO.CA | 252 | 252 | 0 | 0 |
+| NVDA | 333 | 333 | 0 | 0 |
+| SWDY.CA | 270 | 270 | 0 | 0 |
+| TMGH.CA | 267 | 267 | 0 | 0 |
 
 ## By entrant and horizon (matured only, gap-flagged rows excluded from skill)
 
 | Entrant | Horizon | n | Hit rate | MAE pp | Range cov. | Hit vs B&H | MAE vs B&H | Hit vs index | MAE vs index |
 |---|---|---|---|---|---|---|---|---|---|
-| 2-family-ensemble | day | 67 | 0.418 | 2.72 | 0.687 | 0.045 | 1.04 | -0.615 | 2.23 |
-| 2-family-ensemble | week | 67 | 0.313 | 6.96 | 0.612 | 0.209 | 2.78 | -0.154 | 9.76 |
-| 2-family-ensemble | month | 67 | 0.194 | 15.35 | 0.463 | 0.119 | 6.1 | 0.231 | 18.49 |
-| kronos-alone | day | 67 | 0.313 | 3.41 | 0.537 | -0.06 | 1.73 | -0.692 | 2.81 |
-| kronos-alone | week | 67 | 0.448 | 9.34 | 0.358 | 0.344 | 5.16 | 0.077 | 14.28 |
-| kronos-alone | month | 67 | 0.343 | 22.55 | 0.09 | 0.268 | 13.3 | 0.461 | 24.16 |
-| family-technicals | day | 67 | 0.358 | 1.82 | 0.836 | -0.015 | 0.14 | -0.615 | 1.26 |
-| family-technicals | week | 67 | 0.239 | 4.23 | 0.716 | 0.135 | 0.05 | -0.154 | 1.92 |
-| family-technicals | month | 67 | 0.343 | 9.3 | 0.716 | 0.268 | 0.05 | 0.385 | 7.34 |
-| buy-and-hold | day | 67 | 0.373 | 1.68 | 0.821 | 0.0 | 0.0 | -0.615 | 1.12 |
-| buy-and-hold | week | 67 | 0.104 | 4.18 | 0.716 | 0.0 | 0.0 | -0.385 | 1.93 |
-| buy-and-hold | month | 67 | 0.075 | 9.25 | 0.746 | 0.0 | 0.0 | 0.077 | 7.41 |
-| index-baseline | day | 13 | 0.923 | 0.37 | — | 0.615 | -1.12 | 0.0 | 0.0 |
-| index-baseline | week | 13 | 0.385 | 1.85 | — | 0.385 | -1.93 | 0.0 | 0.0 |
-| index-baseline | month | 13 | 0.077 | 2.37 | — | -0.077 | -7.41 | 0.0 | 0.0 |
-| naive-range | day | 67 | 0.373 | 1.68 | 0.821 | 0.0 | 0.0 | -0.615 | 1.12 |
-| naive-range | week | 67 | 0.104 | 4.18 | 0.776 | 0.0 | 0.0 | -0.385 | 1.93 |
-| naive-range | month | 67 | 0.075 | 9.25 | 0.776 | 0.0 | 0.0 | 0.077 | 7.41 |
-| tilt-technicals | day | 31 | 0.452 | 1.85 | 0.71 | 0.0 | 0.0 | -0.8 | 0.52 |
-| tilt-technicals | week | 31 | 0.161 | 3.77 | 0.774 | 0.0 | 0.17 | -0.2 | 1.76 |
-| tilt-technicals | month | 31 | 0.161 | 10.75 | 0.581 | 0.096 | 0.15 | 0.2 | 3.07 |
+| 2-family-ensemble | day | 96 | 0.344 | 2.55 | 0.698 | 0.063 | 0.42 | -0.647 | 1.95 |
+| 2-family-ensemble | week | 96 | 0.281 | 5.58 | 0.688 | 0.187 | 1.64 | -0.236 | 8.25 |
+| 2-family-ensemble | month | 96 | 0.177 | 12.95 | 0.552 | 0.094 | 4.58 | 0.235 | 14.82 |
+| kronos-alone | day | 96 | 0.323 | 2.93 | 0.531 | 0.042 | 0.8 | -0.647 | 2.36 |
+| kronos-alone | week | 96 | 0.469 | 8.06 | 0.323 | 0.375 | 4.12 | 0.117 | 11.2 |
+| kronos-alone | month | 96 | 0.365 | 21.12 | 0.104 | 0.282 | 12.75 | 0.529 | 21.14 |
+| family-technicals | day | 96 | 0.271 | 2.23 | 0.812 | -0.01 | 0.1 | -0.647 | 1.18 |
+| family-technicals | week | 96 | 0.219 | 4.02 | 0.76 | 0.125 | 0.08 | -0.177 | 2.14 |
+| family-technicals | month | 96 | 0.344 | 8.45 | 0.771 | 0.261 | 0.08 | 0.412 | 6.19 |
+| buy-and-hold | day | 96 | 0.281 | 2.13 | 0.802 | 0.0 | 0.0 | -0.647 | 1.1 |
+| buy-and-hold | week | 96 | 0.094 | 3.94 | 0.76 | 0.0 | 0.0 | -0.412 | 2.27 |
+| buy-and-hold | month | 96 | 0.083 | 8.37 | 0.781 | 0.0 | 0.0 | 0.117 | 6.35 |
+| index-baseline | day | 17 | 0.882 | 0.35 | — | 0.647 | -1.1 | 0.0 | 0.0 |
+| index-baseline | week | 17 | 0.412 | 1.6 | — | 0.412 | -2.27 | 0.0 | 0.0 |
+| index-baseline | month | 17 | 0.059 | 2.19 | — | -0.117 | -6.35 | 0.0 | 0.0 |
+| naive-range | day | 96 | 0.281 | 2.13 | 0.792 | 0.0 | 0.0 | -0.647 | 1.1 |
+| naive-range | week | 96 | 0.094 | 3.94 | 0.792 | 0.0 | 0.0 | -0.412 | 2.27 |
+| naive-range | month | 96 | 0.083 | 8.37 | 0.802 | 0.0 | 0.0 | 0.117 | 6.35 |
+| tilt-technicals | day | 56 | 0.304 | 2.34 | 0.696 | 0.0 | 0.0 | -0.778 | 0.75 |
+| tilt-technicals | week | 56 | 0.107 | 3.61 | 0.786 | -0.018 | 0.1 | -0.333 | 2.39 |
+| tilt-technicals | month | 56 | 0.214 | 8.97 | 0.661 | 0.125 | 0.1 | 0.333 | 2.9 |
 
 Deltas vs buy-and-hold / index are computed on matched captures only (both the entrant and the baseline matured there); the paired n per cell is in backtest.json.
 
@@ -53,55 +53,40 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 
 | Entrant | Horizon | n | Mean IS | Naive IS | RangeSkill | Gap 95% CI | Coverage | Gate |
 |---|---|---|---|---|---|---|---|---|
-| 2-family-ensemble | day | 67 | 14.54 | 9.07 | -0.603 | [-13.64, -0.97] | 0.687 | FAIL |
-| 2-family-ensemble | week | 67 | 42.29 | 19.81 | -1.135 | [-40.42, -8.78] | 0.612 | FAIL |
-| 2-family-ensemble | month | 67 | 84.91 | 42.57 | -0.995 | [-66.93, -21.66] | 0.463 | FAIL |
-| kronos-alone | day | 67 | 19.6 | 9.07 | -1.161 | [-26.11, -1.81] | 0.537 | FAIL |
-| kronos-alone | week | 67 | 73.15 | 19.81 | -2.693 | [-85.69, -27.53] | 0.358 | FAIL |
-| kronos-alone | month | 67 | 206.09 | 42.57 | -3.841 | [-213.42, -120.16] | 0.09 | FAIL |
-| family-technicals | day | 67 | 9.59 | 9.07 | -0.057 | [-0.86, -0.21] | 0.836 | FAIL |
-| family-technicals | week | 67 | 20.32 | 19.81 | -0.026 | [-1.91, 0.76] | 0.716 | FAIL |
-| family-technicals | month | 67 | 43.87 | 42.57 | -0.031 | [-4.12, 1.2] | 0.716 | FAIL |
-| buy-and-hold | day | 67 | 9.25 | 9.07 | -0.02 | [-0.42, -0.01] | 0.821 | FAIL |
-| buy-and-hold | week | 67 | 20.46 | 19.81 | -0.033 | [-1.91, 0.48] | 0.716 | FAIL |
-| buy-and-hold | month | 67 | 42.1 | 42.57 | 0.011 | [-1.51, 2.27] | 0.746 | FAIL |
-| index-baseline | day | 13 | — | 7.46 | — | — | — | n<30 |
-| index-baseline | week | 13 | — | 16.48 | — | — | — | n<30 |
-| index-baseline | month | 13 | — | 43.65 | — | — | — | n<30 |
-| naive-range | day | 67 | 9.07 | 9.07 | 0.0 | [0.0, 0.0] | 0.821 | FAIL |
-| naive-range | week | 67 | 19.81 | 19.81 | 0.0 | [0.0, 0.0] | 0.776 | FAIL |
-| naive-range | month | 67 | 42.57 | 42.57 | 0.0 | [0.0, 0.0] | 0.776 | FAIL |
-| tilt-technicals | day | 31 | 11.17 | 10.91 | -0.024 | [-0.71, 0.19] | 0.71 | FAIL |
-| tilt-technicals | week | 31 | 15.93 | 15.76 | -0.011 | [-0.78, 0.4] | 0.774 | FAIL |
-| tilt-technicals | month | 31 | 52.12 | 49.32 | -0.057 | [-5.19, -0.49] | 0.581 | FAIL |
+| 2-family-ensemble | day | 96 | 12.77 | 11.6 | -0.101 | [-2.11, -0.29] | 0.698 | FAIL |
+| 2-family-ensemble | week | 96 | 31.57 | 19.08 | -0.655 | [-23.08, -4.45] | 0.688 | FAIL |
+| 2-family-ensemble | month | 96 | 67.89 | 39.84 | -0.704 | [-45.36, -14.17] | 0.552 | FAIL |
+| kronos-alone | day | 96 | 15.5 | 11.6 | -0.336 | [-6.02, -1.93] | 0.531 | FAIL |
+| kronos-alone | week | 96 | 60.46 | 19.08 | -2.169 | [-62.35, -23.93] | 0.323 | FAIL |
+| kronos-alone | month | 96 | 191.83 | 39.84 | -3.815 | [-190.52, -116.4] | 0.104 | FAIL |
+| family-technicals | day | 96 | 11.94 | 11.6 | -0.029 | [-0.72, 0.05] | 0.812 | FAIL |
+| family-technicals | week | 96 | 19.16 | 19.08 | -0.004 | [-1.15, 0.97] | 0.76 | FAIL |
+| family-technicals | month | 96 | 40.29 | 39.84 | -0.011 | [-2.76, 1.41] | 0.771 | FAIL |
+| buy-and-hold | day | 96 | 11.6 | 11.6 | 0.0 | [-0.29, 0.33] | 0.802 | FAIL |
+| buy-and-hold | week | 96 | 19.36 | 19.08 | -0.015 | [-1.29, 0.7] | 0.76 | FAIL |
+| buy-and-hold | month | 96 | 39.05 | 39.84 | 0.02 | [-1.0, 2.33] | 0.781 | FAIL |
+| index-baseline | day | 17 | — | 6.98 | — | — | — | n<30 |
+| index-baseline | week | 17 | — | 15.46 | — | — | — | n<30 |
+| index-baseline | month | 17 | — | 39.23 | — | — | — | n<30 |
+| naive-range | day | 96 | 11.6 | 11.6 | 0.0 | [0.0, 0.0] | 0.792 | FAIL |
+| naive-range | week | 96 | 19.08 | 19.08 | 0.0 | [0.0, 0.0] | 0.792 | FAIL |
+| naive-range | month | 96 | 39.84 | 39.84 | 0.0 | [0.0, 0.0] | 0.802 | FAIL |
+| tilt-technicals | day | 56 | 14.07 | 13.86 | -0.015 | [-0.55, 0.11] | 0.696 | FAIL |
+| tilt-technicals | week | 56 | 15.87 | 15.83 | -0.003 | [-0.43, 0.34] | 0.786 | FAIL |
+| tilt-technicals | month | 56 | 43.58 | 42.06 | -0.036 | [-3.2, 0.03] | 0.661 | FAIL |
 
 ## Family skill (2-family ensemble rows only; mean of family_score × sign(realized), matured only)
 
 | Family | Mean skill | n |
 |---|---|---|
-| ensemble (net_score) | -0.063 | 170 |
-| price-forecast | -0.095 | 108 |
-| technicals | +0.002 | 170 |
+| ensemble (net_score) | -0.051 | 232 |
+| price-forecast | -0.080 | 120 |
+| technicals | -0.008 | 232 |
 
 ## Forecasts
 
 | Ticker | As of | Horizon | Entrant | Dir | Expected % | Realized % | Hit | |Err| pp | In range | Adj | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| COMI.CA | 2023-12-29 | day | 2-family-ensemble | down | -32.71 | -0.40 | ❌ | 32.31 | ❌ |  | matured 2023-12-31 |
-| COMI.CA | 2023-12-29 | week | 2-family-ensemble | down | -33.10 | +2.48 | ❌ | 35.58 | ❌ |  | matured 2024-01-08 |
-| COMI.CA | 2023-12-29 | month | 2-family-ensemble | down | -36.57 | +20.78 | ❌ | 57.35 | ❌ |  | matured 2024-01-31 |
-| COMI.CA | 2023-12-29 | day | kronos-alone | down | -52.99 | -0.40 | ❌ | 52.59 | ❌ |  | matured 2023-12-31 |
-| COMI.CA | 2023-12-29 | week | kronos-alone | down | -52.40 | +2.48 | ❌ | 54.88 | ❌ |  | matured 2024-01-08 |
-| COMI.CA | 2023-12-29 | month | kronos-alone | down | -54.63 | +20.78 | ❌ | 75.41 | ❌ |  | matured 2024-01-31 |
-| COMI.CA | 2023-12-29 | day | family-technicals | flat | -0.53 | -0.40 | ✅ | 0.13 | ✅ |  | matured 2023-12-31 |
-| COMI.CA | 2023-12-29 | week | family-technicals | down | -0.91 | +2.48 | ❌ | 3.39 | ✅ |  | matured 2024-01-08 |
-| COMI.CA | 2023-12-29 | month | family-technicals | down | -1.97 | +20.78 | ❌ | 22.75 | ❌ |  | matured 2024-01-31 |
-| COMI.CA | 2023-12-29 | day | buy-and-hold | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
-| COMI.CA | 2023-12-29 | week | buy-and-hold | flat | +0.00 | +2.48 | ❌ | 2.48 | ✅ |  | matured 2024-01-08 |
-| COMI.CA | 2023-12-29 | month | buy-and-hold | flat | +0.00 | +20.78 | ❌ | 20.78 | ❌ |  | matured 2024-01-31 |
-| COMI.CA | 2023-12-29 | day | naive-range | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
-| COMI.CA | 2023-12-29 | week | naive-range | flat | +0.00 | +2.48 | ❌ | 2.48 | ✅ |  | matured 2024-01-08 |
-| COMI.CA | 2023-12-29 | month | naive-range | flat | +0.00 | +20.78 | ❌ | 20.78 | ❌ |  | matured 2024-01-31 |
 | ETEL.CA | 2023-12-29 | day | 2-family-ensemble | flat | -0.66 | +2.67 | ❌ | 3.33 | ❌ |  | matured 2023-12-31 |
 | ETEL.CA | 2023-12-29 | week | 2-family-ensemble | up | +2.36 | +3.52 | ✅ | 1.16 | ✅ |  | matured 2024-01-08 |
 | ETEL.CA | 2023-12-29 | month | 2-family-ensemble | down | -17.72 | -0.30 | ❌ | 17.42 | ❌ |  | matured 2024-01-31 |
@@ -588,6 +573,117 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 | TMGH.CA | 2025-06-30 | day | naive-range | flat | +0.00 | -0.99 | ❌ | 0.99 | ✅ |  | matured 2025-07-01 |
 | TMGH.CA | 2025-06-30 | week | naive-range | flat | +0.00 | +2.20 | ❌ | 2.20 | ✅ |  | matured 2025-07-09 |
 | TMGH.CA | 2025-06-30 | month | naive-range | flat | +0.00 | -4.05 | ❌ | 4.05 | ✅ |  | matured 2025-08-03 |
+| COMI.CA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | +1.73 | ❌ | 1.73 | ✅ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | +0.71 | ✅ | 0.71 | ✅ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | -0.37 | ✅ | 0.37 | ✅ |  | matured 2025-09-15 |
+| COMI.CA | 2025-08-15 | day | kronos-alone | down | -1.03 | +1.73 | ❌ | 2.76 | ❌ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | kronos-alone | down | -2.94 | +0.71 | ❌ | 3.65 | ❌ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | kronos-alone | down | -11.58 | -0.37 | ❌ | 11.21 | ❌ |  | matured 2025-09-15 |
+| COMI.CA | 2025-08-15 | day | family-technicals | flat | +0.37 | +1.73 | ❌ | 1.36 | ✅ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | family-technicals | up | +0.83 | +0.71 | ❌ | 0.12 | ✅ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | family-technicals | up | +1.70 | -0.37 | ❌ | 2.07 | ✅ |  | matured 2025-09-15 |
+| COMI.CA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | +1.73 | ❌ | 1.73 | ✅ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | +0.71 | ✅ | 0.71 | ✅ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | -0.37 | ✅ | 0.37 | ✅ |  | matured 2025-09-15 |
+| COMI.CA | 2025-08-15 | day | naive-range | flat | +0.00 | +1.73 | ❌ | 1.73 | ✅ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | naive-range | flat | +0.00 | +0.71 | ✅ | 0.71 | ✅ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | naive-range | flat | +0.00 | -0.37 | ✅ | 0.37 | ✅ |  | matured 2025-09-15 |
+| COMI.CA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | +1.73 | ❌ | 1.73 | ✅ |  | matured 2025-08-17 |
+| COMI.CA | 2025-08-15 | week | tilt-technicals | flat | +0.36 | +0.71 | ✅ | 0.35 | ✅ |  | matured 2025-08-21 |
+| COMI.CA | 2025-08-15 | month | tilt-technicals | flat | +0.73 | -0.37 | ✅ | 1.10 | ✅ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | +2.38 | ❌ | 2.38 | ✅ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | +2.22 | ❌ | 2.22 | ✅ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | +6.02 | ❌ | 6.02 | ✅ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | kronos-alone | down | -2.12 | +2.38 | ❌ | 4.50 | ❌ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | kronos-alone | down | -6.08 | +2.22 | ❌ | 8.30 | ❌ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | kronos-alone | down | -19.97 | +6.02 | ❌ | 25.99 | ❌ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | family-technicals | flat | -0.14 | +2.38 | ❌ | 2.52 | ✅ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | family-technicals | flat | -0.32 | +2.22 | ❌ | 2.54 | ✅ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | family-technicals | flat | -0.66 | +6.02 | ❌ | 6.68 | ✅ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | +2.38 | ❌ | 2.38 | ✅ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | +2.22 | ❌ | 2.22 | ✅ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | +6.02 | ❌ | 6.02 | ✅ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | naive-range | flat | +0.00 | +2.38 | ❌ | 2.38 | ✅ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | naive-range | flat | +0.00 | +2.22 | ❌ | 2.22 | ✅ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | naive-range | flat | +0.00 | +6.02 | ❌ | 6.02 | ✅ |  | matured 2025-09-15 |
+| ETEL.CA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | +2.38 | ❌ | 2.38 | ✅ |  | matured 2025-08-17 |
+| ETEL.CA | 2025-08-15 | week | tilt-technicals | flat | -0.12 | +2.22 | ❌ | 2.34 | ✅ |  | matured 2025-08-21 |
+| ETEL.CA | 2025-08-15 | month | tilt-technicals | flat | -0.25 | +6.02 | ❌ | 6.27 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | +2.62 | ❌ | 2.62 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | +7.07 | ❌ | 7.07 | ✅ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | +5.74 | ❌ | 5.74 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | kronos-alone | up | +1.75 | +2.62 | ✅ | 0.87 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | kronos-alone | up | +4.06 | +7.07 | ✅ | 3.01 | ❌ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | kronos-alone | up | +7.36 | +5.74 | ✅ | 1.62 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | family-technicals | flat | +0.42 | +2.62 | ❌ | 2.20 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | family-technicals | up | +0.93 | +7.07 | ✅ | 6.14 | ✅ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | family-technicals | up | +1.91 | +5.74 | ✅ | 3.83 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | +2.62 | ❌ | 2.62 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | +7.07 | ❌ | 7.07 | ✅ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | +5.74 | ❌ | 5.74 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | naive-range | flat | +0.00 | +2.62 | ❌ | 2.62 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | naive-range | flat | +0.00 | +7.07 | ❌ | 7.07 | ✅ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | naive-range | flat | +0.00 | +5.74 | ❌ | 5.74 | ✅ |  | matured 2025-09-15 |
+| HRHO.CA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | +2.62 | ❌ | 2.62 | ✅ |  | matured 2025-08-17 |
+| HRHO.CA | 2025-08-15 | week | tilt-technicals | flat | +0.47 | +7.07 | ❌ | 6.60 | ✅ |  | matured 2025-08-21 |
+| HRHO.CA | 2025-08-15 | month | tilt-technicals | up | +0.96 | +5.74 | ✅ | 4.78 | ✅ |  | matured 2025-09-15 |
+| NVDA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | +0.86 | ❌ | 0.86 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | -1.36 | ❌ | 1.36 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | -3.09 | ❌ | 3.09 | ✅ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | kronos-alone | flat | +0.65 | +0.86 | ❌ | 0.21 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | kronos-alone | down | -1.79 | -1.36 | ✅ | 0.43 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | kronos-alone | down | -33.94 | -3.09 | ✅ | 30.85 | ❌ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | family-technicals | flat | -0.20 | +0.86 | ❌ | 1.06 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | family-technicals | flat | -0.44 | -1.36 | ❌ | 0.92 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | family-technicals | down | -0.90 | -3.09 | ✅ | 2.19 | ✅ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | +0.86 | ❌ | 0.86 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | -1.36 | ❌ | 1.36 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | -3.09 | ❌ | 3.09 | ✅ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | index-baseline | flat | +0.00 | -0.01 | ✅ | 0.01 | ❌ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | index-baseline | flat | +0.00 | +0.27 | ✅ | 0.27 | ❌ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | index-baseline | flat | +0.00 | +2.43 | ❌ | 2.43 | ❌ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | naive-range | flat | +0.00 | +0.86 | ❌ | 0.86 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | naive-range | flat | +0.00 | -1.36 | ❌ | 1.36 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | naive-range | flat | +0.00 | -3.09 | ❌ | 3.09 | ✅ |  | matured 2025-09-16 |
+| NVDA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | +0.86 | ❌ | 0.86 | ✅ |  | matured 2025-08-18 |
+| NVDA | 2025-08-15 | week | tilt-technicals | flat | -0.22 | -1.36 | ❌ | 1.14 | ✅ |  | matured 2025-08-22 |
+| NVDA | 2025-08-15 | month | tilt-technicals | flat | -0.45 | -3.09 | ❌ | 2.64 | ✅ |  | matured 2025-09-16 |
+| SWDY.CA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | -0.02 | ✅ | 0.02 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | -4.13 | ❌ | 4.13 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | -7.81 | ❌ | 7.81 | ❌ |  | matured 2025-09-15 |
+| SWDY.CA | 2025-08-15 | day | kronos-alone | flat | +0.40 | -0.02 | ✅ | 0.42 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | kronos-alone | up | +0.98 | -4.13 | ❌ | 5.11 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | kronos-alone | up | +8.37 | -7.81 | ❌ | 16.18 | ❌ |  | matured 2025-09-15 |
+| SWDY.CA | 2025-08-15 | day | family-technicals | flat | -0.07 | -0.02 | ✅ | 0.05 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | family-technicals | flat | -0.16 | -4.13 | ❌ | 3.97 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | family-technicals | flat | -0.32 | -7.81 | ❌ | 7.49 | ✅ |  | matured 2025-09-15 |
+| SWDY.CA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | -0.02 | ✅ | 0.02 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | -4.13 | ❌ | 4.13 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | -7.81 | ❌ | 7.81 | ✅ |  | matured 2025-09-15 |
+| SWDY.CA | 2025-08-15 | day | naive-range | flat | +0.00 | -0.02 | ✅ | 0.02 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | naive-range | flat | +0.00 | -4.13 | ❌ | 4.13 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | naive-range | flat | +0.00 | -7.81 | ❌ | 7.81 | ✅ |  | matured 2025-09-15 |
+| SWDY.CA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | -0.02 | ✅ | 0.02 | ✅ |  | matured 2025-08-17 |
+| SWDY.CA | 2025-08-15 | week | tilt-technicals | flat | -0.08 | -4.13 | ❌ | 4.05 | ❌ |  | matured 2025-08-21 |
+| SWDY.CA | 2025-08-15 | month | tilt-technicals | flat | -0.16 | -7.81 | ❌ | 7.65 | ❌ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | 2-family-ensemble | flat | +0.00 | +0.63 | ✅ | 0.63 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | 2-family-ensemble | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | 2-family-ensemble | flat | +0.00 | -2.38 | ❌ | 2.38 | ✅ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | kronos-alone | down | -1.96 | +0.63 | ❌ | 2.59 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | kronos-alone | flat | -0.02 | -0.88 | ❌ | 0.86 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | kronos-alone | up | +4.18 | -2.38 | ❌ | 6.56 | ❌ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | family-technicals | flat | +0.46 | +0.63 | ✅ | 0.17 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | family-technicals | up | +1.03 | -0.88 | ❌ | 1.91 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | family-technicals | up | +2.11 | -2.38 | ❌ | 4.49 | ✅ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | buy-and-hold | flat | +0.00 | +0.63 | ✅ | 0.63 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | buy-and-hold | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | buy-and-hold | flat | +0.00 | -2.38 | ❌ | 2.38 | ✅ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | naive-range | flat | +0.00 | +0.63 | ✅ | 0.63 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | naive-range | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | naive-range | flat | +0.00 | -2.38 | ❌ | 2.38 | ✅ |  | matured 2025-09-15 |
+| TMGH.CA | 2025-08-15 | day | tilt-technicals | flat | +0.00 | +0.63 | ✅ | 0.63 | ✅ |  | matured 2025-08-17 |
+| TMGH.CA | 2025-08-15 | week | tilt-technicals | flat | +0.51 | -0.88 | ❌ | 1.39 | ✅ |  | matured 2025-08-21 |
+| TMGH.CA | 2025-08-15 | month | tilt-technicals | up | +1.04 | -2.38 | ❌ | 3.42 | ✅ |  | matured 2025-09-15 |
 | COMI.CA | 2025-09-30 | day | 2-family-ensemble | down | -1.09 | +1.00 | ❌ | 2.09 | ✅ |  | matured 2025-10-01 |
 | COMI.CA | 2025-09-30 | week | 2-family-ensemble | down | -2.92 | +3.96 | ❌ | 6.88 | ❌ |  | matured 2025-10-07 |
 | COMI.CA | 2025-09-30 | month | 2-family-ensemble | down | -8.95 | +4.45 | ❌ | 13.40 | ❌ |  | matured 2025-10-30 |
@@ -687,6 +783,117 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 | TMGH.CA | 2025-09-30 | day | naive-range | flat | +0.00 | +0.49 | ✅ | 0.49 | ✅ |  | matured 2025-10-01 |
 | TMGH.CA | 2025-09-30 | week | naive-range | flat | +0.00 | -1.13 | ❌ | 1.13 | ✅ |  | matured 2025-10-07 |
 | TMGH.CA | 2025-09-30 | month | naive-range | flat | +0.00 | +1.11 | ❌ | 1.11 | ✅ |  | matured 2025-10-30 |
+| COMI.CA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | +1.36 | ❌ | 1.36 | ✅ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | -2.29 | ❌ | 2.29 | ✅ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | -2.39 | ❌ | 2.39 | ✅ |  | matured 2025-12-14 |
+| COMI.CA | 2025-11-14 | day | kronos-alone | flat | -0.38 | +1.36 | ❌ | 1.74 | ❌ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | kronos-alone | down | -4.67 | -2.29 | ✅ | 2.38 | ❌ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | kronos-alone | down | -17.13 | -2.39 | ✅ | 14.74 | ❌ |  | matured 2025-12-14 |
+| COMI.CA | 2025-11-14 | day | family-technicals | flat | +0.21 | +1.36 | ❌ | 1.15 | ✅ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | family-technicals | flat | +0.48 | -2.29 | ❌ | 2.77 | ✅ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | family-technicals | up | +0.98 | -2.39 | ❌ | 3.37 | ✅ |  | matured 2025-12-14 |
+| COMI.CA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | +1.36 | ❌ | 1.36 | ✅ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | -2.29 | ❌ | 2.29 | ✅ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | -2.39 | ❌ | 2.39 | ✅ |  | matured 2025-12-14 |
+| COMI.CA | 2025-11-14 | day | naive-range | flat | +0.00 | +1.36 | ❌ | 1.36 | ✅ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | naive-range | flat | +0.00 | -2.29 | ❌ | 2.29 | ✅ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | naive-range | flat | +0.00 | -2.39 | ❌ | 2.39 | ✅ |  | matured 2025-12-14 |
+| COMI.CA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | +1.36 | ❌ | 1.36 | ✅ |  | matured 2025-11-16 |
+| COMI.CA | 2025-11-14 | week | tilt-technicals | flat | +0.21 | -2.29 | ❌ | 2.50 | ✅ |  | matured 2025-11-20 |
+| COMI.CA | 2025-11-14 | month | tilt-technicals | flat | +0.43 | -2.39 | ❌ | 2.82 | ✅ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | +11.93 | ❌ | 11.93 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | +12.32 | ❌ | 12.32 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | +17.86 | ❌ | 17.86 | ❌ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | kronos-alone | down | -1.43 | +11.93 | ❌ | 13.36 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | kronos-alone | down | -7.57 | +12.32 | ❌ | 19.89 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | kronos-alone | down | -42.53 | +17.86 | ❌ | 60.39 | ❌ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | family-technicals | flat | -0.13 | +11.93 | ❌ | 12.06 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | family-technicals | flat | -0.29 | +12.32 | ❌ | 12.61 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | family-technicals | flat | -0.59 | +17.86 | ❌ | 18.45 | ❌ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | +11.93 | ❌ | 11.93 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | +12.32 | ❌ | 12.32 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | +17.86 | ❌ | 17.86 | ❌ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | naive-range | flat | +0.00 | +11.93 | ❌ | 11.93 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | naive-range | flat | +0.00 | +12.32 | ❌ | 12.32 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | naive-range | flat | +0.00 | +17.86 | ❌ | 17.86 | ❌ |  | matured 2025-12-14 |
+| ETEL.CA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | +11.93 | ❌ | 11.93 | ❌ |  | matured 2025-11-16 |
+| ETEL.CA | 2025-11-14 | week | tilt-technicals | flat | -0.10 | +12.32 | ❌ | 12.42 | ❌ |  | matured 2025-11-20 |
+| ETEL.CA | 2025-11-14 | month | tilt-technicals | flat | -0.21 | +17.86 | ❌ | 18.07 | ❌ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | -1.39 | ❌ | 1.39 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | -5.32 | ❌ | 5.32 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | -8.18 | ❌ | 8.18 | ✅ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | kronos-alone | flat | -0.23 | -1.39 | ❌ | 1.16 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | kronos-alone | up | +0.80 | -5.32 | ❌ | 6.12 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | kronos-alone | flat | -0.21 | -8.18 | ❌ | 7.97 | ❌ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | family-technicals | flat | -0.36 | -1.39 | ❌ | 1.03 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | family-technicals | down | -0.80 | -5.32 | ✅ | 4.52 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | family-technicals | down | -1.64 | -8.18 | ✅ | 6.54 | ✅ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | -1.39 | ❌ | 1.39 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | -5.32 | ❌ | 5.32 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | -8.18 | ❌ | 8.18 | ✅ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | naive-range | flat | +0.00 | -1.39 | ❌ | 1.39 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | naive-range | flat | +0.00 | -5.32 | ❌ | 5.32 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | naive-range | flat | +0.00 | -8.18 | ❌ | 8.18 | ✅ |  | matured 2025-12-14 |
+| HRHO.CA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | -1.39 | ❌ | 1.39 | ✅ |  | matured 2025-11-16 |
+| HRHO.CA | 2025-11-14 | week | tilt-technicals | flat | -0.40 | -5.32 | ❌ | 4.92 | ❌ |  | matured 2025-11-20 |
+| HRHO.CA | 2025-11-14 | month | tilt-technicals | down | -0.82 | -8.18 | ✅ | 7.36 | ✅ |  | matured 2025-12-14 |
+| NVDA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | -1.88 | ❌ | 1.88 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | -5.94 | ❌ | 5.94 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | -6.55 | ❌ | 6.55 | ✅ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | kronos-alone | flat | +0.02 | -1.88 | ❌ | 1.90 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | kronos-alone | down | -6.64 | -5.94 | ✅ | 0.70 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | kronos-alone | down | -18.31 | -6.55 | ✅ | 11.76 | ❌ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | family-technicals | flat | -0.70 | -1.88 | ❌ | 1.18 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | family-technicals | down | -1.56 | -5.94 | ✅ | 4.38 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | family-technicals | down | -3.19 | -6.55 | ✅ | 3.36 | ✅ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | -1.88 | ❌ | 1.88 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | -5.94 | ❌ | 5.94 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | -6.55 | ❌ | 6.55 | ✅ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | index-baseline | flat | +0.00 | -0.92 | ❌ | 0.92 | ❌ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | index-baseline | flat | +0.00 | -1.95 | ❌ | 1.95 | ❌ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | index-baseline | flat | +0.00 | +0.98 | ❌ | 0.98 | ❌ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | naive-range | flat | +0.00 | -1.88 | ❌ | 1.88 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | naive-range | flat | +0.00 | -5.94 | ❌ | 5.94 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | naive-range | flat | +0.00 | -6.55 | ❌ | 6.55 | ✅ |  | matured 2025-12-16 |
+| NVDA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | -1.88 | ❌ | 1.88 | ✅ |  | matured 2025-11-17 |
+| NVDA | 2025-11-14 | week | tilt-technicals | flat | -0.59 | -5.94 | ❌ | 5.35 | ✅ |  | matured 2025-11-21 |
+| NVDA | 2025-11-14 | month | tilt-technicals | down | -1.21 | -6.55 | ✅ | 5.34 | ✅ |  | matured 2025-12-16 |
+| SWDY.CA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | -2.29 | ❌ | 2.29 | ❌ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | -3.88 | ❌ | 3.88 | ❌ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | -5.04 | ❌ | 5.04 | ✅ |  | matured 2025-12-14 |
+| SWDY.CA | 2025-11-14 | day | kronos-alone | up | +3.06 | -2.29 | ❌ | 5.35 | ❌ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | kronos-alone | up | +6.43 | -3.88 | ❌ | 10.31 | ❌ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | kronos-alone | up | +6.72 | -5.04 | ❌ | 11.76 | ❌ |  | matured 2025-12-14 |
+| SWDY.CA | 2025-11-14 | day | family-technicals | flat | +0.42 | -2.29 | ❌ | 2.71 | ✅ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | family-technicals | up | +0.93 | -3.88 | ❌ | 4.81 | ✅ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | family-technicals | up | +1.91 | -5.04 | ❌ | 6.95 | ✅ |  | matured 2025-12-14 |
+| SWDY.CA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | -2.29 | ❌ | 2.29 | ✅ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | -3.88 | ❌ | 3.88 | ✅ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | -5.04 | ❌ | 5.04 | ✅ |  | matured 2025-12-14 |
+| SWDY.CA | 2025-11-14 | day | naive-range | flat | +0.00 | -2.29 | ❌ | 2.29 | ❌ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | naive-range | flat | +0.00 | -3.88 | ❌ | 3.88 | ❌ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | naive-range | flat | +0.00 | -5.04 | ❌ | 5.04 | ✅ |  | matured 2025-12-14 |
+| SWDY.CA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | -2.29 | ❌ | 2.29 | ❌ |  | matured 2025-11-16 |
+| SWDY.CA | 2025-11-14 | week | tilt-technicals | flat | +0.25 | -3.88 | ❌ | 4.13 | ❌ |  | matured 2025-11-20 |
+| SWDY.CA | 2025-11-14 | month | tilt-technicals | flat | +0.51 | -5.04 | ❌ | 5.55 | ✅ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | 2-family-ensemble | flat | +0.00 | +4.75 | ❌ | 4.75 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | 2-family-ensemble | flat | +0.00 | +2.79 | ❌ | 2.79 | ✅ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | 2-family-ensemble | flat | +0.00 | +3.60 | ❌ | 3.60 | ✅ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | kronos-alone | flat | -0.04 | +4.75 | ❌ | 4.79 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | kronos-alone | down | -4.67 | +2.79 | ❌ | 7.46 | ❌ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | kronos-alone | down | -14.64 | +3.60 | ❌ | 18.24 | ❌ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | family-technicals | flat | +0.12 | +4.75 | ❌ | 4.63 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | family-technicals | flat | +0.27 | +2.79 | ❌ | 2.52 | ✅ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | family-technicals | flat | +0.56 | +3.60 | ❌ | 3.04 | ✅ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | buy-and-hold | flat | +0.00 | +4.75 | ❌ | 4.75 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | buy-and-hold | flat | +0.00 | +2.79 | ❌ | 2.79 | ✅ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | buy-and-hold | flat | +0.00 | +3.60 | ❌ | 3.60 | ✅ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | naive-range | flat | +0.00 | +4.75 | ❌ | 4.75 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | naive-range | flat | +0.00 | +2.79 | ❌ | 2.79 | ✅ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | naive-range | flat | +0.00 | +3.60 | ❌ | 3.60 | ✅ |  | matured 2025-12-14 |
+| TMGH.CA | 2025-11-14 | day | tilt-technicals | flat | +0.00 | +4.75 | ❌ | 4.75 | ❌ |  | matured 2025-11-16 |
+| TMGH.CA | 2025-11-14 | week | tilt-technicals | flat | +0.09 | +2.79 | ❌ | 2.70 | ✅ |  | matured 2025-11-20 |
+| TMGH.CA | 2025-11-14 | month | tilt-technicals | flat | +0.19 | +3.60 | ❌ | 3.41 | ✅ |  | matured 2025-12-14 |
 | COMI.CA | 2025-12-31 | day | 2-family-ensemble | flat | +0.00 | -2.41 | ❌ | 2.41 | ❌ |  | matured 2026-01-04 |
 | COMI.CA | 2025-12-31 | week | 2-family-ensemble | flat | +0.00 | +5.31 | ❌ | 5.31 | ❌ |  | matured 2026-01-11 |
 | COMI.CA | 2025-12-31 | month | 2-family-ensemble | flat | +0.00 | +29.13 | ❌ | 29.13 | ❌ |  | matured 2026-02-03 |
@@ -798,6 +1005,117 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 | TMGH.CA | 2025-12-31 | day | tilt-technicals | flat | +0.00 | -3.75 | ❌ | 3.75 | ❌ |  | matured 2026-01-04 |
 | TMGH.CA | 2025-12-31 | week | tilt-technicals | flat | +0.31 | -2.51 | ❌ | 2.82 | ✅ |  | matured 2026-01-11 |
 | TMGH.CA | 2025-12-31 | month | tilt-technicals | flat | +0.63 | +10.55 | ❌ | 9.92 | ✅ |  | matured 2026-02-03 |
+| COMI.CA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +3.71 | ❌ | 3.71 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | +0.09 | ✅ | 0.09 | ✅ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -13.83 | ❌ | 13.83 | ❌ |  | matured 2026-03-15 |
+| COMI.CA | 2026-02-13 | day | kronos-alone | flat | -0.69 | +3.71 | ❌ | 4.40 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | kronos-alone | down | -9.11 | +0.09 | ❌ | 9.20 | ❌ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | kronos-alone | down | -36.79 | -13.83 | ✅ | 22.96 | ❌ |  | matured 2026-03-15 |
+| COMI.CA | 2026-02-13 | day | family-technicals | flat | -0.68 | +3.71 | ❌ | 4.39 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | family-technicals | down | -1.52 | +0.09 | ❌ | 1.61 | ✅ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | family-technicals | down | -3.11 | -13.83 | ✅ | 10.72 | ✅ |  | matured 2026-03-15 |
+| COMI.CA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +3.71 | ❌ | 3.71 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | +0.09 | ✅ | 0.09 | ✅ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -13.83 | ❌ | 13.83 | ❌ |  | matured 2026-03-15 |
+| COMI.CA | 2026-02-13 | day | naive-range | flat | +0.00 | +3.71 | ❌ | 3.71 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | naive-range | flat | +0.00 | +0.09 | ✅ | 0.09 | ✅ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | naive-range | flat | +0.00 | -13.83 | ❌ | 13.83 | ❌ |  | matured 2026-03-15 |
+| COMI.CA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +3.71 | ❌ | 3.71 | ❌ |  | matured 2026-02-15 |
+| COMI.CA | 2026-02-13 | week | tilt-technicals | down | -0.76 | +0.09 | ❌ | 0.85 | ✅ |  | matured 2026-02-19 |
+| COMI.CA | 2026-02-13 | month | tilt-technicals | down | -1.56 | -13.83 | ✅ | 12.27 | ❌ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +19.00 | ❌ | 19.00 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -13.05 | ❌ | 13.05 | ✅ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | kronos-alone | up | +2.79 | +19.00 | ✅ | 16.21 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | kronos-alone | down | -48.95 | -0.88 | ✅ | 48.07 | ❌ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | kronos-alone | down | -58.84 | -13.05 | ✅ | 45.79 | ❌ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | family-technicals | flat | +0.13 | +19.00 | ❌ | 18.87 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | family-technicals | flat | +0.29 | -0.88 | ❌ | 1.17 | ✅ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | family-technicals | flat | +0.60 | -13.05 | ❌ | 13.65 | ✅ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +19.00 | ❌ | 19.00 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -13.05 | ❌ | 13.05 | ✅ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | naive-range | flat | +0.00 | +19.00 | ❌ | 19.00 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | naive-range | flat | +0.00 | -0.88 | ❌ | 0.88 | ✅ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | naive-range | flat | +0.00 | -13.05 | ❌ | 13.05 | ✅ |  | matured 2026-03-15 |
+| ETEL.CA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +19.00 | ❌ | 19.00 | ❌ |  | matured 2026-02-15 |
+| ETEL.CA | 2026-02-13 | week | tilt-technicals | flat | +0.15 | -0.88 | ❌ | 1.03 | ✅ |  | matured 2026-02-19 |
+| ETEL.CA | 2026-02-13 | month | tilt-technicals | flat | +0.30 | -13.05 | ❌ | 13.35 | ✅ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +2.23 | ❌ | 2.23 | ❌ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | -1.96 | ❌ | 1.96 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -15.55 | ❌ | 15.55 | ❌ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | kronos-alone | down | -0.76 | +2.23 | ❌ | 2.99 | ❌ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | kronos-alone | down | -1.46 | -1.96 | ✅ | 0.50 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | kronos-alone | down | -6.65 | -15.55 | ✅ | 8.90 | ❌ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | family-technicals | flat | +0.20 | +2.23 | ❌ | 2.03 | ✅ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | family-technicals | flat | +0.46 | -1.96 | ❌ | 2.42 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | family-technicals | up | +0.94 | -15.55 | ❌ | 16.49 | ❌ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +2.23 | ❌ | 2.23 | ✅ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | -1.96 | ❌ | 1.96 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -15.55 | ❌ | 15.55 | ❌ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | naive-range | flat | +0.00 | +2.23 | ❌ | 2.23 | ✅ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | naive-range | flat | +0.00 | -1.96 | ❌ | 1.96 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | naive-range | flat | +0.00 | -15.55 | ❌ | 15.55 | ❌ |  | matured 2026-03-15 |
+| HRHO.CA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +2.23 | ❌ | 2.23 | ❌ |  | matured 2026-02-15 |
+| HRHO.CA | 2026-02-13 | week | tilt-technicals | flat | +0.22 | -1.96 | ❌ | 2.18 | ✅ |  | matured 2026-02-19 |
+| HRHO.CA | 2026-02-13 | month | tilt-technicals | flat | +0.45 | -15.55 | ❌ | 16.00 | ❌ |  | matured 2026-03-15 |
+| NVDA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +1.18 | ❌ | 1.18 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | +4.78 | ❌ | 4.78 | ✅ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -0.48 | ✅ | 0.48 | ✅ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | kronos-alone | flat | -0.72 | +1.18 | ❌ | 1.90 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | kronos-alone | flat | +0.08 | +4.78 | ❌ | 4.70 | ❌ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | kronos-alone | down | -1.01 | -0.48 | ❌ | 0.53 | ✅ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | family-technicals | flat | +0.24 | +1.18 | ❌ | 0.94 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | family-technicals | flat | +0.55 | +4.78 | ❌ | 4.23 | ✅ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | family-technicals | up | +1.12 | -0.48 | ❌ | 1.60 | ✅ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +1.18 | ❌ | 1.18 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | +4.78 | ❌ | 4.78 | ✅ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -0.48 | ✅ | 0.48 | ✅ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | index-baseline | flat | +0.00 | +0.10 | ✅ | 0.10 | ❌ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | index-baseline | flat | +0.00 | +0.02 | ✅ | 0.02 | ❌ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | index-baseline | flat | +0.00 | -1.76 | ❌ | 1.76 | ❌ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | naive-range | flat | +0.00 | +1.18 | ❌ | 1.18 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | naive-range | flat | +0.00 | +4.78 | ❌ | 4.78 | ✅ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | naive-range | flat | +0.00 | -0.48 | ✅ | 0.48 | ✅ |  | matured 2026-03-17 |
+| NVDA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +1.18 | ❌ | 1.18 | ✅ |  | matured 2026-02-17 |
+| NVDA | 2026-02-13 | week | tilt-technicals | flat | +0.18 | +4.78 | ❌ | 4.60 | ✅ |  | matured 2026-02-23 |
+| NVDA | 2026-02-13 | month | tilt-technicals | flat | +0.37 | -0.48 | ✅ | 0.85 | ✅ |  | matured 2026-03-17 |
+| SWDY.CA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +1.24 | ❌ | 1.24 | ✅ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | +2.84 | ❌ | 2.84 | ✅ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -0.28 | ✅ | 0.28 | ✅ |  | matured 2026-03-15 |
+| SWDY.CA | 2026-02-13 | day | kronos-alone | down | -1.40 | +1.24 | ❌ | 2.64 | ❌ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | kronos-alone | down | -1.35 | +2.84 | ❌ | 4.19 | ❌ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | kronos-alone | up | +1.13 | -0.28 | ❌ | 1.41 | ✅ |  | matured 2026-03-15 |
+| SWDY.CA | 2026-02-13 | day | family-technicals | flat | -0.53 | +1.24 | ❌ | 1.77 | ✅ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | family-technicals | down | -1.18 | +2.84 | ❌ | 4.02 | ✅ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | family-technicals | down | -2.42 | -0.28 | ❌ | 2.14 | ✅ |  | matured 2026-03-15 |
+| SWDY.CA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +1.24 | ❌ | 1.24 | ✅ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | +2.84 | ❌ | 2.84 | ✅ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -0.28 | ✅ | 0.28 | ✅ |  | matured 2026-03-15 |
+| SWDY.CA | 2026-02-13 | day | naive-range | flat | +0.00 | +1.24 | ❌ | 1.24 | ✅ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | naive-range | flat | +0.00 | +2.84 | ❌ | 2.84 | ✅ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | naive-range | flat | +0.00 | -0.28 | ✅ | 0.28 | ✅ |  | matured 2026-03-15 |
+| SWDY.CA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +1.24 | ❌ | 1.24 | ✅ |  | matured 2026-02-15 |
+| SWDY.CA | 2026-02-13 | week | tilt-technicals | flat | -0.59 | +2.84 | ❌ | 3.43 | ✅ |  | matured 2026-02-19 |
+| SWDY.CA | 2026-02-13 | month | tilt-technicals | down | -1.21 | -0.28 | ❌ | 0.93 | ✅ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | 2-family-ensemble | flat | +0.00 | +3.07 | ❌ | 3.07 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | 2-family-ensemble | flat | +0.00 | +3.02 | ❌ | 3.02 | ✅ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | 2-family-ensemble | flat | +0.00 | -13.69 | ❌ | 13.69 | ❌ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | kronos-alone | down | -2.63 | +3.07 | ❌ | 5.70 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | kronos-alone | down | -6.86 | +3.02 | ❌ | 9.88 | ❌ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | kronos-alone | down | -25.50 | -13.69 | ✅ | 11.81 | ❌ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | family-technicals | flat | -0.24 | +3.07 | ❌ | 3.31 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | family-technicals | flat | -0.53 | +3.02 | ❌ | 3.55 | ✅ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | family-technicals | down | -1.08 | -13.69 | ✅ | 12.61 | ❌ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | buy-and-hold | flat | +0.00 | +3.07 | ❌ | 3.07 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | buy-and-hold | flat | +0.00 | +3.02 | ❌ | 3.02 | ✅ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | buy-and-hold | flat | +0.00 | -13.69 | ❌ | 13.69 | ❌ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | naive-range | flat | +0.00 | +3.07 | ❌ | 3.07 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | naive-range | flat | +0.00 | +3.02 | ❌ | 3.02 | ✅ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | naive-range | flat | +0.00 | -13.69 | ❌ | 13.69 | ❌ |  | matured 2026-03-15 |
+| TMGH.CA | 2026-02-13 | day | tilt-technicals | flat | +0.00 | +3.07 | ❌ | 3.07 | ❌ |  | matured 2026-02-15 |
+| TMGH.CA | 2026-02-13 | week | tilt-technicals | flat | -0.26 | +3.02 | ❌ | 3.28 | ✅ |  | matured 2026-02-19 |
+| TMGH.CA | 2026-02-13 | month | tilt-technicals | flat | -0.54 | -13.69 | ❌ | 13.15 | ❌ |  | matured 2026-03-15 |
 | COMI.CA | 2026-03-31 | day | 2-family-ensemble | flat | +0.00 | +3.13 | ❌ | 3.13 | ❌ |  | matured 2026-04-01 |
 | COMI.CA | 2026-03-31 | week | 2-family-ensemble | flat | +0.00 | +0.83 | ❌ | 0.83 | ✅ |  | matured 2026-04-07 |
 | COMI.CA | 2026-03-31 | month | 2-family-ensemble | flat | +0.00 | +12.40 | ❌ | 12.40 | ✅ |  | matured 2026-05-03 |
@@ -909,6 +1227,117 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 | TMGH.CA | 2026-03-31 | day | tilt-technicals | flat | +0.00 | +6.03 | ❌ | 6.03 | ❌ |  | matured 2026-04-01 |
 | TMGH.CA | 2026-03-31 | week | tilt-technicals | flat | -0.42 | +4.28 | ❌ | 4.70 | ✅ |  | matured 2026-04-07 |
 | TMGH.CA | 2026-03-31 | month | tilt-technicals | down | -0.86 | +28.86 | ❌ | 29.72 | ❌ |  | matured 2026-05-03 |
+| COMI.CA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -1.12 | ❌ | 1.12 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | -2.24 | ❌ | 2.24 | ✅ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | +1.63 | ❌ | 1.63 | ✅ |  | matured 2026-06-21 |
+| COMI.CA | 2026-05-15 | day | kronos-alone | down | -2.33 | -1.12 | ✅ | 1.21 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | kronos-alone | down | -7.68 | -2.24 | ✅ | 5.44 | ❌ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | kronos-alone | down | -19.70 | +1.63 | ❌ | 21.33 | ❌ |  | matured 2026-06-21 |
+| COMI.CA | 2026-05-15 | day | family-technicals | flat | -0.59 | -1.12 | ❌ | 0.53 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | family-technicals | down | -1.33 | -2.24 | ✅ | 0.91 | ✅ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | family-technicals | down | -2.72 | +1.63 | ❌ | 4.35 | ✅ |  | matured 2026-06-21 |
+| COMI.CA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -1.12 | ❌ | 1.12 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | -2.24 | ❌ | 2.24 | ✅ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | +1.63 | ❌ | 1.63 | ✅ |  | matured 2026-06-21 |
+| COMI.CA | 2026-05-15 | day | naive-range | flat | +0.00 | -1.12 | ❌ | 1.12 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | naive-range | flat | +0.00 | -2.24 | ❌ | 2.24 | ✅ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | naive-range | flat | +0.00 | +1.63 | ❌ | 1.63 | ✅ |  | matured 2026-06-21 |
+| COMI.CA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -1.12 | ❌ | 1.12 | ✅ |  | matured 2026-05-17 |
+| COMI.CA | 2026-05-15 | week | tilt-technicals | flat | -0.66 | -2.24 | ❌ | 1.58 | ✅ |  | matured 2026-05-21 |
+| COMI.CA | 2026-05-15 | month | tilt-technicals | down | -1.36 | +1.63 | ❌ | 2.99 | ✅ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -2.43 | ❌ | 2.43 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | -1.15 | ❌ | 1.15 | ✅ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | -3.72 | ❌ | 3.72 | ✅ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | kronos-alone | down | -1.46 | -2.43 | ✅ | 0.97 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | kronos-alone | down | -8.60 | -1.15 | ✅ | 7.45 | ❌ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | kronos-alone | down | -36.11 | -3.72 | ✅ | 32.39 | ❌ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | family-technicals | flat | -0.55 | -2.43 | ❌ | 1.88 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | family-technicals | down | -1.23 | -1.15 | ✅ | 0.08 | ✅ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | family-technicals | down | -2.53 | -3.72 | ✅ | 1.19 | ✅ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -2.43 | ❌ | 2.43 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | -1.15 | ❌ | 1.15 | ✅ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | -3.72 | ❌ | 3.72 | ✅ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | naive-range | flat | +0.00 | -2.43 | ❌ | 2.43 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | naive-range | flat | +0.00 | -1.15 | ❌ | 1.15 | ✅ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | naive-range | flat | +0.00 | -3.72 | ❌ | 3.72 | ✅ |  | matured 2026-06-21 |
+| ETEL.CA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -2.43 | ❌ | 2.43 | ✅ |  | matured 2026-05-17 |
+| ETEL.CA | 2026-05-15 | week | tilt-technicals | flat | -0.62 | -1.15 | ❌ | 0.53 | ✅ |  | matured 2026-05-21 |
+| ETEL.CA | 2026-05-15 | month | tilt-technicals | down | -1.26 | -3.72 | ✅ | 2.46 | ✅ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -2.63 | ❌ | 2.63 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | -6.76 | ❌ | 6.76 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | -3.29 | ❌ | 3.29 | ✅ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | kronos-alone | up | +0.86 | -2.63 | ❌ | 3.49 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | kronos-alone | up | +1.45 | -6.76 | ❌ | 8.21 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | kronos-alone | up | +0.93 | -3.29 | ❌ | 4.22 | ❌ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | family-technicals | flat | -0.15 | -2.63 | ❌ | 2.48 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | family-technicals | flat | -0.32 | -6.76 | ❌ | 6.44 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | family-technicals | flat | -0.67 | -3.29 | ❌ | 2.62 | ✅ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -2.63 | ❌ | 2.63 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | -6.76 | ❌ | 6.76 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | -3.29 | ❌ | 3.29 | ✅ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | naive-range | flat | +0.00 | -2.63 | ❌ | 2.63 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | naive-range | flat | +0.00 | -6.76 | ❌ | 6.76 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | naive-range | flat | +0.00 | -3.29 | ❌ | 3.29 | ✅ |  | matured 2026-06-21 |
+| HRHO.CA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -2.63 | ❌ | 2.63 | ❌ |  | matured 2026-05-17 |
+| HRHO.CA | 2026-05-15 | week | tilt-technicals | flat | -0.16 | -6.76 | ❌ | 6.60 | ❌ |  | matured 2026-05-21 |
+| HRHO.CA | 2026-05-15 | month | tilt-technicals | flat | -0.33 | -3.29 | ❌ | 2.96 | ✅ |  | matured 2026-06-21 |
+| NVDA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -1.33 | ❌ | 1.33 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | -4.43 | ❌ | 4.43 | ✅ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | -7.95 | ❌ | 7.95 | ✅ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | kronos-alone | down | -1.93 | -1.33 | ✅ | 0.60 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | kronos-alone | down | -6.47 | -4.43 | ✅ | 2.04 | ❌ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | kronos-alone | down | -16.56 | -7.95 | ✅ | 8.61 | ❌ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | family-technicals | flat | +0.27 | -1.33 | ❌ | 1.60 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | family-technicals | flat | +0.61 | -4.43 | ❌ | 5.04 | ✅ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | family-technicals | up | +1.25 | -7.95 | ❌ | 9.20 | ✅ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -1.33 | ❌ | 1.33 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | -4.43 | ❌ | 4.43 | ✅ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | -7.95 | ❌ | 7.95 | ✅ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | index-baseline | flat | +0.00 | -0.07 | ✅ | 0.07 | ❌ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | index-baseline | flat | +0.00 | +0.88 | ❌ | 0.88 | ❌ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | index-baseline | flat | +0.00 | +1.39 | ❌ | 1.39 | ❌ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | naive-range | flat | +0.00 | -1.33 | ❌ | 1.33 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | naive-range | flat | +0.00 | -4.43 | ❌ | 4.43 | ✅ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | naive-range | flat | +0.00 | -7.95 | ❌ | 7.95 | ✅ |  | matured 2026-06-16 |
+| NVDA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -1.33 | ❌ | 1.33 | ✅ |  | matured 2026-05-18 |
+| NVDA | 2026-05-15 | week | tilt-technicals | flat | +0.28 | -4.43 | ❌ | 4.71 | ✅ |  | matured 2026-05-22 |
+| NVDA | 2026-05-15 | month | tilt-technicals | flat | +0.57 | -7.95 | ❌ | 8.52 | ✅ |  | matured 2026-06-16 |
+| SWDY.CA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -0.91 | ❌ | 0.91 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | -2.12 | ❌ | 2.12 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | -2.82 | ❌ | 2.82 | ✅ |  | matured 2026-06-21 |
+| SWDY.CA | 2026-05-15 | day | kronos-alone | down | -1.34 | -0.91 | ✅ | 0.43 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | kronos-alone | down | -2.02 | -2.12 | ✅ | 0.10 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | kronos-alone | down | -12.51 | -2.82 | ✅ | 9.69 | ❌ |  | matured 2026-06-21 |
+| SWDY.CA | 2026-05-15 | day | family-technicals | flat | +0.00 | -0.91 | ❌ | 0.91 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | family-technicals | flat | +0.00 | -2.12 | ❌ | 2.12 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | family-technicals | flat | +0.00 | -2.82 | ❌ | 2.82 | ✅ |  | matured 2026-06-21 |
+| SWDY.CA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -0.91 | ❌ | 0.91 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | -2.12 | ❌ | 2.12 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | -2.82 | ❌ | 2.82 | ✅ |  | matured 2026-06-21 |
+| SWDY.CA | 2026-05-15 | day | naive-range | flat | +0.00 | -0.91 | ❌ | 0.91 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | naive-range | flat | +0.00 | -2.12 | ❌ | 2.12 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | naive-range | flat | +0.00 | -2.82 | ❌ | 2.82 | ✅ |  | matured 2026-06-21 |
+| SWDY.CA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -0.91 | ❌ | 0.91 | ✅ |  | matured 2026-05-17 |
+| SWDY.CA | 2026-05-15 | week | tilt-technicals | flat | -0.00 | -2.12 | ❌ | 2.12 | ✅ |  | matured 2026-05-21 |
+| SWDY.CA | 2026-05-15 | month | tilt-technicals | flat | -0.00 | -2.82 | ❌ | 2.82 | ✅ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | 2-family-ensemble | flat | +0.00 | -2.57 | ❌ | 2.57 | ✅ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | 2-family-ensemble | flat | +0.00 | +3.21 | ❌ | 3.21 | ✅ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | 2-family-ensemble | flat | +0.00 | +1.94 | ❌ | 1.94 | ✅ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | kronos-alone | up | +1.87 | -2.57 | ❌ | 4.44 | ❌ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | kronos-alone | up | +0.91 | +3.21 | ✅ | 2.30 | ❌ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | kronos-alone | down | -32.63 | +1.94 | ❌ | 34.57 | ❌ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | family-technicals | flat | -0.32 | -2.57 | ❌ | 2.25 | ✅ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | family-technicals | flat | -0.71 | +3.21 | ❌ | 3.92 | ✅ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | family-technicals | down | -1.45 | +1.94 | ❌ | 3.39 | ✅ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | buy-and-hold | flat | +0.00 | -2.57 | ❌ | 2.57 | ✅ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | buy-and-hold | flat | +0.00 | +3.21 | ❌ | 3.21 | ✅ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | buy-and-hold | flat | +0.00 | +1.94 | ❌ | 1.94 | ✅ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | naive-range | flat | +0.00 | -2.57 | ❌ | 2.57 | ✅ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | naive-range | flat | +0.00 | +3.21 | ❌ | 3.21 | ✅ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | naive-range | flat | +0.00 | +1.94 | ❌ | 1.94 | ✅ |  | matured 2026-06-21 |
+| TMGH.CA | 2026-05-15 | day | tilt-technicals | flat | +0.00 | -2.57 | ❌ | 2.57 | ✅ |  | matured 2026-05-17 |
+| TMGH.CA | 2026-05-15 | week | tilt-technicals | flat | -0.35 | +3.21 | ❌ | 3.56 | ✅ |  | matured 2026-05-21 |
+| TMGH.CA | 2026-05-15 | month | tilt-technicals | flat | -0.72 | +1.94 | ❌ | 2.66 | ✅ |  | matured 2026-06-21 |
 | COMI.CA | 2026-06-30 | day | 2-family-ensemble | flat | +0.00 | -0.16 | ✅ | 0.16 | ✅ |  | matured 2026-07-01 |
 | COMI.CA | 2026-06-30 | week | 2-family-ensemble | flat | +0.00 | +4.31 | ❌ | 4.31 | ✅ |  | matured 2026-07-08 |
 | COMI.CA | 2026-06-30 | month | 2-family-ensemble | flat | +0.00 | +10.98 | ❌ | 10.98 | ❌ |  | matured 2026-08-02 |
@@ -1224,14 +1653,102 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 | TMGH.CA | 2026-09-30 | day | tilt-technicals | flat | +0.00 | +0.83 | ❌ | 0.83 | ✅ |  | matured 2026-10-01 |
 | TMGH.CA | 2026-09-30 | week | tilt-technicals | flat | +0.07 | +1.05 | ❌ | 0.98 | ✅ |  | matured 2026-10-07 |
 | TMGH.CA | 2026-09-30 | month | tilt-technicals | flat | +0.14 | -8.60 | ❌ | 8.74 | ❌ |  | matured 2026-11-01 |
+| COMI.CA | 2023-12-29 | day | 2-family-ensemble | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | 2-family-ensemble | flat | +0.00 | +2.48 | ❌ | 2.48 | ✅ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | 2-family-ensemble | flat | +0.00 | +20.78 | ❌ | 20.78 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2023-12-29 | day | kronos-alone | flat | -0.16 | -0.40 | ✅ | 0.24 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | kronos-alone | down | -3.89 | +2.48 | ❌ | 6.37 | ❌ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | kronos-alone | down | -21.87 | +20.78 | ❌ | 42.65 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2023-12-29 | day | family-technicals | flat | -0.53 | -0.40 | ✅ | 0.13 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | family-technicals | down | -1.18 | +2.48 | ❌ | 3.66 | ✅ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | family-technicals | down | -2.42 | +20.78 | ❌ | 23.20 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2023-12-29 | day | buy-and-hold | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | buy-and-hold | flat | +0.00 | +2.48 | ❌ | 2.48 | ✅ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | buy-and-hold | flat | +0.00 | +20.78 | ❌ | 20.78 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2023-12-29 | day | naive-range | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | naive-range | flat | +0.00 | +2.48 | ❌ | 2.48 | ✅ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | naive-range | flat | +0.00 | +20.78 | ❌ | 20.78 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2023-12-29 | day | tilt-technicals | flat | +0.00 | -0.40 | ✅ | 0.40 | ✅ |  | matured 2023-12-31 |
+| COMI.CA | 2023-12-29 | week | tilt-technicals | flat | -0.59 | +2.48 | ❌ | 3.07 | ✅ |  | matured 2024-01-08 |
+| COMI.CA | 2023-12-29 | month | tilt-technicals | down | -1.21 | +20.78 | ❌ | 21.99 | ❌ |  | matured 2024-01-31 |
+| COMI.CA | 2024-03-31 | day | 2-family-ensemble | up | +1.68 | +6.52 | ✅ | 4.84 | ✅ |  | matured 2024-04-01 |
+| COMI.CA | 2024-03-31 | week | 2-family-ensemble | up | +3.10 | +3.92 | ✅ | 0.82 | ✅ |  | matured 2024-04-07 |
+| COMI.CA | 2024-03-31 | month | 2-family-ensemble | down | -4.80 | -5.03 | ✅ | 0.23 | ✅ |  | matured 2024-05-08 |
+| COMI.CA | 2024-03-31 | day | kronos-alone | up | +2.42 | +6.52 | ✅ | 4.10 | ❌ |  | matured 2024-04-01 |
+| COMI.CA | 2024-03-31 | week | kronos-alone | up | +4.29 | +3.92 | ✅ | 0.37 | ✅ |  | matured 2024-04-07 |
+| COMI.CA | 2024-03-31 | month | kronos-alone | down | -5.64 | -5.03 | ✅ | 0.61 | ✅ |  | matured 2024-05-08 |
+| COMI.CA | 2024-03-31 | day | family-technicals | flat | -0.36 | +6.52 | ❌ | 6.88 | ❌ |  | matured 2024-04-01 |
+| COMI.CA | 2024-03-31 | week | family-technicals | flat | -0.63 | +3.92 | ❌ | 4.55 | ✅ |  | matured 2024-04-07 |
+| COMI.CA | 2024-03-31 | month | family-technicals | down | -1.35 | -5.03 | ✅ | 3.68 | ✅ |  | matured 2024-05-08 |
+| COMI.CA | 2024-03-31 | day | buy-and-hold | flat | +0.00 | +6.52 | ❌ | 6.52 | ❌ |  | matured 2024-04-01 |
+| COMI.CA | 2024-03-31 | week | buy-and-hold | flat | +0.00 | +3.92 | ❌ | 3.92 | ✅ |  | matured 2024-04-07 |
+| COMI.CA | 2024-03-31 | month | buy-and-hold | flat | +0.00 | -5.03 | ❌ | 5.03 | ✅ |  | matured 2024-05-08 |
+| COMI.CA | 2024-03-31 | day | naive-range | flat | +0.00 | +6.52 | ❌ | 6.52 | ❌ |  | matured 2024-04-01 |
+| COMI.CA | 2024-03-31 | week | naive-range | flat | +0.00 | +3.92 | ❌ | 3.92 | ✅ |  | matured 2024-04-07 |
+| COMI.CA | 2024-03-31 | month | naive-range | flat | +0.00 | -5.03 | ❌ | 5.03 | ✅ |  | matured 2024-05-08 |
+| ETEL.CA | 2024-03-31 | day | 2-family-ensemble | flat | -0.11 | +1.38 | ❌ | 1.49 | ✅ |  | matured 2024-04-01 |
+| ETEL.CA | 2024-03-31 | week | 2-family-ensemble | up | +5.05 | +2.67 | ✅ | 2.38 | ✅ |  | matured 2024-04-07 |
+| ETEL.CA | 2024-03-31 | month | 2-family-ensemble | up | +3.20 | -5.20 | ❌ | 8.40 | ✅ |  | matured 2024-05-08 |
+| ETEL.CA | 2024-03-31 | day | kronos-alone | flat | +0.06 | +1.38 | ❌ | 1.32 | ✅ |  | matured 2024-04-01 |
+| ETEL.CA | 2024-03-31 | week | kronos-alone | up | +6.84 | +2.67 | ✅ | 4.17 | ❌ |  | matured 2024-04-07 |
+| ETEL.CA | 2024-03-31 | month | kronos-alone | up | +4.50 | -5.20 | ❌ | 9.70 | ❌ |  | matured 2024-05-08 |
+| ETEL.CA | 2024-03-31 | day | family-technicals | flat | -0.39 | +1.38 | ❌ | 1.77 | ✅ |  | matured 2024-04-01 |
+| ETEL.CA | 2024-03-31 | week | family-technicals | flat | -0.68 | +2.67 | ❌ | 3.35 | ✅ |  | matured 2024-04-07 |
+| ETEL.CA | 2024-03-31 | month | family-technicals | down | -1.46 | -5.20 | ✅ | 3.74 | ✅ |  | matured 2024-05-08 |
+| ETEL.CA | 2024-03-31 | day | buy-and-hold | flat | +0.00 | +1.38 | ❌ | 1.38 | ✅ |  | matured 2024-04-01 |
+| ETEL.CA | 2024-03-31 | week | buy-and-hold | flat | +0.00 | +2.67 | ❌ | 2.67 | ✅ |  | matured 2024-04-07 |
+| ETEL.CA | 2024-03-31 | month | buy-and-hold | flat | +0.00 | -5.20 | ❌ | 5.20 | ✅ |  | matured 2024-05-08 |
+| ETEL.CA | 2024-03-31 | day | naive-range | flat | +0.00 | +1.38 | ❌ | 1.38 | ✅ |  | matured 2024-04-01 |
+| ETEL.CA | 2024-03-31 | week | naive-range | flat | +0.00 | +2.67 | ❌ | 2.67 | ✅ |  | matured 2024-04-07 |
+| ETEL.CA | 2024-03-31 | month | naive-range | flat | +0.00 | -5.20 | ❌ | 5.20 | ✅ |  | matured 2024-05-08 |
+| HRHO.CA | 2024-03-31 | day | 2-family-ensemble | up | +1.12 | +2.59 | ✅ | 1.47 | ✅ |  | matured 2024-04-01 |
+| HRHO.CA | 2024-03-31 | week | 2-family-ensemble | up | +7.12 | -1.15 | ❌ | 8.27 | ✅ |  | matured 2024-04-07 |
+| HRHO.CA | 2024-03-31 | month | 2-family-ensemble | up | +4.55 | -15.16 | ❌ | 19.71 | ❌ |  | matured 2024-05-08 |
+| HRHO.CA | 2024-03-31 | day | kronos-alone | up | +1.67 | +2.59 | ✅ | 0.92 | ✅ |  | matured 2024-04-01 |
+| HRHO.CA | 2024-03-31 | week | kronos-alone | up | +9.50 | -1.15 | ❌ | 10.65 | ❌ |  | matured 2024-04-07 |
+| HRHO.CA | 2024-03-31 | month | kronos-alone | up | +6.16 | -15.16 | ❌ | 21.32 | ❌ |  | matured 2024-05-08 |
+| HRHO.CA | 2024-03-31 | day | family-technicals | flat | -0.35 | +2.59 | ❌ | 2.94 | ✅ |  | matured 2024-04-01 |
+| HRHO.CA | 2024-03-31 | week | family-technicals | flat | -0.61 | -1.15 | ❌ | 0.54 | ✅ |  | matured 2024-04-07 |
+| HRHO.CA | 2024-03-31 | month | family-technicals | down | -1.33 | -15.16 | ✅ | 13.83 | ✅ |  | matured 2024-05-08 |
+| HRHO.CA | 2024-03-31 | day | buy-and-hold | flat | +0.00 | +2.59 | ❌ | 2.59 | ✅ |  | matured 2024-04-01 |
+| HRHO.CA | 2024-03-31 | week | buy-and-hold | flat | +0.00 | -1.15 | ❌ | 1.15 | ✅ |  | matured 2024-04-07 |
+| HRHO.CA | 2024-03-31 | month | buy-and-hold | flat | +0.00 | -15.16 | ❌ | 15.16 | ✅ |  | matured 2024-05-08 |
+| HRHO.CA | 2024-03-31 | day | naive-range | flat | +0.00 | +2.59 | ❌ | 2.59 | ✅ |  | matured 2024-04-01 |
+| HRHO.CA | 2024-03-31 | week | naive-range | flat | +0.00 | -1.15 | ❌ | 1.15 | ✅ |  | matured 2024-04-07 |
+| HRHO.CA | 2024-03-31 | month | naive-range | flat | +0.00 | -15.16 | ❌ | 15.16 | ✅ |  | matured 2024-05-08 |
+| SWDY.CA | 2024-03-31 | day | 2-family-ensemble | down | -2.14 | +1.75 | ❌ | 3.89 | ✅ |  | matured 2024-04-01 |
+| SWDY.CA | 2024-03-31 | week | 2-family-ensemble | up | +1.65 | +5.08 | ✅ | 3.43 | ✅ |  | matured 2024-04-07 |
+| SWDY.CA | 2024-03-31 | month | 2-family-ensemble | down | -6.71 | +9.46 | ❌ | 16.17 | ✅ |  | matured 2024-05-08 |
+| SWDY.CA | 2024-03-31 | day | kronos-alone | down | -2.56 | +1.75 | ❌ | 4.31 | ❌ |  | matured 2024-04-01 |
+| SWDY.CA | 2024-03-31 | week | kronos-alone | up | +2.53 | +5.08 | ✅ | 2.55 | ❌ |  | matured 2024-04-07 |
+| SWDY.CA | 2024-03-31 | month | kronos-alone | down | -7.85 | +9.46 | ❌ | 17.31 | ❌ |  | matured 2024-05-08 |
+| SWDY.CA | 2024-03-31 | day | family-technicals | flat | -0.52 | +1.75 | ❌ | 2.27 | ✅ |  | matured 2024-04-01 |
+| SWDY.CA | 2024-03-31 | week | family-technicals | down | -0.91 | +5.08 | ❌ | 5.99 | ✅ |  | matured 2024-04-07 |
+| SWDY.CA | 2024-03-31 | month | family-technicals | down | -1.96 | +9.46 | ❌ | 11.42 | ✅ |  | matured 2024-05-08 |
+| SWDY.CA | 2024-03-31 | day | buy-and-hold | flat | +0.00 | +1.75 | ❌ | 1.75 | ✅ |  | matured 2024-04-01 |
+| SWDY.CA | 2024-03-31 | week | buy-and-hold | flat | +0.00 | +5.08 | ❌ | 5.08 | ✅ |  | matured 2024-04-07 |
+| SWDY.CA | 2024-03-31 | month | buy-and-hold | flat | +0.00 | +9.46 | ❌ | 9.46 | ✅ |  | matured 2024-05-08 |
+| SWDY.CA | 2024-03-31 | day | naive-range | flat | +0.00 | +1.75 | ❌ | 1.75 | ✅ |  | matured 2024-04-01 |
+| SWDY.CA | 2024-03-31 | week | naive-range | flat | +0.00 | +5.08 | ❌ | 5.08 | ✅ |  | matured 2024-04-07 |
+| SWDY.CA | 2024-03-31 | month | naive-range | flat | +0.00 | +9.46 | ❌ | 9.46 | ✅ |  | matured 2024-05-08 |
+| TMGH.CA | 2024-03-31 | day | 2-family-ensemble | down | -3.16 | +6.03 | ❌ | 9.19 | ❌ |  | matured 2024-04-01 |
+| TMGH.CA | 2024-03-31 | week | 2-family-ensemble | up | +8.68 | +3.25 | ✅ | 5.43 | ✅ |  | matured 2024-04-07 |
+| TMGH.CA | 2024-03-31 | month | 2-family-ensemble | down | -57.75 | +1.38 | ❌ | 59.13 | ❌ |  | matured 2024-05-08 |
+| TMGH.CA | 2024-03-31 | day | kronos-alone | down | -3.59 | +6.03 | ❌ | 9.62 | ✅ |  | matured 2024-04-01 |
+| TMGH.CA | 2024-03-31 | week | kronos-alone | up | +12.12 | +3.25 | ✅ | 8.87 | ✅ |  | matured 2024-04-07 |
+| TMGH.CA | 2024-03-31 | month | kronos-alone | down | -79.25 | +1.38 | ❌ | 80.63 | ❌ |  | matured 2024-05-08 |
+| TMGH.CA | 2024-03-31 | day | family-technicals | down | -1.14 | +6.03 | ❌ | 7.17 | ✅ |  | matured 2024-04-01 |
+| TMGH.CA | 2024-03-31 | week | family-technicals | down | -1.97 | +3.25 | ❌ | 5.22 | ✅ |  | matured 2024-04-07 |
+| TMGH.CA | 2024-03-31 | month | family-technicals | down | -4.26 | +1.38 | ❌ | 5.64 | ✅ |  | matured 2024-05-08 |
+| TMGH.CA | 2024-03-31 | day | buy-and-hold | flat | +0.00 | +6.03 | ❌ | 6.03 | ✅ |  | matured 2024-04-01 |
+| TMGH.CA | 2024-03-31 | week | buy-and-hold | flat | +0.00 | +3.25 | ❌ | 3.25 | ✅ |  | matured 2024-04-07 |
+| TMGH.CA | 2024-03-31 | month | buy-and-hold | flat | +0.00 | +1.38 | ❌ | 1.38 | ✅ |  | matured 2024-05-08 |
+| TMGH.CA | 2024-03-31 | day | naive-range | flat | +0.00 | +6.03 | ❌ | 6.03 | ✅ |  | matured 2024-04-01 |
+| TMGH.CA | 2024-03-31 | week | naive-range | flat | +0.00 | +3.25 | ❌ | 3.25 | ✅ |  | matured 2024-04-07 |
+| TMGH.CA | 2024-03-31 | month | naive-range | flat | +0.00 | +1.38 | ❌ | 1.38 | ✅ |  | matured 2024-05-08 |
 
 ## Data gaps & notes
 
-- rescore592/2023-12-29/COMI.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
-- rescore592/2023-12-29/COMI.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
-- rescore592/2023-12-29/COMI.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
-- rescore592/2023-12-29/COMI.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
-- rescore592/2023-12-29/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2023-12-29/ETEL.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2023-12-29/ETEL.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2023-12-29/ETEL.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
@@ -1380,6 +1897,11 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 - rescore592/2025-06-30/TMGH.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2025-06-30/TMGH.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
 - rescore592/2025-06-30/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-08-15/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-08-15/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-08-15/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-08-15/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-08-15/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-09-30/COMI.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2025-09-30/COMI.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2025-09-30/COMI.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
@@ -1401,16 +1923,31 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 - rescore592/2025-09-30/TMGH.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
 - rescore592/2025-09-30/TMGH.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
 - rescore592/2025-09-30/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-11-14/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-11-14/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-11-14/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-11-14/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2025-11-14/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-12-31/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-12-31/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-12-31/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-12-31/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2025-12-31/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-02-13/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-02-13/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-02-13/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-02-13/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-02-13/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-03-31/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-03-31/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-03-31/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-03-31/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-03-31/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-05-15/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-05-15/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-05-15/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-05-15/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- rescore592/2026-05-15/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-06-30/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-06-30/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-06-30/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
@@ -1425,5 +1962,31 @@ RangeSkill = 1 − mean interval score / naive mean interval score (Winkler, 80%
 - rescore592/2026-09-30/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-09-30/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 - rescore592/2026-09-30/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- cell1-r3/2023-12-29/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- repair001/2024-03-31/COMI.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/COMI.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/COMI.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/COMI.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
+- repair001/2024-03-31/COMI.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- repair001/2024-03-31/ETEL.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/ETEL.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/ETEL.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/ETEL.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
+- repair001/2024-03-31/ETEL.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- repair001/2024-03-31/HRHO.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/HRHO.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/HRHO.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/HRHO.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
+- repair001/2024-03-31/HRHO.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- repair001/2024-03-31/SWDY.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/SWDY.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/SWDY.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/SWDY.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
+- repair001/2024-03-31/SWDY.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
+- repair001/2024-03-31/TMGH.CA: tilt-technicals day: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/TMGH.CA: tilt-technicals week: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/TMGH.CA: tilt-technicals month: no usable tilt_centre_pct — horizon skipped (#689)
+- repair001/2024-03-31/TMGH.CA: ensemble.json has no sigma60_daily — naive-range built from sigma_daily as proxy (#594)
+- repair001/2024-03-31/TMGH.CA: index-baseline unavailable — index fetch failed: Yahoo chart fetch failed for ^EGX30 after 3 attempts: HTTP Error 404: Not Found
 
 _Backtest scores are an upper bound on live skill (see the warning above). The forward ledger remains the only basis for accuracy claims._

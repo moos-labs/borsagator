@@ -1,0 +1,11 @@
+COUNTS (printed before any statistic), cells 91-102, frozen m_day=0.85
+captures=12 day rows scored=10 of 10 day rows in the 179 set; cutoff clusters=2 (bar 10); exclusions=0
+REBUILT WINDOWS (scored, not exclusions): 0
+EXCLUSIONS (every one listed, before any statistic)
+
+D1 day band, m_day=0.85 x frozen v2 day k 1.15, asymmetric Parkinson halves, centre 0, 5000 reps seed 20261125, cutoff-clustered bootstrap, DESCRIPTIVE ONLY
+day: n=10, 2 cutoffs, 5 tickers
+  arm: coverage 0.300 CI cutoff [0.200, 0.400] RangeSkill -0.072 CI cutoff [-0.184, -0.053]
+  arm: above upper band 0.600, below lower band 0.100
+  frozen v2: coverage 0.700 RangeSkill -0.008, above 0.200 below 0.100
+  arm minus v2 RangeSkill: -0.064 CI cutoff [-0.288, -0.026]

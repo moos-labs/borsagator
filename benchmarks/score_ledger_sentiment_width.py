@@ -25,7 +25,9 @@ cost week interval score there. The verdict rests on future rows.
 Pre-registered keep rule: the #764 rule. Per horizon, one scoring once
 n >= 30 matured rows over >= 10 tickers and >= 2 as-of dates: KEEP when
 the cutoff-clustered (by as_of) 95% CI lower bound of RangeSkill > 0
-and coverage is within 0.75-0.85; REJECT when the sample is enough and
+and the cutoff-clustered coverage CI overlaps 0.75-0.85 with an
+absolute width <= 0.15 (R.coverage_ci_ok, inherited through
+T.verdicts; a point-coverage test is no longer the rule); REJECT when the sample is enough and
 either fails; INSUFFICIENT otherwise. While INSUFFICIENT the default
 output prints only sample counts; numbers need --descriptive.
 Sentiment only (the scale of other families is not read).
@@ -49,6 +51,7 @@ import score_ledger_sentiment_tilt as T  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
 import replay_band_candidates as R  # noqa: E402
+import ledger_freshness as LF  # noqa: E402
 
 HORIZONS = T.HORIZONS
 BETA = 0.25
@@ -118,9 +121,13 @@ def main(argv=None):
     ap.add_argument("--reps", type=int, default=A.DEFAULT_REPS)
     ap.add_argument("--seed", type=int, default=A.DEFAULT_SEED)
     ap.add_argument("--json", default=None)
+    LF.add_args(ap)
     a = ap.parse_args(argv)
     with open(a.ledger, encoding="utf-8") as f:
         rows = json.load(f)["forecasts_detail"]
+    fresh, refused = LF.gate(rows, a)
+    if refused:
+        return refused
     pairs = score_rows(rows)
     smp = sample(pairs)
     need = any(enough(smp[h]) for h in HORIZONS)
@@ -130,7 +137,7 @@ def main(argv=None):
     print(render(smp, ver, res, a.descriptive))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"beta": BETA, "sample": smp,
+            json.dump({"beta": BETA, "freshness": fresh, "sample": smp,
                        "verdicts": {h: ver[h][0] for h in HORIZONS}},
                       fh, indent=1)
     return 0

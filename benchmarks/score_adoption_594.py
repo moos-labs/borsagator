@@ -158,19 +158,60 @@ def v1_horizons(ens, kronos_path, base):
 
 # ------------------------------------------------------------ captures
 def cell_number(path):
-    m = re.findall(r"cell(\d+)", path)
+    # "cell<N>" must stand alone: not preceded or followed by another
+    # letter or digit, so "notcell91" is unnumbered while the real
+    # archive names (...-cell2-r2, ...-cell47) still match. The last
+    # match wins.
+    m = re.findall(r"(?<![A-Za-z0-9])cell(\d+)(?![A-Za-z0-9])", path)
     return int(m[-1]) if m else None
 
 
-def find_captures(roots, min_cell=None):
+def find_captures(roots, min_cell=None, max_cell=None, rejects=None):
     """Capture dirs under roots: <cutoff>/<TICKER>/ holding the three
     scoring inputs. One (cutoff, ticker) is one observation: when a
-    cell was rerun, the lexically latest path wins."""
+    cell was rerun, the lexically latest path wins, but a numbered path
+    always beats an unnumbered one (an unnumbered capture is dropped by
+    every scorer, so letting it win the dedup would lose the numbered
+    observation). 986d P3/P4: min_cell and max_cell (both optional,
+    inclusive) apply BEFORE the per-(cutoff, ticker) winner is chosen, so an
+    out-of-range rerun (z-cell103) cannot displace the in-range capture
+    (a-cell91) and then be filtered away by the caller, and a cell-91 rerun
+    cannot hide the cell-48 observation of the same cutoff and ticker; the
+    ranking among the captures inside the range is unchanged. A rejects list,
+    when given, collects incomplete captures with their reason."""
     found = {}
     for root in roots:
         for dp, dn, fn in os.walk(root):
             if ".tmp-" in dp or ".old-" in dp:
                 continue
+            has_man = "manifest.json" in fn
+            has_real = "realised.json" in fn
+            has_ens = os.path.exists(os.path.join(dp, "digest", "ensemble.json"))
+            if not (has_man and has_real and has_ens):
+                # Incomplete capture: never selected. When the caller passes
+                # a rejects list, record why so an exclusion report can list it.
+                inum = cell_number(dp)
+                # Only capture-shaped dirs (<cutoff>/<TICKER>): a run-level
+                # manifest.json above them is not a capture. A dir is listed
+                # when it carries at least one scoring input other than the
+                # manifest (958o: a manifest-less dir with realised.json or
+                # digest/ensemble.json is an incomplete capture too); a
+                # manifest-only dir (a run-level manifest) stays unlisted.
+                has_other = has_real or has_ens
+                if (rejects is not None and inum is not None and has_other
+                        and re.match(r"^\d{4}-\d{2}-\d{2}$", os.path.basename(os.path.dirname(dp)))
+                        and (min_cell is None or inum >= min_cell)
+                        and (max_cell is None or inum <= max_cell)):
+                    miss = [n for n, ok in (
+                        ("manifest.json", has_man),
+                        ("realised.json", has_real),
+                        ("digest/ensemble.json", has_ens)) if not ok]
+                    msg = ("incomplete capture %s: missing %s"
+                           % (dp, ", ".join(miss)))
+                    # overlapping --captures roots walk the same dir more
+                    # than once: list each incomplete capture once
+                    if msg not in rejects:
+                        rejects.append(msg)
             if ("manifest.json" in fn and "realised.json" in fn
                     and os.path.exists(os.path.join(
                         dp, "digest", "ensemble.json"))):
@@ -181,10 +222,17 @@ def find_captures(roots, min_cell=None):
                 if min_cell is not None and num is not None \
                         and num < min_cell:
                     continue
+                # 1005a-11: a numbered capture above max_cell is skipped
+                # BEFORE ranking, so an out-of-range rerun cannot win the dedup
+                # and push the in-range capture out silently.
+                if max_cell is not None and num is not None \
+                        and num > max_cell:
+                    continue
                 key = (cutoff, os.path.basename(dp).upper())
-                if key not in found or dp > found[key]:
-                    found[key] = dp
-    return [found[k] for k in sorted(found)]
+                rank = (num is not None, dp)
+                if key not in found or rank > found[key][0]:
+                    found[key] = (rank, dp)
+    return [found[k][1] for k in sorted(found)]
 
 
 def _stage(capture, variant, tmp):
@@ -279,9 +327,18 @@ def range_skill(pairs, name):
     if not pairs:
         return None
     n = sum(p["is_naive"] for p in pairs)
+    m = sum(p["is_" + name] for p in pairs)
+    # 995g g-1: every row can be finite and the TOTAL still overflow. A non-finite candidate sum m
+    # (n finite and > 0) makes m / n non-finite (+-inf or nan), so the final finiteness guard returns
+    # None for it: a separate isfinite(m) check was provably redundant (995j g-1 survivor proof) and is
+    # removed. Only the naive sum needs its own guard: inf / inf would be nan, but an overflowed naive
+    # total over a finite m gives m / inf = 0 and a finite, misleading skill of 1.0.
+    if not math.isfinite(n):
+        return None
     if n <= 0:
         return None
-    return 1.0 - sum(p["is_" + name] for p in pairs) / n
+    skill = 1.0 - m / n
+    return skill if math.isfinite(skill) else None
 
 
 def block_bootstrap(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED,
@@ -382,12 +439,21 @@ def evaluate(pairs, reps=DEFAULT_REPS, seed=DEFAULT_SEED):
         cell["cutoff_cluster"]["v2_minus_v1_ci"] = [dlo, dhi]
         lo, hi = percentile_ci(draws["diff"])
         cell["v2_minus_v1_skill"] = {
-            "point": (None if not hp else
-                      (range_skill(hp, "v2") or 0) -
-                      (range_skill(hp, "v1") or 0)),
+            "point": _skill_diff(hp),
             "ci": [lo, hi], "draws": len(draws["diff"])}
         res[h] = cell
     return res
+
+
+def _skill_diff(hp):
+    """995l l-2: v2 minus v1 RangeSkill, or None when there are no pairs or EITHER skill is undefined
+    (an undefined skill must not become a measured-looking 0 difference). A defined 0.0 stays 0.0."""
+    if not hp:
+        return None
+    v2, v1 = range_skill(hp, "v2"), range_skill(hp, "v1")
+    if v2 is None or v1 is None:
+        return None
+    return v2 - v1
 
 
 # --------------------------------------------------------------- output

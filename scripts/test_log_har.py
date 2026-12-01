@@ -144,10 +144,154 @@ def test_unnumbered_and_json():
         H.build_rows = real_build
 
 
+def test_1004d_build_rows_guards():
+    import shutil
+    import tempfile
+    real = H.R.build_rows
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            def mk(name, ens_text):
+                cap = os.path.join(d, name)
+                os.makedirs(os.path.join(cap, "digest"))
+                open(os.path.join(cap, "digest", "ensemble.json"), "w").write(ens_text)
+                return cap
+            row = {"ticker": "TST", "as_of": "2025-11-14", "horizon": "day", "real": 1.0,
+                   "naive_half": 5.0, "mult": 1.0, "v2_sigma": 0.02, "sig": {"s60": 0.02}}
+            # d-1 (a): rows exist but ensemble.json is a non-object: no abort, row kept with no HAR sigma and a reason
+            cap_a = mk("a", "[{}]")
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            try:
+                rows, gaps = H.build_rows([cap_a], [cap_a])
+                err = None
+            except Exception as e:
+                rows, gaps, err = None, None, repr(e)
+            check("1004d d-1: non-object ensemble.json with rows does not abort", err is None, str(err))
+            check("1004d d-1: the row is kept with HAR sigma None and a 'log-HAR under' reason",
+                  err is None and len(rows) == 1 and rows[0][H.KEY] is None
+                  and any("log-HAR under" in g for g in gaps), str((rows, gaps)))
+            # the guard must not fall back to "every bar": with 400 usable bars a look-ahead HAR would get a sigma
+            import datetime
+            ind = os.path.join(cap_a, "collected", "pandas-ta")
+            os.makedirs(ind)
+            with open(os.path.join(ind, "indicators.csv"), "w") as f:
+                f.write("Date,Open,High,Low,Close\n")
+                for i, b in enumerate(bars(400, wobble=0.6)):
+                    f.write("%s,%s,%s,%s,%s\n" % ((datetime.date(2023, 1, 1) + datetime.timedelta(days=i)).isoformat(), *b))
+            rows2, _ = H.build_rows([cap_a], [cap_a])
+            check("1004d d-1: a non-object ensemble.json never falls back to all bars (HAR sigma stays None)", rows2[0][H.KEY] is None, str(rows2))
+            cap_c = mk("withbase", json.dumps({"base_date": "2024-02-01"}))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_c, "collected"))
+            rows3, _ = H.build_rows([cap_c], [cap_c])
+            check("1004d d-1 control: the same bars with a dict ensemble.json and a base_date do give a HAR sigma",
+                  rows3[0][H.KEY] is not None and rows3[0][H.KEY] > 0, str(rows3))
+            for txt in ("[{}]", "null", "7", "\"x\""):
+                cap = mk("b" + str(abs(hash(txt))), txt)
+                H.R.build_rows = lambda caps, refs: ([dict(row)], [])
+                try:
+                    H.build_rows([cap], [cap])
+                    ok = True
+                except Exception as e:
+                    ok = False
+                check("1004d d-1: ensemble.json %s does not abort" % txt, ok)
+            # d-1 (b): a no-rows capture is skipped before ensemble.json is read, so even a missing/garbled file cannot abort
+            cap_b = os.path.join(d, "c")
+            os.makedirs(cap_b)
+            reads = []
+            real_load = H.bs.load_json
+            H.bs.load_json = lambda p: reads.append(p) or real_load(p)
+            H.R.build_rows = lambda caps, refs: ([], ["%s: rejected" % caps[0]])
+            rows, gaps = H.build_rows([cap_b], [cap_b])
+            H.bs.load_json = real_load
+            check("1004d d-1: a no-rows capture is excluded with its reason and ensemble.json is not reloaded",
+                  rows == [] and gaps == ["%s: rejected" % cap_b] and reads == [], str((rows, gaps, reads)))
+            # a normal capture still gets its HAR sigma path (dict ensemble)
+            cap_ok = mk("ok", "{}")
+            H.R.build_rows = lambda caps, refs: ([dict(row)], [])
+            rows, gaps = H.build_rows([cap_ok], [cap_ok])
+            check("1004d d-1: a dict ensemble.json still reaches the HAR step", len(rows) == 1 and rows[0][H.KEY] is None
+                  and any("log-HAR under" in g for g in gaps))
+            # 1004e e-1: a dict ensemble without a usable base_date reads no bars (400 usable bars would
+            # otherwise give a HAR fit on post-cutoff history) and says why
+            for tag, ens_obj in (("no base_date", {}), ("null base_date", {"base_date": None}),
+                                 ("unreadable base_date", {"base_date": "garbage"}),
+                                 ("empty base_date", {"base_date": ""})):
+                cap_e = mk("e" + str(abs(hash(tag))), json.dumps(ens_obj))
+                shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_e, "collected"))
+                H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+                rows_e, gaps_e = H.build_rows([cap_e], [cap_e])
+                check("1004e e-1: %s: no HAR fit on unrestricted history, HAR sigma None" % tag,
+                      len(rows_e) == 1 and rows_e[0][H.KEY] is None, str(rows_e))
+                check("1004e e-1: %s: the exclusion names the capture and the missing base_date" % tag,
+                      any(cap_e in g and "no usable base_date" in g for g in gaps_e), str(gaps_e))
+            # 1004i: compact-date handling follows the canonical parser exactly. Some Python
+            # versions accept this spelling and normalize it; others reject it. Either way, HAR
+            # must use only the parser's cutoff, never the raw text or unrestricted history.
+            compact = {"base_date": "20240201"}
+            canonical_compact = H.R.cutoff_date(compact)
+            cap_compact = mk("compact", json.dumps(compact))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_compact, "collected"))
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            rows_compact, gaps_compact = H.build_rows([cap_compact], [cap_compact])
+            if canonical_compact is None:
+                check("1004i: rejected compact base_date reads no unrestricted history",
+                      len(rows_compact) == 1 and rows_compact[0][H.KEY] is None
+                      and any(cap_compact in g and "no usable base_date" in g for g in gaps_compact),
+                      str((rows_compact, gaps_compact)))
+            else:
+                check("1004i: accepted compact base_date uses shared normalized cutoff",
+                      len(rows_compact) == 1 and rows_compact[0][H.KEY] is not None
+                      and rows_compact[0][H.KEY] > 0
+                      and not any("no usable base_date" in g for g in gaps_compact),
+                      str((rows_compact, gaps_compact)))
+            cap_t = mk("withtime", json.dumps({"base_date": "2024-02-01T00:00:00"}))
+            shutil.copytree(os.path.join(cap_a, "collected"), os.path.join(cap_t, "collected"))
+            H.R.build_rows = lambda caps, refs: ([dict(row, sig=dict(row["sig"]))], [])
+            rows_t, gaps_t = H.build_rows([cap_t], [cap_t])
+            check("1004e e-1: a valid dated base_date (with a time suffix) keeps its HAR fit and has no base_date gap",
+                  rows_t[0][H.KEY] is not None and not any("no usable base_date" in g for g in gaps_t), str((rows_t, gaps_t)))
+    finally:
+        H.R.build_rows = real
+
+
+def test_1005m_m1_rejected_capture_not_enriched():
+    """1005m m-1: a capture R.build_rows rejected (its ensemble.json is a list) is not
+    reloaded; the valid sibling still gets its row."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    def fake_build(caps, refs):
+        if caps[0].endswith("BAD"):
+            return [], ["%s: scoring failed: x" % caps[0]]
+        return [{"horizon": "day", "sig": {"s60": 0.01}}], []
+    H.R.build_rows = fake_build
+    H.bs.load_json = lambda path: [1] if "BAD" in path else {"base_date": "2025-08-15"}
+    H.R.read_ohlc = lambda cap, base: bars(200, wobble=0.3)
+    try:
+        rows, gaps = H.build_rows(["/r/c/BAD", "/r/c/GOOD"], ["/r/c/BAD", "/r/c/GOOD"])
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+    check("1005m m-1: the valid capture keeps its row, the rejected one adds none", len(rows) == 1, str(rows))
+    check("1005m m-1: the rejection is recorded once", sum("BAD" in g for g in gaps) == 1, str(gaps))
+
+
+def test_1005n_n2_valid_base_date_cuts_the_read():
+    """1005n n-2 (kept part): a valid base_date keeps the row and cuts the OHLC read at that date. The
+    missing/empty base_date and list cases of the main test are NOT kept: 1004d/1004e decided them the other
+    way (a dict ensemble without a usable base_date keeps the row with a None HAR sigma and reads no bars)."""
+    saved = (H.R.build_rows, H.bs.load_json, H.R.read_ohlc)
+    seen = []
+    H.R.build_rows = lambda caps, refs: ([{"horizon": "day", "sig": {"s60": 0.01}}], [])
+    H.R.read_ohlc = lambda cap, base: seen.append(base) or bars(200, wobble=0.3)
+    try:
+        H.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+        rows, gaps = H.build_rows(["/r/c/AAA"], ["/r/c/AAA"])
+        check("1005n n-2: a valid base_date keeps the row and cuts the read", len(rows) == 1 and seen[-1] == "2025-08-15")
+    finally:
+        H.R.build_rows, H.bs.load_json, H.R.read_ohlc = saved
+
+
 def main():
     for fn in (test_constants, test_rv, test_solve, test_forecast,
                test_score_rows, test_frozen_file, test_refusal,
-               test_unnumbered_and_json):
+               test_unnumbered_and_json, test_1004d_build_rows_guards, test_1005m_m1_rejected_capture_not_enriched, test_1005n_n2_valid_base_date_cuts_the_read):
         fn()
     print("test_log_har: %d passed, %d failed"
           % (CHECKS["pass"], CHECKS["fail"]))

@@ -44,6 +44,10 @@ import os
 import sys
 from collections import defaultdict
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger_freshness as LF  # noqa: E402
+
 FAMILIES = ("price-forecast", "technicals", "sentiment", "agent",
             "fundamentals")
 
@@ -314,6 +318,7 @@ def main():
     ap.add_argument("--benchmark-json")
     ap.add_argument("--out-md", required=True)
     ap.add_argument("--out-json")
+    LF.add_args(ap)
     args = ap.parse_args()
 
     sys.path.insert(0, args.scripts)
@@ -323,6 +328,9 @@ def main():
 
     with open(args.ledger, encoding="utf-8") as f:
         ledger = json.load(f)
+    _, refused = LF.gate(ledger["forecasts_detail"], args)
+    if refused:
+        return refused
     series = build_series(args.archive, L)
     records = score_rows(ledger, series, args.archive, (L, BF, ENS))
 
@@ -337,9 +345,10 @@ def main():
     bh = ledger["by_horizon"]
     for horizon in ("day", "week"):
         n, hits, mae = agg_head[(horizon, "ensemble")]
+        # Tolerances match the ledger's stored rounding (hit_rate 3dp, MAE 1-2dp).
         ok = (n == bh[horizon]["n"]
-              and abs(hits / n - bh[horizon]["hit_rate"]) < 1e-9
-              and abs(mae - bh[horizon]["mean_abs_error_pp"]) < 0.005)
+              and abs(hits / n - bh[horizon]["hit_rate"]) < 5e-4
+              and abs(mae - bh[horizon]["mean_abs_error_pp"]) < 0.05)
         checks.append(f"ensemble {horizon} reproduces ledger.json "
                       f"by_horizon: {'PASS' if ok else 'FAIL'} "
                       f"(n={n}, hit={hits / n:.3f}, MAE={mae:.2f})")
@@ -514,4 +523,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

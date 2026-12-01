@@ -1,0 +1,23 @@
+COUNTS cells 1-47: captures=46 day rows fit=46, cutoffs=8, tickers=6; exclusions=0
+REBUILT WINDOWS (scored, not exclusions): 34
+EXCLUSIONS (every one listed)
+
+MEAN WINKLER by m_day (day rows, cells 1-47):
+  m_day 0.80: 7.586338
+  m_day 0.85: 7.519788
+  m_day 0.90: 7.540485
+  m_day 0.95: 7.598698
+  m_day 1.00: 7.660872
+  m_day 1.05: 7.762065
+  m_day 1.10: 7.878375
+  m_day 1.15: 8.018018
+  m_day 1.20: 8.161145
+  m_day 1.25: 8.304272
+  m_day 1.30: 8.465119
+  m_day 1.35: 8.652322
+  m_day 1.40: 8.839526
+  m_day 1.45: 9.026729
+  m_day 1.50: 9.213933
+  m_day 1.55: 9.401136
+  m_day 1.60: 9.588340
+FROZEN m_day (tie to closest to 1): 0.85

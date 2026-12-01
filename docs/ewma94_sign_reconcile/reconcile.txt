@@ -1,0 +1,17 @@
+COUNTS
+  cells 48-90: rows 42 clusters 8 tickers 6 RS_ch -0.0338 RS_v2 -0.0208 cov_ch 0.6905
+  screen post day: rows 863 clusters 325 tickers 36 RS_ch 0.0341 RS_v2 0.0151 cov_ch 0.8158 (as_of 2021-11-29 to 2023-12-27)
+  screen post day, cell tickers only: rows 145 clusters 114 tickers 6 RS_ch 0.0230 RS_v2 0.0169 cov_ch 0.8276
+PART A variants (cells)
+  naive=row,mult=True: rows 42 clusters 8 tickers 6 RS_ch -0.0338 RS_v2 -0.0208 cov_ch 0.6905
+  naive=row,mult=False: rows 42 clusters 8 tickers 6 RS_ch -0.0338 RS_v2 -0.0208 cov_ch 0.6905
+  naive=s60,mult=True: rows 42 clusters 8 tickers 6 RS_ch -0.0338 RS_v2 -0.0209 cov_ch 0.6905
+  naive=s60,mult=False: rows 42 clusters 8 tickers 6 RS_ch -0.0338 RS_v2 -0.0209 cov_ch 0.6905
+  RISK_MULT values in rows: {1.0: 42}
+  mean v2 sigma / OHLC s60: 1.000085
+  ticker COMI.CA: rows 7 clusters 7 tickers 1 RS_ch -0.0045 RS_v2 -0.0692 cov_ch 0.7143
+  ticker ETEL.CA: rows 7 clusters 7 tickers 1 RS_ch -0.0352 RS_v2 -0.0269 cov_ch 0.5714
+  ticker HRHO.CA: rows 7 clusters 7 tickers 1 RS_ch -0.1481 RS_v2 -0.0098 cov_ch 0.7143
+  ticker NVDA: rows 7 clusters 7 tickers 1 RS_ch 0.0997 RS_v2 0.1026 cov_ch 1.0000
+  ticker SWDY.CA: rows 8 clusters 8 tickers 1 RS_ch -0.0331 RS_v2 -0.0107 cov_ch 0.7500
+  ticker TMGH.CA: rows 6 clusters 6 tickers 1 RS_ch -0.0716 RS_v2 -0.0653 cov_ch 0.3333
