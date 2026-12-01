@@ -233,7 +233,7 @@ def validate_bars(rows, ticker="", source="", today=None,
 
 
 def _sig_nodate(r):
-    return tuple(r.get(k) for k in FIELDS)
+    return tuple(r.get(k) for k in FIELDS if k != "adjclose")
 
 
 def summarize(quarantined, warnings):
@@ -253,7 +253,8 @@ def report_line(ticker, quarantined, warnings, rows_total):
     return ("bar-quality %s rows %d quarantined %d warnings %d %s"
             % (ticker, rows_total, s["quarantined"], s["warnings"],
                ",".join("%s=%d" % kv for kv in sorted(
-                   s["by_rule"].items())) or "-"))
+                   list(s["by_rule"].items())
+                   + list(s["warn_by_rule"].items()))) or "-"))
 
 
 def window_check(clean, quarantined, end_date, n=60, forward=False):

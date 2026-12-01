@@ -559,6 +559,9 @@ def main(argv=None):
                     help="Offline mode: assert the events feed is "
                          "retrievable (default False when --history-csv "
                          "is used without this flag).")
+    ap.add_argument("--enforce-bar-quality", action="store_true",
+                    help="INS-DQ-GATE: a quarantined bar fails "
+                    "admission. Default is report-only.")
     args = ap.parse_args(argv)
     events_error = None
     if args.history_csv:
@@ -582,7 +585,8 @@ def main(argv=None):
                      else args.history_floor)
     rec = gate_ticker(args.ticker, rows, events_available,
                       args.latest_cutoff, args.series_start,
-                      events_error, history_floor=history_floor)
+                      events_error, history_floor=history_floor,
+                      enforce_bar_quality=args.enforce_bar_quality)
     print(json.dumps(rec, indent=1))
     return 0 if rec["passed"] else 1
 

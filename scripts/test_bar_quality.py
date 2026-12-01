@@ -413,8 +413,61 @@ def t_gate_hook():
           "bar_quality" not in rec and "bar_quality" not in rec2)
 
 
+def t_m1_exit_code():
+    """M1: an enforced bar-quality gate failure in the full backtest is an
+    error (exit 1); report-only never is. Fixed synthetic rows, stub fetcher."""
+    import backtest as BT
+    rows = []
+    for r in series(300):
+        rows.append({"date": r["date"], "close": r["close"], "high": r["high"],
+                     "low": r["low"], "open": r["open"], "volume": r["volume"]})
+    rows[100]["high"] = 1.0  # close above high: F1
+    clean_rows = [dict(r) for r in rows]
+    clean_rows[100]["high"] = clean_rows[100]["close"] + 0.5
+    with tempfile.TemporaryDirectory() as d:
+        def cfg(enforce, rs):
+            return {"out_root": os.path.join(d, "bt"), "runners": {}, "borsagator_root": d,
+                    "latest_cutoff": rs[-1]["date"], "timeout": 5, "enforce_bar_quality": enforce,
+                    "fetcher": (lambda t, rs=rs: (list(rs), [], True))}
+        cut = rows[-1]["date"]
+        r_enf = BT.run_cell(cut, "TST", cfg(True, rows))
+        r_rep = BT.run_cell(cut, "TST", cfg(False, rows))
+        r_cln = BT.run_cell(cut, "TST", cfg(True, clean_rows))
+    check("M1 enforced bar-quality failure is status error", r_enf["status"] == "error"
+          and "bar quality" in r_enf.get("reason", ""), str(r_enf.get("status")) + str(r_enf.get("reason")))
+    check("M1 report-only is never an error", r_rep["status"] != "error", str(r_rep.get("reason")))
+    check("M1 enforced with a clean series is not a bar-quality error",
+          "bar quality" not in str(r_cln.get("reason", "")), str(r_cln.get("reason")))
+
+
+def t_m2_market_today():
+    """M2: F7 uses the payload's market date, not the machine's."""
+    now = datetime.datetime(2026, 12, 1, 20, 0, tzinfo=datetime.timezone.utc)  # Tokyo is already 2026-12-02
+    ts = int(datetime.datetime(2026, 12, 1, 20, 0, tzinfo=datetime.timezone.utc).timestamp())  # 12-02 05:00 local
+    p = payload([2, 2], [1, 1], [1.5, 1.5], [10, 10], ts0=ts - 86400)
+    p["chart"]["result"][0]["meta"]["gmtoffset"] = 32400
+    check("M2 market_today applies the payload gmtoffset", F.market_today(p, now) == "2026-12-02", F.market_today(p, now))
+    _rows, quar, _w = F.check_payload(p, "T.T", now=now)
+    check("M2 the live in-progress bar dated market-today is not quarantined",
+          not any(q["rule"].startswith("F7") for q in quar), str(rules(quar)))
+    _rows, quar_old, _w = F.check_payload(p, "T.T", today=now.strftime("%Y-%m-%d"))
+    check("M2 (control) a machine-local UTC today would have quarantined it",
+          any(q["rule"].startswith("F7") for q in quar_old), str(rules(quar_old)))
+    p2 = payload([2, 2], [1, 1], [1.5, 1.5], [10, 10], ts0=ts + 86400)
+    p2["chart"]["result"][0]["meta"]["gmtoffset"] = 32400
+    _rows, quar2, _w = F.check_payload(p2, "T.T", now=now)
+    check("M2 a bar after the market date is still quarantined",
+          any(q["rule"].startswith("F7") for q in quar2), str(rules(quar2)))
+    # minors: sidecar and warning breakdown
+    c, q, w = one([bar("2024-01-02"), bar("2024-01-03")])
+    check("minor 6 adjclose change does not hide a stale copy",
+          "F4:stale-copy" in rules(B.validate_bars([bar("2024-01-02", a=1.0), bar("2024-01-03", a=2.0)])[1]))
+    check("minor 15 report line carries warning counts",
+          "W4:flat-repeat=1" in B.report_line("T", [], [{"rule": "W4:flat-repeat"}], 5))
+
+
 def main():
-    for f in (t1_fail_rules, t2_warn_rules, t3_ranges_exact, t4_values,
+    for f in (t_m1_exit_code, t_m2_market_today, t1_fail_rules, t2_warn_rules, t3_ranges_exact, t4_values,
               t5_duplicates, t6_order_future_unparseable,
               t7_zero_range_parkinson_unchanged, t8_store_write,
               t9_main_exit, t10_audit, t11_window, t12_horizon,

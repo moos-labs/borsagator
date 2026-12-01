@@ -109,9 +109,22 @@ def raw_bars(payload):
     return out
 
 
-def check_payload(payload, ticker, today=None):
+def market_today(payload, now=None):
+    """INS-DQ-GATE M2: today's date in the payload's market timezone
+    (meta.gmtoffset, the same offset raw_bars applies to bar dates),
+    so the live in-progress bar is not "after today"."""
+    res = (payload.get("chart") or {}).get("result") or [{}]
+    off = (res[0].get("meta") or {}).get("gmtoffset") or 0
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return (now + datetime.timedelta(seconds=off)).strftime("%Y-%m-%d")
+
+
+def check_payload(payload, ticker, today=None, now=None):
     """(clean_rows, quarantined, warnings) from the quality gate for
-    one decoded chart response. clean_rows are store tuples."""
+    one decoded chart response. clean_rows are store tuples. `today`
+    defaults to the date in the payload's market timezone."""
+    if today is None:
+        today = market_today(payload, now)
     clean, quar, warns = bar_quality.validate_bars(
         raw_bars(payload), ticker=ticker, source="yahoo-chart",
         today=today)
@@ -129,7 +142,7 @@ def write_quarantine(path, quarantined):
         if os.path.exists(path):
             os.remove(path)
         return
-    tmp = path + ".tmp"
+    tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["ticker", "date", "rule", "detail", "source", "row"])
@@ -155,7 +168,7 @@ def fetch(ticker, start, end, tries=3):
 
 
 def write_csv(path, rows):
-    tmp = path + ".tmp"
+    tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["date", "high", "low", "close", "volume", "adjclose"])
@@ -197,7 +210,6 @@ def main(argv=None):
     end = int(time.time()) + 86400
     fails = 0
     dq_total = 0
-    today = datetime.date.today().isoformat()
     for t in (a.tickers or default_tickers()):
         try:
             payload = fetch(t, a.start, end)
@@ -207,12 +219,15 @@ def main(argv=None):
             fails += 1
             continue
         base = os.path.join(a.out, t.replace(".", "_"))
-        crows, quar, warns = check_payload(payload, t, today)
+        crows, quar, warns = check_payload(payload, t)
         print(bar_quality.report_line(t, quar, warns, len(rows)))
         dq_total += len(quar)
         if a.enforce_bar_quality:
             rows = crows
-            write_quarantine(base + ".quarantine.csv", quar)
+        # minor 8: every run replaces or removes the sidecar, so a
+        # report-only run never leaves a stale enforced one.
+        write_quarantine(base + ".quarantine.csv",
+                         quar if a.enforce_bar_quality else [])
         write_csv(base + ".csv", rows)
         print("%-9s %s .. %s rows %d skipped %d" % (
             t, rows[0][0] if rows else "-", rows[-1][0] if rows else "-",

@@ -972,7 +972,13 @@ def run_cell(cutoff, ticker, cfg):
             log.write("bar-quality-gate: %s\n"
                       % json.dumps(result["bar_quality_gate"]))
             if not gate["passed"]:
-                result.update(status="skipped",
+                # INS-DQ-GATE M1: an ENFORCED bar-quality failure exits
+                # nonzero, like the gate-only path (status error).
+                # Every other gate failure stays skipped.
+                bq_fail = bool(cfg.get("enforce_bar_quality")) and any(
+                    str(x).startswith("bar quality")
+                    for x in gate["reasons"])
+                result.update(status="error" if bq_fail else "skipped",
                               reason="gate failed: "
                               + "; ".join(gate["reasons"]))
                 return result
