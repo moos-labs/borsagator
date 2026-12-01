@@ -140,6 +140,88 @@ def test_queue_byte_style():
           raw == json.dumps(json.loads(raw), indent=1) and not raw.endswith("\n"))
 
 
+def test_full_ids_are_not_expanded():
+    d = qdir()
+    for n in ("missed-b1-AAA-2026-11-22T0620Z.json", "missed-2026-11-22T0620Z.json", "missed-sched-2026-11-22.json"):
+        (d / n).write_text("{}")
+    prefixes = {"b1-AAA-", "b1-BBB-", "sched-"}
+    got = worker._missed_job_ids(d, prefixes)
+    check("a stem that starts with a known prefix is added as the full id, never expanded",
+          "b1-AAA-2026-11-22T0620Z" in got and "b1-BBB-b1-AAA-2026-11-22T0620Z" not in got
+          and "sched-b1-AAA-2026-11-22T0620Z" not in got and "sched-sched-2026-11-22" not in got)
+    check("a legacy suffix-only stem is still expanded over every prefix",
+          {"b1-AAA-2026-11-22T0620Z", "b1-BBB-2026-11-22T0620Z", "sched-2026-11-22T0620Z"} <= got)
+
+
+def test_prefix_with_slash_stays_in_queue_dir():
+    slash = entry("a/b-", "sweep-lite AAA")
+    dotdot = entry("../x-", "sweep-lite BBB")
+    setup([slash, dotdot], [])
+    outside = qdir().parent / "x-2026-11-22T0620Z"
+    worker.run_schedule_check(now_override=NOW)
+    names = markers()
+    check("a prefix holding a path separator no longer aborts the cycle: both entries enqueue",
+          sorted(queued()) == sorted([latest_id(slash), latest_id(dotdot)]))
+    check("every marker is a plain file directly in the queue dir (nothing escaped, no subdirectory made)",
+          len(names) == 8 and not (qdir() / "a").exists() and not outside.exists()
+          and not any(p.is_dir() for p in qdir().iterdir()))
+    doc = json.loads((qdir() / worker._marker_name(latest_id(slash))).read_text())
+    check("the marker records the real (unencoded) job id", doc["job_id"] == latest_id(slash))
+    PUSHED.clear()
+    worker.run_schedule_check(now_override=NOW)
+    check("the markers read back consistently: a rerun marks and enqueues nothing new",
+          markers() == names and len(queued()) == 2 and not any("missed scheduled job" in m for m in PUSHED))
+
+
+def test_fsync_failure_after_replace_still_pushes():
+    setup([A], [])
+    def bad_fsync(path):
+        raise OSError("fsync failed (test)")
+    with mock.patch.object(worker, "_fsync_dir", bad_fsync):
+        try:
+            worker.run_schedule_check(now_override=NOW)
+            err = None
+        except OSError as e:
+            err = e
+    check("a directory-fsync failure after the replace does not abort the check", err is None)
+    check("the new queue.json is in place", latest_id(A) in queued())
+    check("the enqueue was still pushed to the bus", any(f"schedule {latest_id(A)}" in m for m in PUSHED))
+
+
+def test_stale_tmp_removed():
+    setup([A], [])
+    d = qdir()
+    (d / "queue.json.tmp").write_text("stale")
+    (d / "queue.json.abc123.tmp").write_text("stale")
+    worker._remove_stale_queue_tmp()
+    check("the startup/sync cleanup removes stale temp files", not list(d.glob("queue.json.*tmp")) and not (d / "queue.json.tmp").exists())
+    (d / "queue.json.tmp").write_text("stale")
+    (d / "queue.json.zzz.tmp").write_text("stale")
+    worker.run_schedule_check(now_override=NOW)
+    check("a stale temp from a killed run is removed before the next write; the queue is written",
+          [f.name for f in d.iterdir() if f.name.endswith(".tmp")] == [] and latest_id(A) in queued())
+    (d / "queue.json.tmp").write_text("stale")
+    calls = []
+    with mock.patch.object(worker, "git_bus", lambda *a, **k: (calls.append(a), mock.Mock(returncode=0))[1]):
+        worker.sync_bus()
+    check("sync_bus clears stale temps after its reset --hard", not (d / "queue.json.tmp").exists())
+
+
+def test_tmp_symlink_not_followed():
+    setup([A], [])
+    victim = _TMP / "victim.txt"
+    victim.write_text("precious")
+    os.symlink(victim, qdir() / "queue.json.tmp")
+    worker.run_schedule_check(now_override=NOW)
+    qp = qdir() / "queue.json"
+    check("a pre-existing temp symlink is not followed: its target is untouched", victim.read_text() == "precious")
+    check("queue.json is a regular file with the new queue, and the symlink is gone",
+          qp.is_file() and not qp.is_symlink() and latest_id(A) in queued() and not (qdir() / "queue.json.tmp").exists())
+    # the temp is created exclusively with a random name and the written bytes are unchanged
+    raw = qp.read_text()
+    check("same bytes style after the mkstemp change", raw == json.dumps(json.loads(raw), indent=1) and not raw.endswith("\n"))
+
+
 def main():
     worker.push_bus = lambda m: PUSHED.append(m) or True
     test_same_slot_entries_keep_separate_markers()
@@ -147,6 +229,11 @@ def main():
     test_pre_1106_marker_still_honoured()
     test_queue_write_is_atomic()
     test_queue_byte_style()
+    test_full_ids_are_not_expanded()
+    test_prefix_with_slash_stays_in_queue_dir()
+    test_fsync_failure_after_replace_still_pushes()
+    test_stale_tmp_removed()
+    test_tmp_symlink_not_followed()
     print(f"\n{PASSED} passed")
     return 0
 
