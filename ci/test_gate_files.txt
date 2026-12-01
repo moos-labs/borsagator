@@ -157,3 +157,4 @@ worker/test_worker_450_shgroup.py
 worker/test_worker_610_4c.py
 worker/test_worker_env.py
 scripts/test_forward_rangeskill.py
+ci/test_gated_exemptions.py
