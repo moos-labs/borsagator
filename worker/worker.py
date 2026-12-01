@@ -49,7 +49,9 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -258,6 +260,7 @@ def sync_bus():
                                "refusing stale queue")
     git_bus("config user.email worker@borsagator.local", timeout=30)
     git_bus("config user.name borsagator-worker", timeout=30)
+    _remove_stale_queue_tmp()  # issue #1106: reset --hard keeps untracked files
 
 
 def push_bus(message):
@@ -1172,6 +1175,81 @@ def _quarantine_non_object_entries(queue):
     return entries
 
 
+_QUEUE_TMP_GLOBS = ("queue.json.tmp", "queue.json.*.tmp")
+
+
+def _remove_stale_queue_tmp():
+    """Issue #1106: a run killed between creating the temp file and os.replace leaves it behind; reset --hard
+    keeps untracked files and push_bus (git add -A) would stage it. unlink removes a symlink itself, never its
+    target. Best-effort: a failure to remove is logged, not raised."""
+    qd = BUS / "queue"
+    if not qd.is_dir():
+        return
+    for pat in _QUEUE_TMP_GLOBS:
+        for f in qd.glob(pat):
+            try:
+                os.unlink(f)
+            except OSError as e:
+                print(f"_remove_stale_queue_tmp {f.name}: {type(e).__name__}: {e}",
+                      file=sys.stderr, flush=True)
+
+
+def _write_queue_atomic(text):
+    """Issue #1106: queue.json is replaced, never truncated in place. The temp file is created exclusively
+    (mkstemp: O_EXCL, a random name, so a pre-existing file or symlink is never followed) in the same
+    directory, fsynced, then os.replace'd onto queue.json; an interrupted or failed write leaves the previous
+    queue.json whole and the temp is removed (its name does not end in .json, and push_bus runs git add -A).
+    The directory fsync AFTER the replace is durability only: the new queue.json is already in place, so a
+    failure there is logged and the caller goes on to push (aborting would let the next sync_bus reset --hard
+    drop the unpushed queue)."""
+    q = BUS / "queue" / "queue.json"
+    _remove_stale_queue_tmp()
+    try:
+        mode = os.stat(q).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix=q.name + ".", suffix=".tmp", dir=str(q.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, q)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        _fsync_dir(q.parent)
+    except OSError as e:
+        print(f"_write_queue_atomic: directory fsync failed after replace ({type(e).__name__}: {e}); "
+              "queue.json is in place, durability unconfirmed", file=sys.stderr, flush=True)
+
+
+def _marker_name(job_id):
+    """Issue #1106: marker filename for a job id. The id is percent-encoded (reversibly) so a schedule prefix
+    holding a path separator cannot leave the queue directory; ordinary ids (letters, digits, '-') are
+    unchanged, so markers written before this encoding keep their names."""
+    return "missed-%s.json" % urllib.parse.quote(str(job_id), safe="")
+
+
+def _missed_job_ids(queue_dir, prefixes):
+    """Job ids already marked missed. A marker stem is read back through the same encoding. A stem that already
+    starts with a known entry prefix is a full job id and is added as it is; only a legacy suffix-only stem
+    (pre-#1106 entries, and the ledger-guard markers that strip "guard-") is expanded over every prefix, as
+    before (over-generation is harmless there: check_schedule only matches real slot ids)."""
+    missed = set()
+    for f in queue_dir.glob("missed-*.json"):
+        stem = urllib.parse.unquote(f.name[len("missed-"):-len(".json")])
+        missed.add(stem)
+        if not any(p and stem.startswith(p) for p in prefixes):
+            missed.update(p + stem for p in prefixes)
+    return missed
+
+
 def run_schedule_check(now_override=None):
     """Enqueue due scheduled jobs; mark missed ones explicitly.
     Runs at the top of every poll cycle, right after sync_bus, so
@@ -1212,29 +1290,24 @@ def run_schedule_check(now_override=None):
         # for interval slots, whose ids stay meaningful all day).
         handled |= {f.name[:-len(".json")]
                     for f in done_dir.glob("*.json")}
-    # Missed markers are missed-<slot-suffix>.json; the job id is
-    # <entry prefix><suffix>. Reconstruct for every prefix in play
-    # (over-generation across entries is harmless: suffix shapes
-    # differ and check_schedule only matches real slot ids).
+    # Missed markers (issue #1106): see _marker_name / _missed_job_ids.
     prefixes = {entry_prefix(e) for e in schedule} | {SCHEDULED_JOB_PREFIX}
-    missed = {p + f.name[len('missed-'):-len('.json')]
-              for f in (BUS / "queue").glob("missed-*.json")
-              for p in prefixes}
+    missed = _missed_job_ids(BUS / "queue", prefixes)
     to_enqueue, to_mark = check_schedule(schedule, handled, missed,
                                           now_utc)
     for entry, job_id in to_enqueue:
         queue.append({"id": job_id, "job": entry["job"],
                       "added": now()})
-        (BUS / "queue" / "queue.json").write_text(
-            json.dumps(queue, indent=1))  # no trailing newline:
-        # matches the existing queue.json byte style exactly
+        _write_queue_atomic(json.dumps(queue, indent=1))  # no trailing
+        # newline: matches the existing queue.json byte style exactly
         push_bus(f"schedule {job_id}")
         print(f"run_schedule_check: enqueued {job_id}: {entry['job']}",
               flush=True)
     enqueued_ids = {job_id for _, job_id in to_enqueue}
     for entry, job_id in to_mark:
-        suffix = job_id[len(entry_prefix(entry)):]
-        marker = BUS / "queue" / f"missed-{suffix}.json"
+        # Issue #1106: the whole job id names the marker. Stripping the
+        # entry prefix made every entry on one slot share one file.
+        marker = BUS / "queue" / _marker_name(job_id)
         if entry_every_minutes(entry) is None:
             reason = ("scheduled fire missed: worker had not enqueued "
                       "by the 09:30 Cairo catch-up cutoff — no "

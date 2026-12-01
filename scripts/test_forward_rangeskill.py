@@ -434,12 +434,25 @@ def gated_in_diff(base="origin/main"):
         return None, "%s: %s" % (type(e).__name__, e)
 
 
+sys.path.insert(0, os.path.join(ROOT, "ci"))
+import gated_exemptions as GE  # noqa: E402
+
+
+def blob_of(path):
+    """git blob id of `path` in the tree under test, or None."""
+    r = subprocess.run(["git", "rev-parse", "HEAD:" + path], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
 changed, err = gated_in_diff()
 check("git diff merge-base..HEAD succeeded (a failure is a test failure)",
       changed is not None, err)
 if changed is not None:
-    check("no gated or frozen file in merge-base..HEAD",
-          not (GATED & changed), str(GATED & changed))
+    # ci/gated_exemptions.py: a gated file passes only with a per-PR, per-content record in a CI pull_request run
+    # for that PR; locally or with any other environment nothing is exempt (fails closed).
+    _left = GE.uncovered(GATED & changed, os.environ, GE.load_records(ROOT), blob_of)
+    check("no gated or frozen file in merge-base..HEAD (except one covered by a ci/gated_exemptions.json record "
+          "for this CI PR)", not _left, str(_left))
 bogus, berr = gated_in_diff("refs/heads/does-not-exist-xyz")
 check("gated-file check reports failure when git fails",
       bogus is None and berr != "")

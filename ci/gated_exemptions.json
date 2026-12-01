@@ -1,0 +1,11 @@
+{
+ "_note": "Per-PR exemptions for the gated-file guard (see ci/gated_exemptions.py). One record = one gated file, one PR, one reviewed content (git blob id). Honored only in a CI pull_request run for that PR.",
+ "exemptions": [
+  {
+   "file": "worker/worker.py",
+   "pr": 1107,
+   "review": "round 18 CLEAN",
+   "blob": "8cc67c365cf45f2629aaeb420b52e9fd91b00edf"
+  }
+ ]
+}
