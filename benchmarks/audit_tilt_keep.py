@@ -58,7 +58,8 @@ def scorer_legs(cell):
     """The tilt scorer's own legs, from T.evaluate's cell."""
     cci = cell["coverage_ci_cutoff"]
     lo = _lo(cell["skill_ci_cutoff"])
-    cov_ok = R.coverage_ci_ok(cci, (T.COV_LO, T.COV_HI))
+    cov_ok = R.coverage_ci_ok(cci, (T.COV_LO, T.COV_HI),
+                            cutoffs=cell.get("cutoffs"))
     return {"skill_ci_lower": lo,
             "skill_leg": lo is not None and lo > 0,
             "coverage_ci": list(cci), "coverage_leg": cov_ok}
@@ -111,7 +112,8 @@ def audit(pairs, reps=A.DEFAULT_REPS, seed=A.DEFAULT_SEED):
                             "lower_gt_0": tlo is not None and tlo > 0},
             "cap": {"coverage_ci_width": width,
                     "cap": R.MAX_CI_WIDTH,
-                    "coverage_ci_ok": R.coverage_ci_ok(cci, R.COV_BAND)},
+                    "coverage_ci_ok": R.coverage_ci_ok(cci, R.COV_BAND,
+                                                     cutoffs=c["cutoffs"])},
             "ci_audit": {m: dict(ca[h][m]) for m in
                          ("existing", "jackknife", "signflip", "wild")},
             "leave_one_cutoff_out": drops, "per_cutoff_skill": own}

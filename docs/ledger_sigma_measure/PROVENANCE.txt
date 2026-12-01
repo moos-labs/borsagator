@@ -1,0 +1,11 @@
+Regenerated for review finding 994r F3 (PR #994).
+Command: python3 benchmarks/measure_ledger_sigma.py --ledger ledger/ledger.json --archive <runner archive checkout> --json docs/ledger_sigma_measure/measure.json
+Ledger: ledger/ledger.json as committed on branch ins/improve-168d-ledger-published-column, sha256 0d54c4847afff34a1d2710419b07d5ff6a3aaf3704e7d043def03db2961db9b7
+Archive: a read-only local checkout of the runner archive, git HEAD 2c96d037701638056fb935b7604f007054327119 (sweeps/ directory). Its origin URL was not recorded here.
+Generator revision: benchmarks/measure_ledger_sigma.py and benchmarks/replay_ewma94_day.py load_ledger_rows as in the commit that adds this file (parent 399f8d0f97e966c275daaaeed5f51ef6f646079b).
+The previous snapshot showed 0 exclusions and 52 rows; the final loader lists 16 exclusions (including the invalid COMI.CA 2026-11-15 row) and compares 50 rows.
+
+994y F3: measure.txt and measure.json were regenerated with the Command above against the runner archive
+branch (origin/archive of moos-labs/borsagator) checked out at git HEAD 2c96d037701638056fb935b7604f007054327119.
+Ledger sha256 unchanged (0d54c484...). The summary numbers are unchanged (16 exclusions, 50 rows compared);
+only the exclusion lines changed, and each now carries its ' [sweep ...]'.
