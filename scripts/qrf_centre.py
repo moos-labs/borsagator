@@ -203,23 +203,47 @@ def eligible_training(sessions_idx, cutoff_idx, h):
     return [s for s in sessions_idx if s + h <= cutoff_idx]
 
 
-def load_cpi(path):
+def load_cpi(path, skipped=None):
+    """1005r-review r-3: a row needs a finite value, a valid publication date AND a valid observation
+    date (canonical YYYY-MM-DD, a real calendar date); otherwise it is skipped here, never accepted and
+    left to raise in cpi_at. When `skipped` is a list, one reason string per skipped row is appended."""
     rows = []
     with open(path, encoding="utf-8", newline="") as f:
-        for r in csv.DictReader(f):
+        for n, r in enumerate(csv.DictReader(f), 2):
             try:
                 v = float(r["value"])
             except (TypeError, ValueError, KeyError):
+                if skipped is not None:   # 1005s s-2: every rejected row is recorded
+                    skipped.append("CPI csv line %d: value %r is not a number (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
                 continue
-            # 1006y F5: an observed date that is missing or not a calendar date cannot be ordered; reject the
-            # row here, before the sort, instead of raising on a missing column or sorting a None/garbage key.
-            if (not math.isfinite(v) or not RM.valid_date(r.get("published_date"))
-                    or not RM.valid_date(r.get("observed_date"))):
+            if not math.isfinite(v):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: value %r is not finite (published %s)"
+                                   % (n, r.get("value"), r.get("published_date")))
+                continue
+            if not RM.valid_date(r.get("published_date")):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: published_date %r is not a valid YYYY-MM-DD date (value %s)"
+                                   % (n, r.get("published_date"), r.get("value")))
+                continue
+            # 1005 merge-forward (design choice, mine): the committed CPI csv stores the reference
+            # MONTH as YYYY-MM (the 986 data). A canonical YYYY-MM is a valid observation month;
+            # cpi_at reads only the year and month. Other forms (2023-5, empty, 2023-13-01) stay rejected.
+            if not (RM.valid_date(r.get("observed_date")) or re.match(r"^\d{4}-(0[1-9]|1[0-2])$", str(r.get("observed_date")))):
+                if skipped is not None:
+                    skipped.append("CPI csv line %d: observed_date %r is not a valid YYYY-MM-DD date (published %s)"
+                                   % (n, r.get("observed_date"), r.get("published_date")))
                 continue
             rows.append({"value": v, "observed": r["observed_date"],
                          "published": r["published_date"]})
     rows.sort(key=lambda r: (r["observed"], r["published"]))
     return rows
+
+
+def print_cpi_skipped(skipped):
+    print("CPI ROWS SKIPPED AT LOAD (every one listed with its reason): %d" % len(skipped))
+    print("\n".join("  " + s for s in skipped))
 
 
 def cpi_at(cpi, as_of):
@@ -437,8 +461,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     decisions, rej = RM.load_decisions(a.decisions)
     cnt0 = DC.load_counts(a.harvest)
-    rows = coverage(a.cells, cnt0, decisions, load_cpi(a.cpi))
+    cpi_skipped = []
+    rows = coverage(a.cells, cnt0, decisions, load_cpi(a.cpi, cpi_skipped))
     print_counts(rows)
+    print_cpi_skipped(cpi_skipped)
     print("decisions_usable=%d rejected=%d" % (len(decisions), rej))
     px = disclosure_proximity(cnt0, decisions)
     print("disclosure_proximity (registered section-2 diagnostic; items stay eligible, none dropped): "

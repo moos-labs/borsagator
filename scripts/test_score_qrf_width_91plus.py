@@ -190,7 +190,7 @@ def test_1006p_b12_repairs_apart():
             repairs.append("/x/c: realised window rebuilt from price.csv")
             return [], ["/x/d: no price file"]
         return [], ["/x/c: realised window rebuilt from price.csv", "/x/d: no price file"]
-    patches = [(W.S.RM, "load_decisions", lambda p: ([], 0)), (W.Q, "load_cpi", lambda p: []),
+    patches = [(W.S.RM, "load_decisions", lambda p: ([], 0)), (W.Q, "load_cpi", lambda p, s=None: []),
                (W.S.DC, "load_counts", lambda p: {}), (W.S, "caps_in", lambda *a, **k: ["/x/c"]),
                (W.R, "build_rows", build_rows), (W.S, "training_pool", lambda *a, **k: ({}, {})),
                (W, "band_pairs", lambda *a, **k: ([], [], [], {}))]

@@ -174,7 +174,8 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, rej = S.RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
     cap_rejects = []
     caps = S.caps_in(a.captures, a.min_cell, a.max_cell, cap_rejects)   # 1006q F9
@@ -204,6 +205,7 @@ def main(argv=None):
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
     for u in unscored:
         print("not scored from the 179 set: %s %s %s" % u)
+    Q.print_cpi_skipped(cpi_skipped)
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))

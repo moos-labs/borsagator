@@ -202,7 +202,8 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     decisions, _rej = S.RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
     # 1006o caps_in: the call sites return to caps_in (the 05:11 decision).
     cap_rejects, hist_rejects = [], []
@@ -254,6 +255,7 @@ def main(argv=None):
               "history rows with a centre=%d"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp}),
                  len([r for r in hres if r["horizon"] == h])))
+    Q.print_cpi_skipped(cpi_skipped)
     print("history rows not fitted (no target cutoff can use them, 35-day maturity): %d" % len(hist_pruned))
     print("TARGET KEYS NOT SCORED (registered, no scored row; every one listed): %d" % len(not_scored))
     print("\n".join("not scored from the 179 set: %s %s %s" % u for u in not_scored))

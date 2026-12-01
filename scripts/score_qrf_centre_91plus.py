@@ -398,7 +398,8 @@ def main(argv=None):
         print("refusing: --reps %d and --seed %d are registered" % (REPS, SEED))
         return 2
     decisions, rej = RM.load_decisions(a.decisions)
-    cpi = Q.load_cpi(a.cpi)
+    cpi_skipped = []
+    cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = DC.load_counts(a.harvest)
     # 1006p B7: a rejects list collects an incomplete in-range capture (find_captures records one only
     # when it is given a list) so the EXCLUSIONS report names it instead of dropping it silently.
@@ -427,6 +428,7 @@ def main(argv=None):
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
+    Q.print_cpi_skipped(cpi_skipped)
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))

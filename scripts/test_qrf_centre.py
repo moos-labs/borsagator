@@ -364,7 +364,32 @@ def test_1006y_f5_cpi_observed_date():
         check("1006y F5: a CSV with no observed_date column yields no rows, not a KeyError", Q.load_cpi(pth) == [])
 
 
+def test_1006z_r2_committed_cpi_csv():
+    # 1006z: the regression this round fixes. The committed CSV stores the reference MONTH as
+    # YYYY-MM, so an observed_date rule that only takes canonical YYYY-MM-DD drops every row and
+    # every scored row silently loses cpi and cpi_chg (they become the MISSING level).
+    pth = os.path.join(os.path.dirname(HERE), "evaluation", "macro_series",
+                       "cpi_annual_urban_headline.csv")
+    skipped = []
+    cpi = Q.load_cpi(pth, skipped)
+    with open(pth, encoding="utf-8") as f:
+        n_rows = sum(1 for _ in f) - 1
+    check("1006z r2: the committed CPI csv loads every row (no skips)",
+          len(cpi) == n_rows and skipped == [],
+          "%d of %d rows, skipped %s" % (len(cpi), n_rows, skipped))
+    sess = Q.make_sessions("2024-01-01", "2026-11-30")
+    i = len(sess) - 1
+    dec = [{"published_date": "2026-10-01", "change_bps": 100.0, "source_url": "u", "source_name": "n"}]
+    f = Q.build_features(DC.TickerCounts({s: 1 for s in sess}), sess, i, dec, cpi)
+    check("1006z r2: cpi and cpi_chg are defined at a session after the last release",
+          f["cpi"] is not None and f["cpi_chg"] is not None, str(f))
+    v = Q.to_vector(f)
+    check("1006z r2: the model vector's cpi and cpi_chg are numbers, not the MISSING level",
+          v is not None and v[5] != Q.MISSING and v[6] != Q.MISSING, str(v))
+
+
 def main():
+    test_1006z_r2_committed_cpi_csv()
     test_1006u_f3_end_unknown_unmeasured()
     test_1006r_cpi_at_publication_order()
     test_1006p_b5_coverage_cpi_at_cutoff()

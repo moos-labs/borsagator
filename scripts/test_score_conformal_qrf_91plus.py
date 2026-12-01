@@ -157,7 +157,7 @@ def test_1006f_f5_bounds_before_dedup():
         return [], []
     saved = (C.R.build_rows, C.S.RM.load_decisions, C.Q.load_cpi, C.S.DC.load_counts)
     C.R.build_rows, C.S.RM.load_decisions = fake_rows, (lambda p: ([], []))
-    C.Q.load_cpi, C.S.DC.load_counts = (lambda p: []), (lambda p: {})
+    C.Q.load_cpi, C.S.DC.load_counts = (lambda p, s=None: []), (lambda p: {})
     try:
         try:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -294,7 +294,7 @@ def test_main_lists_incomplete_capture_rejects():
         saved=(C.ROWS_JSON,C.S.RM.load_decisions,C.Q.load_cpi,C.S.DC.load_counts,C.S.training_pool,C.R.build_rows)
         C.ROWS_JSON=rows_path
         C.S.RM.load_decisions=lambda p:([],[])
-        C.Q.load_cpi=lambda p:[]
+        C.Q.load_cpi=lambda p,s=None:[]
         C.S.DC.load_counts=lambda p:{}
         C.S.training_pool=lambda *a,**k:({}, {})
         C.R.build_rows=lambda *a,**k:([],[])

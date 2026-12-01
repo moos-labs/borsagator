@@ -1540,6 +1540,14 @@ def test_1006aa_f1_httpexception():
           and not os.path.exists(os.path.join(d, "_state", "POUL.json")), out)
 
 
+def test_1006z_r2_harvest_ticker_docstring():
+    # 1006z: the docstring sat after the `if`, so it was a bare string statement and __doc__ was None.
+    doc = H.harvest_ticker.__doc__ or ""
+    check("1006z r2: harvest_ticker keeps its docstring", "-> (rows by id, meta)" in doc, repr(doc[:60]))
+    check("1006z r2: the docstring is the function's, not a stray statement",
+          doc.strip().startswith("-> (rows by id, meta)"), repr(doc[:60]))
+
+
 def main():
     test_1006aa_f1_httpexception()
     test_1006z_findings()
@@ -1567,6 +1575,7 @@ def main():
     test_http_guard()
     test_981_fixes()
     test_1006v_f3_total_elements_null_keeps_last_usable()
+    test_1006z_r2_harvest_ticker_docstring()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

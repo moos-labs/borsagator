@@ -242,10 +242,10 @@ def _keep_total(prior, d):
 
 def harvest_ticker(sym, base, since, get, sleep=time.sleep, pause=0.5,
                    size=100, max_pages=400):
-    if not isinstance(get, Pacer):     # a shared Pacer (main) also paces the ticker transitions
-        get = Pacer(get, sleep, pause)
     """-> (rows by id, meta). Pages newest first until isLast, an empty page,
     or the first page holding an item older than `since`."""
+    if not isinstance(get, Pacer):     # a shared Pacer (main) also paces the ticker transitions
+        get = Pacer(get, sleep, pause)
     # 1006j j-2: the coverage bound is taken BEFORE the first request: an announcement published
     # while later pages are being read may be missing from the archive, so the end of coverage is the
     # start of acquisition, not finished_at (kept as completion metadata only).

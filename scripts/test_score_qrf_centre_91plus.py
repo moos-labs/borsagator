@@ -347,7 +347,7 @@ def test_1006g_g1_upper_bound_before_dedup():
             raise Stop()
         saved = (S.RM.load_decisions, S.Q.load_cpi, S.DC.load_counts, S.R.build_rows)
         S.RM.load_decisions = lambda p: ([], 0)
-        S.Q.load_cpi = lambda p: []
+        S.Q.load_cpi = lambda p, s=None: []
         S.DC.load_counts = lambda p: {}
         S.R.build_rows = stop
         try:
@@ -505,7 +505,7 @@ def test_1006p_b6_b7_repairs_and_rejects():
             repairs.append("/x/c: realised window rebuilt from price.csv")
             return [], ["/x/d: no price file"]
         return [], ["/x/c: realised window rebuilt from price.csv", "/x/d: no price file"]
-    patches = [(S.RM, "load_decisions", lambda p: ([], 0)), (S.Q, "load_cpi", lambda p: []),
+    patches = [(S.RM, "load_decisions", lambda p: ([], 0)), (S.Q, "load_cpi", lambda p, s=None: []),
                (S.DC, "load_counts", lambda p: {}), (S, "caps_in", caps_in), (S.R, "build_rows", build_rows),
                (S, "training_pool", lambda *a, **k: ({}, {})), (S, "centres", lambda *a, **k: ([], [], {}))]
     rc, out = _capture_main(S, ["--captures", "x", "--store", "x", "--harvest", "x", "--decisions", "x", "--cpi", "x"], patches)
