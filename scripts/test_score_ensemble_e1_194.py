@@ -18,6 +18,16 @@ import score_ensemble_e1_194 as E  # noqa: E402
 PASSED = FAILED = 0
 
 
+def _setfacl(argv, **kw):
+    """1053 m3: setfacl is optional. Where it is not installed the probe counts as 'cannot set an ACL here'
+    (non-zero return code, so the ACL-dependent checks are skipped) instead of raising FileNotFoundError."""
+    import subprocess
+    try:
+        return subprocess.run(argv, **kw)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(argv, 127, b"", b"setfacl not installed")
+
+
 def check(name, cond, detail=""):
     global PASSED, FAILED
     if cond:
@@ -875,7 +885,7 @@ def test_1053m_acl_unreadable():
         import subprocess
         if os.geteuid() != 0:
             try:
-                r = subprocess.run(["setfacl", "-m", "u::-w-,u:nobody:r--", tgt], capture_output=True)
+                r = _setfacl(["setfacl", "-m", "u::-w-,u:nobody:r--", tgt], capture_output=True)
             except OSError:
                 r = None
             if r is not None and r.returncode == 0:
@@ -922,14 +932,14 @@ def test_1053n_acl_errors_and_mode_race():
                 os.removexattr = real_rm
             # real directory default ACL that the staged 0600 file would otherwise inherit and unmask
             if os.geteuid() != 0:
-                r = subprocess.run(["setfacl", "-d", "-m", "u:nobody:r--", d], capture_output=True)
+                r = _setfacl(["setfacl", "-d", "-m", "u:nobody:r--", d], capture_output=True)
                 if r.returncode == 0:
                     os.chmod(tgt, 0o640)
                     E.write_json_atomic(tgt, {"x": "acl"})
                     g = subprocess.run(["getfacl", "-c", tgt], capture_output=True, text=True).stdout
                     check("1053n G1: real inherited default ACL not granted on the replacement",
                           "nobody" not in g and stat.S_IMODE(os.stat(tgt).st_mode) == 0o640, g)
-                    subprocess.run(["setfacl", "-k", d], capture_output=True)
+                    _setfacl(["setfacl", "-k", d], capture_output=True)
         # G2: owner tightens 0640 -> 0600 while staging (the recheck hook runs after staging, before publication)
         os.chmod(tgt, 0o640)
         before = json.load(open(tgt))
@@ -949,11 +959,11 @@ def test_1053n_acl_errors_and_mode_race():
         # ACL change during staging aborts
         if hasattr(os, "getxattr") and os.geteuid() != 0:
             def add_acl(dfd):
-                subprocess.run(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+                _setfacl(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
                 return None
-            probe = subprocess.run(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
+            probe = _setfacl(["setfacl", "-m", "u:nobody:r--", tgt], capture_output=True)
             if probe.returncode == 0:
-                subprocess.run(["setfacl", "-b", tgt], capture_output=True)
+                _setfacl(["setfacl", "-b", tgt], capture_output=True)
                 os.chmod(tgt, 0o640)
                 try:
                     E.write_json_atomic(tgt, {"x": "acl2"}, recheck=add_acl); ok = False
@@ -975,7 +985,114 @@ def test_1053m_json_empty():
         check("1053m F2: omitted --json is not refused for its path", "--json" not in out, out)
 
 
+def test_1053_fix_round():
+    # M1: a NEW report is 0644 whatever the umask; an existing report keeps its own mode.
+    old_umask = os.umask(0o077)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            fresh = os.path.join(d, "fresh.json")
+            E.write_json_atomic(fresh, {"x": 1})
+            check("1053 M1: fresh path publishes at 0644 (umask 077)",
+                  stat.S_IMODE(os.stat(fresh).st_mode) == 0o644, oct(os.stat(fresh).st_mode))
+            os.chmod(fresh, 0o640)
+            E.write_json_atomic(fresh, {"x": 2})
+            check("1053 M1: an existing report keeps its mode (0640)",
+                  stat.S_IMODE(os.stat(fresh).st_mode) == 0o640)
+            check("1053 M1: no staging file left", not [n for n in os.listdir(d) if n.endswith(".tmp")])
+    finally:
+        os.umask(old_umask)
+    # m1: a leaf symlink whose target's parent is missing is refused (it would only fail later, unvalidated).
+    with tempfile.TemporaryDirectory() as d:
+        link = os.path.join(d, "r.json")
+        os.symlink(os.path.join(d, "nope", "x.json"), link)
+        p, msg = E.canonical_json_path(link)
+        check("1053 m1: symlink resolving into a missing parent refused", p is None and "refusing" in msg, str(msg))
+        rc, out = run_main(["describe", "--captures", "/x", "--json", link])
+        check("1053 m1: main refuses it with exit 2, nothing created",
+              rc == 2 and not os.path.exists(os.path.join(d, "nope")), out[:100])
+        os.mkdir(os.path.join(d, "real"))
+        os.symlink(os.path.join(d, "real", "x.json"), os.path.join(d, "ok.json"))
+        p, msg = E.canonical_json_path(os.path.join(d, "ok.json"))
+        check("1053 m1: symlink into an existing directory still allowed",
+              msg is None and p == os.path.realpath(os.path.join(d, "real", "x.json")), str(msg))
+        os.symlink(os.path.join(d, "afile"), os.path.join(d, "dirfile.json"))
+        open(os.path.join(d, "afile"), "w").write("x")
+        os.symlink(os.path.join(d, "afile", "y.json"), os.path.join(d, "notdir.json"))
+        p, msg = E.canonical_json_path(os.path.join(d, "notdir.json"))
+        check("1053 m1: symlink whose parent is a file refused", p is None and "refusing" in msg, str(msg))
+    # m2: destination identical (device+inode) to an input read earlier is refused before publication.
+    with tempfile.TemporaryDirectory() as d:
+        _, _, _, p = make_files(7, d=d)
+        saved_reg = register(p)
+        try:
+            hl = os.path.join(d, "alias.json")
+            os.link(p["a"], hl)              # a hard link: a different path, the same inode, same realpath-free
+            before = open(p["a"], "rb").read()
+            try:
+                run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"],
+                          "--json", hl])
+                err = None
+            except OSError as e:     # a recheck refusal surfaces as OSError, as the other publish refusals do
+                err = str(e)
+            check("1053 m2: hard link to an input refused, nothing published",
+                  err is not None and "same file as an input" in err and open(p["a"], "rb").read() == before
+                  and not [n for n in os.listdir(d) if n.endswith(".tmp")], str(err))
+            ok_target = os.path.join(d, "o.json")
+            rc, out = run_main(["score", "--asym-json", p["a"], "--hybrid-json", p["h"], "--shift-json", p["s"],
+                                "--json", ok_target])
+            check("1053 m2: an unrelated destination still publishes", rc == 0 and os.path.exists(ok_target), out[-200:])
+        finally:
+            restore(saved_reg)
+        # unit: the recheck compares the identity snapshot taken at read time
+        t = os.path.join(d, "t.json")
+        open(t, "w").write("{}")
+        st = os.stat(t)
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            chk = E._publish_recheck(type("A", (), {"json": t, "captures": None, "asym_json": "", "hybrid_json": "",
+                                                    "shift_json": ""})(), {(st.st_dev, st.st_ino)})
+            msg = chk(dfd)
+            check("1053 m2: recheck refuses a snapshotted identity", msg and "same file" in msg, str(msg))
+        finally:
+            os.close(dfd)
+    # m3: the setfacl probe cannot raise where setfacl is missing.
+    old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = ""
+    try:
+        r = _setfacl(["setfacl", "-m", "u:nobody:r--", "/nonexistent"], capture_output=True)
+        check("1053 m3: missing setfacl returns non-zero, no FileNotFoundError", r.returncode != 0)
+    finally:
+        os.environ["PATH"] = old_path
+    # m4 (#1101): where os.getxattr is absent, publishing over an existing report works and acl is bound.
+    with tempfile.TemporaryDirectory() as d:
+        tgt = os.path.join(d, "r.json")
+        E.write_json_atomic(tgt, {"x": 1})
+        os.chmod(tgt, 0o640)
+        saved = getattr(os, "getxattr", None)
+        had = hasattr(os, "getxattr")
+        if had:
+            del os.getxattr
+        try:
+            try:
+                E.write_json_atomic(tgt, {"x": 2}); ok = True
+            except UnboundLocalError:
+                ok = False
+            check("1053 m4: overwrite works with os.getxattr absent (no UnboundLocalError)",
+                  ok and json.load(open(tgt)) == {"x": 2} and stat.S_IMODE(os.stat(tgt).st_mode) == 0o640)
+            fd = os.open(os.path.join(d, "stage"), os.O_WRONLY | os.O_CREAT, 0o600)
+            dfd = os.open(d, os.O_RDONLY)
+            try:
+                check("1053 m4: _preserve_access returns None when xattrs are unsupported",
+                      E._preserve_access(fd, dfd, "r.json", os.stat(tgt)) is None)
+            finally:
+                os.close(fd); os.close(dfd)
+        finally:
+            if had:
+                os.getxattr = saved
+
+
 def main():
+    test_1053_fix_round()
     test_1053m_acl_unreadable()
     test_1053n_acl_errors_and_mode_race()
     test_1053m_json_empty()

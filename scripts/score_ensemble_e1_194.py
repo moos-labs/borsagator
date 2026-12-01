@@ -73,6 +73,14 @@ def read_input(path):
         return f.read()
 
 
+def read_input_ident(path):
+    """1053 m2: like read_input, plus the (st_dev, st_ino) of the file actually read (fstat on the open
+    descriptor, so it is the identity of the bytes returned). -> (bytes, (dev, ino))."""
+    with open(path, "rb") as f:
+        st = os.fstat(f.fileno())
+        return f.read(), (st.st_dev, st.st_ino)
+
+
 def identity_of(path, b):
     """1009b F2: identity of an input for the report: path as given, byte size, sha256 of the bytes."""
     return {"path": path, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
@@ -343,6 +351,7 @@ def _preserve_access(fd, dfd, base, st):
     #1051: owner and group (`st` is the report's stat taken before the rewrite), its access ACL (copied when it
     has one, else any ACL inherited from a directory default is stripped), then its mode. Any step that cannot
     be applied when it would change who can read the report raises, so nothing is published."""
+    acl = None   # 1101: bound on every path, including where os.getxattr is absent
     cur = os.fstat(fd)
     if (cur.st_uid, cur.st_gid) != (st.st_uid, st.st_gid):
         os.fchown(fd, st.st_uid, st.st_gid)
@@ -384,6 +393,10 @@ def canonical_json_path(raw):
         return None, "refusing: --json has a path component that is not a directory (%s)" % raw
     # the leaf may be a symlink (resolved, as before) or absent
     canon = os.path.realpath(os.path.join(rparent, leaf))
+    # 1053 m1: a leaf that is a symlink may resolve into a directory that does not exist (dangling target with a
+    # missing parent). The canonical destination's own parent must exist and be a directory.
+    if not os.path.isdir(os.path.dirname(canon) or "."):
+        return None, "refusing: --json resolves to a path whose directory is missing or not a directory (%s)" % raw
     try:
         st = os.lstat(canon)
     except FileNotFoundError:
@@ -448,6 +461,10 @@ def write_json_atomic(path, obj, recheck=None):
             if dst is not None:
                 # held descriptors, not pathnames; a failure here aborts the publish
                 saved_acl = _preserve_access(fh.fileno(), dfd, base, dst)
+            else:
+                # 1053 M1: a NEW report is 0644 (invariant 3), not the staging file's 0600. Explicit fchmod,
+                # so the umask does not change it.
+                os.fchmod(fh.fileno(), 0o644)
         if recheck is not None:
             msg = recheck(dfd)
             if msg:
@@ -480,9 +497,18 @@ def write_json_atomic(path, obj, recheck=None):
         os.close(dfd)
 
 
-def _publish_recheck(a):
-    """Re-resolve and re-check the target right before publication (1053 F1/F2)."""
+def _publish_recheck(a, protected_ids=()):
+    """Re-resolve and re-check the target right before publication (1053 F1/F2). 1053 m2: `protected_ids` are the
+    (st_dev, st_ino) of each protected input file as read; a destination that is one of those files by identity
+    (a hard link, which no realpath comparison catches) is refused before publication."""
     def check(dfd):
+        if protected_ids:
+            try:
+                dst = os.stat(os.path.basename(a.json), dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                dst = None
+            if dst is not None and (dst.st_dev, dst.st_ino) in protected_ids:
+                return "refusing: --json is the same file as an input or the registry (%s); nothing published" % a.json
         if os.path.realpath(a.json) != a.json:
             return "refusing: --json path changed during the write; nothing published"
         if not os.path.samestat(os.fstat(dfd), os.stat(os.path.dirname(a.json) or ".")):
@@ -536,12 +562,22 @@ def main(argv=None):
     if msg:
         print(msg)
         return 2
+    protected_ids = set()
     if a.mode == "score":
         # 1009d F2: one read per input. The sha256 refused by the registry check and printed in the
         # report is the sha256 of the bytes that are parsed, so the check cannot pass on bytes other
         # than the ones scored.
-        src = [(role, path, read_input(path)) for role, path in
-               (("asym", a.asym_json), ("hybrid", a.hybrid_json), ("shift", a.shift_json))]
+        # 1053 m2: the identity of each protected file is taken as it is read (the registry by stat just before
+        # it is consulted); write_json_atomic refuses a destination with the same identity.
+        _read = [(role, path) + read_input_ident(path) for role, path in
+                 (("asym", a.asym_json), ("hybrid", a.hybrid_json), ("shift", a.shift_json))]
+        src = [(role, path, b) for role, path, b, _ident in _read]
+        protected_ids = {ident for _r, _p, _b, ident in _read}
+        try:
+            _rs = os.stat(REGISTRY_JSON)
+            protected_ids.add((_rs.st_dev, _rs.st_ino))
+        except OSError:
+            pass
         inputs = [identity_of(path, b) for _, path, b in src]
         msg = refuse_unregistered_inputs({role: (path, i["sha256"])
                                          for (role, path, _), i in zip(src, inputs)})
@@ -603,7 +639,7 @@ def main(argv=None):
     else:
         print("LOOP BAR: %s%s" % (verdict, "".join("; " + r for r in reasons)))
     if a.json is not None:
-        write_json_atomic(a.json, recheck=_publish_recheck(a), obj={"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
+        write_json_atomic(a.json, recheck=_publish_recheck(a, protected_ids), obj={"descriptive": True, "mode": a.mode, "partial": partial, "components": list(comps),
                        "inputs": inputs, "not_scored": notes, "excluded_upstream": upstream, "repaired_still_scored": repairs, "results": res, "convexity_gap": gap,
                        "loop_bar": [verdict if not partial else "COUNTS ONLY", reasons],
                        "rows": {n: p for n, p in arms.items()}})
