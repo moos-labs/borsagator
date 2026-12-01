@@ -6070,11 +6070,6 @@
   "added": "2026-12-01T15:49:12.665804+00:00"
  },
  {
-  "id": "gdelt-seed-2020-probe-20200615",
-  "job": "gdelt-fetch --start 20200615000000 --end 20200615235959 --mode live --budget-seconds 3600 --workers 6",
-  "added": "2026-12-01T16:16:18+00:00"
- },
- {
   "id": "watch-2026-12-01T1630Z",
   "job": "ledger-watchdog",
   "added": "2026-12-01T16:31:09.429500+00:00"
