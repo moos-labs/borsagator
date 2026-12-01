@@ -6100,9 +6100,9 @@
   "added": "2026-12-01T18:30:17.978223+00:00"
  },
  {
-  "id": "gdelt-seed-2020-probe-20200615",
+  "id": "gdelt-seed-2020-probe-20200615-2",
   "job": "gdelt-fetch --start 20200615000000 --end 20200615235959 --mode live --budget-seconds 3600 --workers 6",
-  "added": "2026-12-01T18:46:24+00:00"
+  "added": "2026-12-01T19:33:56+00:00"
  },
  {
   "id": "guard-2026-12-01T1847Z",
