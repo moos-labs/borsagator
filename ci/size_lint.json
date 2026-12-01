@@ -1,0 +1,6 @@
+{
+  "max_function_lines": 400,
+  "max_file_lines": 1500,
+  "extensions": [".py"],
+  "exclude_prefixes": ["hidden_files/"]
+}
