@@ -1,0 +1,84 @@
+{
+ "as_of": "2026-12-01",
+ "base_date": "2026-11-30",
+ "base_price": 7.14,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "announced": "2026-11-02",
+   "coupon_number": "42",
+   "date_basis": "verbatim:ex-date",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "event_id": "ev_bf7532c5c9185f9f113d",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -26.61,
+   "source": "disclosure-event",
+   "title": "POUL.CA cash dividend: coupon 42, EGP 1.8999999998 per share; entitlement ends 2026-11-15;",
+   "type": "dividend",
+   "verification_status": "verified"
+  }
+ ],
+ "derivation": "family-alone-v1: combine re-run, weight 1 for sentiment, 0 else; kmove zeroed (non-price family — the Kronos anchor belongs to price-forecast alone); risk mult + conf formula as ensemble.py; single voter, no disagreement widening",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-01T06:39:06.194767+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.45,
+   "direction": "flat",
+   "expected_move_pct": 0.15,
+   "families": {
+    "sentiment": 0.078
+   },
+   "horizon_short": false,
+   "net_score": 0.078,
+   "range_high_pct": 5.97,
+   "range_low_pct": -5.67,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.45,
+   "direction": "flat",
+   "expected_move_pct": 0.69,
+   "families": {
+    "sentiment": 0.078
+   },
+   "horizon_short": false,
+   "net_score": 0.078,
+   "range_high_pct": 27.37,
+   "range_low_pct": -25.98,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.45,
+   "direction": "flat",
+   "expected_move_pct": 0.34,
+   "families": {
+    "sentiment": 0.078
+   },
+   "horizon_short": false,
+   "net_score": 0.078,
+   "range_high_pct": 13.36,
+   "range_low_pct": -12.68,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "digest.json": "4e7ba7010a13349f9387178e196d0b7a6f91db976d2b6696e6dd962bb55c7488",
+  "ensemble.json": "b531e7d56051d0819cbf285b7f8539e667d82a0007ce1b2c18a03e26ee4c6e26"
+ },
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.66,
+ "sigma_daily": 0.0379,
+ "status": "present",
+ "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

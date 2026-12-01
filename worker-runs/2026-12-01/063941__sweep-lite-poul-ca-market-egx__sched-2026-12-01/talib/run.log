@@ -1,0 +1,30 @@
+[data] after drop-before 2019-01-01: 1932 rows
+{
+  "ticker": "POUL.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 6532,
+  "rows_used": 1932,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-11-29"
+  },
+  "last_date": "2026-11-29",
+  "last_close": 7.0,
+  "indicators": {
+    "RSI_14": 21.07567378223877,
+    "MACD": -1.8181926138376951,
+    "MACD_signal": -2.0520412904187655,
+    "MACD_hist": 0.23384867658107034,
+    "EMA_20": 8.569983723047764,
+    "EMA_50": 14.105491765902421,
+    "ADX_14": 58.501142524569154
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-11-24",
+    "CDLENGULFING": "2026-11-10",
+    "CDLHAMMER": "2026-10-25",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

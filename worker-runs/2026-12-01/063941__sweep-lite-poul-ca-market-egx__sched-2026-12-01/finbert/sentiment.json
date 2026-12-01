@@ -1,0 +1,215 @@
+{
+  "label": "live",
+  "model": "ProsusAI/finbert",
+  "count": 22,
+  "label_counts": {
+    "positive": 1,
+    "negative": 1,
+    "neutral": 20
+  },
+  "mean_probabilities": {
+    "positive": 0.08996433138170025,
+    "negative": 0.08631083606318994,
+    "neutral": 0.8237248327244412
+  },
+  "items": [
+    {
+      "text": "St. Paul, CA @ Bellflower, CA - FloWrestling",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.03565812110900879,
+        "negative": 0.017928894609212875,
+        "neutral": 0.946412980556488
+      }
+    },
+    {
+      "text": "How to Watch St. Paul, CA @ Bellflower, CA 2026 - FloWrestling",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.05449562892317772,
+        "negative": 0.014849234372377396,
+        "neutral": 0.9306551218032837
+      }
+    },
+    {
+      "text": "St Vincent De Paul vs. St Bernard's Academy - NFHS Network",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.11205560714006424,
+        "negative": 0.01614782214164734,
+        "neutral": 0.8717965483665466
+      }
+    },
+    {
+      "text": "St. Vincent de Paul High School (Petaluma, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.05641849339008331,
+        "negative": 0.021697411313652992,
+        "neutral": 0.9218841195106506
+      }
+    },
+    {
+      "text": "Poul Sejr Nielsen Service A/S and Poul Sejr Nielsen EL A/S are now part of InstallatørGruppen - The Manila Times",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.02271021157503128,
+        "negative": 0.025591358542442322,
+        "neutral": 0.9516984224319458
+      }
+    },
+    {
+      "text": "Celebrating Poul Anderson at 100: Five Favorite Short Works - reactormag.com",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.08339494466781616,
+        "negative": 0.018062802031636238,
+        "neutral": 0.8985422253608704
+      }
+    },
+    {
+      "text": "Poul Sejr Nielsen Service, Poul Sejr Nielsen El Join Installatørgruppen - TradingView",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.03793206438422203,
+        "negative": 0.020146777853369713,
+        "neutral": 0.9419211745262146
+      }
+    },
+    {
+      "text": "WHL Hat-Tricks – Poul Andersen - Canadian Hockey League",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.07894104719161987,
+        "negative": 0.10249293595552444,
+        "neutral": 0.8185660243034363
+      }
+    },
+    {
+      "text": "Petition update · Poul Pederson and Richard Bredice are performing at the Seahorse tonight from 7pm-10pm - Change.org",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.030542442575097084,
+        "negative": 0.023808730766177177,
+        "neutral": 0.9456488490104675
+      }
+    },
+    {
+      "text": "PM attends signing of strategic partnership to turn Greater Cairo into global tourism hub - Egyptian Gazette",
+      "predicted": "positive",
+      "probabilities": {
+        "positive": 0.8577170968055725,
+        "negative": 0.012031225487589836,
+        "neutral": 0.1302516609430313
+      }
+    },
+    {
+      "text": "Russian House in Cairo Opens Agricultural Innovation Festival for 100 Egyptian Students - Sada Elbalad English",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.11974695324897766,
+        "negative": 0.018516287207603455,
+        "neutral": 0.8617368340492249
+      }
+    },
+    {
+      "text": "Rand Paul | Biography & Facts - Britannica",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.023661917075514793,
+        "negative": 0.043693240731954575,
+        "neutral": 0.9326448440551758
+      }
+    },
+    {
+      "text": "Videos - Cathedral Phantoms (Los Angeles, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.030639830976724625,
+        "negative": 0.027285123243927956,
+        "neutral": 0.9420750141143799
+      }
+    },
+    {
+      "text": "Rebels Poul Andersen scores overtime winner against Hurricanes - rdnewsnow.com",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.05885549634695053,
+        "negative": 0.036488957703113556,
+        "neutral": 0.9046555757522583
+      }
+    },
+    {
+      "text": "Cairo Poultry Q3 Consol Profit EGP 152 Million - TradingView",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.045525260269641876,
+        "negative": 0.028932999819517136,
+        "neutral": 0.9255417585372925
+      }
+    },
+    {
+      "text": "The leader of a Kenyan doomsday cult is sentenced to 200 years in prison - NPR",
+      "predicted": "negative",
+      "probabilities": {
+        "positive": 0.0771225243806839,
+        "negative": 0.5684689879417419,
+        "neutral": 0.35440853238105774
+      }
+    },
+    {
+      "text": "Paul Mackenzie: Kenya doomsday cult leader sentenced to 200 years in prison for Shakahola deaths - BBC",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.07789242267608643,
+        "negative": 0.35876211524009705,
+        "neutral": 0.5633454322814941
+      }
+    },
+    {
+      "text": "Paul Howard, Son of Moe Howard of The Three Stooges, Dies at 91 - Variety",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.028399933129549026,
+        "negative": 0.16549667716026306,
+        "neutral": 0.8061033487319946
+      }
+    },
+    {
+      "text": "Kenya cult leader Paul Mackenzie sentenced to 200 years - DW.com",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.04569676145911217,
+        "negative": 0.2552834749221802,
+        "neutral": 0.6990197896957397
+      }
+    },
+    {
+      "text": "Jette Larsen Clumeck - The Press Democrat",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.032371602952480316,
+        "negative": 0.03339701518416405,
+        "neutral": 0.9342313408851624
+      }
+    },
+    {
+      "text": "Who was Paul Kihara Kariuki? The many lives of Kenya’s former AG - The Star, Kenya",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.041775573045015335,
+        "negative": 0.05525987967848778,
+        "neutral": 0.9029645323753357
+      }
+    },
+    {
+      "text": "Paul C. Valadez Obituary Nov 2, 2026 - Memorial Funeral Home",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.027661357074975967,
+        "negative": 0.03449644148349762,
+        "neutral": 0.9378421902656555
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+ "as_of": "2026-12-01",
+ "base_date": "2026-11-30",
+ "base_price": 7.14,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "announced": "2026-11-02",
+   "coupon_number": "42",
+   "date_basis": "verbatim:ex-date",
+   "dps": 1.8999999998,
+   "entitlement_end": "2026-11-15",
+   "event_id": "ev_bf7532c5c9185f9f113d",
+   "ex_date": "2026-11-16",
+   "mechanical_pct": -26.61,
+   "source": "disclosure-event",
+   "title": "POUL.CA cash dividend: coupon 42, EGP 1.8999999998 per share; entitlement ends 2026-11-15;",
+   "type": "dividend",
+   "verification_status": "verified"
+  }
+ ],
+ "derivation": "family-alone-v1: agent score null in every horizon",
+ "entrant": "family-agent",
+ "frozen_at": "2026-12-01T06:39:06.195023+00:00",
+ "inputs_sha256": {
+  "digest.json": "4e7ba7010a13349f9387178e196d0b7a6f91db976d2b6696e6dd962bb55c7488",
+  "ensemble.json": "b531e7d56051d0819cbf285b7f8539e667d82a0007ce1b2c18a03e26ee4c6e26"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

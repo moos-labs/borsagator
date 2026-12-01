@@ -1,0 +1,18 @@
+WARN body http 403: https://sa.investing.com/news/stock-market-news/article-3447360
+bodies: 11/12 fetched; failures by stage: {'decode': 0, 'http': 1, 'extract': 0}
+egx-harvest: attached 0 official bodies, added 7 harvested disclosures
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5566.04it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 16918.29it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+Loading weights:   0%|          | 0/512 [00:00<?, ?it/s]Loading weights: 100%|██████████| 512/512 [00:00<00:00, 15181.61it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 6008.43it/s]
+{"tool": "news-disclosure", "ticker": "POUL.CA", "news_count": 25, "disclosure_count": 7, "arabic_headlines": 29, "latest_news_date": "Thu, 26 Nov 2026 18:11:00 GMT", "latest_disclosure_date": "2026-11-12", "top_headline": "القاهرة للدواجن (POUL.CA) تعلن نتائج أعمالها المجمعة عن 9 أشهر", "llm_provider": "cohere", "finbert_positive": 0.341, "finbert_negative": 0.02, "finbert_neutral": 0.639, "finbert_scored": 3, "multilingual_positive": 0.494, "multilingual_negative": 0.046, "multilingual_neutral": 0.46, "multilingual_scored": 29, "bodies_fetched": 11, "egx_bodies_attached": 0, "egx_disclosures_added": 7, "egx_harvest_source": "local-file", "translation_provider": "nllb+cohere", "translated_positive": 0.199, "translated_negative": 0.161, "translated_neutral": 0.64, "translated_scored": 29}
+BRIEF:
+- The price of white chicks is at 24 Egyptian Pounds for certain brands, with Cairo Poultry offering the cheapest at 18 EGP.
+- Food stocks in Egypt saw a boost, with Fodico's shares jumping 25% after a final ruling, while Cairo Poultry announced a dividend distribution of 1.9 EGP.
+- Prime Minister Mostafa Madbouly witnessed the signing of a strategic partnership to develop a massive tourism hub in Greater Cairo, attracting investors and developers.
+- An agricultural innovation festival was held in Cairo, bringing together Egyptian students to explore technological advancements in agriculture and foster scientific cooperation.
+- These headlines indicate a mix of economic and cultural developments in Egypt, with a focus on the food and tourism sectors, as well as artistic events. The stock market saw some movement, with Cairo Poultry leading the way in terms of price changes and dividend announcements.
