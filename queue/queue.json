@@ -6138,5 +6138,10 @@
   "id": "guard-2026-12-01T2147Z",
   "job": "ledger-guard",
   "added": "2026-12-01T21:51:40.068146+00:00"
+ },
+ {
+  "id": "gdelt-seed-2020-year",
+  "job": "gdelt-fetch --start 20200101000000 --end 20201231235959 --mode live --budget-seconds 6900 --workers 6",
+  "added": "2026-12-01T22:28:53+00:00"
  }
 ]
