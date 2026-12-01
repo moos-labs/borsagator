@@ -195,7 +195,7 @@ def test_mark_superseded_record_validates_and_gates():
     published = {}
     real_publish = worker._publish_done
 
-    def stub_publish(job_id, record, attempts=5):
+    def stub_publish(job_id, record, attempts=5, attempt=None, allow_absent=False):
         published["job_id"] = job_id
         published["record"] = record
         return True
