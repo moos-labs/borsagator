@@ -145,6 +145,27 @@ def test_1004f_unusable_base_date_no_side_sigma():
     check("1004f f-1: a capture already listed by build_rows is not listed twice", gaps2 == [caps[0] + ": already listed upstream"] and sg2 == {}, str((gaps2, sg2)))
 
 
+def test_1006_round2_late_base_bounded_at_asof():
+    """cubic P1: a capture whose ensemble base_date is LATER than its as-of directory reads the side sigmas
+    bounded at the as-of date, like the location mean (1006s F7); an earlier base_date still wins."""
+    saved = (M.R.build_rows, M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/LATE", "/r/b-cell92/2025-08-15/EARLY", "/r/c-cell93/baddir/ODD"]
+    base = {"LATE": "2025-09-30", "EARLY": "2025-08-01", "ODD": "2025-08-10"}
+    reads = {}
+    M.R.build_rows = lambda cs, refs: ([{"cell": 91, "as_of": "2025-08-15", "ticker": "LATE"},
+                                        {"cell": 92, "as_of": "2025-08-15", "ticker": "EARLY"},
+                                        {"cell": 93, "as_of": "baddir", "ticker": "ODD"}], [])
+    M.bs.load_json = lambda path: {"base_date": base[os.path.basename(path.split("/digest")[0])]}
+    M.R.read_ohlc = lambda cap, b: (reads.__setitem__(os.path.basename(cap), b), bars("ud" * 40))[1]
+    try:
+        M.build(caps)
+    finally:
+        M.R.build_rows, M.bs.load_json, M.R.read_ohlc = saved
+    check("1006 r2: a base_date after the as-of date is bounded at the as-of date", reads.get("LATE") == "2025-08-15", str(reads))
+    check("1006 r2: an earlier base_date is kept", reads.get("EARLY") == "2025-08-01", str(reads))
+    check("1006 r2: an unparseable as-of directory falls back to base_date", reads.get("ODD") == "2025-08-10", str(reads))
+
+
 def test_1004l_rejected_capture_not_read():
     """R244-1: a capture R.build_rows rejected (no row) never reaches read_ohlc, even with a usable cutoff;
     a capture with a row is read and keeps its sigma."""
@@ -295,6 +316,7 @@ def main():
     test_1003a_non_object_ensemble_isolated()
     test_1004b_sigmas_keyed_by_capture_identity()
     test_1004f_unusable_base_date_no_side_sigma()
+    test_1006_round2_late_base_bounded_at_asof()
     test_1004l_rejected_capture_not_read()
     test_1004n_no_base_date_listed_once()
     test_1004_overlapping_roots_reject_once()

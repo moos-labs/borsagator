@@ -21,6 +21,7 @@ arm and for frozen v2. Refuses reps other than 5000, a seed other than 20261125,
 any cell outside 91-102.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -82,6 +83,17 @@ def row_key(r):
     return (r["cell"], str(r["as_of"])[:10], str(r["ticker"]).upper())
 
 
+def bounded_cutoff(cap, base):
+    """1006 round 2 (cubic P1): the OHLC read bound of a capture, min(base_date, as-of date), where the as-of
+    date is the capture's cutoff directory name. A base_date LATER than the as-of date must not admit bars
+    after the as-of date (1006s F7 did this for the location mean; the side sigmas share it now)."""
+    try:
+        asof = datetime.date.fromisoformat(os.path.basename(os.path.dirname(cap))[:10]).isoformat()
+    except ValueError:
+        return base
+    return min(base, asof)
+
+
 def build(caps):
     """Rows from R.build_rows plus the side sigmas of each capture (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
@@ -105,7 +117,7 @@ def build(caps):
             # bars). A produced row always has a usable base_date, so this is defensive; the side sigma
             # stays unavailable and the row is listed by asym_pairs as under WINDOW valid bars.
             continue
-        sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, cut))
+        sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, bounded_cutoff(cap, cut)))
     return rows, gaps, sig
 
 

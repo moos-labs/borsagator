@@ -474,7 +474,7 @@ def main(argv=None):
              px["items_near_either"], px["decisions_used"], px["closures_listed"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"rows": rows}, f, indent=1, allow_nan=False)
+            json.dump({"rows": rows, "cpi_skipped": [str(c) for c in cpi_skipped]}, f, indent=1, allow_nan=False)
     return 0
 
 

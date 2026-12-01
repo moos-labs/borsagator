@@ -182,8 +182,10 @@ def dense_features(cb, dates, decisions, cpi):
     return out
 
 
-def training_pool(store, counts, decisions, cpi):
-    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info)."""
+def training_pool(store, counts, decisions, cpi, undefined=None):
+    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info). 1006 round 2 (P2): `undefined`
+    (optional dict) receives {ticker: n} for the bar rows whose feature vector is undefined (to_vector None);
+    those rows stay out of the pool, as before, but are now counted instead of vanishing."""
     pool = {h: [] for h in SESSIONS}
     info = {}
     for t in sorted(counts):
@@ -198,6 +200,8 @@ def training_pool(store, counts, decisions, cpi):
         for i, f in enumerate(feats):
             v = Q.to_vector(f)
             if v is None:
+                if undefined is not None:
+                    undefined[t] = undefined.get(t, 0) + 1
                 continue
             n_used += 1
             for h, k in SESSIONS.items():
@@ -407,7 +411,8 @@ def main(argv=None):
     rejects, repairs = [], []
     caps = caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
     rows, gaps = R.build_rows(caps, caps, repairs)
-    pool, tinfo = training_pool(a.store, counts, decisions, cpi)
+    undefined = {}
+    pool, tinfo = training_pool(a.store, counts, decisions, cpi, undefined)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -435,6 +440,9 @@ def main(argv=None):
     print("TRAINING TICKERS (usable feature rows)")
     for t in sorted(tinfo):
         print("  %s: %s" % (t, tinfo[t]))
+    print("TRAINING BAR ROWS WITH AN UNDEFINED FEATURE VECTOR (left out of the pool): %d" % sum(undefined.values()))
+    for t in sorted(undefined):
+        print("  %s: %d" % (t, undefined[t]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
     # 1006y F7: the heading claims "rows still scored", so it lists only the repairs of captures that
@@ -462,7 +470,7 @@ def main(argv=None):
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": [str(g) for g in repairs_scored],
                        "repairs_unscored": [str(g) for g in repairs_unscored],
-                       "training_rows": fit_info, "training_tickers": tinfo,
+                       "training_rows": fit_info, "training_tickers": tinfo, "training_undefined_rows": undefined,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 

@@ -106,6 +106,21 @@ def test_1006j_j4_partial_bucket_after_remap():
     check("1006k k-2: a single bar series has no full bar", cb4b.first_full_bar is None, str(cb4b.first_full_bar))
 
 
+def test_1006_round2_undefined_rows_counted():
+    """P2: bar rows with an undefined feature vector stay out of the pool but are counted per ticker."""
+    dates = bar_dates()
+    items = {dates[i]: 1 for i in range(260, 700, 3)}
+    counts = {"AAA.CA": items}
+    with tempfile.TemporaryDirectory() as d:
+        write_store(d, ["AAA.CA"], dates)
+        und = {}
+        pool, info = S.training_pool(d, counts, DEC, CPI, und)
+        pool0, info0 = S.training_pool(d, counts, DEC, CPI)
+        check("1006 r2: the undefined rows are counted per ticker and used + undefined = every bar",
+              und.get("AAA.CA", 0) > 0 and info["AAA.CA"] + und["AAA.CA"] == len(dates), str((info, und, len(dates))))
+        check("1006 r2: counting changes neither the pool nor the info", pool == pool0 and info == info0)
+
+
 def test_pool_walk_forward_and_scored_rows():
     dates = bar_dates()
     items = {dates[i]: 1 for i in range(260, 700, 3)}
@@ -544,6 +559,7 @@ def main():
     test_counts_roll()
     test_1006j_j4_partial_bucket_after_remap()
     test_pool_walk_forward_and_scored_rows()
+    test_1006_round2_undefined_rows_counted()
     test_1006a_f9_cache_fingerprint()
     test_1006m_m3_cache_keyed_by_leaf_rule()
     test_boot_and_refusals()

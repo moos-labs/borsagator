@@ -236,6 +236,27 @@ def test_1006d_d6_main_prints_it():
           "disclosure_proximity" in out and "items_total=3" in out and "near_cbe_decision=2" in out, out[-500:])
 
 
+def test_1006_round2_json_keeps_cpi_skipped():
+    import contextlib, io
+    d = tempfile.mkdtemp()
+    cells, harv = os.path.join(d, "cells"), os.path.join(d, "harv")
+    os.makedirs(cells); os.makedirs(harv)
+    with open(os.path.join(harv, "T.jsonl"), "w") as f:
+        f.write(json.dumps({"id": "0", "date": "13-Jun-2023 10:00"}) + "\n")
+    dp = os.path.join(d, "dec.json")
+    json.dump([{"published_date": "2023-06-14", "change_bps": 100.0, "source_url": "u", "source_name": "n"}], open(dp, "w"))
+    cp = os.path.join(d, "cpi.csv")
+    open(cp, "w").write("date,value\nnot-a-date,3.0\n")
+    out = os.path.join(d, "o.json")
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        Q.main(["--cells", cells, "--harvest", harv, "--decisions", dp, "--cpi", cp, "--json", out])
+    doc = json.load(open(out))
+    printed = buf.getvalue().split("CPI ROWS SKIPPED AT LOAD")[1].split("\n")[0]
+    n = int(printed.split(":")[1])
+    check("1006 r2: --json carries the same cpi_skipped list the console prints",
+          "cpi_skipped" in doc and len(doc["cpi_skipped"]) == n and n >= 1, str((doc.get("cpi_skipped"), printed)))
+
+
 def test_1006f_f1_measured_start():
     sessions = Q.make_sessions("2021-12-01", "2024-01-31")
     i = sessions.index("2023-06-15")
@@ -398,6 +419,7 @@ def main():
     test_1006f_f1_measured_start()
     test_1006d_d6_disclosure_proximity()
     test_1006d_d6_main_prints_it()
+    test_1006_round2_json_keeps_cpi_skipped()
     test_1006b_3_coverage_empty()
     test_1006y_f5_cpi_observed_date()
     for fn in (test_qrf, test_1006m_m3_leaves_hold_original_rows, test_walk_forward, test_features, test_vector, test_cells):

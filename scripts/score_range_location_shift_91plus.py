@@ -96,11 +96,7 @@ def build_mom(caps, no_base=None, rows=None):
         # 1006s F7: the location-mean read is bounded at the capture's own as-of date (its cutoff
         # directory), whatever base_date the ensemble file claims: a later base_date must not admit bars
         # after the as-of date.
-        try:
-            asof = datetime.date.fromisoformat(os.path.basename(os.path.dirname(cap))[:10]).isoformat()
-        except ValueError:
-            asof = None
-        bound = min(base, asof) if asof else base
+        bound = AS.bounded_cutoff(cap, base)
         mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, bound))
     return mom
 
@@ -164,7 +160,7 @@ def main(argv=None):
     print("\n".join("repaired: %s" % g for g in repairs))
     # 1006p B17: a capture with no valid base_date gets no side sigmas (AS.build lists it as an exclusion),
     # so its rows are excluded as "under N valid bars"; "rows still scored" was false.
-    print("NO LOCATION MEAN (ensemble.json missing, not an object or without base_date; the capture gets no side sigmas, so its rows are excluded, not scored): %d" % len(no_base))
+    print("NO LOCATION MEAN (a capture that produced a row but whose ensemble.json has no usable base_date; its rows are excluded, not scored. A missing or non-object ensemble.json produces no row and is listed under the build exclusions, not here): %d" % len(no_base))
     print("\n".join("no location mean: %s" % c for c in no_base))
     print("SHIFT per row (pp): M, shift, 186 centre, A centre")
     for p in pairs:
