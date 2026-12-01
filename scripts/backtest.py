@@ -48,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import backtest_gate  # noqa: E402
+import bar_quality  # noqa: E402
 import ledger  # noqa: E402
 
 TOOL = "walkforward-backtest"
@@ -455,7 +456,55 @@ def _csv_max_date(path):
     return latest
 
 
-def audit_stage(stage_dir, cutoff, ticker):
+def _csv_bars(path):
+    """Bars from an indicators.csv (Date, Open, High, Low, Close,
+    Volume, case-insensitive header), in file order."""
+    out = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            r = {str(k).strip().lower(): v for k, v in row.items()
+                 if k is not None}
+            bar = {"date": str(r.get("date") or "")[:10]}
+            for k in ("open", "high", "low", "close", "volume"):
+                if k in r:
+                    bar[k] = r[k]
+            out.append(bar)
+    return out
+
+
+def bar_quality_stage(stage_dir, bar_report=None, enforce=False):
+    """INS-DQ-GATE (H2): run the bar-quality gate over the staged
+    indicator CSVs. Returns violation strings: empty unless `enforce`
+    and a fail rule fired (report-only by default). `bar_report`, when
+    given, is filled with the per-file counts either way, so the
+    manifest/harness.log carry them even when nothing fails."""
+    violations = []
+    for rel in ("collected/pandas-ta/indicators.csv",
+                "collected/talib/indicators.csv"):
+        path = os.path.join(stage_dir, rel)
+        if not os.path.exists(path):
+            continue  # the missing-input violation is raised above
+        bars = _csv_bars(path)
+        clean, quar, warns = bar_quality.validate_bars(
+            bars, ticker="", source=rel)
+        rec = bar_quality.summarize(quar, warns)
+        rec["rows"] = len(bars)
+        rec["quarantined_dates"] = [[q["date"], q["rule"]]
+                                    for q in quar[:50]]
+        rec["enforced"] = bool(enforce)
+        if bar_report is not None:
+            bar_report[rel] = rec
+        if quar and enforce:
+            violations.append(
+                "audit: bar quality %s: %d bar(s) quarantined (%s), "
+                "first %s" % (rel, len(quar),
+                              ", ".join(sorted(rec["by_rule"])),
+                              quar[0]["date"]))
+    return violations
+
+
+def audit_stage(stage_dir, cutoff, ticker, bar_report=None,
+                enforce_bar_quality=False):
     """Anti-look-ahead audit. Every INPUT file must end at or
     before the cutoff; the Kronos forecast path is a prediction
     (dated after the cutoff by construction) and is audited
@@ -520,6 +569,9 @@ def audit_stage(stage_dir, cutoff, ticker):
         elif d > c:
             violations.append("audit: %s %s is %s, after cutoff %s"
                               % (rel, key, doc.get(key), cutoff))
+    # 2b. Bar quality (INS-DQ-GATE): report-only unless enforced.
+    violations.extend(bar_quality_stage(
+        stage_dir, bar_report, enforce_bar_quality))
     # 3. Ensemble output: base at the cutoff, 2-family only.
     epath = os.path.join(stage_dir, "digest/ensemble.json")
     if not os.path.exists(epath):
@@ -910,11 +962,23 @@ def run_cell(cutoff, ticker, cfg):
             gate = backtest_gate.gate_ticker(
                 ticker, rows, ev_ok, cfg["latest_cutoff"],
                 SERIES_START.get(ticker), ev_error,
-                history_floor=DROP_BEFORE)
+                history_floor=DROP_BEFORE,
+                enforce_bar_quality=bool(cfg.get("enforce_bar_quality")))
             result["gate"] = gate
+            result["bar_quality_gate"] = \
+                backtest_gate.bar_quality_record(
+                    ticker, rows, bool(cfg.get("enforce_bar_quality")))
             log.write("gate: %s\n" % json.dumps(gate))
+            log.write("bar-quality-gate: %s\n"
+                      % json.dumps(result["bar_quality_gate"]))
             if not gate["passed"]:
-                result.update(status="skipped",
+                # INS-DQ-GATE M1: an ENFORCED bar-quality failure exits
+                # nonzero, like the gate-only path (status error).
+                # Every other gate failure stays skipped.
+                bq_fail = bool(cfg.get("enforce_bar_quality")) and any(
+                    str(x).startswith("bar quality")
+                    for x in gate["reasons"])
+                result.update(status="error" if bq_fail else "skipped",
                               reason="gate failed: "
                               + "; ".join(gate["reasons"]))
                 return result
@@ -952,8 +1016,13 @@ def run_cell(cutoff, ticker, cfg):
                 "base_date": ens.get("base_date"),
                 "weights_source": ens.get("weights_source")}
             # 5. Audit + base-price guard.
-            violations = audit_stage(stage, cutoff, ticker)
+            bq_report = {}
+            violations = audit_stage(
+                stage, cutoff, ticker, bar_report=bq_report,
+                enforce_bar_quality=bool(cfg.get("enforce_bar_quality")))
             result["audit_violations"] = violations
+            result["bar_quality"] = bq_report
+            log.write("bar-quality: %s\n" % json.dumps(bq_report))
             if violations:
                 result.update(status="error",
                               reason="audit failed: "
@@ -1113,6 +1182,8 @@ def run_cell(cutoff, ticker, cfg):
                              "index_ticker":
                              realised.get("index_ticker")},
                 "audit": {"passed": True, "violations": []},
+                "bar_quality": result.get("bar_quality", {}),
+                "bar_quality_gate": result.get("bar_quality_gate"),
                 "files": {},
             }
             for root, _dirs, files in os.walk(publish_dir):
@@ -1190,6 +1261,9 @@ def main(argv=None):
     ap.add_argument("--borsagator-root", default=REPO_ROOT)
     ap.add_argument("--latest-cutoff", default=CUTOFFS_V1[-1],
                     help="Latest cutoff the gate must cover.")
+    ap.add_argument("--enforce-bar-quality", action="store_true",
+                    help="INS-DQ-GATE: a quarantined bar fails the "
+                    "audit (fail closed). Default is report-only.")
     ap.add_argument("--timeout", type=int, default=1800,
                     help="Seconds per runner (default 1800).")
     ap.add_argument("--repeat-kronos", action="store_true",
@@ -1216,7 +1290,8 @@ def main(argv=None):
         rec = backtest_gate.gate_ticker(
             args.ticker, rows, ev_ok, args.latest_cutoff,
             SERIES_START.get(args.ticker.upper()), ev_error,
-            history_floor=DROP_BEFORE)
+            history_floor=DROP_BEFORE,
+            enforce_bar_quality=args.enforce_bar_quality)
         print(json.dumps(rec, indent=1))
         return 0 if rec["passed"] else 1
     # Runner checkouts and the repo root are resolved to absolute
@@ -1239,6 +1314,7 @@ def main(argv=None):
            "borsagator_root": os.path.abspath(args.borsagator_root),
            "latest_cutoff": args.latest_cutoff,
            "timeout": args.timeout,
+           "enforce_bar_quality": args.enforce_bar_quality,
            "repeat_kronos": args.repeat_kronos
            and not args.no_repeat_kronos,
            "realised_file": args.realised_file,
