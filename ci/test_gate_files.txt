@@ -9,6 +9,7 @@ scripts/test_aci_lever.py
 scripts/test_atr_regime_width.py
 scripts/test_audit_tilt_keep.py
 scripts/test_backtest_436.py
+scripts/test_bar_quality.py
 scripts/test_bayes_shrinkage.py
 scripts/test_benchmark151.py
 scripts/test_benchmark152.py
