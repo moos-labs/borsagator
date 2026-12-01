@@ -19,7 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "size_lint.json")
 
 
-def load_config(path=CONFIG):
+def load_config(path=None):
+    path = path or CONFIG  # resolved at call time, so CONFIG can be patched
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
     return (int(cfg["max_function_lines"]), int(cfg["max_file_lines"]),
@@ -69,7 +70,12 @@ def scan(root, max_fn, max_file, exts, excludes):
 def main(argv):
     root = os.getcwd()
     if "--root" in argv:
-        root = argv[argv.index("--root") + 1]
+        i = argv.index("--root")
+        if i + 1 >= len(argv):
+            print("size-lint: --root needs a directory argument; "
+                  "no verdict", file=sys.stderr)
+            return 0
+        root = argv[i + 1]
     try:
         max_fn, max_file, exts, excludes = load_config()
         found = scan(root, max_fn, max_file, exts, excludes)

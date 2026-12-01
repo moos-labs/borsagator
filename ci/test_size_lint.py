@@ -55,16 +55,31 @@ def main():
               "::warning file=big.py,line=1::" in p.stdout)
         check("violations: summary says 1 warning",
               "size-lint: 1 warning(s)" in p.stdout)
-    # broken config still exits 0
+    # broken config still exits 0, and the missing-config path really runs
     with tempfile.TemporaryDirectory() as d:
         subprocess.run(["git", "init", "-q", d], check=True)
+        missing = os.path.join(d, "missing.json")
+        try:
+            sl.load_config(missing)
+            raised = False
+        except OSError:
+            raised = True
+        check("load_config(path) honours an explicit missing path", raised)
         p = subprocess.run([sys.executable, "-c",
                             "import sys; sys.path.insert(0, %r); "
                             "import size_lint as s; "
                             "s.CONFIG = %r; sys.exit(s.main([]))"
-                            % (HERE, os.path.join(d, "missing.json"))],
-                           capture_output=True, text=True)
+                            % (HERE, missing),
+                            ], capture_output=True, text=True)
         check("missing config: exit status 0", p.returncode == 0)
+        check("missing config: error path reached (no verdict message)",
+              "could not run" in p.stderr and "no verdict" in p.stderr)
+    # --root with no argument must not raise
+    p = subprocess.run([sys.executable, os.path.join(HERE, "size_lint.py"),
+                        "--root"], capture_output=True, text=True)
+    check("--root without argument: exit status 0", p.returncode == 0)
+    check("--root without argument: no traceback",
+          "Traceback" not in p.stderr and "needs a directory" in p.stderr)
     print("FAILED: %s" % FAILS if FAILS else "ALL PASS")
     return 1 if FAILS else 0
 
