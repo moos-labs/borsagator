@@ -1,1 +1,1 @@
-worker run sched-2026-12-01: sweep-lite POUL.CA market=EGX
+worker run gdelt-seed-2020-probe-20200615: gdelt-fetch --start 20200615000000 --end 20200615235959 --mode live --budget-seconds 3600 --workers 6

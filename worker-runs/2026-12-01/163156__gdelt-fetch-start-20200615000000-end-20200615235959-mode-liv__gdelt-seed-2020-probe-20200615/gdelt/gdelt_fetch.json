@@ -1,0 +1,12 @@
+{
+ "start": "20200615000000",
+ "end": "20200615235959",
+ "mode": "live",
+ "files_done": 0,
+ "macro_files_done": 0,
+ "absent_files": 0,
+ "transient_files": 0,
+ "matches": 0,
+ "macro_matches": 0,
+ "error": "master-download-failed"
+}
