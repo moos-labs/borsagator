@@ -6305,7 +6305,12 @@ def _validate_master_file(path, label="", stream=None, window=None):
     entries with the same in-window basename and different EFFECTIVE urls
     (http normalised to https, as fetch() does) are refused, so the job
     stays on the download retry path instead of reaching the filter's
-    marked refusal after a publish. Equivalent http/https duplicates pass."""
+    marked refusal after a publish. Equivalent http/https duplicates pass.
+    1124: a record that is not `size md5 url` is skipped the way list_files
+    skips it (959w F1) when it names no in-window archive, because the live
+    listings carry such lines (a bare directory URL, years out of window). A
+    malformed record that DOES name an in-window archive is unresolved work
+    and still refuses the listing."""
     n = gkg = 0
     eff_by_base = {}
     with open(path, "rb") as f:
@@ -6315,7 +6320,30 @@ def _validate_master_file(path, label="", stream=None, window=None):
                 continue
             fld = line.split()
             if len(fld) != 3 or not fld[0].isdigit() or "/" not in fld[2]:
-                raise ValueError("invalid master listing line in %s" % label)
+                # 1124: the live listings carry malformed records (a bare
+                # directory URL with no size and no checksum). list_files skips
+                # any line whose field count is not 3 and records an in-window
+                # archive name as unresolved work (959w F1), so a malformed
+                # record out of window is skipped here too; one that names an
+                # in-window archive still refuses the listing.
+                _inwin = False
+                if window is not None:
+                    for _tok in fld:
+                        try:
+                            _mb = urlsplit(_tok).path.rsplit("/", 1)[-1]
+                        except ValueError:
+                            _mb = _tok.split("#", 1)[0].split("?", 1)[0].rsplit("/", 1)[-1]
+                        _mt = _mb.split(".")[0]
+                        if (_mb.endswith(".gkg.csv.zip") and _mt.isdigit()
+                                and len(_mt) == 14
+                                and str(window[0]) <= _mt <= str(window[1])):
+                            _inwin = True
+                            break
+                if _inwin:
+                    raise ValueError(
+                        "master listing has a malformed record for an "
+                        "in-window archive: %s" % label)
+                continue
             n += 1
             # A recognisable GKG archive entry (any date, so a valid master
             # whose entries all fall outside the window still passes):
