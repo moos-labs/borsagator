@@ -72,6 +72,7 @@ scripts/test_pr_close_gate_432.py
 scripts/test_pr_close_gate_refresh_432.py
 scripts/test_prod_tmp_leak_394.py
 scripts/test_promote.py
+scripts/test_publish_core.py
 scripts/test_qrf_centre.py
 scripts/test_recommend_357.py
 scripts/test_recommend_event_adapter_282.py
