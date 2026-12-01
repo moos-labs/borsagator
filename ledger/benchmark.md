@@ -1,6 +1,6 @@
 # 🐊 Borsagator — forward quality benchmark (issue #79)
 
-Source: `moos-labs/borsagator` branch `archive` (tree c98f86d3, commit c98f86d3). Sweeps archived: 129 (85 with a benchmark freeze).
+Source: `moos-labs/borsagator` branch `archive` (tree c96597c7, commit c96597c7). Sweeps archived: 129 (85 with a benchmark freeze).
 
 **Benchmark rows: 1482 · matured: 309 · pending: 1119 · invalid: 54 · excluded gap-flagged: 0**
 
