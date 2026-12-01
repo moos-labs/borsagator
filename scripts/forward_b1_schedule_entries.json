@@ -1,0 +1,650 @@
+[
+ {
+  "id": "sched-sweep-lite-acgc",
+  "job": "sweep-lite ACGC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-acgc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-adib",
+  "job": "sweep-lite ADIB.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-adib-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-amoc",
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-amoc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-arcc",
+  "job": "sweep-lite ARCC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-arcc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-atqa",
+  "job": "sweep-lite ATQA.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-atqa-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-clho",
+  "job": "sweep-lite CLHO.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-clho-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-comi",
+  "job": "sweep-lite COMI.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-comi-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-efid",
+  "job": "sweep-lite EFID.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-efid-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-efih",
+  "job": "sweep-lite EFIH.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-efih-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-egal",
+  "job": "sweep-lite EGAL.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-egal-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-egas",
+  "job": "sweep-lite EGAS.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-egas-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-etel",
+  "job": "sweep-lite ETEL.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-etel-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-etrs",
+  "job": "sweep-lite ETRS.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-etrs-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-fait",
+  "job": "sweep-lite FAIT.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-fait-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-faita",
+  "job": "sweep-lite FAITA.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-faita-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-hrho",
+  "job": "sweep-lite HRHO.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-hrho-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-icfc",
+  "job": "sweep-lite ICFC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-icfc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-ifap",
+  "job": "sweep-lite IFAP.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-ifap-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-isph",
+  "job": "sweep-lite ISPH.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-isph-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-jufo",
+  "job": "sweep-lite JUFO.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-jufo-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-lcsw",
+  "job": "sweep-lite LCSW.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-lcsw-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-masr",
+  "job": "sweep-lite MASR.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-masr-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-mcqe",
+  "job": "sweep-lite MCQE.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-mcqe-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-mpco",
+  "job": "sweep-lite MPCO.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-mpco-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-mtie",
+  "job": "sweep-lite MTIE.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-mtie-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-ocdi",
+  "job": "sweep-lite OCDI.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-ocdi-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-oras",
+  "job": "sweep-lite ORAS.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-oras-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-orhd",
+  "job": "sweep-lite ORHD.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-orhd-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-orwe",
+  "job": "sweep-lite ORWE.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-orwe-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-phdc",
+  "job": "sweep-lite PHDC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-phdc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-racc",
+  "job": "sweep-lite RACC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-racc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-rmda",
+  "job": "sweep-lite RMDA.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-rmda-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-saud",
+  "job": "sweep-lite SAUD.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-saud-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-skpc",
+  "job": "sweep-lite SKPC.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-skpc-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-swdy",
+  "job": "sweep-lite SWDY.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-swdy-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ },
+ {
+  "id": "sched-sweep-lite-tmgh",
+  "job": "sweep-lite TMGH.CA market=EGX",
+  "cadence": "interval",
+  "every_minutes": 1440,
+  "minute": 500,
+  "days": [
+   "Sun",
+   "Mon",
+   "Tue",
+   "Wed",
+   "Thu"
+  ],
+  "prefix": "fwd-tmgh-",
+  "grace_minutes": 10,
+  "catchup_minutes": 69,
+  "tz": "Africa/Cairo"
+ }
+]
