@@ -395,6 +395,46 @@ def main():
         _bp = True
     check("policy must be closed or open", _bp)
 
+    # raising callbacks (review Major): content writer and build_fn failures are normalised like validate
+    def bad_writer(fh):
+        fh.write(b"partial")
+        raise ValueError("boom")
+    tcb = os.path.join(root, "cb.json")
+    with open(tcb, "wb") as f:
+        f.write(OLD)
+    try:
+        M.publish_file(tcb, bad_writer, validate=None, policy="closed")
+        _c1 = False
+    except M.PublishError:
+        _c1 = True
+    _c2 = M.publish_file(tcb, bad_writer, validate=None, policy="open")
+    check("callback: raising content writer: closed raises PublishError, open returns False, old kept",
+          _c1 and _c2 is False and rd(tcb) == OLD)
+    check("callback: raising content writer leaves no temp",
+          not [n for n in os.listdir(root) if n.startswith(".cb.json.tmp-")])
+    lcb = os.path.join(root, "storecb")
+    M.publish_dir(lcb, build_gen("A"), validate=None, policy="closed")
+    _before = M.resolve_dir(lcb)
+    _ng = len([n for n in os.listdir(root) if n.startswith("storecb.gen-")])
+
+    def bad_build(d):
+        open(os.path.join(d, "half.csv"), "w").write("x")
+        raise ValueError("boom")
+    try:
+        M.publish_dir(lcb, bad_build, validate=None, policy="closed")
+        _d1 = False
+    except M.PublishError:
+        _d1 = True
+    _d2 = M.publish_dir(lcb, bad_build, validate=None, policy="open")
+    check("callback: raising build_fn: closed raises PublishError, open returns False, old generation kept",
+          _d1 and _d2 is False and M.resolve_dir(lcb) == _before)
+    check("callback: raising build_fn leaves no generation dir or link temp",
+          len([n for n in os.listdir(root) if n.startswith("storecb.gen-")]) == _ng
+          and not [n for n in os.listdir(root) if n.startswith(".storecb.lnk-")])
+    _first = os.path.join(root, "storecb-first")
+    check("callback: raising build_fn with no old generation: open returns False, no link created",
+          M.publish_dir(_first, bad_build, validate=None, policy="open") is False and not os.path.lexists(_first))
+
     # amendment 3: the capture-tree symlink walk stays in the core validation path
     cap = os.path.join(root, "caps")
     c1 = os.path.join(cap, "run1")

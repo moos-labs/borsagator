@@ -172,7 +172,10 @@ def publish_file(path, content, *, validate, policy, mode=None, guard=None):
         with os.fdopen(fd, "wb") as fh:
             _step("write")
             if callable(content):
-                content(fh)
+                try:
+                    content(fh)
+                except Exception as e:  # a raising writer is a failed publish, like a raising validator
+                    raise PublishError("content writer raised %s: %s" % (type(e).__name__, e)) from e
             else:
                 fh.write(content.encode("utf-8") if isinstance(content, str) else content)
             fh.flush()
@@ -262,7 +265,10 @@ def publish_dir(link_path, build_fn, *, validate, policy):
         _step("mkdir")
         os.mkdir(gen, 0o755)
         _step("build")
-        build_fn(gen)
+        try:
+            build_fn(gen)
+        except Exception as e:  # a raising builder is a failed publish, like a raising validator
+            raise PublishError("build_fn raised %s: %s" % (type(e).__name__, e)) from e
         if old_gen is not None and os.path.isdir(old_gen):
             old_st = os.stat(old_gen)
             _retain_group(gen, old_st, False)
