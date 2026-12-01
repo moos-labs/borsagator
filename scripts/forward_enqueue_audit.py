@@ -15,9 +15,9 @@ carries no entry id"), so a second daily entry would be skipped as
 already handled. Interval entries carry a per-entry `prefix`, so each
 gets its own deterministic slot id. B1 therefore uses interval form:
 cadence "interval", every_minutes 1440, `minute` = minutes after local
-midnight, days Sun-Thu, tz Africa/Cairo, grace 10 and catch-up 70
-minutes (a missed slot is marked, not run, after 09:30 Cairo, the
-legacy pre-open cutoff).
+midnight, days Sun-Thu, tz Africa/Cairo, grace 10 and catch-up 69
+minutes (the worker enqueues at age <= catchup, so 69 keeps the last
+catch-up before the 09:30 Cairo pre-open cutoff; 70 would fire at it).
 
 Usage:
   python3 scripts/forward_enqueue_audit.py LEDGER_JSON [SCHEDULE_JSON]
@@ -52,15 +52,50 @@ def b1_entries():
             "minute": ANCHOR_MINUTE,
             "days": ["Sun", "Mon", "Tue", "Wed", "Thu"],
             "prefix": "fwd-%s-" % t.lower(),
-            "grace_minutes": 10, "catchup_minutes": 70,
+            "grace_minutes": 10, "catchup_minutes": 69,
             "tz": "Africa/Cairo"})
     return out
 
 
 def scheduled_codes(schedule):
-    codes = set()
+    """Tickers the worker would actually fire. Mirrors
+    worker.check_schedule: skips non-dict entries, an unknown tz, an
+    entry with no parseable sweep job, an interval entry whose slot id
+    is not a valid job id, and every daily entry after the first
+    (daily entries share one id per day, `sched-<date>`)."""
+    from zoneinfo import ZoneInfo
+    codes, daily_seen = set(), False
     for e in schedule or []:
-        m = JOB_RE.match(str((e or {}).get("job") or ""))
+        if not isinstance(e, dict):
+            continue
+        try:
+            ZoneInfo(e.get("tz") or "Africa/Cairo")
+        except Exception:
+            continue
+        cad = e.get("cadence")
+        if cad == "hourly":
+            every = 60
+        elif cad == "interval":
+            try:
+                every = int(e.get("every_minutes") or 0)
+            except (TypeError, ValueError):
+                every = 0
+        else:
+            every = None
+        if every is None:               # legacy daily entry
+            if not e.get("job") or not e.get("time"):
+                continue
+            first = not daily_seen
+            daily_seen = True
+            if not first:
+                continue                # same id as the first daily entry
+        else:
+            if every <= 0:
+                continue
+            slot_id = (e.get("prefix") or "sched-") + "2026-12-01T0620Z"
+            if not JOB_ID_RE.match(slot_id) or not e.get("job"):
+                continue
+        m = JOB_RE.match(str(e.get("job") or ""))
         if m:
             codes.add(m.group(1).upper())
     return codes
@@ -70,7 +105,8 @@ def audit(rows, schedule, reg_date=REG_DATE):
     sched = scheduled_codes(schedule)
     reg = [POUL] + list(TICKERS)
     per = {c: {"scheduled": c in sched, "rows": 0, "pending": 0,
-               "matured": 0, "max_sessions": 0} for c in reg}
+               "matured": 0, "invalid": 0, "other": 0,
+               "max_sessions": 0} for c in reg}
     other = {}
     for r in rows or []:
         if r.get("horizon") != "month":
@@ -89,6 +125,10 @@ def audit(rows, schedule, reg_date=REG_DATE):
                                     int(r.get("sessions_available") or 0))
         elif r.get("status") == "matured":
             d["matured"] += 1
+        elif r.get("status") == "invalid":
+            d["invalid"] += 1
+        else:
+            d["other"] += 1
     return per, other
 
 
@@ -99,15 +139,19 @@ def render(per, other):
     L = ["FORWARD ENQUEUE AUDIT (month rows issued after %s)" % REG_DATE,
          "registered tickers: %d  with a scheduled sweep: %d  without: %d"
          % (n, nsched, n - nsched),
-         "month rows: %d  pending: %d  matured: %d"
+         "month rows: %d  = pending %d + matured %d + invalid %d + other %d"
          % (rows, sum(d["pending"] for d in per.values()),
-            sum(d["matured"] for d in per.values())),
-         "ticker scheduled rows pending matured max_sessions_available/21"]
+            sum(d["matured"] for d in per.values()),
+            sum(d["invalid"] for d in per.values()),
+            sum(d["other"] for d in per.values())),
+         "ticker scheduled rows pending matured invalid other "
+         "max_sessions_available/21"]
     for c in sorted(per):
         d = per[c]
-        L.append("%-6s %-9s %4d %7d %7d %d"
+        L.append("%-6s %-9s %4d %7d %7d %7d %5d %d"
                  % (c, "yes" if d["scheduled"] else "NO", d["rows"],
-                    d["pending"], d["matured"], d["max_sessions"]))
+                    d["pending"], d["matured"], d["invalid"], d["other"],
+                    d["max_sessions"]))
     never = sorted(c for c, d in per.items() if not d["scheduled"])
     if never:
         L.append("no scheduled sweep (month rows cannot mature from "

@@ -119,39 +119,51 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
-# 5/6. cluster rule and counts-only gate.
-def mkpairs(ncl, per=2):
+# 5/6. cluster rule and counts-only gate (per arm).
+def mkpairs(ncl, per=2, shipped_from=0):
     out = []
     for c in range(ncl):
         for t in range(per):
             out.append({"ticker": "T%d" % t, "as_of": "2026-12-%02d" % (2 + c),
                         "cluster_key": "2026-12-%02d" % (2 + c),
+                        "sweep": "s%d_%d" % (c, t),
                         "horizon": "month", "is_naive": 10.0 + c % 3,
-                        "is_p": 8.0, "in_p": c % 2 == 0,
-                        "is_shipped": 9.0, "in_shipped": True})
+                        "is_p": 8.0, "in_p": (t + c) % 5 != 0,
+                        "is_shipped": 9.0 if c >= shipped_from else None,
+                        "in_shipped": True if c >= shipped_from else None})
     return out
+
+
+def counts_for(pairs):
+    return {"month_rows_seen": len(pairs), "captures_seen": len(pairs),
+            "captures": len({p["sweep"] for p in pairs}),
+            "scored": len(pairs), "excluded": 0,
+            "clusters": len({p["cluster_key"] for p in pairs}),
+            "tickers": len({p["ticker"] for p in pairs})}
 
 
 few = mkpairs(9)
 res = F.evaluate(few, reps=50)
-check("fewer than 10 clusters: not gated, no arms", not res["gated"]
-      and res["arms"] == {} and res["clusters"] == 9)
-txt = F.render({"month_rows_seen": 18, "scored": 18, "excluded": 0,
-                "clusters": 9, "tickers": 2}, [], res, pending=3)
+check("fewer than 10 clusters: no arm gated, no statistic",
+      not res["gated"] and res["clusters"] == 9 and res["gate_p"] is None
+      and all(not a["gated"] and "range_skill" not in a
+              for a in res["arms"].values()))
+txt = F.render(counts_for(few), [], res, pending=3)
 body = txt.lower()
 check("counts-only output has no statistic or verdict word",
-      "counts only" in body and "coverage" not in body.replace(
-          "no coverage, skill or ci printed", "")
-      and "ci [" not in body and not any(
-          w in txt for w in ("PASS", "FAIL", "KEEP", "REJECT", "ADOPT")))
-check("counts line precedes any statistic",
-      txt.index("cutoff clusters") < txt.index("counts only"))
+      body.count("counts only") == 2 and "ci [" not in body
+      and "coverage 0" not in body and not any(
+          w in txt for w in ("PASS", "FAIL", "KEEP", "REJECT", "ADOPT",
+                             "ADOPTION GATE")))
+check("render prints captures, rows, clusters before any statistic",
+      txt.index("captures:") < txt.index("cutoff clusters")
+      < txt.index("counts only"))
+check("render prints the distinct capture count", "captures: 18 scored of 18"
+      in txt)
 ten = mkpairs(10)
-check("same date, several tickers = one cluster",
-      len({p["cluster_key"] for p in ten}) == 10 and len(ten) == 20)
 r10 = F.evaluate(ten, reps=200)
 check("10 clusters gated, both arms reported separately",
-      r10["gated"] and set(r10["arms"]) == {"p", "shipped"})
+      r10["gated"] and all(a["gated"] for a in r10["arms"].values()))
 check("bootstrap deterministic for the registered seed",
       F.boot(ten, "p", 100, F.SEED) == F.boot(ten, "p", 100, 20261125))
 check("seed literal is 20261125 and reps 5000, min clusters 10",
@@ -159,14 +171,118 @@ check("seed literal is 20261125 and reps 5000, min clusters 10",
 sk = F.range_skill(ten, "p")
 check("RangeSkill = 1 - mean IS / naive mean IS",
       abs(sk - (1 - 8.0 / (sum(p["is_naive"] for p in ten) / 20))) < 1e-9)
-check("cutoff resampling carries a date's rows together",
-      all(len(set(p["cluster_key"] for p in g)) == 1
-          for g in [[p for p in ten if p["cluster_key"] == k]
-                    for k in {p["cluster_key"] for p in ten}]))
 
-# 8. never pooled with the grid: output is tagged forward, no grid input.
+# bootstrap really resamples cutoff dates (exercises boot itself):
+# cluster A all covered, cluster B none; a draw of whole clusters can
+# only give coverage 0, 0.5 or 1.
+two = [{"ticker": "T", "cluster_key": k, "is_naive": 10.0, "is_p": 8.0,
+        "in_p": k == "A", "is_shipped": 8.0, "in_shipped": k == "A",
+        "as_of": k} for k in ("A", "A", "A", "B", "B", "B")]
+_, covs = F.boot(two, "p", 300, F.SEED)
+check("boot resamples whole cutoff dates, not rows",
+      set(round(c, 6) for c in covs) <= {0.0, 0.5, 1.0}
+      and {0.0, 0.5, 1.0} <= set(round(c, 6) for c in covs), str(set(covs)))
+
+# M2: per-arm gate. P has 10 clusters, shipped only 9 usable ones.
+mixed = mkpairs(10, shipped_from=1)
+rm = F.evaluate(mixed, reps=100)
+check("arm gated on its own usable clusters (P yes, shipped no)",
+      rm["arms"]["p"]["gated"] and not rm["arms"]["shipped"]["gated"]
+      and rm["arms"]["shipped"]["clusters"] == 9
+      and "range_skill" not in rm["arms"]["shipped"])
+tm = F.render(counts_for(mixed), [], rm)
+check("under-bar shipped arm prints counts only beside a gated P",
+      "shipped band" in tm and "counts only" in tm
+      and "RangeSkill" in tm.split("counts only")[0])
+
+# M3: adoption verdict for P (prereg section 4).
+check("verdict: PASS when skill CI lo > 0 and coverage CI overlaps band",
+      r10["gate_p"]["passed"] is True, str(r10["gate_p"]))
+check("verdict word printed above the bar", "ADOPTION GATE" in
+      F.render(counts_for(ten), [], r10) and "PASS" in
+      F.render(counts_for(ten), [], r10))
+bad = [dict(p, is_p=p["is_naive"] + 5.0) for p in ten]
+rb = F.evaluate(bad, reps=100)
+check("verdict: FAIL when skill CI lower bound is not > 0",
+      rb["gate_p"]["passed"] is False
+      and any("RangeSkill CI lower bound" in w
+              for w in rb["gate_p"]["reasons"]), str(rb["gate_p"]))
+nocov = [dict(p, in_p=False) for p in ten]
+rn = F.evaluate(nocov, reps=100)
+check("verdict: FAIL when coverage CI misses [0.75, 0.85]",
+      rn["gate_p"]["passed"] is False
+      and any("coverage CI" in w for w in rn["gate_p"]["reasons"]))
+check("shipped arm never produces a verdict",
+      "gate_p" in r10 and not any("shipped" in w for w in
+                                  r10["gate_p"]["reasons"] or [""]))
+
+# 8. never pooled with the grid: output is tagged forward.
 check("title marks forward path and no pooling",
       "FORWARD-PATH" in txt and "never pooled" in txt)
+
+# M1 / M4 / M5 with real fixtures.
+tmp2 = tempfile.mkdtemp()
+try:
+    # M1: flat 60+ bar history: zero sigma is scored as a zero-width band.
+    d = os.path.join(tmp2, "sweeps/2026-12-03/x_FLAT.CA")
+    os.makedirs(os.path.join(d, "collected", "pandas-ta"))
+    with open(os.path.join(d, "collected", "pandas-ta",
+                           "indicators.csv"), "w") as f:
+        f.write("Date,Open,High,Low,Close\n")
+        for i in range(70):
+            day = datetime.fromordinal(datetime(2026, 12, 2).toordinal()
+                                       - (69 - i))
+            f.write("%s,10,10,10,10\n" % day.date().isoformat())
+    with open(os.path.join(d, "ensemble.json"), "w") as f:
+        json.dump({"base_date": "2026-12-02", "risk": {"level": "none"}}, f)
+    pz, ez, _ = F.build_pairs([row(ticker="FLAT.CA", as_of="2026-12-03",
+                                   sweep="sweeps/2026-12-03/x_FLAT.CA")],
+                              tmp2)
+    check("zero sigma is scored (zero-width band), not dropped",
+          len(pz) == 1 and not ez, str(ez))
+    check("zero-width band Winkler = 2/alpha x miss (3.0 pp -> 30)",
+          abs(pz[0]["is_p"] - 30.0) < 1e-9
+          and abs(pz[0]["is_naive"] - 30.0) < 1e-9
+          and pz[0]["in_p"] is False)
+
+    # M4: a read/parse failure drops the row with a reason, no crash.
+    write_sweep(tmp2, "sweeps/2026-12-02/x_ACGC.CA")
+    orig = R.read_ohlc
+    for exc in (FileNotFoundError("gone"), OSError("io"), KeyError("k"),
+                TypeError("t")):
+        def boom(*a, _e=exc, **k):
+            raise _e
+        R.read_ohlc = boom
+        try:
+            pe, ee, ce = F.build_pairs([row(), row(as_of="2026-12-02")],
+                                       tmp2)
+        finally:
+            R.read_ohlc = orig
+        check("%s drops rows with a reason, run continues"
+              % type(exc).__name__,
+              not pe and len(ee) == 2 and all(
+                  type(exc).__name__ in e["reason"] for e in ee), str(ee))
+    pe2, ee2, _ = F.build_pairs([{"horizon": "month"}], tmp2)
+    check("a row missing every field is excluded, not a KeyError",
+          not pe2 and len(ee2) == 1)
+
+    # M5: a late sweep over the same bars stays in ONE cluster.
+    write_sweep(tmp2, "sweeps/2026-12-04/x_LATE.CA", base_date="2026-12-02")
+    write_sweep(tmp2, "sweeps/2026-12-02/x_ONTIME.CA",
+                base_date="2026-12-02")
+    pl, el, cl = F.build_pairs(
+        [row(ticker="LATE.CA", as_of="2026-12-04",
+             sweep="sweeps/2026-12-04/x_LATE.CA"),
+         row(ticker="ONTIME.CA", as_of="2026-12-02",
+             sweep="sweeps/2026-12-02/x_ONTIME.CA")], tmp2)
+    check("late sweep (as_of 12-04, bars to 12-02) clusters with the "
+          "on-time one on the information-set date",
+          len(pl) == 2 and {p["cluster_key"] for p in pl}
+          == {"2026-12-02"} and cl["clusters"] == 1, str(pl))
+    check("cluster key is the date the bars were read as of",
+          all(p["cluster_key"] == p["cut"] for p in pl))
+finally:
+    shutil.rmtree(tmp2, ignore_errors=True)
 
 # 9. enqueue audit.
 entries = Q.b1_entries()
@@ -178,9 +294,10 @@ check("B1 ids and prefixes unique, job ids fit JOB_ID_RE (40)",
       and len({e["prefix"] for e in entries}) == 36
       and all(Q.JOB_ID_RE.match(e["prefix"] + "2026-12-01T0620Z")
               for e in entries))
-check("B1 is interval form with 08:20 Cairo anchor, Sun-Thu",
+check("B1 is interval form with 08:20 Cairo anchor, catch-up 69, Sun-Thu",
       all(e["cadence"] == "interval" and e["every_minutes"] == 1440
           and e["minute"] == 500 and e["tz"] == "Africa/Cairo"
+          and e["catchup_minutes"] == 69 and e["grace_minutes"] == 10
           and e["days"] == ["Sun", "Mon", "Tue", "Wed", "Thu"]
           for e in entries))
 sched_poul = [{"id": "sched-sweep-lite-poul",
@@ -224,6 +341,12 @@ try:
     fri = datetime(2026, 12, 4, 6, 21, tzinfo=timezone.utc)
     check("no firing on Friday", W.check_schedule(entries, set(), set(),
                                                   fri)[0] == [])
+    on = datetime(2026, 12, 6, 7, 29, tzinfo=timezone.utc)   # 09:29 Cairo
+    off = datetime(2026, 12, 6, 7, 30, tzinfo=timezone.utc)  # 09:30 Cairo
+    check("catch-up 69: a slot 69 min late still enqueues (09:29)",
+          len(W.check_schedule(entries, set(), set(), on)[0]) == 36)
+    check("catch-up 69: nothing enqueues at the 09:30 pre-open cutoff",
+          W.check_schedule(entries, set(), set(), off)[0] == [])
     legacy = [{"id": "a", "job": "sweep-lite A.CA", "time": "08:15",
                "days": ["Sun"], "tz": "Africa/Cairo"},
               {"id": "b", "job": "sweep-lite B.CA", "time": "08:15",
@@ -234,6 +357,43 @@ try:
 except Exception as e:  # worker import needs its own env; report, don't hide
     check("worker module importable for the scheduler checks", False,
           "%s: %s" % (type(e).__name__, e))
+
+# Audit: invalid rows reconcile; scheduled_codes mirrors the worker.
+rows_a = [row(ticker="ACGC.CA", status="pending", sessions_available=2),
+          row(ticker="ACGC.CA", status="matured", as_of="2026-12-03"),
+          row(ticker="ACGC.CA", status="invalid", as_of="2026-12-04"),
+          row(ticker="ACGC.CA", status="error", as_of="2026-12-05")]
+pa, _ = Q.audit(rows_a, [])
+da = pa["ACGC"]
+check("audit counts invalid and other separately and reconciles",
+      da["rows"] == 4 and da["pending"] == 1 and da["matured"] == 1
+      and da["invalid"] == 1 and da["other"] == 1
+      and da["rows"] == da["pending"] + da["matured"] + da["invalid"]
+      + da["other"])
+ta = Q.render(pa, {})
+check("audit render shows the reconciliation line",
+      "= pending 1 + matured 1 + invalid 1 + other 1" in ta)
+good = dict(Q.b1_entries()[0])
+daily_a = {"id": "a", "job": "sweep-lite AAAA.CA market=EGX",
+           "time": "08:15", "days": ["Sun"], "tz": "Africa/Cairo"}
+daily_b = dict(daily_a, id="b", job="sweep-lite BBBB.CA market=EGX")
+check("scheduled_codes counts a valid interval entry",
+      Q.scheduled_codes([good]) == {"ACGC"})
+check("daily entry sharing the day-slot id: only the first counts",
+      Q.scheduled_codes([daily_a, daily_b]) == {"AAAA"})
+check("invalid slot id (prefix too long / bad chars) not counted",
+      Q.scheduled_codes([dict(good, prefix="x" * 30)]) == set()
+      and Q.scheduled_codes([dict(good, prefix="a_b.")]) == set())
+check("unparseable job, no job, bad tz, bad every, non-dict not counted",
+      Q.scheduled_codes([dict(good, job="run something"),
+                         dict(good, job=None), dict(good, tz="Nope/Zone"),
+                         dict(good, every_minutes=0),
+                         dict(good, every_minutes="x"), "junk", None])
+      == set())
+check("daily entry without job or time not counted and does not take "
+      "the day slot",
+      Q.scheduled_codes([{"id": "z", "time": "08:15"}, daily_a])
+      == {"AAAA"})
 
 # 10. read-only guard: neither script opens a file for writing.
 for name in ("score_forward_rangeskill.py", "forward_enqueue_audit.py"):
@@ -247,18 +407,42 @@ for name in ("score_forward_rangeskill.py", "forward_enqueue_audit.py"):
                   ("ledger", "ledger_publish", "band_calibration",
                    "ledger_guard_watch")))
 
-# gated files untouched by this change (diff against main when in a repo).
-try:
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", "origin/main", "HEAD"],
-        cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.split()
-    gated = {"scripts/ledger.py", "scripts/ledger_publish.py",
-             "scripts/band_calibration.py", "scripts/ledger_guard_watch.py",
-             "worker/worker.py", "scripts/ensemble.py"}
-    check("no gated or frozen file in the diff", not (gated & set(changed)),
-          str(gated & set(changed)))
-except Exception:
-    pass
+# gated files untouched by this change: diff merge-base..HEAD, and fail
+# loudly when git itself fails (a silent skip would hide a gated edit).
+GATED = {"scripts/ledger.py", "scripts/ledger_publish.py",
+         "scripts/band_calibration.py", "scripts/ledger_guard_watch.py",
+         "worker/worker.py", "scripts/ensemble.py"}
+
+
+def gated_in_diff(base="origin/main"):
+    """(changed set or None, error text). None means git failed."""
+    try:
+        mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT,
+                            capture_output=True, text=True, timeout=30)
+        if mb.returncode != 0:
+            return None, "merge-base exit %d: %s" % (mb.returncode,
+                                                     mb.stderr.strip())
+        base_sha = mb.stdout.strip()
+        d = subprocess.run(["git", "diff", "--name-only", base_sha, "HEAD"],
+                           cwd=ROOT, capture_output=True, text=True,
+                           timeout=30)
+        if d.returncode != 0:
+            return None, "diff exit %d: %s" % (d.returncode,
+                                               d.stderr.strip())
+        return set(d.stdout.split()), ""
+    except Exception as e:
+        return None, "%s: %s" % (type(e).__name__, e)
+
+
+changed, err = gated_in_diff()
+check("git diff merge-base..HEAD succeeded (a failure is a test failure)",
+      changed is not None, err)
+if changed is not None:
+    check("no gated or frozen file in merge-base..HEAD",
+          not (GATED & changed), str(GATED & changed))
+bogus, berr = gated_in_diff("refs/heads/does-not-exist-xyz")
+check("gated-file check reports failure when git fails",
+      bogus is None and berr != "")
 
 print("%d passed, %d failed" % (CHECKS["pass"], CHECKS["fail"]))
 sys.exit(1 if CHECKS["fail"] else 0)
