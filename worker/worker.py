@@ -1172,6 +1172,27 @@ def _quarantine_non_object_entries(queue):
     return entries
 
 
+def _write_queue_atomic(text):
+    """Issue #1106: queue.json is replaced, never truncated in place. Temp file in the same directory, fsync,
+    os.replace, then fsync the directory; an interrupted or failed write leaves the previous queue.json whole.
+    The temp name does not end in .json and is removed on failure, so push_bus (git add -A) never commits it."""
+    q = BUS / "queue" / "queue.json"
+    tmp = q.parent / (q.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, q)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    _fsync_dir(q.parent)
+
+
 def run_schedule_check(now_override=None):
     """Enqueue due scheduled jobs; mark missed ones explicitly.
     Runs at the top of every poll cycle, right after sync_bus, so
@@ -1212,29 +1233,34 @@ def run_schedule_check(now_override=None):
         # for interval slots, whose ids stay meaningful all day).
         handled |= {f.name[:-len(".json")]
                     for f in done_dir.glob("*.json")}
-    # Missed markers are missed-<slot-suffix>.json; the job id is
-    # <entry prefix><suffix>. Reconstruct for every prefix in play
-    # (over-generation across entries is harmless: suffix shapes
-    # differ and check_schedule only matches real slot ids).
+    # Missed markers (issue #1106) are missed-<full job id>.json, so two
+    # entries on one slot keep separate markers and one entry's marker
+    # never hides another entry's slot. Markers written before #1106 (and
+    # the ledger-guard markers, which still strip "guard-") are
+    # missed-<slot-suffix>.json: those are reconstructed for every
+    # prefix in play, as before (over-generation across entries is
+    # harmless there: check_schedule only matches real slot ids).
     prefixes = {entry_prefix(e) for e in schedule} | {SCHEDULED_JOB_PREFIX}
-    missed = {p + f.name[len('missed-'):-len('.json')]
-              for f in (BUS / "queue").glob("missed-*.json")
-              for p in prefixes}
+    missed = set()
+    for f in (BUS / "queue").glob("missed-*.json"):
+        stem = f.name[len('missed-'):-len('.json')]
+        missed.add(stem)
+        missed.update(p + stem for p in prefixes)
     to_enqueue, to_mark = check_schedule(schedule, handled, missed,
                                           now_utc)
     for entry, job_id in to_enqueue:
         queue.append({"id": job_id, "job": entry["job"],
                       "added": now()})
-        (BUS / "queue" / "queue.json").write_text(
-            json.dumps(queue, indent=1))  # no trailing newline:
-        # matches the existing queue.json byte style exactly
+        _write_queue_atomic(json.dumps(queue, indent=1))  # no trailing
+        # newline: matches the existing queue.json byte style exactly
         push_bus(f"schedule {job_id}")
         print(f"run_schedule_check: enqueued {job_id}: {entry['job']}",
               flush=True)
     enqueued_ids = {job_id for _, job_id in to_enqueue}
     for entry, job_id in to_mark:
-        suffix = job_id[len(entry_prefix(entry)):]
-        marker = BUS / "queue" / f"missed-{suffix}.json"
+        # Issue #1106: the whole job id names the marker. Stripping the
+        # entry prefix made every entry on one slot share one file.
+        marker = BUS / "queue" / f"missed-{job_id}.json"
         if entry_every_minutes(entry) is None:
             reason = ("scheduled fire missed: worker had not enqueued "
                       "by the 09:30 Cairo catch-up cutoff — no "

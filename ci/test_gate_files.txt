@@ -128,6 +128,7 @@ worker/test_egx_harvest_isin.py
 worker/test_egx_harvest_iso_date.py
 worker/test_pdf_verify_wire_308.py
 worker/test_tmp_cleanup_388.py
+worker/test_worker_1106_schedule.py
 worker/test_worker_147.py
 worker/test_worker_148.py
 worker/test_worker_149.py
