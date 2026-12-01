@@ -585,7 +585,7 @@ OBSERVED = {}
 REAL_PUBLISH_DONE = worker._publish_done
 
 
-def observing_publish_done(job_id, record, attempts=5):
+def observing_publish_done(job_id, record, attempts=5, attempt=None, allow_absent=False):
     OBSERVED["staged"] = receipt_order.is_file()
     OBSERVED["bytes"] = (receipt_order.read_text()
                          if OBSERVED["staged"] else None)
@@ -713,15 +713,17 @@ def test_restart231(name, fault, kind="ledger-guard"):
             raise OSError("injected recovery write failure")
         real_write(path, text)
 
-    def publication(job_id, record, attempts=5):
+    def publication(job_id, record, attempts=5, attempt=None, allow_absent=False):
         observed.append(("delivery", record,
                          primary.read_text() if primary.exists() else None,
                          fallback.read_text() if fallback.exists() else None))
         if fault == "lost-reply":
-            assert real_pub(job_id, record, attempts=attempts)
+            assert real_pub(job_id, record, attempts=attempts, attempt=attempt,
+                            allow_absent=allow_absent)
             return False
         if fault == "happy":
-            return real_pub(job_id, record, attempts=attempts)
+            return real_pub(job_id, record, attempts=attempts, attempt=attempt,
+                            allow_absent=allow_absent)
         return False
 
     worker._write_receipt, worker._publish_done = write, publication

@@ -1,0 +1,27 @@
+name: size-lint
+
+# INS-FILESIZE-7: lint ceiling of 400 lines per function and 1500 lines
+# per file (ci/size_lint.json). WARNING only: violations are printed as
+# ::warning:: annotations and the job always exits 0. This workflow is
+# not a required check and nothing depends on it. No file is split.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  size-lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lint self-test
+        run: python3 ci/test_size_lint.py
+      - name: Size lint (warnings only)
+        run: python3 ci/size_lint.py

@@ -155,6 +155,10 @@ def test_valid_entry_still_claims():
     PUSHED.clear()
     job = {"id": "test-391-ok", "job": "sweep-lite POUL.CA",
            "added": worker.now()}
+    # 959ao-10: claim() re-reads the queue and claims only a still-queued job; this test
+    # claimed a job that was never in queue.json (it encoded the old behaviour).
+    (worker.BUS / "queue").mkdir(parents=True, exist_ok=True)
+    (worker.BUS / "queue" / "queue.json").write_text(json.dumps([job]))
     check("control: a valid entry still claims (returns True)",
           worker.claim(job) is True)
     claim_file = claims_dir() / "test-391-ok.json"
