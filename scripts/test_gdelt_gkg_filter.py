@@ -7,6 +7,9 @@ import io
 import importlib.util
 import json
 import os
+import re
+import shutil
+import stat
 import sys
 import tempfile
 import zipfile
@@ -449,13 +452,13 @@ def test_restart_and_finalize():
         a = A()
         a.out = out
         G.run_finalize(a)
-        summary = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
+        summary = list(csv.reader(open(_pub(out, "alias_hit_summary.csv"))))
         check("summary header", summary[0] == ["ticker", "org_entry", "rows",
                                                "ticker_distinct_days"])
         check("dedupe on finalize", summary[1][2] == "1", str(summary[1]))
         check("final output written",
-              os.path.exists(os.path.join(out, "matches.parquet"))
-              or os.path.exists(os.path.join(out, "matches.csv")))
+              os.path.exists(_pub(out, "matches.parquet"))
+              or os.path.exists(_pub(out, "matches.csv")))
 
 
 def test_crash_recovery_tail():
@@ -501,9 +504,9 @@ def test_crash_recovery_tail():
         a = A()
         a.out = out
         G.run_finalize(a)
-        rows = list(csv.reader(open(os.path.join(out, "matches.csv"))))\
-            if os.path.exists(os.path.join(out, "matches.csv")) else None
-        summ = list(csv.reader(open(os.path.join(out, "alias_hit_summary.csv"))))
+        rows = list(csv.reader(open(_pub(out, "matches.csv"))))\
+            if os.path.exists(_pub(out, "matches.csv")) else None
+        summ = list(csv.reader(open(_pub(out, "alias_hit_summary.csv"))))
         check("finalize exports despite split UTF-8 tail",
               len(summ) == 2 and summ[1][2] == "1", str(summ))
         # (c) run_fetch truncates before appending: the replayed record
@@ -548,6 +551,751 @@ def test_crash_recovery_tail():
         check("replayed record present, cut record gone",
               b'"KEEP"' in data and b'"CUT"' not in data
               and data.count(b"R1") >= 1)
+
+
+def _maxrss_kb(raw, platform):
+    """ru_maxrss is bytes on macOS and KiB on Linux/BSD."""
+    return raw // 1024 if platform == "darwin" else raw
+
+
+def test_maxrss_units_normalized():
+    """INS-FIX-1049f F4: a compliant ~129 MiB child passes on both OSes."""
+    kib = 129 * 1024
+    check("linux ru_maxrss stays KiB", _maxrss_kb(kib, "linux") == kib)
+    check("macOS ru_maxrss bytes become KiB",
+          _maxrss_kb(kib * 1024, "darwin") == kib)
+    check("compliant macOS child is under the 250 MiB ceiling",
+          _maxrss_kb(kib * 1024, "darwin") <= 250 * 1024
+          and kib * 1024 > 250 * 1024)  # raw bytes would have failed
+
+
+def test_finalize_bounded_memory():
+    """INS-FIX-1049: --finalize streams input and output with bounded memory.
+
+    Synthetic large shard (~300k lines, ~10%% duplicate keys, truncated
+    tail). The finalizer runs in a child process; its peak RSS must stay
+    under MAX_KB. The pre-fix in-memory finalizer holds every parsed row
+    plus a flat copy and blows far past it on this shard. Output is
+    checked against streaming-computed expected values."""
+    import subprocess
+    N = 300000
+    MAX_KB = 250 * 1024  # 250 MB peak RSS ceiling for the child
+    MN = 400000  # macro fixture lines
+    # _stk closes the parquet readers before the temp dir is removed
+    with tempfile.TemporaryDirectory() as out, contextlib.ExitStack() as _stk:
+        exp_counts, exp_days, exp_pair_days = {}, {}, {}
+        seen, n_lines = set(), 0
+        with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+            for i in range(N):
+                rid = "R%d" % (i % (N * 9 // 10))  # ~10% duplicate keys
+                t = "T%02d" % (i % 7)
+                e = "Org Entry %d" % (i % 53)
+                # day-of-month rides the org-entry residue (i % 53), so the
+                # entries of one ticker cover different day sets: ticker-wide
+                # distinct days (column 4) must then differ from per-pair
+                # days, which is what makes this fixture discriminating
+                # (INS-FIX-1049b).
+                date = "2022%02d%02d%02d0000" % (i % 12 + 1,
+                                                 (i % 53) % 28 + 1, i % 24)
+                r = {"file": "20220101000000.gkg.csv", "stream": "english",
+                     "gkg_record_id": rid,
+                     "date": date, "source": "src%d.example.org" % (i % 11),
+                     "url": "https://s.example.org/a/%s" % rid,
+                     "tickers": [t], "matched_org_entries": [e],
+                     "reason": "alias", "tone": "1.0", "positive": "2.0",
+                     "negative": "0.5", "word_count": "400",
+                     "themes": "ECON_STOCKMARKET"}
+                f.write(json.dumps(r) + "\n")
+                n_lines += 1
+                if rid not in seen:
+                    seen.add(rid)
+                    exp_counts[(t, e)] = exp_counts.get((t, e), 0) + 1
+                    exp_days.setdefault(t, set()).add(date[:8])
+                    exp_pair_days.setdefault((t, e), set()).add(date[:8])
+            f.write('{"gkg_record_id": "BROKEN", "u')  # truncated tail
+        # macro channel streams too (macro-heavy fixture)
+        exp_tcounts, exp_tdays = {}, {}
+        mseen = set()
+        with open(os.path.join(out, "macro_matches.jsonl"), "w", encoding="utf-8") as f:
+            # macro-heavy: 400k lines / 360k unique keys (larger than the
+            # company fixture) so a macro channel that retains every row
+            # blows the RSS ceiling (INS-FIX-1049d)
+            for i in range(MN):
+                rid = "M%d" % (i % (MN * 9 // 10))
+                th = "ECON_THEME_%d" % (i % 9)
+                date = "2022%02d15000000" % (i % 12 + 1)
+                r = {"file": "m.gkg.csv", "stream": "english",
+                     "gkg_record_id": rid, "date": date,
+                     "source": "s", "url": "https://m.example.org/%s" % rid,
+                     "themes": [th], "families": ["ECON"],
+                     "theme_families": {th: "ECON"}, "features": [],
+                     "geo": ["EG"], "tone": "0", "positive": "0",
+                     "negative": "0", "word_count": "1"}
+                f.write(json.dumps(r) + "\n")
+                if rid not in mseen:
+                    mseen.add(rid)
+                    exp_tcounts[th] = exp_tcounts.get(th, 0) + 1
+                    exp_tdays.setdefault(th, set()).add(date[:8])
+        # The child reports the RAW ru_maxrss plus its platform; units are
+        # normalized in the parent (INS-FIX-1049f F4). resource is POSIX
+        # only, so a missing module reports "unavailable" instead of
+        # crashing the child.
+        prog = (
+            "import os, runpy, sys\n"
+            "out, root = sys.argv[1], sys.argv[2]\n"
+            "sys.argv = ['gdelt_gkg_filter.py', '--finalize', '--out', out]\n"
+            "runpy.run_path(os.path.join(root, 'scripts',"
+            " 'gdelt_gkg_filter.py'), run_name='__main__')\n"
+            "try:\n"
+            "    for l in open('/proc/self/status'):\n"
+            "        if l.startswith('VmHWM:'):\n"
+            "            print('PEAK_HWM_KB=%s' % l.split()[1], file=sys.stderr)\n"
+            "except OSError:\n"
+            "    pass\n"
+            "try:\n"
+            "    import resource\n"
+            "    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+            "    print('PEAK_RSS_RAW=%d PLATFORM=%s' % (raw, sys.platform),"
+            " file=sys.stderr)\n"
+            "except ImportError:\n"
+            "    print('PEAK_RSS_RAW=unavailable', file=sys.stderr)\n")
+        child = subprocess.run([sys.executable, "-c", prog, out, ROOT],
+                               capture_output=True, text=True, timeout=600)
+        check("finalize child exits clean", child.returncode == 0,
+              child.stderr[-500:])
+        peak = 0
+        hwm = 0
+        rss_seen = False
+        for ln in child.stderr.splitlines():
+            if ln.startswith("PEAK_HWM_KB="):
+                # The child's own high-water mark. ru_maxrss is inherited
+                # across fork/exec on Linux, so it reads this test process's
+                # peak (~275 MB from building the fixtures), not the
+                # finalizer's (INS-FIX-1049g).
+                hwm = int(ln.split("=")[1])
+            if ln.startswith("PEAK_RSS_RAW="):
+                rss_seen = True
+                m = re.match(r"PEAK_RSS_RAW=(\d+) PLATFORM=(\S+)", ln)
+                if m:
+                    peak = _maxrss_kb(int(m.group(1)), m.group(2))
+        check("finalize child reported peak RSS or marked it unavailable", rss_seen)
+        if hwm:
+            peak = hwm
+        if peak:  # no resource module (non-POSIX): skip the ceiling check
+            check("finalize peak RSS bounded on large shard",
+                  0 < peak <= MAX_KB,
+                  "peak=%d KB limit=%d KB" % (peak, MAX_KB))
+        # correctness: dedupe, sorted order, corrupt tail skipped. --finalize
+        # writes Parquet when optional pyarrow is installed, otherwise CSV.
+        columns = ["gkg_record_id", "date", "stream", "source", "url",
+                   "tickers", "matched_org_entries", "reason", "tone",
+                   "positive", "negative", "word_count", "themes"]
+        parquet_path = _pub(out, "matches.parquet")
+        csv_path = _pub(out, "matches.csv")
+        if os.path.exists(parquet_path):
+            import pyarrow.parquet as pq
+            parquet = pq.ParquetFile(parquet_path)
+            _stk.callback(parquet.close)
+            check("matches header", parquet.schema_arrow.names == columns)
+            output_rows = (row for batch in parquet.iter_batches(batch_size=10000)
+                           for row in batch.to_pylist())
+            def output_key(row):
+                return (row["date"], row["gkg_record_id"])
+        else:
+            def csv_output_rows(path):
+                with open(path, newline="", encoding="utf-8") as f:
+                    rd = csv.reader(f)
+                    check("matches header", next(rd) == columns)
+                    yield from rd
+            output_rows = csv_output_rows(csv_path)
+            def output_key(row):
+                return (row[1], row[0])
+        prev, n_out, sorted_ok = None, 0, True
+        out_ids = set()
+        for row in output_rows:
+            k = output_key(row)
+            if prev is not None and prev > k:
+                sorted_ok = False
+            prev, n_out = k, n_out + 1
+            out_ids.add((k[1], row["url"] if isinstance(row, dict) else row[4]))
+        check("sorted by (date, gkg_record_id)", sorted_ok)
+        check("dedupe row count", n_out == len(seen),
+              "%d != %d" % (n_out, len(seen)))
+        # count + sortedness cannot see an omitted key replaced by a repeat
+        # (INS-FIX-1049f F5): the exported key set must equal the expected
+        exp_pairs = {(r, "https://s.example.org/a/%s" % r) for r in seen}
+        check("exported (rid, url) set equals expected set", out_ids == exp_pairs,
+              "missing=%d extra=%d" % (len(exp_pairs - out_ids), len(out_ids - exp_pairs)))
+        # macro matches export: read and validate like the company export
+        mcolumns = ["gkg_record_id", "date", "stream", "source", "url", "themes",
+                    "families", "features", "geo", "geo_core", "tone", "positive",
+                    "negative", "word_count"]
+        mp = _pub(out, "macro_matches.parquet")
+        if os.path.exists(mp):
+            import pyarrow.parquet as pq
+            mpf = pq.ParquetFile(mp)
+            _stk.callback(mpf.close)
+            check("macro matches header", mpf.schema_arrow.names == mcolumns)
+            mrows = (r for b in mpf.iter_batches(batch_size=10000) for r in b.to_pylist())
+            mkey = lambda r: (r["date"], r["gkg_record_id"], r["url"])
+        else:
+            def _mcsv(path):
+                with open(path, newline="", encoding="utf-8") as mf:
+                    rd = csv.reader(mf)
+                    check("macro matches header", next(rd) == mcolumns)
+                    yield from rd
+            mrows = _mcsv(_pub(out, "macro_matches.csv"))
+            mkey = lambda r: (r[1], r[0], r[4])
+        mprev, mn_out, msorted, mout = None, 0, True, set()
+        for r in mrows:
+            k = mkey(r)
+            if mprev is not None and mprev > k:
+                msorted = False
+            mprev, mn_out = k, mn_out + 1
+            mout.add((k[1], k[2]))
+        check("macro matches sorted by (date, gkg_record_id)", msorted)
+        check("macro matches row count", mn_out == len(mseen),
+              "%d != %d" % (mn_out, len(mseen)))
+        exp_mpairs = {(r, "https://m.example.org/%s" % r) for r in mseen}
+        check("macro exported (rid, url) set equals expected set", mout == exp_mpairs,
+              "missing=%d extra=%d" % (len(exp_mpairs - mout), len(mout - exp_mpairs)))
+        summ = list(csv.reader(open(_pub(out, "alias_hit_summary.csv"))))
+        check("alias summary size", len(summ) - 1 == len(exp_counts),
+              "%d != %d" % (len(summ) - 1, len(exp_counts)))
+        ok = all(row[0] and exp_counts.get((row[0], row[1])) == int(row[2])
+                 and len(exp_days[row[0]]) == int(row[3]) for row in summ[1:])
+        check("alias summary counts and days", ok, str(summ[1:4]))
+        check("alias summary keys equal expected set (no omitted or repeated row)",
+              _keys_equal([(row[0], row[1]) for row in summ[1:]], set(exp_counts)),
+              str(summ[1:4]))
+        # the fixture must be able to tell the two semantics apart, or this
+        # passes under either one by coincidence (INS-FIX-1049b)
+        check("fixture distinguishes ticker-wide from per-pair days",
+              all(len(exp_days[t]) > len(d) for (t, _), d in exp_pair_days.items()),
+              "ticker=%s pair=%s" % (sorted(len(v) for v in exp_days.values())[:1],
+                                     sorted(len(v) for v in exp_pair_days.values())[:1]))
+        check("alias summary column 4 is ticker-wide, not per-pair",
+              all(int(row[3]) == len(exp_days[row[0]]) for row in summ[1:])
+              and any(int(row[3]) != len(exp_pair_days[(row[0], row[1])])
+                      for row in summ[1:]), str(summ[1:4]))
+        msumm = list(csv.reader(open(_pub(out, "macro_theme_summary.csv"))))
+        mok = all(exp_tcounts.get(row[0]) == int(row[2])
+                  and row[1] == "ECON"
+                  and len(exp_tdays[row[0]]) == int(row[3])
+                  for row in msumm[1:])
+        check("macro theme summary", len(msumm) - 1 == len(exp_tcounts) and mok,
+              str(msumm[1:4]))
+        check("macro theme summary keys equal expected set",
+              _keys_equal([row[0] for row in msumm[1:]], set(exp_tcounts)),
+              str(msumm[1:4]))
+
+
+def test_alias_summary_ticker_wide_days():
+    """INS-FIX-1049b: alias_hit_summary.csv column 4 is the TICKER's distinct
+    day count (len(days[t]) in the pre-streaming code), repeated on every
+    entry row of that ticker -- not the per-(ticker, entry) count the first
+    streaming rewrite wrote while keeping the old header.
+
+    Fixture: one ticker with two entries on disjoint day pairs (ticker-wide
+    4, per-pair 2) plus a single-entry ticker (1)."""
+    def rec(rid, ticker, entry, date):
+        return {"gkg_record_id": rid, "url": "https://u.example.org/%s" % rid,
+                "date": date, "stream": "english", "source": "s",
+                "tickers": [ticker], "matched_org_entries": [entry],
+                "reason": "alias", "tone": "0", "positive": "0",
+                "negative": "0", "word_count": "1", "themes": "T"}
+    rows = [rec("A1", "AAA", "Alpha", "20240515000000"),
+            rec("A2", "AAA", "Alpha", "20240516000000"),
+            rec("A3", "AAA", "Beta", "20240517000000"),
+            rec("A4", "AAA", "Beta", "20240518000000"),
+            rec("B1", "BBB", "Gamma", "20240515000000")]
+    with tempfile.TemporaryDirectory() as out:
+        with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+        class A:
+            pass
+        a = A()
+        a.out = out
+        G.run_finalize(a)
+        summ = list(csv.reader(open(_pub(out, "alias_hit_summary.csv"))))
+        check("ticker-wide days header", summ[0] == ["ticker", "org_entry",
+                                                     "rows", "ticker_distinct_days"])
+        body = {(r[0], r[1]): (int(r[2]), int(r[3])) for r in summ[1:]}
+        check("ticker-wide days on every entry of a ticker",
+              body.get(("AAA", "Alpha")) == (2, 4)
+              and body.get(("AAA", "Beta")) == (2, 4), str(body))
+        check("ticker-wide days on a single-entry ticker",
+              body.get(("BBB", "Gamma")) == (1, 1), str(body))
+        check("column 4 is not the per-pair day count",
+              body.get(("AAA", "Alpha"), (0, 0))[1] != 2, str(body))
+
+
+def test_finalize_db_scratch_cleanup():
+    """INS-FIX-1049d: the scratch DB must not outlive a failed init, and a
+    stale .finalize-* left by a killed run is swept at the next start."""
+    import sqlite3
+    with tempfile.TemporaryDirectory() as out:
+        real = G.sqlite3.connect
+
+        def boom(*a, **k):
+            raise sqlite3.OperationalError("init failed")
+        G.sqlite3.connect = boom
+        try:
+            raised = False
+            try:
+                G._finalize_db(out)
+            except sqlite3.OperationalError:
+                raised = True
+        finally:
+            G.sqlite3.connect = real
+        check("finalize db init failure propagates", raised)
+        check("finalize db init failure leaves no scratch file",
+              [n for n in os.listdir(out) if n.startswith(".finalize-")] == [])
+        stale = os.path.join(out, ".finalize-stale.db")
+        with open(stale, "wb") as f:
+            f.write(b"x")
+        keep = os.path.join(out, "keep.txt")
+        with open(keep, "w") as f:
+            f.write("k")
+        db, dbpath = G._finalize_db(out)
+        db.close()
+        check("stale finalize scratch swept", not os.path.exists(stale))
+        check("unrelated file kept", os.path.exists(keep))
+        os.unlink(dbpath)
+
+
+def _fin_rows(out):
+    r = {"gkg_record_id": "R1", "url": "https://u.example.org/1",
+         "date": "20240515000000", "stream": "english", "source": "s",
+         "tickers": ["AAA"], "matched_org_entries": ["Alpha"],
+         "reason": "alias", "tone": "0", "positive": "0",
+         "negative": "0", "word_count": "1", "themes": "T"}
+    with open(os.path.join(out, "matches.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps(r) + "\n")
+
+
+def test_finalize_lock_and_unlink_guard():
+    """INS-FIX-1049e D1: a second finalizer on the same --out refuses to run
+    (and does not sweep the first one's scratch db); the final scratch unlink
+    tolerates the db already being gone."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        fd = G._finalize_lock(out)
+        live = os.path.join(out, ".finalize-live.db")
+        with open(live, "wb") as f:
+            f.write(b"x")
+        if G.fcntl is not None:  # no fcntl: no mutual exclusion by design
+            raised = False
+            try:
+                G.run_finalize(a)
+            except RuntimeError:
+                raised = True
+            check("second finalizer refused while lock held", raised)
+            check("live scratch db not swept by refused finalizer", os.path.exists(live))
+        os.close(fd)
+        os.unlink(live)
+        G.run_finalize(a)
+        check("finalize runs after lock released",
+              os.path.exists(_pub(out, "alias_hit_summary.csv")))
+    # Windows cannot unlink an open sqlite db: probe is POSIX only
+    with tempfile.TemporaryDirectory() as out:
+        if os.name == "nt":
+            return
+        _fin_rows(out)
+        a.out = out
+        real = G._write_rows_into
+
+        def steal(*args, **kw):
+            res = real(*args, **kw)
+            for n in os.listdir(out):  # another finalizer deleted our db
+                if n.startswith(".finalize-") and n.endswith(".db"):
+                    os.unlink(os.path.join(out, n))
+            return res
+        G._write_rows_into = steal
+        try:
+            err = None
+            try:
+                G.run_finalize(a)
+            except Exception as e:  # FileNotFoundError before the fix
+                err = e
+        finally:
+            G._write_rows_into = real
+        check("finalize survives scratch db deleted underneath it", err is None, repr(err))
+        check("outputs written despite stolen db",
+              os.path.exists(_pub(out, "alias_hit_summary.csv")))
+
+
+def _matches_name():
+    """The matches file the finalizer really writes: parquet with pyarrow,
+    else csv (INS-FIX-1049f F6)."""
+    try:
+        import pyarrow  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+        return "matches.parquet"
+    except ImportError:
+        return "matches.csv"
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def test_finalize_cleanup_survives_listdir_failure():
+    """INS-FIX-1049f F3: an unreadable output dir at cleanup time must not
+    skip scratch cleanup or mask the original error."""
+    class A:
+        pass
+    a = A()
+    modes = [True, False] if G.fcntl is not None else [False]  # INS-FIX-1051 F6
+    for locked in modes:
+        tag = "locked" if locked else "unlocked"
+        saved_fcntl = G.fcntl
+        try:
+            if not locked:
+                G.fcntl = None
+            with tempfile.TemporaryDirectory() as out:
+                _fin_rows(out)
+                a.out = out
+                real = G._write_rows_into
+                real_listdir = os.listdir
+
+                def boom_after(*args, **kw):
+                    real(*args, **kw)
+                    raise OSError("disk full")
+
+                def denied(*args, **kw):
+                    raise PermissionError("denied")
+                G._write_rows_into = boom_after
+                os.listdir = denied
+                err = None
+                try:
+                    try:
+                        with contextlib.redirect_stderr(io.StringIO()):
+                            G.run_finalize(a)
+                    except BaseException as e:
+                        err = e
+                finally:
+                    G._write_rows_into = real
+                    os.listdir = real_listdir
+                # the core reports a raising builder as a failed publish
+                # (PublishError carrying the builder's own error), and the
+                # listdir failure never masks it
+                check("original error not masked by listdir failure " + tag,
+                      err is not None and not isinstance(err, PermissionError)
+                      and "disk full" in str(err), repr(err))
+                left = [n for n in os.listdir(out) if n.startswith(".finalize-")
+                        and n != ".finalize.lock"]
+                check("scratch db and stage removed despite listdir failure " + tag,
+                      left == [], str(left))
+        finally:
+            G.fcntl = saved_fcntl
+
+
+def test_row_group_cap():
+    """INS-FIX-1049f F1: row groups are capped so retained parquet metadata
+    does not grow with shard size."""
+    check("small shard uses the minimum group size",
+          G._row_group_rows(0) == G.MIN_GROUP_ROWS
+          and G._row_group_rows(50000) == G.MIN_GROUP_ROWS)
+    check("group size grows to hold group count at the cap",
+          30_000_000 // G._row_group_rows(30_000_000) <= G.MAX_ROW_GROUPS)
+    check("group size never exceeds the batch ceiling",
+          G._row_group_rows(10**12) == G.MAX_GROUP_ROWS)
+    # INS-FIX-1049g: a small group keeps the finalizer's own peak RSS under
+    # the 250 MB cap (228.7 MB measured at 2000 rows, 264.6 MB at 10000),
+    # and F1 still holds: 2000-row groups need <= MAX_ROW_GROUPS groups for
+    # up to MAX_ROW_GROUPS * MIN_GROUP_ROWS (4M) rows.
+    check("min row-group size pinned at 2000 rows (peak RSS cap)",
+          G.MIN_GROUP_ROWS == 2000, "MIN_GROUP_ROWS=%r" % G.MIN_GROUP_ROWS)
+    check("test-volume shards stay far under the group cap at that size",
+          -(-400_000 // G._row_group_rows(400_000)) <= G.MAX_ROW_GROUPS
+          and -(-4_000_000 // G._row_group_rows(4_000_000)) <= G.MAX_ROW_GROUPS)
+    if _matches_name() != "matches.parquet":
+        return
+    import pyarrow.parquet as pq
+    saved = (G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS)
+    G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = 1, 100, 3
+    try:
+        class A:
+            pass
+        a = A()
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "matches.jsonl"), "w") as f:
+                for i in range(10):
+                    f.write(json.dumps({
+                        "gkg_record_id": "R%d" % i, "url": "u%d" % i,
+                        "date": "20240515000000", "stream": "english",
+                        "source": "s", "tickers": ["AAA"],
+                        "matched_org_entries": ["Alpha"], "reason": "alias",
+                        "tone": "0", "positive": "0", "negative": "0",
+                        "word_count": "1", "themes": "T"}) + "\n")
+            a.out = out
+            G.run_finalize(a)
+            pf = pq.ParquetFile(_pub(out, "matches.parquet"))
+            try:
+                check("parquet row groups within the cap",
+                      pf.metadata.num_rows == 10 and pf.num_row_groups <= 3,
+                      "groups=%d" % pf.num_row_groups)
+            finally:
+                pf.close()
+    finally:
+        G.MIN_GROUP_ROWS, G.MAX_GROUP_ROWS, G.MAX_ROW_GROUPS = saved
+
+
+def _keys_equal(keys, expected):
+    """Summary keys must be exactly the expected set, each once: an omitted
+    valid row replaced by a repeated one has the right count but fails here
+    (INS-FIX-1051 F5)."""
+    return len(keys) == len(set(keys)) and set(keys) == set(expected)
+
+
+def _try_symlink(src, dst):
+    """os.symlink, or False where the platform denies it (INS-FIX-1051 F6)."""
+    try:
+        os.symlink(src, dst)
+        return True
+    except (OSError, NotImplementedError, AttributeError):
+        return False
+
+
+def test_summary_key_helper_catches_replaced_row():
+    check("key helper accepts exact set", _keys_equal(["a", "b"], {"a", "b"}))
+    check("key helper rejects omitted row replaced by repeat",
+          not _keys_equal(["a", "a"], {"a", "b"}))
+    check("key helper rejects extra key", not _keys_equal(["a", "b", "c"], {"a", "b"}))
+
+
+def test_finalize_without_fcntl_does_not_sweep_peers():
+    """INS-FIX-1049f A2: with no advisory lock, warn, skip the scratch/stage
+    sweep and never delete a live peer's DB or stage file."""
+    class A:
+        pass
+    a = A()
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        a.out = out
+        live_db = os.path.join(out, ".finalize-peer.db")
+        with open(live_db, "wb") as f:
+            f.write(b"x")
+        saved = G.fcntl
+        G.fcntl = None
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                G.run_finalize(a)
+        finally:
+            G.fcntl = saved
+        check("no-fcntl finalize warns", "no mutual exclusion" in err.getvalue())
+        check("peer scratch db survives no-fcntl finalize", os.path.exists(live_db))
+        check("no-fcntl finalize still publishes",
+              os.path.isfile(_pub(out, "alias_hit_summary.csv")))
+        # a peer's leftover staging file is neither opened nor swept: this
+        # build publishes whole generations, so nothing stages beside a report
+        peer_stage = os.path.join(out, ".finalize-stage-alias_hit_summary.csv")
+        with open(peer_stage, "w") as f:
+            f.write("PEER")
+        G.fcntl = None
+        try:
+            raised = None
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    G.run_finalize(a)
+                except BaseException as e:  # noqa: BLE001
+                    raised = e
+        finally:
+            G.fcntl = saved
+        check("unlocked finalizer publishes beside a peer staging file",
+              raised is None, repr(raised))
+        check("peer staging file left intact", open(peer_stage).read() == "PEER")
+
+
+def _two_reports(out, mode):
+    paths = [os.path.join(out, _matches_name()), _pub(out, "alias_hit_summary.csv")]
+    for p in paths:
+        with open(p, "w") as f:
+            f.write("OLD")
+        os.chmod(p, mode)
+    return paths
+
+
+def _stage_pairs(out, paths, text="NEW"):
+    pairs = []
+    for p in paths:
+        st = os.path.join(out, ".finalize-stage-" + os.path.basename(p))
+        with open(st, "w") as f:
+            f.write(text)
+        pairs.append((st, os.path.basename(p)))
+    return pairs
+
+
+def _sigkill_mid_switch(nolink):
+    """INS-FIX-1051 A1: backups are marked retained at creation, so a SIGKILL
+    mid-switch leaves a recoverable pair that no later run deletes or
+    overwrites."""
+    import signal
+    import subprocess
+    if os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        paths = _two_reports(out, 0o644)
+        _stage_pairs(out, paths)
+        code = (
+            "import importlib.util, os, signal, sys\n"
+            "spec = importlib.util.spec_from_file_location('g', %r)\n"
+            "G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)\n"
+            "out = %r\n"
+            "pairs = [(os.path.join(out, '.finalize-stage-' + n), n) for n in %r]\n"
+            "real = os.replace; n = [0]\n"
+            + ("def nolink(*a, **k): raise OSError('no hard links')\n"
+               "os.link = nolink\n" if nolink else "") +
+            "def kill(a, b, *x, **k):\n"
+            "    if '.finalize-stage-' in os.path.basename(str(a)):\n"
+            "        n[0] += 1\n"
+            "        if n[0] == 2: os.kill(os.getpid(), signal.SIGKILL)\n"
+            "    return real(a, b, *x, **k)\n"
+            "os.replace = kill\n"
+            "G._publish_staged(out, pairs)\n"
+        ) % (os.path.join(ROOT, "scripts", "gdelt_gkg_filter.py"), out,
+             [os.path.basename(p) for p in paths])
+        r = subprocess.run([sys.executable, "-c", code])
+        check("child was SIGKILLed", r.returncode == -signal.SIGKILL, str(r.returncode))
+        baks = [os.path.join(out, ".finalize-bak-" + os.path.basename(p)) for p in paths]
+        check("backups exist after SIGKILL", all(os.path.exists(b) for b in baks))
+        check("backups marked retained after SIGKILL",
+              all(os.path.lexists(b + G._RETAINED_SUFFIX) for b in baks))
+        G._RETAINED_BACKUPS.clear()
+        pairs = _stage_pairs(out, paths, "NEWER")
+        try:
+            G._publish_staged(out, pairs)
+            refused = False
+        except RuntimeError:
+            refused = True
+        check("later publish refuses over the marked backups", refused)
+        check("backups intact after later publish",
+              all(_read(b) == b"OLD" for b in baks))
+
+
+def _interrupt_during_rollback(nolink):
+    """INS-FIX-1051 F5: the summary rename fails after matches switched, and
+    a KeyboardInterrupt lands during the restore of matches. The interrupt
+    bypasses the OSError handlers, so every switched backup must be kept and
+    named, never deleted by the cleanup pass."""
+    with tempfile.TemporaryDirectory() as out:
+        olds = {"m.csv": b"OLD-M", "s.csv": b"OLD-S"}
+        pairs = []
+        for n, c in olds.items():
+            with open(os.path.join(out, n), "wb") as f:
+                f.write(c)
+            st = os.path.join(out, ".finalize-stage-" + n)
+            with open(st, "wb") as f:
+                f.write(b"NEW")
+            pairs.append((st, n))
+        real = os.replace
+
+        def flaky(src, dst, *x, **k):
+            if os.path.basename(src) == ".finalize-stage-s.csv":
+                raise OSError("replace failed")  # summary rename fails
+            if os.path.basename(src) == ".finalize-bak-m.csv":
+                raise KeyboardInterrupt()  # interrupt during the restore
+            return real(src, dst, *x, **k)
+        os.replace = flaky
+        real_link = os.link
+
+        def nolink_fn(*a, **k):
+            raise OSError("no hard links")
+        if nolink:
+            os.link = nolink_fn
+        msg = None
+        try:
+            try:
+                G._publish_staged(out, pairs)
+            except RuntimeError as e:
+                msg = str(e)
+        finally:
+            os.replace = real
+            os.link = real_link
+        bak_m = os.path.join(out, ".finalize-bak-m.csv")
+        bak_s = os.path.join(out, ".finalize-bak-s.csv")
+        check("interrupted rollback raises and names the kept backup",
+              msg is not None and bak_m in msg, str(msg))
+        check("backup kept after interrupt during restore",
+              os.path.exists(bak_m) and _read(bak_m) == b"OLD-M")
+        check("kept backup is marked retained",
+              os.path.lexists(bak_m + G._RETAINED_SUFFIX))
+        check("later unrestored backup also kept",
+              os.path.exists(bak_s) and _read(bak_s) == b"OLD-S")
+        G._RETAINED_BACKUPS.clear()
+
+
+def _pair_dir(out):
+    olds = {"m.csv": b"OLD-M", "s.csv": b"OLD-S"}
+    pairs = []
+    for n, c in olds.items():
+        with open(os.path.join(out, n), "wb") as f:
+            f.write(c)
+        st = os.path.join(out, ".finalize-stage-" + n)
+        with open(st, "wb") as f:
+            f.write(b"NEW")
+        pairs.append((st, n))
+    return pairs
+
+
+def _publish_msg(out, pairs):
+    try:
+        G._publish_staged(out, pairs)
+        return ""
+    except RuntimeError as e:
+        return str(e)
+
+
+def _pair_dir_stage(out):
+    pairs = []
+    for n in ("m.csv", "s.csv"):
+        st = os.path.join(out, ".finalize-stage-" + n)
+        with open(st, "wb") as f:
+            f.write(b"NEWER")
+        pairs.append((st, n))
+    return pairs
+
+
+def test_finalize_lock_opens_read_only_for_second_operator():
+    """INS-FIX-1049m B: a lock file the second operator cannot write (0444
+    stands in for a different uid; root-less CI cannot switch uids) must still
+    be lockable, and still exclude while held."""
+    if G.fcntl is None or os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as out:
+        lock = os.path.join(out, ".finalize.lock")
+        with open(lock, "w"):
+            pass
+        os.chmod(lock, 0o444)
+        fd = G._finalize_lock(out)
+        refused = False
+        try:
+            G._finalize_lock(out)
+        except RuntimeError:
+            refused = True
+        check("read-only lock file is lockable and still excludes", refused)
+        os.close(fd)
+        fd = G._finalize_lock(out)  # proceeds once the first releases
+        os.close(fd)
+    with tempfile.TemporaryDirectory() as out:
+        fd = G._finalize_lock(out)
+        os.close(fd)
+        check("lock file created when missing",
+              os.path.exists(os.path.join(out, ".finalize.lock")))
+
+
+def test_help_text_memory_claim():
+    """INS-FIX-1051 F1: the finalize help must not claim tens of MB."""
+    check("finalize help does not claim 'tens of MB'", "tens of MB" not in (G.__doc__ or ""))
 
 
 def test_geo_evidence_version_regenerates():
@@ -614,12 +1362,12 @@ def test_geo_evidence_version_regenerates():
         fa.out = out
         with contextlib.redirect_stdout(io.StringIO()):
             G.run_finalize(fa)
-        p = os.path.join(out, "macro_matches.csv")
+        p = _pub(out, "macro_matches.csv")
         if os.path.exists(p):
             rows = list(csv.DictReader(open(p)))
         else:
             import pyarrow.parquet as pq
-            rows = pq.read_table(os.path.join(out, "macro_matches.parquet")).to_pylist()
+            rows = pq.read_table(_pub(out, "macro_matches.parquet")).to_pylist()
         check("corrected replay replaces the stale copy on finalize",
               len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
 
@@ -646,11 +1394,11 @@ def test_legacy_geo_core_replay():
             a.out = d
             with contextlib.redirect_stdout(io.StringIO()):
                 G.run_finalize(a)
-            p = os.path.join(d, "macro_matches.csv")
+            p = _pub(d, "macro_matches.csv")
             if os.path.exists(p):
                 return list(csv.DictReader(open(p)))
             import pyarrow.parquet as pq
-            return pq.read_table(os.path.join(d, "macro_matches.parquet")).to_pylist()
+            return pq.read_table(_pub(d, "macro_matches.parquet")).to_pylist()
     rows = export([legacy, fixed])
     check("legacy+corrected replay exports corrected geo_core",
           len(rows) == 1 and rows[0]["geo_core"] == "1", str(rows))
@@ -724,22 +1472,293 @@ def test_replay_replaces_prior_macro_rows():
         fa.out = out
         with contextlib.redirect_stdout(io.StringIO()):
             G.run_finalize(fa)
-        p = os.path.join(out, "macro_matches.csv")
+        p = _pub(out, "macro_matches.csv")
         if os.path.exists(p):
             rows = list(csv.DictReader(open(p)))
         else:
             import pyarrow.parquet as pq
-            rows = pq.read_table(os.path.join(out, "macro_matches.parquet")).to_pylist()
+            rows = pq.read_table(_pub(out, "macro_matches.parquet")).to_pylist()
         check("F2 finalize does not export the stale row",
               [r["gkg_record_id"] for r in rows] == ["K3"], str(rows))
 
 
+
+
+# ------------------------------------------------- published generations
+def _pub(out, name):
+    """A published report: <out>/published is a symlink to the live generation."""
+    return os.path.join(out, "published", name)
+
+
+def _gen_dirs(out):
+    return sorted(n for n in os.listdir(out) if ".gen-" in n)
+
+
+def _fin_one(out):
+    class A:
+        pass
+    a = A()
+    a.out = out
+    with contextlib.redirect_stdout(io.StringIO()):
+        G.run_finalize(a)
+
+
+def test_generation_publish_shape():
+    """The published set is ONE directory generation switched by one symlink
+    replace, and a restart builds a NEW generation (the old one is kept for
+    readers that already resolved it; pruning stays a manual step)."""
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        _fin_one(out)
+        link = os.path.join(out, "published")
+        check("published is a symlink", os.path.islink(link))
+        live = G.PC.resolve_dir(link)
+        check("the live generation holds the whole set",
+              sorted(os.listdir(live)) == sorted(["matches" + G._rows_ext(),
+                                                  "alias_hit_summary.csv"]),
+              str(sorted(os.listdir(live))))
+        check("the summary is readable through the link",
+              len(list(csv.reader(open(_pub(out, "alias_hit_summary.csv"))))) == 2)
+        first = live
+        _fin_one(out)
+        second = G.PC.resolve_dir(link)
+        check("a restart switches to a new generation", second != first)
+        check("the generation a reader may hold is not deleted", os.path.isdir(first))
+        check("two generations on disk after two finalizes",
+              len(_gen_dirs(out)) == 2, str(_gen_dirs(out)))
+
+
+def test_restart_covers_every_matches_format():
+    """The generation validator checks the WHOLE published set, so a restart
+    cannot key on one matches format: the set is accepted when it holds the
+    format this environment writes, and refused when a published name is
+    missing (parquet or csv alike)."""
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        _fin_one(out)
+        _fin_one(out)  # restart on the live generation
+        live = G.PC.resolve_dir(os.path.join(out, "published"))
+        check("a restart publishes the format this environment writes",
+              os.path.isfile(os.path.join(live, "matches" + G._rows_ext())))
+    for ext in (".parquet", ".csv"):
+        names = ["matches" + ext, "alias_hit_summary.csv"]
+        with tempfile.TemporaryDirectory() as gen:
+            if ext == ".parquet":
+                with open(os.path.join(gen, "matches.parquet"), "wb") as f:
+                    f.write(b"PAR1" + b"\0" * 8)
+            else:
+                with open(os.path.join(gen, "matches.csv"), "w") as f:
+                    f.write("gkg_record_id,date\nR1,20240515000000\n")
+            with open(os.path.join(gen, "alias_hit_summary.csv"), "w") as f:
+                f.write("ticker,org_entry,rows,ticker_distinct_days\n")
+            check("the validator accepts a complete %s set" % ext,
+                  G._generation_validator(names)(gen) is True)
+            for missing in names:
+                os.unlink(os.path.join(gen, missing))
+                raised = False
+                try:
+                    G._generation_validator(names)(gen)
+                except RuntimeError:
+                    raised = True
+                check("the validator refuses a %s set missing %s" % (ext, missing), raised)
+                if missing.endswith(".parquet"):
+                    with open(os.path.join(gen, missing), "wb") as f:
+                        f.write(b"PAR1" + b"\0" * 8)
+                else:
+                    with open(os.path.join(gen, missing), "w") as f:
+                        f.write("ticker,org_entry,rows,ticker_distinct_days\n")
+
+
+def test_legacy_pair_state_is_ignored_and_never_deleted():
+    """The pre-migration pair state (recovery backups, .switched/.retained
+    markers, a .copying temp) is neither read nor cleared nor deleted by the
+    migrated finalize: there is no restart check left to get the
+    remove-or-restore decision wrong, and a backup that may be the only copy
+    of a report stays exactly where it is."""
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        m = "matches" + G._rows_ext()
+        legacy = [".finalize-bak-" + m,
+                  ".finalize-bak-" + m + ".switched",
+                  ".finalize-bak-" + m + ".retained",
+                  ".finalize-bak-" + m + ".copying",
+                  ".finalize-bak-alias_hit_summary.csv",
+                  ".finalize-bak-alias_hit_summary.csv.switched"]
+        for n in legacy:
+            with open(os.path.join(out, n), "w") as f:
+                f.write("OLD")
+        _fin_one(out)
+        check("the finalize publishes over legacy pair state",
+              os.path.islink(os.path.join(out, "published")))
+        check("legacy backups and markers are left untouched",
+              all(os.path.exists(os.path.join(out, n)) for n in legacy),
+              str([n for n in legacy if not os.path.exists(os.path.join(out, n))]))
+        check("no backup/marker machinery is left in the module",
+              not any(hasattr(G, n) for n in (
+                  "_publish_staged", "_write_marker", "_mark_retained",
+                  "_preserve_access", "_open_stage", "_copy_private",
+                  "_SWITCHED_SUFFIX", "_RETAINED_SUFFIX", "_COPYING_SUFFIX")))
+
+
+def test_switch_is_one_replace_with_nothing_to_recover():
+    """The commit point is ONE symlink replace, so there is no window in which
+    a rename has landed but its marker has not: a crash after the switch leaves
+    the new generation live and complete, a crash before it leaves the old one
+    live and no partial generation behind."""
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        _fin_one(out)
+        link = os.path.join(out, "published")
+        old = G.PC.resolve_dir(link)
+        hook = G.PC._hook
+        try:
+            def after(name):
+                if name == "fsync_dir":  # the switch has already landed
+                    raise KeyboardInterrupt("kill after the switch")
+            G.PC._hook = after
+            raised = False
+            try:
+                _fin_one(out)
+            except KeyboardInterrupt:
+                raised = True
+            finally:
+                G.PC._hook = hook
+            check("a crash right after the switch surfaces", raised)
+            now = G.PC.resolve_dir(link)
+            check("the generation that switched is live", now != old)
+            check("the live generation is complete",
+                  sorted(os.listdir(now)) == sorted(os.listdir(old)), str(os.listdir(now)))
+            check("the previous generation is intact",
+                  sorted(os.listdir(old)) == sorted(os.listdir(now)))
+
+            def before(name):
+                if name == "replace":  # the switch has not happened yet
+                    raise KeyboardInterrupt("kill before the switch")
+            G.PC._hook = before
+            raised = False
+            try:
+                _fin_one(out)
+            except KeyboardInterrupt:
+                raised = True
+            finally:
+                G.PC._hook = hook
+            check("a crash before the switch surfaces", raised)
+            check("a crash before the switch keeps the same generation live",
+                  G.PC.resolve_dir(link) == now)
+            check("an unfinished generation is removed, not left inert",
+                  len(_gen_dirs(out)) == 2, str(_gen_dirs(out)))
+        finally:
+            G.PC._hook = hook
+
+
+def test_failed_build_keeps_the_old_generation():
+    """A build that fails mid-way publishes nothing: the old generation stays
+    live and the unfinished generation directory is removed."""
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        _fin_one(out)
+        link = os.path.join(out, "published")
+        old = G.PC.resolve_dir(link)
+        real = G._write_rows_into
+
+        def boom(*a, **k):
+            raise OSError("disk full")
+        G._write_rows_into = boom
+        try:
+            raised = None
+            try:
+                _fin_one(out)
+            except BaseException as e:  # noqa: BLE001
+                raised = e
+        finally:
+            G._write_rows_into = real
+        check("a failed build surfaces as a failed publish",
+              raised is not None and "disk full" in str(raised), repr(raised))
+        check("the old generation is still live", G.PC.resolve_dir(link) == old)
+        check("no partial generation is left behind",
+              len(_gen_dirs(out)) == 1, str(_gen_dirs(out)))
+
+
+def test_published_mode_never_widened():
+    """A republished report keeps the mode it had, and nothing copies file
+    metadata wholesale: shutil.copystat is never called (copystat is how a
+    report picks up another file's group and mode in one step, which is how a
+    report becomes readable by a group it was never readable by). The mode
+    check needs POSIX bits and is skipped where the platform has none."""
+    if os.name == "nt":
+        check("published mode check skipped: no POSIX mode bits here", True)
+        return
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        _fin_one(out)
+        live = G.PC.resolve_dir(os.path.join(out, "published"))
+        for n in os.listdir(live):
+            os.chmod(os.path.join(live, n), 0o640)
+        real = shutil.copystat
+        calls = []
+
+        def spy(*a, **k):
+            calls.append(a)
+            return real(*a, **k)
+        shutil.copystat = spy
+        try:
+            _fin_one(out)
+        finally:
+            shutil.copystat = real
+        new = G.PC.resolve_dir(os.path.join(out, "published"))
+        modes = {n: oct(os.stat(os.path.join(new, n)).st_mode & 0o777)
+                 for n in os.listdir(new)}
+        check("a restricted report stays restricted after a republish",
+              all(m == oct(0o640) for m in modes.values()), str(modes))
+        check("no file metadata is copied wholesale (copystat never called)", calls == [])
+
+
+def test_no_acl_path_in_the_finalize():
+    """The migrated finalize never reads or writes an access ACL: the core does
+    not copy one, so an ACL error can neither be swallowed nor widen access.
+    Every xattr call raises here and the publish still completes."""
+    if not (hasattr(os, "getxattr") and hasattr(os, "setxattr")):
+        check("no ACL path: this platform has no xattrs to deny", True)
+        return
+    with tempfile.TemporaryDirectory() as out:
+        _fin_rows(out)
+        real_get, real_set = os.getxattr, os.setxattr
+
+        def denied(*a, **k):
+            raise OSError("xattr denied")
+        os.getxattr, os.setxattr = denied, denied
+        try:
+            _fin_one(out)
+        finally:
+            os.getxattr, os.setxattr = real_get, real_set
+        check("the finalize publishes with every xattr call denied",
+              os.path.islink(os.path.join(out, "published")))
+
+
 def main():
-    for fn in (test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_alias_summary_ticker_wide_days, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
                test_config_atomic_and_restart, test_restart_and_finalize,
+               test_finalize_bounded_memory,
+               test_finalize_db_scratch_cleanup,
+               test_generation_publish_shape,
+               test_restart_covers_every_matches_format,
+               test_legacy_pair_state_is_ignored_and_never_deleted,
+               test_switch_is_one_replace_with_nothing_to_recover,
+               test_failed_build_keeps_the_old_generation,
+               test_published_mode_never_widened,
+               test_no_acl_path_in_the_finalize,
+
+               test_finalize_lock_and_unlink_guard,
+               test_maxrss_units_normalized,
+               test_finalize_cleanup_survives_listdir_failure,
+               test_row_group_cap,
+               test_finalize_without_fcntl_does_not_sweep_peers,
+               test_help_text_memory_claim,
+               test_summary_key_helper_catches_replaced_row,
+               test_finalize_lock_opens_read_only_for_second_operator,
                test_geo_evidence_version_regenerates,
                test_legacy_geo_core_replay,
                test_replay_replaces_prior_macro_rows):

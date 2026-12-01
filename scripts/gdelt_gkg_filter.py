@@ -57,11 +57,30 @@ Fetch mode:
 
 Finalize mode:
   gdelt_gkg_filter.py --finalize --out out
-      -> out/matches.parquet (if pyarrow installed) else out/matches.csv,
-         out/alias_hit_summary.csv (per ticker x matched org entry counts,
-         paired per ticker so multi-issuer rows never cross-pair)
-      with macro rows present also -> out/macro_matches.parquet (or .csv)
-         and out/macro_theme_summary.csv (theme, family, rows, distinct_days)
+      -> out/published/matches.parquet (if pyarrow installed) else .csv,
+         out/published/alias_hit_summary.csv (rows per ticker x matched org
+         entry, paired per ticker so multi-issuer rows never cross-pair;
+         column 4 ticker_distinct_days is the ticker's distinct day count, the
+         same value on every entry row of that ticker)
+      with macro rows present also -> out/published/macro_matches.parquet
+         (or .csv) and out/published/macro_theme_summary.csv (theme, family,
+         rows, distinct_days)
+      out/published is a SYMLINK to one generation directory
+      (published.gen-<ns>-<rand>/). --finalize builds a complete new
+      generation and switches the link with ONE os.replace, so both pairs
+      switch together and a reader that resolved the link once never sees new
+      matches beside an old summary. A failed build keeps the old generation
+      and leaves no partial one. Generations are never pruned automatically:
+      publish_core.prune_generations(<out>/published, keep) is an explicit
+      operator step, never while a reader holds an older generation.
+      Readers: resolve the link ONCE (publish_core.resolve_dir) and open every
+      file beneath the returned path.
+  Streams input and output with bounded memory (INS-FIX-1049, issue #1049):
+  dedupe, sort and the summary aggregates run in a temporary SQLite db
+  (page cache capped, temp b-trees on disk) instead of in-memory lists,
+  so RSS does not grow with shard size (measured peak about 229 MB on a
+  multi-GiB shard); parquet is written in row-group
+  batches, never from a whole-table list.
 
 Macro channel (INS-MACRO-NEWS-001, opt-in via --themes
   evaluation/gdelt_macro_themes.csv): a second, independent capture
@@ -97,10 +116,21 @@ pyarrow are optional speed/format dependencies of this backfill tool only
 pyahocorasick the prefilter falls back to one combined regex (about 25x
 slower per file); without pyarrow --finalize writes CSV.
 """
-import argparse, csv, hashlib, io, json, os, re, sys, time, zipfile
+import argparse, csv, errno, hashlib, io, json, os, re, shutil, sqlite3, stat, sys, tempfile, time, zipfile
+try:
+    import fcntl
+except ImportError:  # non-POSIX: no advisory lock available
+    fcntl = None
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+# publish_core sits beside this file. Running by path (python scripts/x.py) puts this directory on sys.path, but
+# runpy.run_path and an import from another working directory do not, so put it there explicitly.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import publish_core as PC  # noqa: E402
 
 # 27-column GKG 2.x layout, both streams (see module docstring).
 C_ID, C_DATE, C_SOURCE, C_URL, C_THEMES, C_LOCS, C_ORGS, C_TONE = 0, 1, 3, 4, 7, 10, 14, 15
@@ -642,119 +672,404 @@ def run_fetch(a):
             mdone_f.close()
     print(f"chunk done: processed={n_done} remaining={len(files)-n_done} rows={n_rows} macro_rows={n_mrows}", flush=True)
 
-def run_finalize(a):
-    rows, seen, n_corrupt = [], set(), 0
-    with open(os.path.join(a.out, "matches.jsonl"), "rb") as f:
-        for raw_line in f:
-            try:
-                # decode per line: a split multi-byte char in an
-                # interrupted append must not stop the whole export
-                r = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                n_corrupt += 1  # interrupted append; skip, do not block
-                continue
-            k = (r["gkg_record_id"], r["url"])
-            if k in seen:
-                continue
-            seen.add(k)
-            rows.append(r)
-    rows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
-    flat = [{
-        "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
-        "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
-        "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
-        "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
-        "word_count": r["word_count"], "themes": r["themes"],
-    } for r in rows]
-    cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
-            "matched_org_entries", "reason", "tone", "positive", "negative",
-            "word_count", "themes"]
+def _finalize_db(out, sweep=True):
+    """Temp SQLite db for streaming finalize: dedupe, sort and aggregates
+    live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049).
+
+    sweep=True deletes every scratch DB in out left by an earlier SIGKILLed
+    finalize. That is only safe while the caller holds the finalize lock;
+    without mutual exclusion a scratch DB may belong to a live peer, so the
+    caller passes sweep=False (INS-FIX-1049f A2)."""
+    if sweep:
+        try:
+            for name in os.listdir(out):
+                if name.startswith(".finalize-") and name.endswith(".db"):
+                    try:
+                        os.unlink(os.path.join(out, name))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    fd, dbpath = tempfile.mkstemp(prefix=".finalize-", suffix=".db", dir=out)
+    os.close(fd)
+    db = None
     try:
+        db = sqlite3.connect(dbpath, isolation_level=None)  # explicit BEGIN
+        db.execute("PRAGMA journal_mode=OFF")
+        db.execute("PRAGMA synchronous=OFF")
+        db.execute("PRAGMA temp_store=FILE")     # sort b-trees spill to disk
+        db.execute("PRAGMA cache_size=-16000")   # cap page cache at ~16 MB
+    except BaseException:
+        # init failed: the caller never gets dbpath, so remove it here
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
+        try:
+            os.unlink(dbpath)
+        except OSError:
+            pass
+        raise
+    return db, dbpath
+
+
+# Row-group sizing for the Parquet output (INS-FIX-1049f F1). ParquetWriter
+# keeps the metadata of every row group in memory until close, so the number
+# of row groups is what grows with shard size. Each group is built from one
+# in-memory batch, so group size is also capped to keep the batch bounded.
+MIN_GROUP_ROWS = 2000
+MAX_GROUP_ROWS = 100000
+MAX_ROW_GROUPS = 2000
+
+
+def _row_group_rows(total):
+    """Rows per row group: at least MIN_GROUP_ROWS, grown so that `total`
+    rows need at most MAX_ROW_GROUPS groups, never above MAX_GROUP_ROWS."""
+    want = -(-total // MAX_ROW_GROUPS) if total > 0 else 1
+    return min(MAX_GROUP_ROWS, max(MIN_GROUP_ROWS, want))
+
+
+# ------------------------------------------------------------- publishing
+# Every published report set is ONE directory generation, switched by ONE
+# symlink replace (publish_core.publish_dir): <out>/published ->
+# <out>/published.gen-<ns>-<rand>/. A reader calls
+# publish_core.resolve_dir(<out>/published) ONCE and opens every file beneath
+# the returned path, so it never reads new matches beside an old summary.
+# The core keeps the group of the replaced generation and fails closed when it
+# cannot; the owner is not transferred and no ACL is copied. Generations are
+# never pruned automatically (prune_generations is an explicit operator step).
+PUBLISHED_DIR = "published"
+PARQUET_MAGIC = b"PAR1"
+
+
+def _published_link(out):
+    return os.path.join(out, PUBLISHED_DIR)
+
+
+def _rows_ext():
+    """The matches file extension this environment writes: parquet with
+    pyarrow, else csv."""
+    try:
+        import pyarrow  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+        return ".parquet"
+    except ImportError:
+        return ".csv"
+
+
+def _expected_names(have_macro):
+    """Every file this run publishes. The generation validator checks the
+    WHOLE set, so a restart covers every matches format the environment can
+    write (parquet or csv), not only the name one branch of the code knew."""
+    ext = _rows_ext()
+    names = ["matches" + ext, "alias_hit_summary.csv"]
+    if have_macro:
+        names += ["macro_matches" + ext, "macro_theme_summary.csv"]
+    return names
+
+
+def _live_generation_modes(out):
+    """{name: mode} of the files in the generation that is live now, so a
+    republished report keeps the mode it had (a restricted report stays
+    restricted). No live generation yet -> {}."""
+    try:
+        live = PC.resolve_dir(_published_link(out))
+    except PC.PublishError:
+        return {}
+    modes = {}
+    for name in os.listdir(live):
+        p = os.path.join(live, name)
+        if os.path.isfile(p) and not os.path.islink(p):
+            modes[name] = stat.S_IMODE(os.stat(p).st_mode)
+    return modes
+
+
+def _write_rows_into(db, table, gen, base, cols, flatten):
+    """Stream deduped rows ordered by (date, gkg_record_id, url) into
+    <gen>/<base>.parquet or, without pyarrow, <gen>/<base>.csv.
+    Parquet row groups are capped by _row_group_rows(), so the metadata
+    ParquetWriter retains until close stays near MAX_ROW_GROUPS entries (it
+    grows by one entry per MAX_GROUP_ROWS rows beyond MAX_ROW_GROUPS *
+    MAX_GROUP_ROWS rows); RSS is otherwise independent of shard size.
+    The generation directory is new, so the file is created O_EXCL: nothing is
+    staged beside a live report and nothing has to be renamed away on failure.
+    Returns the file name."""
+    total = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    cur = db.execute(f"SELECT payload FROM {table} ORDER BY date, rid, url")
+    have_pa = _rows_ext() == ".parquet"
+    wrote = base + (".parquet" if have_pa else ".csv")
+    dest = os.path.join(gen, wrote)
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    if have_pa:
         import pyarrow as pa
         import pyarrow.parquet as pq
-        pq.write_table(pa.Table.from_pylist(flat, schema=pa.schema([(c, pa.string()) for c in cols])),
-                       os.path.join(a.out, "matches.parquet"))
-        wrote = "matches.parquet"
-    except ImportError:
-        wrote = "matches.csv"
-        with open(os.path.join(a.out, wrote), "w", newline="", encoding="utf-8") as f:
+        group_rows = _row_group_rows(total)
+        schema = pa.schema([(c, pa.string()) for c in cols])
+        with os.fdopen(fd, "wb") as sink, \
+                pq.ParquetWriter(sink, schema) as writer:
+            batch = []
+            for (payload,) in cur:
+                batch.append(flatten(json.loads(payload)))
+                if len(batch) >= group_rows:  # one row group, never the table
+                    writer.write_table(pa.Table.from_pylist(batch, schema=schema),
+                                       row_group_size=group_rows)
+                    batch.clear()
+            if batch:
+                writer.write_table(pa.Table.from_pylist(batch, schema=schema),
+                                   row_group_size=group_rows)
+    else:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
-            w.writerows(flat)
-    # Per ticker x matched org entry, paired per ticker (no cross-pairing).
-    counts, days = {}, {}
-    for r in rows:
-        d = r["date"][:8]
-        for t in r["tickers"]:
-            days.setdefault(t, set()).add(d)
-            entries = r.get("matched_by_ticker", {}).get(t) or r["matched_org_entries"]
-            for e in entries:
-                counts[(t, e)] = counts.get((t, e), 0) + 1
-    with open(os.path.join(a.out, "alias_hit_summary.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
-        for (t, e), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
-            w.writerow([t, e, n, len(days[t])])
-    eg_only = sum(1 for r in rows if r["reason"] == "eg_domain")
-    print(f"rows={len(rows)} alias_rows={len(rows)-eg_only} eg_domain_only={eg_only} "
-          f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
-    mpath = os.path.join(a.out, "macro_matches.jsonl")
-    if os.path.exists(mpath):
-        mrows, mseen, m_corrupt = [], {}, 0
-        with open(mpath, "rb") as f:
+            for (payload,) in cur:
+                w.writerow(flatten(json.loads(payload)))
+    return wrote
+
+
+def _generation_validator(expected):
+    """validate(gen) for publish_dir: every expected file exists, is a regular
+    file (never a symlink), is not empty and carries its format's header, so a
+    generation that switched is complete for every matches format this
+    environment writes."""
+    def validate(gen):
+        for name in expected:
+            p = os.path.join(gen, name)
+            try:
+                st = os.lstat(p)
+            except FileNotFoundError:
+                raise RuntimeError("generation is missing %s" % name)
+            if not stat.S_ISREG(st.st_mode):
+                raise RuntimeError("%s is not a regular file" % name)
+            if st.st_size == 0:
+                raise RuntimeError("%s is empty" % name)
+            if name.endswith(".parquet"):
+                with open(p, "rb") as f:
+                    if f.read(4) != PARQUET_MAGIC:
+                        raise RuntimeError("%s is not a parquet file" % name)
+            elif name.endswith(".csv"):
+                with open(p, "rb") as f:
+                    if b"," not in f.readline():
+                        raise RuntimeError("%s has no csv header" % name)
+        return True
+    return validate
+
+
+def _drop_staged(paths):
+    for p in paths:
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def _finalize_lock(out):
+    """Exclusive non-blocking advisory lock on the output dir, held by the
+    returned fd until closed (INS-FIX-1049e). A second finalizer fails fast
+    instead of sweeping the first one's scratch db. Opened read-only: flock
+    LOCK_EX needs no write access, and a second operator in the group-writable
+    directory could not open a 0644 lock file read-write (INS-FIX-1049m B)."""
+    fd = os.open(os.path.join(out, ".finalize.lock"), os.O_RDONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    if fcntl is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise RuntimeError("another --finalize is running on " + out)
+    return fd
+
+
+def run_finalize(a):
+    lock_fd = _finalize_lock(a.out)
+    locked = fcntl is not None
+    if not locked:
+        print("warning: fcntl unavailable, --finalize has no mutual exclusion on "
+              + a.out + "; scratch and stage sweeps are skipped and an existing "
+              "staging file aborts the run", file=sys.stderr, flush=True)
+    try:
+        _run_finalize_locked(a, locked)
+    finally:
+        os.close(lock_fd)  # releases the flock
+
+
+def _run_finalize_locked(a, locked=True):
+    db, dbpath = _finalize_db(a.out, sweep=locked)
+    try:
+        db.execute("BEGIN")
+        db.execute("CREATE TABLE rows (rid TEXT NOT NULL, url TEXT NOT NULL, "
+                   "date TEXT NOT NULL, payload TEXT NOT NULL, "
+                   "PRIMARY KEY (rid, url)) WITHOUT ROWID")
+        db.execute("CREATE TABLE alias (t TEXT NOT NULL, e TEXT NOT NULL, "
+                   "d TEXT NOT NULL)")
+        n_rows = n_corrupt = eg_only = 0
+        alias_batch = []
+        with open(os.path.join(a.out, "matches.jsonl"), "rb") as f:
             for raw_line in f:
                 try:
-                    r = json.loads(raw_line.decode("utf-8"))
+                    # decode per line: a split multi-byte char in an
+                    # interrupted append must not stop the whole export
+                    line = raw_line.decode("utf-8")
+                    r = json.loads(line)
                 except (UnicodeDecodeError, json.JSONDecodeError):
-                    m_corrupt += 1  # interrupted append; skip, do not block
+                    n_corrupt += 1  # interrupted append; skip, do not block
                     continue
-                k = (r["gkg_record_id"], r["url"])
-                if k in mseen:
-                    # a corrected replay (carries geo_core) replaces a stale
-                    # first copy captured before geo_core existed
-                    j = mseen[k]
-                    if "geo_core" not in mrows[j] and "geo_core" in r:
-                        mrows[j] = r
-                    continue
-                mseen[k] = len(mrows)
-                mrows.append(r)
-        mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
-        mflat = [{
-            "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
-            "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
-            "families": ";".join(r["families"]), "features": ";".join(r["features"]),
-            "geo": ";".join(r["geo"]), "geo_core": (str(int(r["geo_core"])) if r.get("geo_core") is not None else ""),
-            "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
-            "word_count": r["word_count"],
-        } for r in mrows]
+                cur = db.execute("INSERT OR IGNORE INTO rows VALUES (?,?,?,?)",
+                                 (r["gkg_record_id"], r["url"], r["date"], line))
+                if cur.rowcount == 0:
+                    continue  # duplicate (gkg_record_id, url)
+                n_rows += 1
+                if r["reason"] == "eg_domain":
+                    eg_only += 1
+                d = r["date"][:8]
+                for t in r["tickers"]:
+                    entries = r.get("matched_by_ticker", {}).get(t) or r["matched_org_entries"]
+                    for e in entries:
+                        alias_batch.append((t, e, d))
+                if len(alias_batch) >= 10000:
+                    db.executemany("INSERT INTO alias VALUES (?,?,?)", alias_batch)
+                    alias_batch.clear()
+        if alias_batch:
+            db.executemany("INSERT INTO alias VALUES (?,?,?)", alias_batch)
+        db.execute("COMMIT")
+        cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
+                "matched_org_entries", "reason", "tone", "positive", "negative",
+                "word_count", "themes"]
+        # Per ticker x matched org entry, paired per ticker (no cross-pairing).
+        # Column 4 is the TICKER's distinct day count -- len(days[t]) before
+        # the streaming rewrite -- repeated on every entry row of that ticker,
+        # NOT the (ticker, entry) pair's own count (INS-FIX-1049b).
+        db.execute("CREATE TABLE alias_ticker AS "
+                   "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
+        mpath = os.path.join(a.out, "macro_matches.jsonl")
+        have_macro = os.path.exists(mpath)
+        n_mrows = m_corrupt = 0
         mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
-                 "families", "features", "geo", "geo_core", "tone", "positive", "negative", "word_count"]
+                 "families", "features", "geo", "geo_core", "tone", "positive",
+                 "negative", "word_count"]
+        if have_macro:
+            db.execute("BEGIN")
+            db.execute("CREATE TABLE mrows (rid TEXT NOT NULL, url TEXT NOT NULL, "
+                       "date TEXT NOT NULL, payload TEXT NOT NULL, "
+                       "PRIMARY KEY (rid, url)) WITHOUT ROWID")
+            db.execute("CREATE TABLE mtheme (t TEXT NOT NULL, fam TEXT NOT NULL, "
+                       "d TEXT NOT NULL)")
+            mbatch = []
+            with open(mpath, "rb") as f:
+                for raw_line in f:
+                    try:
+                        line = raw_line.decode("utf-8")
+                        r = json.loads(line)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        m_corrupt += 1  # interrupted append; skip, do not block
+                        continue
+                    cur = db.execute("INSERT OR IGNORE INTO mrows VALUES (?,?,?,?)",
+                                     (r["gkg_record_id"], r["url"], r["date"], line))
+                    if cur.rowcount == 0:
+                        # main (#1045): a corrected replay (carries geo_core)
+                        # replaces a stale first copy captured before geo_core
+                        # existed. The theme summary is built from the final
+                        # rows below, so a replaced row is counted once.
+                        if "geo_core" in r:
+                            db.execute("UPDATE mrows SET payload = ?, date = ? "
+                                       "WHERE rid = ? AND url = ? "
+                                       "AND payload NOT LIKE '%\"geo_core\"%'",
+                                       (line, r["date"], r["gkg_record_id"], r["url"]))
+                        continue
+                    n_mrows += 1
+            for (mline,) in db.execute("SELECT payload FROM mrows"):
+                mr = json.loads(mline)
+                d = mr["date"][:8]
+                for t, f2 in mr["theme_families"].items():
+                    mbatch.append((t, f2, d))
+                if len(mbatch) >= 10000:
+                    db.executemany("INSERT INTO mtheme VALUES (?,?,?)", mbatch)
+                    mbatch.clear()
+            if mbatch:
+                db.executemany("INSERT INTO mtheme VALUES (?,?,?)", mbatch)
+            db.execute("COMMIT")
+
+        def flatten_rows(r):
+            return {
+                "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
+                "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
+                "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
+                "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
+                "word_count": r["word_count"], "themes": r["themes"],
+            }
+
+        def flatten_macro(r):
+            return {
+                "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
+                "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
+                "families": ";".join(r["families"]), "features": ";".join(r["features"]),
+                "geo": ";".join(r["geo"]),
+                "geo_core": (str(int(r["geo_core"])) if r.get("geo_core") is not None else ""),
+                "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
+                "word_count": r["word_count"],
+            }
+
+        modes = _live_generation_modes(a.out)
+        info = {}
+
+        def build(gen):
+            wrote = _write_rows_into(db, "rows", gen, "matches", cols, flatten_rows)
+            with open(os.path.join(gen, "alias_hit_summary.csv"), "w",
+                      newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
+                for t, e, n, nd in db.execute(
+                        "SELECT a.t, a.e, COUNT(*), k.nd FROM alias a "
+                        "JOIN alias_ticker k ON k.t = a.t "
+                        "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
+                    w.writerow([t, e, n, nd])
+            if have_macro:
+                mwrote = _write_rows_into(db, "mrows", gen, "macro_matches",
+                                          mcols, flatten_macro)
+                with open(os.path.join(gen, "macro_theme_summary.csv"), "w",
+                          newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    w.writerow(["theme", "family", "rows", "distinct_days"])
+                    for t, fam, n, nd in db.execute(
+                            "SELECT t, MIN(fam), COUNT(*), COUNT(DISTINCT d) FROM mtheme "
+                            "GROUP BY t ORDER BY COUNT(*) DESC, t"):
+                        w.writerow([t, fam, n, nd])
+                info["mwrote"] = mwrote
+            # a republished report keeps the mode it had: never wider
+            for name in _expected_names(have_macro):
+                if name in modes:
+                    os.chmod(os.path.join(gen, name), modes[name])
+            info["wrote"] = wrote
+
+        # Both pairs switch together: one symlink replace publishes the set.
+        PC.publish_dir(_published_link(a.out), build,
+                       validate=_generation_validator(_expected_names(have_macro)),
+                       policy="closed")
+        print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
+              f"corrupt_lines_skipped={n_corrupt} -> "
+              f"{PUBLISHED_DIR}/{info['wrote']} + alias_hit_summary.csv")
+        if have_macro:
+            print(f"macro_rows={n_mrows} corrupt_lines_skipped={m_corrupt} -> "
+                  f"{PUBLISHED_DIR}/{info['mwrote']} + macro_theme_summary.csv")
+    finally:
+        db.close()
+        # Legacy debris only: this build publishes whole generations and
+        # creates no stage files. A .finalize-stage-* left by a pre-migration
+        # run is dropped, and only while we hold the finalize lock (otherwise
+        # it may belong to a live peer). .finalize-bak-* files and their
+        # markers are NEVER touched: any that exist may be the only copy of a
+        # pre-migration report, and no restart check reads them any more.
+        if locked:
+            try:
+                names = os.listdir(a.out)
+            except OSError:
+                names = []
+            _drop_staged([os.path.join(a.out, n) for n in names
+                          if n.startswith(".finalize-stage-")])
         try:
-            import pyarrow as pa
-            import pyarrow.parquet as pq
-            pq.write_table(pa.Table.from_pylist(mflat, schema=pa.schema([(c, pa.string()) for c in mcols])),
-                           os.path.join(a.out, "macro_matches.parquet"))
-            mwrote = "macro_matches.parquet"
-        except ImportError:
-            mwrote = "macro_matches.csv"
-            with open(os.path.join(a.out, mwrote), "w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=mcols)
-                w.writeheader()
-                w.writerows(mflat)
-        tcounts, tdays, tfam = {}, {}, {}
-        for r in mrows:
-            d = r["date"][:8]
-            for t, f2 in r["theme_families"].items():
-                tdays.setdefault(t, set()).add(d)
-                tcounts[t] = tcounts.get(t, 0) + 1
-                tfam[t] = f2
-        with open(os.path.join(a.out, "macro_theme_summary.csv"), "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["theme", "family", "rows", "distinct_days"])
-            for t, n in sorted(tcounts.items(), key=lambda kv: (-kv[1], kv[0])):
-                w.writerow([t, tfam[t], n, len(tdays[t])])
-        print(f"macro_rows={len(mrows)} corrupt_lines_skipped={m_corrupt} -> "
-              f"{mwrote} + macro_theme_summary.csv")
+            os.unlink(dbpath)
+        except OSError:
+            pass
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
