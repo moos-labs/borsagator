@@ -206,8 +206,12 @@ def find_captures(roots, min_cell=None, max_cell=None, rejects=None):
                         ("manifest.json", has_man),
                         ("realised.json", has_real),
                         ("digest/ensemble.json", has_ens)) if not ok]
-                    rejects.append("incomplete capture %s: missing %s"
-                                   % (dp, ", ".join(miss)))
+                    msg = ("incomplete capture %s: missing %s"
+                           % (dp, ", ".join(miss)))
+                    # overlapping --captures roots walk the same dir more
+                    # than once: list each incomplete capture once
+                    if msg not in rejects:
+                        rejects.append(msg)
             if ("manifest.json" in fn and "realised.json" in fn
                     and os.path.exists(os.path.join(
                         dp, "digest", "ensemble.json"))):

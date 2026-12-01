@@ -105,6 +105,31 @@ def _build(X, y, idx, rng, mtry, min_leaf, max_depth, depth, nthr):
     return node
 
 
+# 1006m m-3: version tag of the leaf rule. It is part of every cache fingerprint
+# (score_qrf_centre_91plus.fingerprint), so a cache written under the old bootstrap-index rule is refitted.
+LEAF_RULE = "original-rows-per-leaf-1006m"
+
+
+def _leaves(node):
+    if node.rows is not None:
+        yield node
+        return
+    yield from _leaves(node.l)
+    yield from _leaves(node.r)
+
+
+def _populate(tree, X):
+    """1006m m-3: prediction leaves hold each ORIGINAL training row once (Meinshausen 2006, eq. 4 gives
+    equal weight to the original observations in the leaf). The bootstrap only decides how the tree is
+    built: its indices are discarded here and every original row, out-of-bag rows included, is routed
+    through the finished tree. A bootstrap draw landed in a leaf by the same split rule, so no leaf is empty."""
+    for lf in _leaves(tree):
+        lf.rows = []
+    for i in range(len(X)):
+        _leaf(tree, X[i]).append(i)
+    return tree
+
+
 def _leaf(node, x):
     while node.rows is None:
         node = node.l if x[node.f] <= node.t else node.r
@@ -132,8 +157,8 @@ class QRF:
         for t in range(self.n_trees):
             rng = random.Random(self.seed * 1000003 + t)
             boot = [rng.randrange(n) for _ in range(n)]
-            self.trees.append(_build(X, self.y, boot, rng, mtry, self.min_leaf,
-                                     self.max_depth, 0, self.nthr))
+            self.trees.append(_populate(_build(X, self.y, boot, rng, mtry, self.min_leaf,
+                                               self.max_depth, 0, self.nthr), X))
         return self
 
     def weights(self, x):
@@ -221,54 +246,39 @@ def print_cpi_skipped(skipped):
     print("\n".join("  " + s for s in skipped))
 
 
-def _month_shift(ym, k):
-    """'YYYY-MM' shifted back by k calendar months, or None when ym is not one."""
-    try:
-        y, m = int(ym[:4]), int(ym[5:7])
-        if len(ym) < 7 or ym[4] != "-" or not 1 <= m <= 12:
-            return None
-    except (TypeError, ValueError):
-        return None
-    n = y * 12 + (m - 1) - k
-    return "%04d-%02d" % (n // 12, n % 12 + 1)
-
-
 def cpi_at(cpi, as_of):
-    """(latest CPI YoY published <= as_of, change vs the observation month 3
-    CALENDAR months earlier) or (None, None) when absent. 986k k-1: the
-    reference is looked up by observation month among the rows published
-    <= as_of, never by position, so a missing month leaves the change missing
-    (None) and does not substitute another release. The level is unchanged."""
-    ok = [r for r in cpi if r["published"] <= as_of]
+    """(latest CPI YoY published <= as_of, change vs the value 3 releases
+    earlier) or (None, None) when absent; the change needs 4 releases."""
+    # 1006r 4735943572: "latest" and "3 releases earlier" are by PUBLICATION order (a revised row
+    # published later is the latest release), not observation-date order.
+    ok = sorted((r for r in cpi if r["published"] <= as_of),
+                key=lambda r: (r["published"], r["observed"]))
     if not ok:
         return None, None
-    last = ok[-1]
-    ref_m = _month_shift(str(last["observed"])[:7], 3)
-    ref = [r for r in ok if str(r["observed"])[:7] == ref_m] if ref_m else []
-    chg = last["value"] - ref[-1]["value"] if ref else None
-    return last["value"], chg
+    chg = ok[-1]["value"] - ok[-4]["value"] if len(ok) >= 4 else None
+    return ok[-1]["value"], chg
 
 
 def effective_start(per):
-    """986i: first date with measured counts for this ticker: the later of
-    DATA_START and the harvest's stored --since (carried as per.start). With no
-    stored start (a plain dict, or no readable state) DATA_START applies."""
+    """1006f f-1, 1006h: first session with FULLY measured counts for this ticker: the later of
+    DATA_START and the first fully covered session of the harvest's stored --since (per.start, read by
+    disclosure_counts.load_counts). A harvest narrowed with --since holds no older
+    items, so earlier sessions are unmeasured, not zero. With no stored start (a
+    plain dict, or no readable state) DATA_START applies."""
     s = getattr(per, "start", None)
-    return max(DATA_START, s) if s else DATA_START
+    # 1006h: the first FULLY covered session (disclosure_counts.first_full_session, the 1006g g-4
+    # rule), not the raw start: the session of the start date holds stamps the harvest dropped.
+    full = DC.first_full_session(s) if s else None
+    base = max(DATA_START, full) if full else DATA_START
+    ffb = getattr(per, "first_full_bar", None)    # 1006j j-4: set by counts_by_bar after remapping to bar dates
+    return max(base, ffb) if ffb else base
 
 
-def mean_21_session_count(pre, i):
-    """1005i i-2: the registered r21 denominator (docs/round175_qrf_design_prereg.md line 20):
-    the ticker's own MEAN 21-SESSION COUNT over the preceding HIST sessions, i.e. the mean over
-    the sessions j = i-HIST .. i-1 of the count in the 21 sessions ending at j. (It is NOT
-    21 x the mean daily count: the two differ whenever counts are not uniform.) `pre` is the
-    prefix sum of per-session counts. Only full 21-session windows (j >= 20) are averaged, so a
-    constant daily count c gives exactly 21c; when i < HIST + 20 fewer than HIST windows are
-    full and the mean is over those (design choice of the editor, flagged). 0 when none."""
-    js = [j for j in range(i - HIST, i) if j >= 20]
-    if not js:
-        return 0.0
-    return sum(pre[j + 1] - pre[j - 20] for j in js) / float(len(js))
+def effective_end(per):
+    """1006i i-1: last session whose counts are FULLY measured: the last fully covered session of
+    the harvest's coverage end (per.end, read by disclosure_counts.load_counts), or None when no
+    end is known (a plain dict, or no readable finished_at): then no upper bound applies."""
+    return DC.last_full_session(getattr(per, "end", None))
 
 
 def build_features(counts_by_session, sessions, i, decisions, cpi):
@@ -283,24 +293,31 @@ def build_features(counts_by_session, sessions, i, decisions, cpi):
         return pre[i + 1] - pre[max(0, i + 1 - k)] if i + 1 >= k else None
     d5, d21 = win(5), win(21)
     r21 = None
-    # 1005k k-1: r21 needs measured history for EVERY denominator window, not only the first
-    # session: the earliest window (j = i - HIST) looks back 20 more sessions, and a session
-    # before the ticker's effective start (986i: DATA_START, or its harvest --since) was never
-    # harvested (it must not count as zero). Otherwise r21 is None and the row is unusable.
+    # 1006a F3: m is the mean TRAILING 21-session count over the HIST sessions
+    # before i (sessions j in [i-HIST, i), window ending at j), as the
+    # pre-registration says ("mean 21-session count over the preceding 250
+    # sessions"): 1/HIST of the sum of those windows, not 21 x the mean daily
+    # count over a differently sized span. The earliest window starts at
+    # i-HIST-20, so that session must be on or after DATA_START.
     if i >= HIST + 20 and sessions[i - HIST - 20] >= effective_start(counts_by_session):
-        m = mean_21_session_count(pre, i)
+        m = sum(pre[j + 1] - pre[j + 1 - 21] for j in range(i - HIST, i)) / float(HIST)
         if m > 0 and d21 is not None:
             r21 = d21 / m
     as_of = sessions[i]
+    # 1006i i-1: a session after the harvest's coverage end is unmeasured, not zero; every count
+    # window here ends at session i, so the count features are undefined from there on.
+    e_end = effective_end(counts_by_session)
+    if getattr(counts_by_session, "end_unknown", False) or (e_end is not None and as_of > e_end):
+        # 1006u F3: an end_unknown harvest has no known coverage end, so no session is measured
+        # (effective_end is None there and the bound alone would never fire).
+        d5 = d21 = r21 = None
     reg = RM.regime_from_decisions(decisions, as_of)
     since = None
     ok = [d for d in decisions if RM.usable_decision(d)
           and d["published_date"] < as_of]
     if ok:
         last = max(d["published_date"] for d in ok)
-        # 1005b-1: sessions strictly after last; a non-session `last` (Friday)
-        # must not undercount by one.
-        since = i + 1 - bisect.bisect_right(sessions, last)
+        since = i + 1 - bisect.bisect_right(sessions, last)   # 1006g g-5: sessions completed since publication (a non-session decision day counts the next session)
     cv, cc = cpi_at(cpi, as_of)
     return {"d5": d5, "d21": d21, "r21": r21,
             "regime": None if reg is None else REGIMES[reg],
@@ -345,6 +362,8 @@ def cell_keys(cells_dir, max_cell=90):
 
 def coverage(cells_dir, counts, decisions, cpi):
     keys = cell_keys(cells_dir)
+    if not keys:
+        return []   # 1006b-3: no capture keys, nothing to cover (max() of nothing raises)
     last = max(a for _, _, a in keys)
     sessions = make_sessions("2021-12-01", last)
     pos = {s: i for i, s in enumerate(sessions)}
@@ -367,7 +386,8 @@ def coverage(cells_dir, counts, decisions, cpi):
                "has_harvest": t in counts}
         if t in counts:
             f = build_features(counts[t], sessions, i, decisions, cpi)
-            # 1005t t-1: CPI is evaluated at the cutoff date, the other features at the last session
+            # 1006p B5: CPI is evaluated at the cutoff date, the other features at the last session
+            # (1005t t-1, as scored_vector): a release published on the Friday as_of was missed here.
             f["cpi"], f["cpi_chg"] = cpi_at(cpi, a)
             row["feature_defined"] = {k: f[k] is not None for k in FEATURES}
             row["usable_vector"] = to_vector(f) is not None
@@ -379,43 +399,39 @@ def coverage(cells_dir, counts, decisions, cpi):
     return rows
 
 
-def decision_proximity(counts, decisions, closures=()):
-    """1005l l-1 (docs/round175_qrf_design_prereg.md section 2): the number of announcement items
-    whose session is within ONE session of a CBE decision date or a listed closure date. Printed
-    only: no row is dropped and the items stay in every count and feature. Items are counted
-    once even when near two dates. Session distance uses this module's Sun-Thu calendar
-    (make_sessions): a decision on a session is near that session and the one before and after;
-    a decision on a non-session day (Fri/Sat) is near the previous and the next session. There is
-    no sourced closure list in the repo (section 2, option B), so `closures` is empty unless a
-    caller passes one. Returns {"items", "near", "outside_calendar", "dates"}."""
-    dates = sorted({d["published_date"] for d in decisions if RM.usable_decision(d)} | set(closures))
-    items = sum(n for per in counts.values() for n in per.values())
-    days = [x for per in counts.values() for x in per] + dates
-    if not days:
-        return {"items": items, "near": 0, "outside_calendar": 0, "dates": 0}
-    sessions = make_sessions("2021-12-01", max(days))
-    pos = {x: i for i, x in enumerate(sessions)}
-    near_idx = set()
-    for d in dates:
-        k = bisect.bisect_left(sessions, d)
-        p = k if k < len(sessions) and sessions[k] == d else k - 0.5
-        near_idx.update(i for i in range(max(0, int(p) - 2), min(len(sessions), int(p) + 3))
-                        if abs(i - p) <= 1)
-    near = outside = 0
+def disclosure_proximity(counts, decisions, closures=()):
+    """1006d d-6: the registered section-2 diagnostic (design 175). Items whose session lies within
+    one session of a CBE decision date or a listed closure date, from the counts and decisions
+    already loaded. Diagnostic only: nothing is dropped or reweighted.
+    Rule (mine): the reference date has session position p = bisect_left(sessions, date); when the
+    date is itself a session the window is positions p-1, p, p+1, else p-1 and p (the sessions
+    either side of a non-session day). Each item is counted once. -> dict of counts."""
+    dates = [d["published_date"] for d in decisions if RM.usable_decision(d)]
+    cdates = [str(c)[:10] for c in closures]
+    item_sessions = [s for per in counts.values() for s in per]
+    allds = dates + cdates + item_sessions
+    total = sum(n for per in counts.values() for n in per.values())
+    out = {"items_total": total, "items_near_decision": 0, "items_near_closure": 0,
+           "items_near_either": 0, "decisions_used": len(dates), "closures_listed": len(cdates)}
+    if not allds or not total:
+        return out
+    sessions = make_sessions(min(allds), max(allds))
+    def window(ds):
+        w = set()
+        for d in ds:
+            p = bisect.bisect_left(sessions, d)
+            is_s = p < len(sessions) and sessions[p] == d
+            w.update(range(p - 1, p + 2) if is_s else range(p - 1, p + 1))
+        return w
+    wd, wc = window(dates), window(cdates)
     for per in counts.values():
-        for x, n in per.items():
-            if x not in pos:
-                outside += n
-            elif pos[x] in near_idx:
-                near += n
-    return {"items": items, "near": near, "outside_calendar": outside, "dates": len(dates)}
-
-
-def print_proximity(prox):
-    print("items_within_one_session_of_a_CBE_decision_or_listed_closure=%d of %d items "
-          "(decision/closure dates=%d, closures listed=0: no sourced list in the repo; printed only, "
-          "no row dropped; items before the calendar start=%d)"
-          % (prox["near"], prox["items"], prox["dates"], prox["outside_calendar"]))
+        for sess, n in per.items():
+            p = bisect.bisect_left(sessions, sess)
+            nd, nc = p in wd, p in wc
+            out["items_near_decision"] += n if nd else 0
+            out["items_near_closure"] += n if nc else 0
+            out["items_near_either"] += n if (nd or nc) else 0
+    return out
 
 
 def print_counts(rows):
@@ -444,17 +460,21 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     decisions, rej = RM.load_decisions(a.decisions)
-    counts_all = DC.load_counts(a.harvest)
+    cnt0 = DC.load_counts(a.harvest)
     cpi_skipped = []
-    rows = coverage(a.cells, counts_all, decisions, load_cpi(a.cpi, cpi_skipped))
+    rows = coverage(a.cells, cnt0, decisions, load_cpi(a.cpi, cpi_skipped))
     print_counts(rows)
     print_cpi_skipped(cpi_skipped)
     print("decisions_usable=%d rejected=%d" % (len(decisions), rej))
-    prox = decision_proximity(counts_all, decisions)
-    print_proximity(prox)
+    px = disclosure_proximity(cnt0, decisions)
+    print("disclosure_proximity (registered section-2 diagnostic; items stay eligible, none dropped): "
+          "items_total=%d near_cbe_decision=%d near_listed_closure=%d near_either=%d "
+          "(decisions_used=%d, listed_closures=%d: no sourced closure list in the repo, design 175 option B)"
+          % (px["items_total"], px["items_near_decision"], px["items_near_closure"],
+             px["items_near_either"], px["decisions_used"], px["closures_listed"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"rows": rows, "decision_proximity": prox, "cpi_skipped": cpi_skipped}, f, indent=1, allow_nan=False)
+            json.dump({"rows": rows, "cpi_skipped": [str(c) for c in cpi_skipped]}, f, indent=1, allow_nan=False)
     return 0
 
 

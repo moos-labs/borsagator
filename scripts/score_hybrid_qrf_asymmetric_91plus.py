@@ -85,18 +85,26 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away.
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away.
+    # 1006o follow-up (Moos): the 1004e pattern - a rejects list collects the incomplete captures
+    # find_captures refuses, and the exclusion report lists them.
+    rejects = []
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects=rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps, sig = AS.build(caps)
     pairs, dropped = hybrid_pairs(rows, want, centres, sig)
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    repairs, excl = AS.split_gaps(gaps)   # 1006c c-2: a rebuilt window is a repair the row survives
+    ex = ["excluded: %s" % g for g in rejects] + ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    stale = HQ.centres_stale()
+    if stale:
+        print("STALE INPUT: " + HQ.STALE_CENTRES_NOTE)
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; stored centres=%d; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(centres), len(ex)))
-    stale = HQ.centres_stale_note()   # 1005k k-3: same stale-provenance carry as the Parkinson hybrid
-    if stale:
-        print("STALE INPUT: " + stale)
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
@@ -108,10 +116,10 @@ def main(argv=None):
         if p["horizon"] == "day":
             print("  %s %s: up %d down %d fallback %s" % (p["ticker"], p["as_of"], p["n_up"],
                                                            p["n_down"], p["fallback"] or "none"))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, a.reps, a.seed)
     print("HYBRID QRF q50 centre + asymmetric Parkinson width, k = frozen v2 k %s, %d reps seed %d, "
           "cutoff-clustered bootstrap, DESCRIPTIVE ONLY" % (json.dumps(ens_mod.V2_BAND_K), a.reps, a.seed))
@@ -130,7 +138,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

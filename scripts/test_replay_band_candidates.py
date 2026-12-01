@@ -420,7 +420,91 @@ def test_995m_f2_overflow_draw_keeps_its_coverage():
     check("995m F2: defined draws still contribute skill (0.5) and coverage", len(sk) == 10 and all(abs(x - 0.5) < 1e-12 for x in sk) and len(cv) == 10, str((sk, cv)))
 
 
+def test_1004f_cutoff_date_and_build_rows():
+    cd = R.cutoff_date
+    check("1004f: cutoff_date keeps a real date and the first 10 characters of a timestamp",
+          cd({"base_date": "2024-02-29"}) == "2024-02-29" and cd({"base_date": "2024-01-01T00:00:00"}) == "2024-01-01")
+    check("1004f: cutoff_date is None for missing, empty, null, malformed, impossible dates and non-objects",
+          all(cd(e) is None for e in ({}, {"base_date": ""}, {"base_date": None}, {"base_date": "garbage"},
+                                      {"base_date": "2024-13-45"}, {"base_date": "2023-02-29"}, ["x"], None)))
+    # 1004h: the compact / week-date forms are no longer pinned to None here - cutoff_date
+    # follows bs.ensemble_base_date on them (see test_1004h_...), so the premise is the interpreter.
+    row = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "AAA",
+           "as_of": "2024-01-01", "horizon": "day", "realized_move_pct": 1.0, "range_high_pct": 2.0, "range_low_pct": -2.0}
+    for label, ens in (("missing", {"risk": {}}), ("unreadable", {"base_date": "2024-13-45", "risk": {}}),
+                       ("non-object", ["bad"])):
+        calls = []
+        def go():
+            R.read_ohlc = lambda cap, base: (calls.append(base), [(100.0, 101.0, 99.0, 100.0)] * 70)[1]
+            R.sigmas = lambda bars: {"s60": 0.01}
+            R.bs.load_json = lambda path: ens
+            return R.build_rows(["/cap/2024-01-01/AAA"], [])
+        rows, gaps = _stubbed(lambda staged: ([row], []), go)
+        check("1004f f-3: a %s base_date never reaches read_ohlc and gives no row" % label, calls == [] and rows == [], str((calls, rows)))
+        check("1004f f-3: the capture is listed with its reason (%s)" % label,
+              len(gaps) == 1 and gaps[0].startswith("/cap/2024-01-01/AAA: ") and "no usable base_date" in gaps[0], str(gaps))
+    calls = []
+    def go_ok():
+        R.read_ohlc = lambda cap, base: (calls.append(base), [(100.0, 101.0, 99.0, 100.0)] * 70)[1]
+        R.sigmas = lambda bars: {"s60": 0.01}
+        R.bs.load_json = lambda path: {"base_date": "2024-01-01", "risk": {}}
+        return R.build_rows(["/cap/2024-01-01/AAA"], [])
+    rows, gaps = _stubbed(lambda staged: ([row], []), go_ok)
+    check("1004f f-3: a valid cutoff keeps scoring and reads the bounded history", len(rows) == 1 and calls == ["2024-01-01"] and gaps == [], str((rows, calls, gaps)))
+
+
+def test_1004h_cutoff_date_delegates_to_ensemble_base_date():
+    """1004h: cutoff_date must use the same canonical handling as score_capture
+    (bs.ensemble_base_date: strip, parse, isoformat). score_capture scores a capture whose
+    base_date is whitespace-padded or compact, so the replay's OHLC bound must not refuse it
+    and drop a previously scoreable capture from the cohort."""
+    import datetime
+    cd, f = R.cutoff_date, R.bs.ensemble_base_date
+    check("1004h: a whitespace-padded base_date gives the canonical cutoff",
+          cd({"base_date": " 2025-08-15 "}) == "2025-08-15", repr(cd({"base_date": " 2025-08-15 "})))
+    check("1004h: other whitespace around a timestamp gives the canonical cutoff",
+          cd({"base_date": "\t2025-08-15T10:00:00\n"}) == "2025-08-15",
+          repr(cd({"base_date": "\t2025-08-15T10:00:00\n"})))
+    try:
+        datetime.date.fromisoformat("20250815")
+        compact_ok = True
+    except ValueError:
+        compact_ok = False
+    got = cd({"base_date": "20250815"})
+    # same interpreter premise as 1005o: 3.11+ parses the compact form, older ones refuse it
+    check("1004h: a compact base_date is canonical where the interpreter parses it",
+          got == "2025-08-15" if compact_ok else got is None, str((got, compact_ok, sys.version_info[:2])))
+    corpus = [{"base_date": "2025-08-15"}, {"base_date": " 2025-08-15 "}, {"base_date": "2025-08-15T10:00:00"},
+              {"base_date": "20250815"}, {"base_date": "20250815T10:00:00"}, {"base_date": "\t2025-08-15\n"},
+              {"base_date": "2024-W01-1"}, {"base_date": " 20240101 "}, {}, {"base_date": ""},
+              {"base_date": None}, {"base_date": "garbage"}, {"base_date": "  "}, {"base_date": "2024-13-45"},
+              {"base_date": "2023-02-29"}, {"base_date": 20250815}, ["x"], None]
+    diffs = [(e, cd(e), f(e)) for e in corpus if cd(e) != f(e)]
+    check("1004h: cutoff_date and bs.ensemble_base_date agree on every form score_capture accepts or refuses",
+          diffs == [], str(diffs))
+    row = {"entrant": "naive-range", "status": "matured", "dividend_gap": False, "ticker": "AAA",
+           "as_of": "2025-08-15", "horizon": "day", "realized_move_pct": 1.0,
+           "range_high_pct": 2.0, "range_low_pct": -2.0}
+    for label, base in (("whitespace-padded", " 2025-08-15 "),
+                        ("compact", "20250815" if compact_ok else None)):
+        if base is None:
+            continue
+        calls = []
+        def go():
+            R.read_ohlc = lambda cap, cut: (calls.append(cut), [(100.0, 101.0, 99.0, 100.0)] * 70)[1]
+            R.sigmas = lambda bars: {"s60": 0.01}
+            R.bs.load_json = lambda path: {"base_date": base, "risk": {}}
+            return R.build_rows(["/cap/2025-08-15/AAA"], [])
+        rows, gaps = _stubbed(lambda staged: ([row], []), go)
+        check("1004h: a %s base_date keeps the capture in the cohort" % label,
+              len(rows) == 1 and gaps == [], str((rows, gaps)))
+        check("1004h: the %s base_date bounds read_ohlc with the canonical date" % label,
+              calls == ["2025-08-15"], str(calls))
+
+
 if __name__ == "__main__":
+    test_1004f_cutoff_date_and_build_rows()
+    test_1004h_cutoff_date_delegates_to_ensemble_base_date()
     test_995m_f2_overflow_draw_keeps_its_coverage()
     test_994t_pending_row_without_history_is_listed()
     test_986_1_identity_skip_gaps_kept()

@@ -17,6 +17,7 @@ must reproduce 186 row for row (checked at run time, the run stops if it does no
 Refuses reps other than 5000, a seed other than 20261125, any cell outside 91-102.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -59,54 +60,56 @@ def shifted_centres(rows, centres, sig, mom, lam):
         s, c = sig.get(AS.row_key(r)), centres.get(key)
         if s is None or c is None:
             continue
-        m = mom.get(AS.row_key(r))
+        m = mom.get(AS.row_key(r))   # 1006c c-5: per capture, not per cell
         sh = shift_pp(m, s[0], SESSIONS[r["horizon"]], lam)
         out[key] = c + sh
         info[key] = (m, sh)
     return out, info
 
 
-def build_mom(caps, no_base=None):
-    """{capture key: location mean}. 1005k k-4: a capture whose ensemble has no base_date is NEVER
-    read without a cutoff (R.read_ohlc applies its <= base_date filter only for a non-empty date,
-    so an empty one would average bars after the as-of date). Its mean is None and its key is
-    appended to `no_base`; the callers exclude those captures and list each one (design choice,
-    mine: exclusion with a recorded line, not a per-capture failure)."""
+def build_mom(caps, no_base=None, rows=None):
+    """{capture key: location mean}. 1006f f-4: a non-object ensemble.json (null, a list, a
+    string) has no base date, as a missing file has. A capture without a base date is NEVER read
+    without a cutoff (R.read_ohlc applies its <= base_date filter only for a non-empty date, so
+    an empty one would average bars after the as-of date): its mean is None (shift 0, the
+    documented no-M fallback) and the capture is appended to `no_base` when given, so the caller
+    lists it. Design choice, mine.
+    1004l R244-1: `rows` (optional, the R.build_rows rows from AS.build) limits the read to captures that
+    produced a row; a capture build_rows rejected has no row that looks up its location mean, so its
+    indicators.csv is not parsed and it is not listed in no_base (it is already excluded upstream).
+    None keeps the old behaviour (every capture is read). 1004f f-4: the cutoff comes from R.cutoff_date;
+    no usable cutoff means no momentum, never an empty-cutoff read."""
     mom = {}
+    produced = None if rows is None else {AS.row_key(r) for r in rows}
     for cap in caps:
+        if produced is not None and AS.cap_key(cap) not in produced:
+            continue     # 1004l F1: checked first, before any ensemble read
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        base = bs.ensemble_base_date(ens) or ""    # 1005n n-4: a non-object ensemble is "no base_date"
-        key = AS.cap_key(cap)
+        if not isinstance(ens, dict):
+            ens = None
+        base = R.cutoff_date(ens)     # 1006p B14 / 1004f: the canonical date, as AS.build reads it
         if not base:
             if no_base is not None:
-                no_base.append((key, cap))
-            mom[key] = None
+                no_base.append(cap)
+            mom[AS.cap_key(cap)] = None
             continue
-        mom[key] = location_mean(R.read_ohlc(cap, base))
+        # 1006s F7: the location-mean read is bounded at the capture's own as-of date (its cutoff
+        # directory), whatever base_date the ensemble file claims: a later base_date must not admit bars
+        # after the as-of date.
+        bound = AS.bounded_cutoff(cap, base)
+        mom[AS.cap_key(cap)] = location_mean(R.read_ohlc(cap, bound))
     return mom
-
-
-def drop_no_base(rows, gaps, no_base):
-    """1005k k-4: the rows of captures without a base_date leave every arm, and each capture is
-    listed once in the gap lines (counted as an exclusion by S.gap_report)."""
-    gone = {k for k, _c in no_base}
-    kept = [r for r in rows if AS.row_key(r) not in gone]
-    # 1005p p-3: a capture an earlier stage already rejected for its base_date (AS.build or
-    # R.build_rows left a line naming it) keeps that single record; no second message is added.
-    gaps = list(gaps)
-    out = list(gaps)
-    for _k, c in no_base:
-        if any(str(g).startswith(str(c) + ":") and "base_date" in str(g) for g in gaps):
-            continue
-        out.append("%s: ensemble has no base_date, capture excluded (an uncut location "
-                   "mean would use bars after the as-of date)" % c)
-    return kept, out
 
 
 def same_rows(p, q):
     keys = ("ticker", "as_of", "horizon", "centre", "half_up", "half_down", "is_ch", "in_ch",
             "above", "below")
     return len(p) == len(q) and all(all(a[k] == b[k] for k in keys) for a, b in zip(p, q))
+
+
+def point_diff(a, b):
+    """1006b-7: a - b, or None when either side is None (mirrors evaluate())."""
+    return None if (a is None or b is None) else a - b
 
 
 def main(argv=None):
@@ -127,24 +130,21 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    stale = HA.HQ.centres_stale_note()   # 1005x F1: computed once after the centres load, as the hybrid scorers do
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
+    rejects = []     # 1006p B18: an in-range capture missing a scoring input is listed with its reason, not skipped silently
+    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
     rows, gaps, sig = AS.build(caps)
-    _nb = []
-    mom = build_mom(caps, _nb)
-    rows, gaps = drop_no_base(rows, gaps, _nb)
+    no_base = []
+    mom = build_mom(caps, no_base, rows=rows)
     base, dropped = HA.hybrid_pairs(rows, want, centres, sig)          # 186
     c0, _ = shifted_centres(rows, centres, sig, mom, 0.0)
     zero, _ = HA.hybrid_pairs(rows, want, c0, sig)                     # A, lam 0
     c1, info = shifted_centres(rows, centres, sig, mom, LAMBDA)
     pairs, _ = HA.hybrid_pairs(rows, want, c1, sig)                    # A, lam 0.25
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    repairs, excl_gaps = AS.split_gaps(gaps)   # 1006f f-3: a rebuilt window is a repair, its rows are scored
+    ex = ["excluded: %s" % g for g in excl_gaps] + ["excluded: %s" % g for g in rejects] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
-    if stale:
-        print("STALE INPUT: " + stale)
     if not same_rows(base, zero):
         print("STOP: A with lambda 0 does not reproduce the 186 rows")
         return 3
@@ -154,13 +154,14 @@ def main(argv=None):
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
-    unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
-    for u in unscored:
-        print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
+    # 1006p B17: a capture with no valid base_date gets no side sigmas (AS.build lists it as an exclusion),
+    # so its rows are excluded as "under N valid bars"; "rows still scored" was false.
+    print("NO LOCATION MEAN (a capture that produced a row but whose ensemble.json has no usable base_date; its rows are excluded, not scored. A missing or non-object ensemble.json produces no row and is listed under the build exclusions, not here): %d" % len(no_base))
+    print("\n".join("no location mean: %s" % c for c in no_base))
     print("SHIFT per row (pp): M, shift, 186 centre, A centre")
     for p in pairs:
         key = (p["ticker"], p["as_of"], p["horizon"])
@@ -186,11 +187,13 @@ def main(argv=None):
             f3(c["cov_v2"]), f3(c["rs_v2"]), f3(c["above_v2"]), f3(c["below_v2"])))
         print("  A minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
-        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(None if c["rs_qrf"] is None or c0r["rs_qrf"] is None else c["rs_qrf"] - c0r["rs_qrf"]))
+        # 1006b-7: the point difference is n/a when either RangeSkill is None (mirrors evaluate())
+        d186 = point_diff(c["rs_qrf"], c0r["rs_qrf"])
+        print("  A minus 186 RangeSkill: %s (point difference, no CI)" % f3(d186))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "stale_centres": stale, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": res,
+            json.dump({"descriptive": True, "lambda": LAMBDA, "cap": CAP, "lookback": LOOKBACK,
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs], "no_location_mean": list(no_base), "results": res,
                        "results_186": res0, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 

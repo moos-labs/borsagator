@@ -29,7 +29,6 @@ NVDA dropped). A row the QRF cannot score is listed. Refuses reps other than
 import argparse
 import json
 import os
-import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -86,14 +85,12 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         need = {r["ticker"]: x for r, aa, hh, x in usable if (aa, hh) == (a, h)}
         ent = cache.setdefault(key, {"n": None, "q": {}})
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
-        # 1005a-12: reuse only when the training rows, prediction vectors and
-        # model config match; otherwise the old quantiles are discarded.
-        fp = S.fingerprint(tr, n_trees, need)
-        if ent.get("fp") != fp:
-            ent.clear()
-            ent.update({"n": None, "q": {}, "fp": fp})
-        if ent["n"] is not None and all(t in ent["q"] for t in need):
+        fp = S.fingerprint(tr, n_trees, need)   # 1006a F10: same input fingerprint as F9
+        if ent["n"] is not None and ent.get("fp") == fp and all(t in ent["q"] for t in need):
             continue
+        if ent.get("fp") != fp:
+            ent["q"] = {}
+        ent["fp"] = fp
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=S.SEED).fit(
@@ -121,23 +118,7 @@ def band_pairs(rows, want, pool, store, counts, decisions, cpi, n_trees=100,
         pb.append(dict(base, centre=0.0,
                        is_ch=bs.winkler_is(r["real"], -half, half),
                        in_ch=abs(r["real"]) <= half))
-    # 1005b-7: this run's (cutoff, horizon) keys only, not other runs' cache entries
-    return pa, pb, dropped, {"%s %s" % k: cache["%s %s" % k]["n"] for k in keys}
-
-
-def scored_repairs(repairs, pairs):
-    """1005v v-4: a repair notice stands only for a capture whose rows reach scoring. A notice names
-    its capture as .../<cutoff>/<TICKER>: it is kept when a scored pair has that (ticker, as_of), so a
-    repaired capture later dropped in band_pairs (no v2_sigma, no vector, no training quantiles)
-    leaves no notice (it is listed as an exclusion instead). A notice that does not name a capture
-    path is kept, never silently lost."""
-    keys = {(str(p["ticker"]).upper(), str(p["as_of"])[:10]) for p in pairs}
-    out = []
-    for g in repairs:
-        m = re.search(r"/(\d{4}-\d{2}-\d{2})/([^/:]+): realised window rebuilt", g)
-        if m is None or (m.group(2).upper(), m.group(1)) in keys:
-            out.append(g)
-    return out
+    return pa, pb, dropped, {k: v["n"] for k, v in cache.items()}
 
 
 def mean_ratio(pairs, h):
@@ -149,6 +130,25 @@ def mean_ratio(pairs, h):
 
 def f3(v):
     return "n/a" if v is None else "%.3f" % v
+
+
+def test_main_reports_incomplete_capture_rejects():
+    import contextlib, io, tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d:
+        cap=os.path.join(d,"2026-01-01","run-cell91","2025-08-15","A")
+        os.makedirs(os.path.join(cap,"digest"))
+        open(os.path.join(cap,"realised.json"),"w").write("{}")
+        open(os.path.join(cap,"digest","ensemble.json"),"w").write("{}")
+        args=["--captures",d,"--store",d,"--harvest",d,"--decisions",d,"--cpi",d]
+        with mock.patch.object(W.S.RM,"load_decisions",return_value=([],[])), mock.patch.object(W.Q,"load_cpi",return_value=[]), mock.patch.object(W.S.DC,"load_counts",return_value={}), mock.patch.object(W, "ROWS_JSON", os.path.join(d,"rows.json")):
+            json.dump({"rows": []},open(W.ROWS_JSON,"w"))
+            out=io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out): W.main(args)
+            except Exception:
+                pass
+        check("1006q F9: width lists incomplete capture reason", "incomplete capture" in out.getvalue(), out.getvalue())
 
 
 def main(argv=None):
@@ -177,11 +177,11 @@ def main(argv=None):
     cpi_skipped = []
     cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = S.DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    rows, gaps = R.build_rows(caps, caps)
-    rejected = []
-    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi, rejected)
+    cap_rejects = []
+    caps = S.caps_in(a.captures, a.min_cell, a.max_cell, cap_rejects)   # 1006q F9
+    repairs = []     # 1006p B12: a rebuilt-window notice is a repair (its row still enters the statistics), not an exclusion
+    rows, gaps = R.build_rows(caps, caps, repairs)
+    pool, tinfo = S.training_pool(a.store, counts, decisions, cpi)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -194,8 +194,7 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pa, pb, dropped, fit_info = band_pairs(rows, want, pool, a.store, counts, decisions,
                                            cpi, cache=cache, save=save)
-    repairs, ex = S.gap_report(gaps, dropped)
-    repairs = scored_repairs(repairs, pa)   # 1005v v-4: only for rows that reach scoring
+    ex = ["excluded: %s" % g for g in cap_rejects] + ["excluded: %s" % g for g in gaps] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pa})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -206,19 +205,16 @@ def main(argv=None):
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
     for u in unscored:
         print("not scored from the 179 set: %s %s %s" % u)
+    Q.print_cpi_skipped(cpi_skipped)
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))
-    Q.print_cpi_skipped(cpi_skipped)
-    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
-    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("REPAIRS (rebuilt-window notices, listed separately from exclusions; a repaired capture can still be excluded above, e.g. no disclosure file): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
-    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": repairs,
-           "training_rows": fit_info, "cpi_skipped": cpi_skipped,
-           "training_rejected": [[t, d, list(m)] for t, d, m in rejected], "not_scored": [list(u) for u in unscored], "arms": {}}
+    out = {"descriptive": True, "quantile_pair": [QLO, QHI], "excluded": ex, "repairs": [str(g) for g in repairs],
+           "training_rows": fit_info, "not_scored": [list(u) for u in unscored], "arms": {}}
     for name, pairs, label in (("a", pa, "QRF centre (q50) + QRF width"),
                                ("b", pb, "frozen v2 centre (0) + QRF width")):
         res = S.evaluate(pairs, a.reps, a.seed)

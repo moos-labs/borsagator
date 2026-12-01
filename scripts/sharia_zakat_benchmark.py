@@ -551,7 +551,14 @@ def score():
                     "400,000 -> 10,000) instead of estimating "
                     "it from market value. A proxy is not "
                     "the base; the delta prices the "
-                    "estimation error the proxy accepts."
+                    "estimation error the proxy accepts. "
+                    "Partial model: 10,000 is not the "
+                    "complete INVESTMENT-method result. The "
+                    "data model carries neither inventory "
+                    "(stock for sale, which AAOIFI Std 35 "
+                    "zakatable assets include) nor the "
+                    "company-level liability deduction, so "
+                    "the base omits both."
                     % int(pct * 100),
                 "source_url": snap["source_url"]})
         else:

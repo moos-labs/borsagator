@@ -20,6 +20,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -28,6 +29,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
 import score_qrf_centre_91plus as S  # noqa: E402
+import score_asymmetric_band_91plus as AS  # noqa: E402
 
 R, A, bs, ens_mod = S.R, S.A, S.bs, S.ens_mod
 HORIZONS, SEED, REPS = S.HORIZONS, S.SEED, S.REPS
@@ -37,6 +39,88 @@ _spec = importlib.util.spec_from_file_location(
 L = importlib.util.module_from_spec(_spec)
 sys.modules["lhar"] = L
 _spec.loader.exec_module(L)
+
+
+def _canon_date(s):
+    """1006y F6: YYYY-MM-DD for a leading calendar date written as 2025-08-15, 20250815, 2025-W33-5,
+    2025W335 or an ordinal 2025-227 (a time suffix is ignored); None when the text is not one."""
+    import datetime as _dt
+    import re
+    s = str(s).strip()
+    try:
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})(?!\d)", s) or re.match(r"(\d{4})(\d{2})(\d{2})(?!\d)", s)
+        if m:
+            return _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        m = re.match(r"(\d{4})-?W(\d{2})-?([1-7])(?!\d)", s)
+        if m:
+            return _dt.date.fromisocalendar(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        m = re.match(r"(\d{4})-?(\d{3})(?!\d)", s)
+        if m:
+            return (_dt.date(int(m.group(1)), 1, 1) + _dt.timedelta(days=int(m.group(2)) - 1)).isoformat()
+    except ValueError:
+        return None
+    return None
+
+
+def valid_cutoff_caps(caps):
+    """1006j j-3: (kept caps, exclusion lines). HAR enrichment trains on bars up to the capture's
+    ensemble.base_date; an empty or invalid one would make R.read_ohlc accept every dated bar,
+    post-cutoff bars included. A capture whose digest/ensemble.json is not an object or has no
+    valid ISO base_date is excluded here, BEFORE build_rows and enrichment, and listed."""
+    import datetime as _dt
+    kept, ex = [], []
+    for cap in caps:
+        try:
+            with open(os.path.join(cap, "digest", "ensemble.json"), encoding="utf-8") as fh:
+                ens = json.load(fh)
+        except (OSError, ValueError):
+            ens = None
+        bd = ens.get("base_date") if isinstance(ens, dict) else None
+        if isinstance(bd, str):
+            bd = bd.strip()     # 1006r 4735943575: strip BEFORE slicing and the canonical check
+        ok = False
+        if isinstance(bd, str) and len(bd) >= 10:
+            try:
+                # 1006k k-1: a canonical calendar date only. On Python 3.11+ fromisoformat also accepts
+                # week dates ("2025-W33-5") and basic form ("20250815"); the prefix is forwarded
+                # unchanged to a lexical comparison, so only YYYY-MM-DD round-trips.
+                ok = _dt.date.fromisoformat(bd[:10]).isoformat() == bd[:10]
+            except ValueError:
+                pass
+        late = False
+        if ok:
+            # 1006m m-5 / 1006n G3: the training boundary must not be later than the capture's scoring cutoff,
+            # derived as backtest_score.score_capture derives its as_of: ensemble.date, else realised.json
+            # cutoff (first 10 characters). base_date > cutoff would train on bars after the labelled
+            # observation. An EARLIER base_date stays valid. With neither date readable there is no cutoff
+            # to compare, and scoring's own identity checks decide (design choice mine).
+            try:
+                with open(os.path.join(cap, "realised.json"), encoding="utf-8") as fh:
+                    rl = json.load(fh)
+            except (OSError, ValueError):
+                rl = None
+            dd = str((ens.get("date") if isinstance(ens, dict) else None)
+                     or (rl.get("cutoff") if isinstance(rl, dict) else None) or "").strip()
+            if dd:
+                # 1006y F6: the cutoff may be written in basic form (20250815) or as an ISO week date
+                # (2025-W33-5); the old canonical round-trip test read those as "no cutoff" and skipped the
+                # late check. Normalise to YYYY-MM-DD first; text that is not a date at all is not a cutoff.
+                # 1006z F5: check the same ten characters scoring uses (score_capture's
+                # as_of = str(ens.date or realised.cutoff)[:10]). Passing the whole string to _canon_date
+                # made "2025-08-150" normalise to None, so the late check was skipped while scoring still
+                # scored on its first ten characters.
+                dd_n = _canon_date(dd[:10])
+                if dd_n is not None:
+                    dd = dd_n
+                    late = bd[:10] > dd
+        if late:
+            ex.append("excluded capture %s: ensemble.base_date %s is after the scoring cutoff %s, HAR enrichment refused"
+                      % (cap, bd[:10], dd[:10]))
+        elif ok:
+            kept.append(cap)
+        else:
+            ex.append("excluded capture %s: no valid ensemble.base_date cutoff, HAR enrichment refused" % cap)
+    return kept, ex
 
 
 def hybrid_pairs(rows, want):
@@ -65,12 +149,31 @@ def hybrid_pairs(rows, want):
     return pairs, dropped
 
 
-def drop_har_duplicates(gaps):
-    """1005k k-2: build_rows keeps a row without sigma_har and reports it ("log-HAR under N
-    obs"); hybrid_pairs then lists the same row again. The hybrid's per-row line is the one
-    kept, so the build's HAR lines are removed before the lists are combined. Every other
-    build message (failures, repairs) is kept."""
-    return [g for g in gaps if "log-HAR under" not in g]
+def har_gap_text(cap, h):
+    """The exact gap line replay_log_har.build_rows writes for a row with too few HAR obs."""
+    return "%s %s: log-HAR under %d obs, row excluded" % (cap, h, L.MIN_OBS)
+
+
+def build_all(caps, want):
+    """(rows, gaps) from replay_log_har.build_rows, one capture at a time (same result as one call),
+    with ONE HAR exclusion per row (1001a): a row that hybrid_pairs will itself list as 'log-HAR under
+    N obs' (in the 179 set, usable v2 sigma, no HAR sigma) has its build_rows gap of the same kind
+    removed. A HAR gap for a row hybrid_pairs lists for another reason (outside the set, missing v2
+    sigma) stays, so that row's HAR reason is still reported once. Unrelated gaps are untouched."""
+    rows, gaps = [], []
+    for cap in caps:
+        rc, gc = L.build_rows([cap], caps)
+        gc = list(gc)
+        for r in rc:
+            a_, h = str(r["as_of"])[:10], r["horizon"]
+            if ((r["ticker"], a_, h) in want and r.get("v2_sigma")
+                    and r.get(L.KEY) is None):
+                txt = har_gap_text(cap, h)
+                if txt in gc:
+                    gc.remove(txt)
+        rows.extend(rc)
+        gaps.extend(gc)
+    return rows, gaps
 
 
 def mean_ratio(pairs, h):
@@ -101,27 +204,31 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    rejects = []   # 1005v v-1: incomplete in-range captures, listed with their reason
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    rows, gaps = L.build_rows(caps, caps)
+    # 1006o caps_in: the call site returns to caps_in (the 05:11 decision), carrying the rejects
+    # list main passes (1005v v-1), so an incomplete in-range capture is named.
+    rejects = []
+    caps = AS.caps_in(a.captures, a.min_cell, a.max_cell, rejects)
+    caps_all = caps
+    caps, no_cutoff = valid_cutoff_caps(caps)   # 1006j j-3: before any HAR enrichment
+    rows, gaps = build_all(caps, want)   # 1001a: one HAR exclusion per row
     pairs, dropped = hybrid_pairs(rows, want)
-    repairs, ex = S.gap_report(drop_har_duplicates(gaps), dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
-    ex = ["excluded: %s" % r for r in rejects] + ex   # 1005v v-1: counted and listed with the other exclusions
+    dropped = no_cutoff + dropped
+    repairs, excl = AS.split_gaps(gaps)    # 1006d d-3: a rebuilt window is a repair, its rows are still scored
+    ex = ["excluded: %s" % g for g in excl] + ["excluded: %s" % g for g in rejects] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
-          % (len(caps), len(rows), len(pairs), len(want), len(ex)))
+          % (len(caps_all), len(rows), len(pairs), len(want), len(ex)))
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
     for u in unscored:
         print("not scored from the 179 set: %s %s %s" % u)
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, a.reps, a.seed)
     ratio = {h: mean_ratio(pairs, h) for h in HORIZONS}
     print("HYBRID Parkinson-log-HAR width, k = frozen v2 k %s, %d reps seed %d, "
@@ -139,7 +246,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

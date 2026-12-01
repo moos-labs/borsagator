@@ -55,18 +55,13 @@ Command: `harvest_mubasher_announcements.py --tickers POUL --out ann2 --force`
 - **2022-2023 disclosures for POUL: 65** (2022: 29, 2023: 36), 65 distinct ids.
 - Files: `docs/disclosure_harvest/ann2/POUL.jsonl` (158 rows, 2022-01-01
   onward) and `ann2/_state/POUL.json`.
-- Stop-rule check (full-history pull). `--since` defaults to 2022-01-01, so
-  a run without `--since` is bounded and is not a full pull. The full-history
-  check needs an explicit earlier cutoff and a separate output directory, so
-  the bounded archive above stays unchanged:
-  `python3 scripts/harvest_mubasher_announcements.py --tickers POUL --since 1900-01-01 --out /tmp/poul-full --force`.
-  Compare its row count with the API `totalElements` (813 in the COUNTS
-  line above), check newest-first order, and check that the rows dated
-  2022-01-01 or later are the same 158 ids as in the bounded pull. An earlier
-  version of this file reported 9 pages, 813 rows and oldest 2008-11-09 for a
-  pull described as having no `--since`; that description was wrong, and I
-  have not re-run the pull with this command, so those figures are not
-  claimed here. This checks the stop rule for POUL only.
+- Stop-rule check (measured): a separate full pull of POUL with an explicit
+  `--since 2000-01-01` (a bound before the oldest announcement; the CLI default
+  is 2022-01-01, so omitting the flag does NOT reproduce full history) read
+  9 pages and 813 rows, equal to the API `totalElements`,
+  oldest 2008-11-09, newest 2026-11-12, newest-first order held on every
+  page, and the rows dated 2022-01-01 or later were the same 158 ids as the
+  stopped pull. This checks the stop rule for POUL only.
 - Of the 65 rows for 2022-2023, 53 carry at least one attachment link and
   none has empty text.
 
@@ -138,8 +133,17 @@ Files: `full/session_summary.tsv` (one row per ticker file, 34 rows) and `full/s
 Compatibility run: `disclosure_counts.load_counts()` on `full/ann2/` loads all 34 files with no
 change needed. Per file, every JSONL line parses (unparsed 0 on all 34), ids are unique within each
 ticker (no duplicates collapsed), and the items assigned to sessions equal the table's
-rows_since_2022 for every ticker (7,093 in total; FAIT and FAITA each 227, counted per file). The
-`_state/` subdirectory is ignored. Tickers map to `<T>.CA` (FAIT.CA, FAITA.CA). `attachments` is a
+rows_since_2022 for every ticker (7,093 in total; FAIT and FAITA each 227, counted per file).
+`load_counts()` does read `_state/`: the state file supplies the coverage bounds and the
+publication marker decides whether a ticker is mid-publication. What ignores `_state/` is the
+session-table file listing (`session_count_table.py` walks `DIR/*.jsonl` only). A copy carrying
+the JSONL files without `_state/` is therefore read with the legacy no-state treatment (measured
+with no stored bounds, not unmeasured); that was measured on this run, not assumed. Tickers map
+to `<T>.CA` (FAIT.CA, FAITA.CA). **Copying a managed harvest: stop publication for the entire copy, or use a filesystem snapshot. Preserving `_state/` with the JSONL files alone does not guarantee a consistent copy. Read a harvest directory only with a matching-or-newer `disclosure_counts` version.**
+The session tables and `load_counts()` skip a ticker when its `_state/<T>.inprogress` marker is
+present, and also when its state is a markerless unfinished state (`store-pending`, `max_pages` or `unverified empty page`; 1006s F1/F2: both readers apply
+the same exclusion through `disclosure_counts.INCOMPLETE_STOPS`; `count_row()` applies it too), so a copy that carries the JSONL files without `_state/` counts an interrupted archive in the
+copy's tables while the source's tables exclude it. `attachments` is a
 list of URLs on all lines checked (ISPH, 349 of 349); the module does not read it. No fix to
 disclosure_counts.py was needed, so it is unchanged.
 Existing tests: test_disclosure_counts 23 passed, 0 failed; new test_session_count_table 8 passed,

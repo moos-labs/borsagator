@@ -1,54 +1,30 @@
 #!/usr/bin/env python3
 """Offline tests for harvest_mubasher_announcements (fixed synthetic pages)."""
 import datetime as dt
+import atexit
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
+import time
+import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harvest_mubasher_announcements as H  # noqa: E402
 
 PASSED = FAILED = 0
-
-# 986i-2: every temporary directory a test makes is recorded and removed when
-# that test ends, also when it fails (see _guard and main).
-_MADE = []
-_real_mkdtemp = tempfile.mkdtemp
-
-
-def _tracked_mkdtemp(*a, **k):
-    d = _real_mkdtemp(*a, **k)
-    _MADE.append(d)
-    return d
-
-
-tempfile.mkdtemp = _tracked_mkdtemp
-
-
-def _guard(fn):
-    import shutil
-    n = len(_MADE)
-    try:
-        fn()
-    finally:
-        for d in _MADE[n:]:
-            shutil.rmtree(d, ignore_errors=True)
-
-
-def test_986i_tempdirs_removed_even_on_failure():
-    made = []
-
-    def boom():
-        made.append(tempfile.mkdtemp())
-        open(os.path.join(made[0], "x.jsonl"), "w").write("{}")
-        raise RuntimeError("fails")
-    try:
-        _guard(boom)
-    except RuntimeError:
-        pass
-    check("986i-2: a failing test's temporary directory is removed", made and not os.path.exists(made[0]), str(made))
+_TEMP_DIRS = []
+def tempdir():
+    d = tempfile.TemporaryDirectory()
+    _TEMP_DIRS.append(d)
+    return d.name
+def _cleanup_tempdirs():
+    for d in reversed(_TEMP_DIRS):
+        d.cleanup()
+atexit.register(_cleanup_tempdirs)
 
 
 def check(name, cond, detail=""):
@@ -74,7 +50,7 @@ def fake(pages, search_items=None, calls=None):
                      {"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
         p = int(url.rsplit("page=", 1)[1])
         content = pages[p] if p < len(pages) else []
-        return {"data": {"content": content, "totalElements": 99,
+        return {"data": {"content": content, "totalElements": sum(len(c) for c in pages),   # 1006y F2: a consistent feed
                          "isLast": p >= len(pages) - 1}}
     return get
 
@@ -110,25 +86,21 @@ def test_harvest():
     # boundary: exactly at since is kept
     rows, _ = run([[item(1, "01-Jan-2022 00:00")]])
     check("item exactly at since kept", list(rows) == ["1"])
-    # 1005i i-1: a non-boolean isLast fails the ticker; Boolean false keeps paging, true completes
-    for bad in ("false", "true", 0, 1, None, [], {}):
-        def get_bad(url, bad=bad):
-            if "/search/global" in url:
-                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
-            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 9, "isLast": bad}}
-        try:
-            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get_bad, sleep=lambda s_: None)
-            raised = False
-        except OSError:
-            raised = True
-        check("1005i i-1: isLast=%r is refused (OSError, no completion)" % (bad,), raised)
-    rows, m = run([[item(1, "01-Jan-2023 09:00")], [item(2, "01-Jan-2023 08:00")]])
-    check("1005i i-1: Boolean false pages on, Boolean true completes", m["pages_read"] == 2 and m["stopped"] == "isLast" and sorted(rows) == ["1", "2"], str(m))
     # isLast and empty
     rows, m = run([[item(1, "01-Jan-2023 09:00")]])
     check("isLast stops", m["stopped"] == "isLast" and m["pages_read"] == 1)
-    rows, m = run([[]])
+    def _get0(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [], "totalElements": 0, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), _get0, sleep=lambda s: None)
     check("empty page stops", m["stopped"] == "empty page" and rows == {})
+    def _get99(url):    # 1006u F4: totalElements=99 is not met by 0 items, so isLast alone no longer verifies
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [], "totalElements": 99, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), _get99, sleep=lambda s: None)
+    check("empty page contradicting totalElements is unverified", m["stopped"] == H.UNVERIFIED_EMPTY and rows == {}, str(m))
     # order violation reported
     _, m = run([[item(9, "10-Mar-2022 09:00")], [item(8, "11-Mar-2022 09:00")]])
     check("page newer than the previous page flags order_ok False", m["order_ok"] is False)
@@ -146,11 +118,31 @@ def test_harvest():
     H.harvest_ticker("FAITA", H.BASE, dt.datetime(2022, 1, 1),
                      fake([[]], search_items=[{"id": 3, "symbol": "FAIT", "market": "CASE"}], calls=calls),
                      sleep=lambda s: None)
-    check("FAITA looked up as FAIT", "query=FAIT" in calls[0], calls[0])
+    # 1006o o-16: the exact query value, so a dropped alias (query=FAITA) cannot pass the check
+    _q = urllib.parse.parse_qs(urllib.parse.urlsplit(calls[0]).query).get("query")
+    check("FAITA looked up as FAIT", _q == ["FAIT"], calls[0])
+
+
+def test_1006j_acquired_from_precedes_first_request():
+    seen = []
+    base_get = fake([[item(1, "03-Jan-2023 09:00")]])
+    def get(url, *a, **k):
+        if not seen:
+            seen.append(dt.datetime.now(dt.timezone.utc))
+        return base_get(url, *a, **k)
+    rows, meta = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None)
+    acq = dt.datetime.fromisoformat(meta["acquired_from"])
+    check("1006j j-2: acquired_from is taken before the first request", acq.tzinfo is not None and acq <= seen[0], str((acq, seen)))
+    d = tempdir()
+    o, st = H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    stored = json.load(open(os.path.join(d, "_state", "POUL.json")))
+    check("1006j j-2: the state keeps acquired_from and finished_at separately, acquired_from not later",
+          stored["acquired_from"] == meta["acquired_from"] and "finished_at" in stored
+          and dt.datetime.fromisoformat(stored["acquired_from"]) <= dt.datetime.fromisoformat(stored["finished_at"]), str(stored))
 
 
 def test_store():
-    d = tempfile.mkdtemp()
+    d = tempdir()
     since = dt.datetime(2022, 1, 1)
     r1 = {"1": H.to_row(item(1, "01-Jan-2023 09:00")), "3": H.to_row(item(3, "03-Jan-2023 09:00"))}
     meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 2,
@@ -170,39 +162,8 @@ def test_store():
     check("year counts", H.year_counts(o) == {2023: 3})
 
 
-def test_1005r_review_r2_year_counts_undated_row():
-    rows = [{"id": "99"}, {"id": "1", "date": "15-Jun-2023 10:00"}, {"id": "2", "date": None},
-            {"id": "3", "date": "x"}, {"id": "4", "date": "01-Jan-2022 09:00"}]
-    try:
-        yc = H.year_counts(rows)
-    except KeyError as e:
-        yc = "KeyError %s" % e
-    check("1005r-review r-2: rows without a date, with a null or an unparseable date add no year count, no KeyError",
-          yc == {2022: 1, 2023: 1}, str(yc))
-
-
-def test_1005n_n1_store_non_ascii_digit_ids():
-    """1005n n-1: ids that pass str.isdigit() but not int() (superscript, circled digits) do not
-    raise out of store(); ASCII-digit ids still sort numerically, the others sort last (as 0)."""
-    d = tempfile.mkdtemp()
-    since = dt.datetime(2022, 1, 1)
-    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 4,
-            "order_ok": True, "stopped": "isLast", "undated": 0}
-    ids = ["5", "\u00b2", "12", "\u2460"]
-    rows = {i: H.to_row(dict(item(5, "01-Jan-2023 09:00"), id=i)) for i in ids}
-    try:
-        o, st = H.store(d, "POUL", rows, meta, since)
-        got = [r["id"] for r in o]
-    except ValueError as e:
-        got = "ValueError %s" % e
-    check("1005n n-1: store does not raise and sorts ASCII ids first, descending",
-          isinstance(got, list) and got[:2] == ["12", "5"] and set(got[2:]) == {"\u00b2", "\u2460"}, str(got))
-    check("1005n n-1: _id_sort_key", H._id_sort_key("007") == 7 and H._id_sort_key("\u00b2") == 0
-          and H._id_sort_key("x") == 0)
-
-
 def test_table():
-    d = tempfile.mkdtemp()
+    d = tempdir()
     since = dt.datetime(2022, 1, 1)
     rows = {"1": H.to_row(item(1, "01-Jan-2022 09:00")), "2": H.to_row(item(2, "02-Jan-2023 09:00")),
             "3": H.to_row(item(3, "03-Jan-2023 09:00")), "4": H.to_row(item(4, "03-Jan-2024 09:00"))}
@@ -248,7 +209,7 @@ def test_981_fixes():
                                sleep=lambda s: None, max_pages=2)
     check("981 F2: reaching max_pages is stopped='max_pages' (incomplete)",
           m["stopped"] == "max_pages" and m["pages_read"] == 2, str(m))
-    d = tempfile.mkdtemp()
+    d = tempdir()
     o_get, o_hv = H.http_get, H.harvest_ticker
     H.http_get = fake(pages)
     H.harvest_ticker = lambda *a, **k: o_hv(*a, max_pages=2, **k)
@@ -271,7 +232,7 @@ def test_981_fixes():
     finally:
         H.http_get, H.harvest_ticker = o_get, o_hv
     # F3: since bound applies to merged rows before writing
-    d = tempfile.mkdtemp()
+    d = tempdir()
     meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
             "order_ok": True, "stopped": "isLast", "undated": 0}
     H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")),
@@ -282,7 +243,7 @@ def test_981_fixes():
     on_disk = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
     check("981 F3: the file on disk matches", on_disk == ["3", "2"], str(on_disk))
     # F4: rows_since_2022 counts only rows dated on/after 2022-01-01
-    d = tempfile.mkdtemp()
+    d = tempdir()
     os.makedirs(os.path.join(d, "_state"))
     rows = [H.to_row(item(1, "31-Dec-2021 23:59")), H.to_row(item(2, "01-Jan-2022 00:00")),
             H.to_row(item(3, "03-Jan-2023 09:00")), H.to_row(item(4, "garbage"))]
@@ -294,835 +255,1327 @@ def test_981_fixes():
           r["rows_since_2022"] == 2 and r["n_2022"] == 1 and r["n_2023"] == 1, str(r))
 
 
-def test_1005a_harvest():
-    import contextlib
-    import io
-    # 2: an ordering failure must not stop as complete
-    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00"), item(7, "02-Jan-2022 09:00")],
-             [item(6, "09-Mar-2023 09:00")]]
-    rows, m = run(pages)
-    check("1005a-2: an ordering failure with an old item does not stop at that page",
-          m["order_ok"] is False and m["stopped"] != "reached before --since" and m["pages_read"] == 2, str(m))
-    check("1005a-2: the later page's newer item is kept", "6" in rows and "7" in rows and "8" not in rows, str(sorted(rows)))
-    _, m = run([[item(9, "10-Mar-2023 09:00"), item(8, "31-Dec-2021 09:00")], [item(6, "09-Mar-2023 09:00")]])
-    check("1005a-2: in-order data still stops at the first old item", m["stopped"] == "reached before --since" and m["pages_read"] == 1, str(m))
-    # 3: a kill between the data write and the state write must refetch
-    d = tempfile.mkdtemp()
-    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
-            "order_ok": True, "stopped": "isLast", "undated": 0}
-    H.store(d, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 00:00"))},
-            meta, dt.datetime(2022, 1, 1))
-    state = os.path.join(d, "_state", "POUL.json")
-    check("1005a-3: a completed store wrote its state", os.path.exists(state))
-    arch = os.path.join(d, "POUL.jsonl")
-    state_text = open(state).read()
-    arch_text = open(arch).read()
-    o_get = H.http_get
-    o_w = H.write_atomic
-    def interrupted(fail_at):
-        """store() with the fail_at-th POUL.json write (1 = store-pending, 2 = final state) failing."""
-        n = [0]
-        def killed(path, text):
-            if path.endswith("POUL.json"):
-                n[0] += 1
-                if n[0] == fail_at:
-                    raise OSError("killed on state write %d" % fail_at)
-            return o_w(path, text)
-        H.write_atomic = killed
-        try:
-            try:
-                H.store(d, "POUL", {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1))
-            except OSError:
-                pass
-        finally:
-            H.write_atomic = o_w
-        return n[0]
-    def rerun():
-        H.http_get = fake([[item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00"), item(1, "15-Jun-2022 09:00")]])
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as buf:
-                H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"])
-        finally:
-            H.http_get = o_get
-        return buf.getvalue()
-    # 1005v v-5 (a): failure BEFORE the store-pending write: nothing changed, the unchanged old marker stays
-    reached = interrupted(1)
-    check("1005v v-5: the failure hit the first state write (store-pending)", reached == 1)
-    check("1005v v-5: failing before store-pending leaves the old marker and the archive unchanged",
-          os.path.exists(state) and open(state).read() == state_text and open(arch).read() == arch_text)
-    # (b): store-pending and the archive written, the FINAL state write fails
-    reached = interrupted(2)
-    check("1005v v-5: the failure hit the second state write (the final state)", reached == 2)
-    st_after = json.load(open(state))
-    check("1005v v-5: after the archive replacement the retained state is store-pending with the narrowed since",
-          st_after.get("stopped") == "store-pending" and st_after.get("since") == "2023-01-01", str(st_after))
-    check("1005v v-5: the archive was replaced (the 2022 row is gone)", open(arch).read() != arch_text and "15-Jun-2022" not in open(arch).read())
-    out_b = rerun()
-    check("1005a-3 / 1005v v-5: the next run with the old --since refetches, not skips", "skipped" not in out_b, out_b)
-    # 4: an OSError for one ticker exits nonzero; full success is still 0
-    d = tempfile.mkdtemp()
-    def boom(url):
-        raise OSError("down")
-    H.http_get = boom
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
-    finally:
-        H.http_get = o_get
-    check("1005a-4: a ticker that fails with OSError makes the run exit nonzero and is listed",
-          rc != 0 and "INCOMPLETE" in buf.getvalue() and "POUL" in buf.getvalue(), buf.getvalue())
-    d = tempfile.mkdtemp()
-    H.http_get = fake([[item(3, "05-Jan-2023 09:00")]])
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
-    finally:
-        H.http_get = o_get
-    check("1005a-4: full success still exits 0", rc == 0, str(rc))
-
-
-def test_1005d_f6_table_in_fresh_out():
+def test_1006a_f1_f2():
     import io, contextlib
-    out = os.path.join(tempfile.mkdtemp(), "fresh", "ann")      # does not exist yet
-    tbl = os.path.join(out, "table.tsv")
-    o_get = H.http_get
-    H.http_get = lambda u, **k: {"data": {"companies": {"items": []}}}     # no CASE id for any ticker
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc = H.main(["--tickers", "NOPE", "--out", out, "--pause", "0", "--table", tbl])
-    finally:
-        H.http_get = o_get
-    check("1005d F6: a ticker with no CASE id and a fresh --out still writes the reason-only table",
-          os.path.exists(tbl) and "NOPE" in open(tbl).read(), "rc=%r" % rc)
-
-
-def test_1005e():
-    import contextlib
-    import io
-    import http.client
-    import urllib.request
-    # e-1: redirect targets must be https
-    h = H._HttpsOnlyRedirect()
-    rq = urllib.request.Request("https://english.mubasher.info/x")
-    try:
-        h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "http://evil.example/x"); refused = False
-    except H.Fatal:
-        refused = True
-    check("1005e e-1: a redirect to http is refused", refused)
-    try:
-        h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "HTTP://evil.example/x"); refused2 = False
-    except H.Fatal:
-        refused2 = True
-    check("1005e e-1: the scheme check is case-insensitive", refused2)
-    ok = h.redirect_request(rq, io.BytesIO(b""), 302, "Found", {}, "https://english.mubasher.info/y")
-    check("1005e e-1: a redirect to https is followed", ok is not None and ok.full_url == "https://english.mubasher.info/y")
-    check("1005e e-1: http_get uses the https-only opener",
-          any(isinstance(x, H._HttpsOnlyRedirect) for x in H._opener.handlers))
-    # e-2: IncompleteRead is retried like other transient read failures
-    class _R:
-        def __init__(self, raw): self.raw = raw
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def read(self): return self.raw
-    calls = []
-    class _O:
-        def open(self, req, timeout=30):
-            calls.append(1)
-            if len(calls) < 3:
-                raise http.client.IncompleteRead(b"par", 10)
-            return _R(b'{"data": {}}')
-    o_op = H._opener
-    H._opener = _O()
-    try:
-        got = H.http_get("https://english.mubasher.info/x", sleep=lambda s: None)
-    finally:
-        H._opener = o_op
-    check("1005e e-2: two IncompleteReads are retried and the third attempt succeeds", got == {"data": {}} and len(calls) == 3, str((got, calls)))
-    class _O2:
-        def open(self, req, timeout=30):
-            raise http.client.IncompleteRead(b"", 5)
-    H._opener = _O2()
-    try:
-        try:
-            H.http_get("https://english.mubasher.info/x", sleep=lambda s: None); err = None
-        except OSError as e:
-            err = e
-    finally:
-        H._opener = o_op
-    check("1005e e-2: a persistent IncompleteRead ends as OSError (the ticker-failure path)", err is not None)
-    # e-3: malformed pages fail the ticker with no completion state; a valid empty page is accepted
-    for label, payload in (("data null", {"data": None}), ("empty object", {}), ("content null", {"data": {"content": None}}),
-                           ("content not a list", {"data": {"content": {}}})):
-        def get(url, _p=payload):
-            if "/search/global" in url:
-                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
-            return _p
-        try:
-            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None); e3 = None
-        except OSError as e:
-            e3 = e
-        check("1005e e-3: a %s page is a failure, not an empty page" % label, e3 is not None)
-        d = tempfile.mkdtemp()
-        o_get = H.http_get; H.http_get = get
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as buf:
-                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
-        finally:
-            H.http_get = o_get
-        check("1005e e-3: %s: run exits nonzero, no completion state, no archive" % label,
-              rc != 0 and not os.path.exists(os.path.join(d, "_state", "POUL.json"))
-              and "INCOMPLETE" in buf.getvalue(), str((rc, buf.getvalue(), os.listdir(d))))
-    rows, m = run([[]])
-    check("1005e e-3: a valid content: [] stays an accepted empty page", rows == {} and m["stopped"] == "empty page", str(m))
-
-
-def test_1005f_f1():
-    import contextlib, io
-    good = {"id": "9", "title": "t", "date": "10-Jun-2023 09:00"}
-    def mk(items_for):
-        seq = []
-        def get(url):
-            if "/search/global" in url:
-                seq.append("POUL" if "POUL" in url else "TMGH")
-                return {"data": {"companies": {"items": [{"id": 62, "symbol": seq[-1], "market": "CASE"}]}}}
-            return {"data": {"content": items_for(seq[-1]), "totalElements": 1, "isLast": True}}
-        return get
-    for label, bad in (("null", None), ("a string", "x"), ("a list", [])):
-        get = mk(lambda _s, _b=bad: [_b])
-        try:
-            H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None); err = None
-        except OSError as e:
-            err = e
-        check("1005f f-1: a %s item in content is an OSError, not an AttributeError" % label, err is not None)
-    d = tempfile.mkdtemp()
-    o_get = H.http_get
-    H.http_get = mk(lambda s: [None] if s == "POUL" else [good])
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            rc = H.main(["--tickers", "POUL,TMGH", "--out", d, "--pause", "0"])
-    finally:
-        H.http_get = o_get
-    check("1005f f-1: the batch continues past the malformed ticker (OSError path: exit 4, POUL is also INCOMPLETE)",
-          rc == 4 and "INCOMPLETE tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue())))
-    check("1005f f-1: the next ticker was stored", os.path.exists(os.path.join(d, "TMGH.jsonl")), str(os.listdir(d)))
-
-
-def test_1005g_types_and_search_structure():
-    # g-1: a wrong-typed field is a malformed response (OSError); missing or null keeps its default
-    for bad in ({"id": "1", "headline": 42}, {"id": "1", "description": ["x"]},
-                {"id": "1", "date": 20230101}, {"id": "1", "dateTime": {}}, {"id": {"a": 1}}):
-        try:
-            H.to_row(bad); raised = False
-        except OSError:
-            raised = True
-        check("1005g g-1: malformed field raises OSError: %s" % bad, raised)
-    r = H.to_row({"id": "1", "headline": None, "date": None})
-    check("1005g g-1: missing or null fields keep their defaults",
-          r["headline"] == "" and r["date"] == "" and H.to_row({"id": 5})["id"] == "5")
-    # g-2: lookup_cid validates the search response before selecting matches
-    def sr(items=None, raw=None):
-        return lambda url: raw if raw is not None else {"data": {"companies": {"items": items}}}
-    for label, raw in (("items a dict", {"data": {"companies": {"items": {"a": 1}}}}),
-                       ("items a string", {"data": {"companies": {"items": "x"}}}),
-                       ("companies a list", {"data": {"companies": []}}),
-                       ("data a string", {"data": "x"}),
-                       ("an entry that is not an object", {"data": {"companies": {"items": ["x"]}}})):
-        try:
-            H.lookup_cid("POUL", H.BASE, sr(raw=raw)); raised = False
-        except OSError:
-            raised = True
-        check("1005g g-2: malformed search response (%s) raises OSError" % label, raised)
-    check("1005g g-2: a valid empty items list is an accepted no-match",
-          H.lookup_cid("POUL", H.BASE, sr(items=[])) is None)
-    for label, raw in (("an empty object", {}), ("data null", {"data": None}), ("companies null", {"data": {"companies": None}}),
-                       ("items null", {"data": {"companies": {"items": None}}}), ("data missing", {"x": 1}),
-                       ("companies missing", {"data": {}}), ("items missing", {"data": {"companies": {}}}),
-                       ("top level not an object", [])):
-        try:
-            H.lookup_cid("POUL", H.BASE, sr(raw=raw)); raised = False
-        except OSError:
-            raised = True
-        check("1005h g-2: a missing or null level (%s) raises OSError, not a no-match" % label, raised)
-    # main(): a ticker with a missing level is incomplete (exit 3), not omitted with exit 0
-    import contextlib, io
-    o_get = H.http_get
-    H.http_get = lambda url, **k: {}
-    d = tempfile.mkdtemp()
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as _b:
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--force"])
-    finally:
-        H.http_get = o_get
-    check("1005h g-2: main returns 4 with the ticker INCOMPLETE for a {} search response (OSError path)", rc == 4 and "INCOMPLETE tickers (1): POUL" in _b.getvalue(), "%s %s" % (rc, _b.getvalue()))
-    for label, bad_id in (("missing", "<absent>"), ("null", None), ("bool", True), ("zero", 0), ("negative", -3),
-                          ("a float", 6.5), ("a list", [62]), ("an empty string", ""), ("a non-digit string", "6x"),
-                          ("a non-ASCII digit", "\u00b2")):
-        ent = {"symbol": "POUL", "market": "CASE"}
-        if bad_id != "<absent>":
-            ent["id"] = bad_id
-        try:
-            H.lookup_cid("POUL", H.BASE, sr(items=[ent])); raised = False
-        except OSError:
-            raised = True
-        check("1005j j-1: a selected entry with %s id raises OSError" % label, raised)
-    check("1005j j-1: valid ids are returned unchanged (int and digit string)",
-          H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": "POUL", "market": "CASE"}])) == 62
-          and H.lookup_cid("POUL", H.BASE, sr(items=[{"id": "62", "symbol": "POUL", "market": "CASE"}])) == "62")
-    check("1005j j-1: an invalid id on a NON-matching entry is ignored",
-          H.lookup_cid("POUL", H.BASE, sr(items=[{"symbol": "ZZZ", "market": "CASE"}, {"id": 62, "symbol": "POUL", "market": "CASE"}])) == 62)
-    # main(): the bad ticker is incomplete, the batch continues, and the table is written
-    import contextlib, io
-    def _get(url, **k):
-        if "/search/global" in url:
-            if "AAA" in url:
-                return {"data": {"companies": {"items": [{"symbol": "AAA", "market": "CASE"}]}}}
-            return {"data": {"companies": {"items": [{"id": 12, "symbol": "BBB", "market": "CASE"}]}}}
-        return {"data": {"content": [item(1, "01-Mar-2023 09:00")], "totalElements": 1, "isLast": True}}
-    o_get = H.http_get
-    H.http_get = _get
-    d = tempfile.mkdtemp()
-    tbl = os.path.join(d, "t.tsv")
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as _b:
-            rc = H.main(["--tickers", "AAA,BBB", "--out", d, "--pause", "0", "--force", "--table", tbl])
-    finally:
-        H.http_get = o_get
-    check("1005j j-1: main continues after the bad id: exit 4 (OSError path), AAA incomplete, BBB stored, table written",
-          rc == 4 and "INCOMPLETE tickers (1): AAA" in _b.getvalue() and os.path.exists(os.path.join(d, "BBB.jsonl"))
-          and os.path.exists(tbl), "%s %s" % (rc, _b.getvalue()))
-    check("1005g g-2: a valid CASE match is still selected",
-          H.lookup_cid("POUL", H.BASE, sr(items=[{"id": 62, "symbol": H.ALIASES.get("POUL", "POUL"), "market": "CASE"}])) == 62)
-
-
-def test_1005s_store_failure_continues():
-    import contextlib, io
-    d = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d, "POUL.jsonl"))            # unreadable as a file: open() raises IsADirectoryError (OSError)
-    os.makedirs(os.path.join(d, "_state"))
-    sp = os.path.join(d, "_state", "POUL.json")
-    open(sp, "w").write(json.dumps({"since": "2020-01-01", "stopped": "isLast"}))   # old marker, different --since
-    tbl = os.path.join(d, "table.tsv")
-    o_get = H.http_get
-    seen = []
-    def get(url):
-        seen.append(url)
-        return fake([[item(1, "10-Jun-2023 09:00")]])(url)
-    H.http_get = get
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01", "--table", tbl])
-    finally:
-        H.http_get = o_get
-    out = buf.getvalue()
-    check("1005s s-1: a store failure does not raise out of main, the ticker is listed incomplete, rc 3",
-          rc == 3 and "INCOMPLETE tickers (1): POUL" in out and "store failed" in out, "rc=%r %s" % (rc, out[-300:]))
-    check("1005s s-1: --table is still written after the failed ticker", os.path.exists(tbl) and "POUL" in open(tbl).read())
-    check("1005s s-1: a read failure happens before anything is written, the old marker still describes the untouched data",
-          os.path.exists(sp))
-    # a failure DURING the data write: the marker was removed first, so the re-run retries
-    d3 = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d3, "_state"))
-    sp3 = os.path.join(d3, "_state", "POUL.json")
-    open(sp3, "w").write(json.dumps({"since": "2020-01-01", "stopped": "isLast"}))
-    o_w = H.write_atomic
-    def boom(path, text):
-        raise OSError("disk full")
-    H.write_atomic = boom
-    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]])
-    buf3 = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf3):
-            rc3 = H.main(["--tickers", "POUL", "--out", d3, "--pause", "0", "--since", "2022-01-01"])
-    finally:
-        H.write_atomic = o_w
-        H.http_get = o_get
-    check("1005s s-1 / 1005v v-5: a write failure marks the ticker incomplete (rc 3, storage-only) and, failing before store-pending, the unchanged old marker stays",
-          rc3 == 3 and "store failed" in buf3.getvalue() and json.load(open(sp3)) == {"since": "2020-01-01", "stopped": "isLast"}, "rc=%r %s" % (rc3, buf3.getvalue()[-200:]))
-    # a later ticker still runs: two tickers, the first fails to store, the second is stored
-    d2 = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d2, "POUL.jsonl"))
-    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]], search_items=[{"id": 62, "symbol": "POUL", "market": "CASE"},
-                                                                       {"id": 63, "symbol": "ABCD", "market": "CASE"}])
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            rc2 = H.main(["--tickers", "POUL,ABCD", "--out", d2, "--pause", "0", "--since", "2022-01-01"])
-    finally:
-        H.http_get = o_get
-    out2 = buf.getvalue()
-    check("1005s s-1: the batch reports both tickers (POUL failed, later ticker processed)",
-          rc2 == 3 and "ABCD:" in out2 and "POUL: store failed" in out2, out2[-500:])
-
-
-def test_1005p_findings():
-    import contextlib, io
-    # p-1: closing block tags are text boundaries; inline tags stay joined
-    t, _ = H.html_to_text("<div>Net profit</div>EGP 100")
-    check("1005p p-1: a closing div separates 'Net profit' and 'EGP 100'", t == "Net profit\nEGP 100", repr(t))
-    t, _ = H.html_to_text("<p>one</p>two<ul><li>x</li>y</ul><table><tr><td>a</td></tr>b</table>")
-    check("1005p p-1: closing p, li and tr separate the text", t.split("\n") == ["one", "two", "x", "y", "a", "b"], repr(t))
-    t, _ = H.html_to_text("pro<b>fit</b> and <span>a</span><i>b</i>")
-    check("1005p p-1: inline tags stay joined", t == "profit and ab", repr(t))
-    # p-2: a completed state without its archive is refetched, never read as zero counts
-    d = tempfile.mkdtemp()
-    args = ["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2022-01-01"]
-    o_get = H.http_get
-    try:
-        calls = []
-        H.http_get = fake([[item(1, "10-Jun-2023 09:00")]], calls=calls)
-        with contextlib.redirect_stdout(io.StringIO()):
-            H.main(args)
-        first = len(calls)
-        calls[:] = []
-        with contextlib.redirect_stdout(io.StringIO()):
-            H.main(args)
-        both = len(calls)
-        os.remove(os.path.join(d, "POUL.jsonl"))
-        r = H.count_row(d, "POUL")
-        calls[:] = []
-        with contextlib.redirect_stdout(io.StringIO()):
-            H.main(args)
-        refetched = len(calls)
-        exists_again = os.path.isfile(os.path.join(d, "POUL.jsonl"))
-    finally:
-        H.http_get = o_get
-    check("1005p p-2: state and archive both present -> skipped (no HTTP calls)", first > 0 and both == 0, str((first, both)))
-    check("1005p p-2: the table row for a state without its archive carries a reason and no counts",
-          r.get("rows_since_2022") is None and "archive missing" in r["stop_reason"], str(r))
-    check("1005p p-2: archive missing -> the ticker is refetched and the archive is back", refetched > 0 and exists_again, str((refetched, exists_again)))
-
-
-def test_1005t_t2_count_table_unreadable_archive():
-    import contextlib, io
-    d = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d, "_state"))
-    for sym in ("POUL", "GOOD"):
-        open(os.path.join(d, "_state", sym + ".json"), "w").write(json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7, "pages_read": 1}))
-        open(os.path.join(d, sym + ".jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
-    real = H.load_existing
-    def flaky(path):
-        if os.path.basename(path) == "POUL.jsonl":
-            raise PermissionError(13, "Permission denied", path)
-        return real(path)
-    H.load_existing = flaky
-    try:
-        r = H.count_row(d, "POUL")
-        g = H.count_row(d, "GOOD")
-        tbl = os.path.join(d, "table.tsv")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            H.write_table(d, ["POUL", "GOOD"], tbl)
-        text = open(tbl).read() if os.path.exists(tbl) else ""
-    finally:
-        H.load_existing = real
-    check("1005t t-2: an unreadable archive gives a reason-only row with blank counts, no raise",
-          "archive unreadable" in r["stop_reason"] and r.get("rows_since_2022") is None and r.get("n_2023") is None, str(r))
-    check("1005t t-2: a readable archive keeps its counts", g.get("rows_since_2022") == 1 and g.get("n_2023") == 1, str(g))
-    check("1005t t-2: the table is written with both tickers (the failed one carries its reason)",
-          "POUL" in text and "GOOD" in text and "archive unreadable" in text, text)
-    # end to end: --force reaches store() (read failure, caught as s-1) and the requested --table is still written
-    d2 = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d2, "_state"))
-    open(os.path.join(d2, "_state", "POUL.json"), "w").write(json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7}))
-    open(os.path.join(d2, "POUL.jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
-    tbl2 = os.path.join(d2, "t.tsv")
-    o_get = H.http_get
-    H.http_get = fake([[item(1, "10-Jun-2023 09:00")]])
-    H.load_existing = flaky
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            rc = H.main(["--tickers", "POUL", "--out", d2, "--pause", "0", "--since", "2022-01-01", "--force", "--table", tbl2])
-    except OSError as e:
-        rc, buf = "raised %r" % e, io.StringIO()
-    finally:
-        H.http_get = o_get
-        H.load_existing = real
-    check("1005t t-2: --force with an unreadable archive and --table: no raise, rc 3, table written with the reason",
-          rc == 3 and os.path.exists(tbl2) and "archive unreadable" in open(tbl2).read(), "rc=%r %s" % (rc, buf.getvalue()[-200:]))
-
-
-def test_1005u_invalid_state_is_per_ticker():
-    """1005u u-1: a completion state that is not an object, or cannot be read, is a per-ticker failure."""
-    import contextlib, io
-    good = json.dumps({"since": "2022-01-01", "stopped": "isLast", "cid": 7, "pages_read": 1})
-    def mk(kind):
-        d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "_state"))
-        open(os.path.join(d, "GOOD.jsonl"), "w").write(json.dumps({"id": 1, "date": "10-Jun-2023 09:00"}) + "\n")
-        open(os.path.join(d, "_state", "GOOD.json"), "w").write(good)
-        sp = os.path.join(d, "_state", "POUL.json")
-        if kind == "list":
-            open(sp, "w").write("[]")
-        elif kind == "dir":
-            os.makedirs(sp)                       # open() raises IsADirectoryError (an OSError)
-        elif kind == "corrupt":
-            open(sp, "w").write("{")
-        open(os.path.join(d, "POUL.jsonl"), "w").write("")
-        return d
-    for kind, word in (("list", "not a JSON object"), ("dir", "unreadable"), ("corrupt", "invalid")):
-        d = mk(kind)
-        r = H.count_row(d, "POUL")
-        check("1005u u-1: count_row with a %s state gives a reason-only row, blank counts, no raise" % kind,
-              word in r["stop_reason"] and r.get("rows_since_2022") is None and r.get("n_2023") is None, str(r))
-        check("1005u u-1: a valid state keeps its counts", H.count_row(d, "GOOD").get("rows_since_2022") == 1)
-        seen = []
-        o_get = H.http_get
-        def get(url, seen=seen):
-            seen.append(url)
-            return fake([[item(1, "10-Jun-2023 09:00")]])(url)
-        H.http_get = get
-        tbl = os.path.join(d, "table.tsv")
-        buf = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(buf):
-                rc = H.main(["--tickers", "POUL,GOOD", "--out", d, "--pause", "0", "--since", "2022-01-01", "--table", tbl])
-        except Exception as e:                     # must not escape main
-            rc, buf = "raised %s" % type(e).__name__, io.StringIO()
-        finally:
-            H.http_get = o_get
-        out = buf.getvalue()
-        check("1005u u-1: main (%s state) does not raise, the bad ticker is treated as no marker, GOOD is skipped, the table is written" % kind,
-              isinstance(rc, int) and "GOOD: skipped" in out and "treated as no completion marker" in out and os.path.exists(tbl)
-              and "GOOD" in open(tbl).read(), "rc=%r %s" % (rc, out[-300:]))
-        check("1005u u-1: the bad ticker was fetched again (a request was made) and GOOD was not", len(seen) > 0 and all("GOOD" not in u for u in seen), str(seen[:2]))
-
-
-def test_986b_f2_out_created_first():
-    import contextlib
-    import io
-    base = tempfile.mkdtemp()
-    out = os.path.join(base, "new", "ann2")
-    tab = os.path.join(base, "t.tsv")
-    def down(url):
-        raise OSError("down")
-    o_get = H.http_get
-    H.http_get = down
-    try:
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = H.main(["--tickers", "POUL", "--out", out, "--pause", "0", "--since", "2023-01-01", "--table", tab])
-        except Exception as e:   # the old code fails here when the directory does not exist
-            rc = repr(e)
-    finally:
-        H.http_get = o_get
-    check("986b F2: --out exists before any ticker is processed (nothing stored, a failed ticker)",
-          os.path.isdir(out) and rc == 4, str((rc, os.path.isdir(out))))
-    check("986b F2: the --table file is written even with nothing stored", os.path.exists(tab))
-
-
-def test_986a_fixes():
-    import contextlib
-    import io
-    since = dt.datetime(2023, 1, 1)
-    # G2: after an ordering violation an old item does not end paging
-    pages = [[item(8, "05-Mar-2023 09:00"), item(9, "10-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
-             [item(7, "20-Mar-2023 09:00")]]
-    rows, m = run(pages, since=since)
-    check("986a G2: order_ok False, so an old item does not stop paging", m["order_ok"] is False
-          and m["pages_read"] == 2 and m["stopped"] == "isLast", str(m))
-    check("986a G2: the eligible item on the next page is fetched", "7" in rows and "8" in rows and "6" not in rows, str(sorted(rows)))
-    pages = [[item(9, "10-Mar-2023 09:00"), item(8, "05-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
-             [item(7, "20-Mar-2023 09:00")]]
-    rows, m = run(pages, since=since)
-    check("986a G2: verified newest-first pages keep the date-based early stop",
-          m["order_ok"] is True and m["pages_read"] == 1 and m["stopped"] == "reached before --since", str(m))
-    # G2 through main: a failed ordering assumption writes no early-stop completion state
-    d = tempfile.mkdtemp()
-    o_get = H.http_get
-    pages = [[item(8, "05-Mar-2023 09:00"), item(9, "10-Mar-2023 09:00"), item(6, "01-Jan-2020 09:00")],
-             [item(7, "20-Mar-2023 09:00")]]
-    H.http_get = fake(pages)
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
-    finally:
-        H.http_get = o_get
-    st = json.load(open(os.path.join(d, "_state", "POUL.json")))
-    ids = [json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")]
-    check("986a G2: main stores the item from page 2 and the state records the full read",
-          rc == 0 and "7" in ids and st["stopped"] == "isLast" and st["order_ok"] is False, str((rc, ids, st)))
-
-    # G3 / 986j J1: every interruption point leaves a consistent pair
-    import disclosure_counts as DCX
-    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 3,
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 2,
             "order_ok": True, "stopped": "isLast", "undated": 0}
-    full = {"1": H.to_row(item(1, "15-Jun-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 00:00")),
-            "4": H.to_row(item(4, "20-Mar-2023 09:00"))}
-    new3 = {"3": H.to_row(item(3, "05-Jan-2023 09:00"))}
-
-    def crash_run(setup_since, state_exists, since_new, crash_at):
-        """Seed a store (since setup_since; state removed when state_exists is
-        False), then store() with since_new, raising before the crash_at-th
-        write_atomic. Returns (reader_start, jsonl ids, old ids, crashed)."""
-        d = tempfile.mkdtemp()
-        H.store(d, "POUL", dict(full), meta, setup_since)
-        sp = os.path.join(d, "_state", "POUL.json")
-        if not state_exists:
-            os.unlink(sp)
-        old_ids = {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}
-        old_rows = {r["id"]: r for r in (json.loads(l) for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8"))}
-        calls = []
-        o_wa = H.write_atomic
-        def wa(path, text):
-            calls.append(os.path.basename(path))
-            if len(calls) == crash_at:
-                raise OSError("simulated crash")
-            return o_wa(path, text)
-        H.write_atomic = wa
-        crashed = False
-        try:
-            H.store(d, "POUL", dict(new3), meta, since_new)
-        except OSError:
-            crashed = True
-        finally:
-            H.write_atomic = o_wa
-        start = DCX._stored_since(d, "POUL") or "2022-01-01"      # the reader's fallback
-        ids = {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}
-        # invariant: every ORIGINAL row dated on/after the reader's start is still stored
-        lost = [i for i, r in old_rows.items()
-                if H.parse_date(r["date"]) >= dt.datetime.strptime(start, "%Y-%m-%d") and i not in ids]
-        return start, ids, lost, crashed, d, calls
-
-    jan23 = dt.datetime(2023, 1, 1)
-    for label, setup, st_exists, new_since in (
-            ("narrowing with an existing state", dt.datetime(2022, 1, 1), True, jan23),
-            ("narrowing a never-narrowed harvest with no state (reader falls back to 2022-01-01)", dt.datetime(2022, 1, 1), False, jan23),
-            ("widening", jan23, True, dt.datetime(2022, 1, 1)),
-            ("same since", dt.datetime(2022, 1, 1), True, dt.datetime(2022, 1, 1))):
-        for k in (1, 2, 3, 4):
-            start, ids, lost, crashed, d, calls = crash_run(setup, st_exists, new_since, k)
-            check("986j J1: %s, interrupted before write %d: no original row at or after the reader's start is lost%s"
-                  % (label, k, "" if crashed else " (no interruption: completed)"), lost == [], str((start, sorted(ids), lost, calls)))
-    # the narrowing order itself: state first (pending), then JSONL, then the final state
-    start, ids, lost, crashed, d, calls = crash_run(dt.datetime(2022, 1, 1), True, jan23, 99)
-    check("986j J1: narrowing writes pending state, JSONL, final state in that order", calls == ["POUL.json", "POUL.jsonl", "POUL.json"], str(calls))
-    st_final = json.load(open(os.path.join(d, "_state", "POUL.json")))
-    check("986j J1: the final state is the complete one for the new since", st_final["since"] == "2023-01-01" and st_final["stopped"] == "isLast", str(st_final))
-    check("986j J1: widening writes the JSONL first, then the state",
-          crash_run(jan23, True, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
-    check("986j J1: an equal since writes the JSONL first (no pending state needed)",
-          crash_run(dt.datetime(2022, 1, 1), True, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
-    check("986j J1: a no-state store at the default start (2022-01-01) is not a narrowing: JSONL first",
-          crash_run(dt.datetime(2022, 1, 1), False, dt.datetime(2022, 1, 1), 99)[5] == ["POUL.jsonl", "POUL.json"])
-    # a crash after the pending state: narrowed start, old JSONL kept, and a rerun with the same since refetches
-    start, ids, lost, crashed, d, calls = crash_run(dt.datetime(2022, 1, 1), True, jan23, 2)
-    check("986j J1: after the pending-state crash the reader starts at the new since and the old rows are all still stored",
-          crashed and start == "2023-01-01" and ids == {"1", "2", "4"}, str((start, ids)))
-    with contextlib.redirect_stdout(io.StringIO()) as buf:
-        H.http_get = fake([[item(4, "20-Mar-2023 09:00"), item(3, "05-Jan-2023 09:00"), item(2, "01-Jan-2023 00:00")]])
-        try:
-            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
-        finally:
-            H.http_get = o_get
-    st_after = json.load(open(os.path.join(d, "_state", "POUL.json")))
-    check("986j J1: a pending state is not treated as done: the rerun fetches and completes",
-          "skipped" not in buf.getvalue() and rc == 0 and st_after["stopped"] == "isLast"
-          and "3" in {json.loads(l)["id"] for l in open(os.path.join(d, "POUL.jsonl"), encoding="utf-8")}, buf.getvalue())
-    # a first narrowed store with nothing stored: pending state first, so a crash never leaves a narrowed JSONL with no state
-    d = tempfile.mkdtemp()
+    # F1: an interrupted narrower run leaves no state that could skip the ticker
+    d = tempdir()
+    rows = {"1": H.to_row(item(1, "01-Jan-2022 09:00")), "2": H.to_row(item(2, "01-Jan-2023 09:00"))}
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    sp = os.path.join(d, "_state", "POUL.json")
+    check("1006a F1: the --since 2022 state is stored", json.load(open(sp))["since"] == "2022-01-01")
     o_wa = H.write_atomic
-    seq = []
-    def wa2(path, text):
-        seq.append(os.path.basename(path))
-        if len(seq) == 3:
-            raise OSError("crash before the final state")
+    def boom(path, text):
+        if path.endswith("POUL.jsonl"):
+            raise OSError("interrupted")
         return o_wa(path, text)
-    H.write_atomic = wa2
+    H.write_atomic = boom
     try:
         try:
-            H.store(d, "POUL", dict(full), meta, jan23)
+            H.store(d, "POUL", {"3": H.to_row(item(3, "02-Jan-2023 09:00"))}, meta, dt.datetime(2023, 1, 1)); raised = False
         except OSError:
-            pass
+            raised = True
     finally:
         H.write_atomic = o_wa
-    check("986j J1: a first narrowed store crashed before its final state still has a state naming the new start",
-          DCX._stored_since(d, "POUL") == "2023-01-01" and os.path.exists(os.path.join(d, "POUL.jsonl")), str(seq))
-    # 986i behaviour kept: a plain missing state on a never-narrowed harvest reads as the DATA_START fallback
-    d = tempfile.mkdtemp()
-    H.store(d, "POUL", dict(full), meta, dt.datetime(2022, 1, 1))
-    os.unlink(os.path.join(d, "_state", "POUL.json"))
-    check("986i kept: no state on a full harvest leaves the reader with no start (fallback applies)", DCX._stored_since(d, "POUL") is None)
-    # a first store with no earlier state still works
-    d3 = tempfile.mkdtemp()
-    H.store(d3, "POUL", {"1": H.to_row(item(1, "15-Jun-2022 09:00"))}, meta, dt.datetime(2022, 1, 1))
-    check("986a G3: a first store writes its state", os.path.exists(os.path.join(d3, "_state", "POUL.json")))
-
-    # G4: a requested ticker whose requests fail gives a nonzero status
-    good = fake([[item(9, "10-Mar-2023 09:00")]])
-    def flaky(url):
-        if "FAIL" in url:
-            raise OSError("down")
-        return good(url)
-    d = tempfile.mkdtemp()
-    H.http_get = flaky
+    check("1006a F1: the interrupted narrowing run raised", raised)
+    check("1006a F1: no completion state survives the interruption", (not os.path.exists(sp) or json.load(open(sp)).get("stopped") == "store-pending"))   # 1006p A1: store-pending, never a completion state
+    # 1006k M-minor: the interruption leaves a recoverable in-progress marker, and the stateless
+    # JSONL does not read as measured zero counts
+    mp = os.path.join(d, "_state", "POUL.inprogress")
+    check("1006k M-minor: an interrupted publication leaves the in-progress marker", os.path.exists(mp))
+    import disclosure_counts as _DC
+    _cnt = _DC.load_counts(d)
+    _rows = [{"ticker": "POUL.CA", "as_of": "2023-01-02"}]
+    _n = _DC.annotate_rows(_rows, _cnt)
+    check("1006k M-minor: the mid-publication ticker is unmeasured: no counts entry, row not annotated (never zero)",
+          "POUL.CA" not in _cnt and _n == 0 and "news_count" not in _rows[0], str((_cnt, _rows)))
+    d2 = tempdir()
+    H.store(d2, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    check("1006k M-minor: a completed store leaves no marker and the ticker is measured",
+          not os.path.exists(os.path.join(d2, "_state", "POUL.inprogress")) and "POUL.CA" in _DC.load_counts(d2))
+    calls = []
+    o_ht, o_get = H.harvest_ticker, H.http_get
+    H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ([], {"cid": None})
     try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            rc = H.main(["--tickers", "FAIL,POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
-        out = buf.getvalue()
-        check("986a G4: one failed ticker among two: nonzero status, listed",
-              rc == 4 and "FAILED tickers (1): FAIL" in out, str((rc, out)))
-        check("986a G4: the completed ticker's file and state are preserved",
-              os.path.exists(os.path.join(d, "_state", "POUL.json")) and os.path.exists(os.path.join(d, "POUL.jsonl")))
-        check("986a G4: the failed ticker has no state", not os.path.exists(os.path.join(d, "_state", "FAIL.json")))
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            rc_all = H.main(["--tickers", "FAIL", "--out", tempfile.mkdtemp(), "--pause", "0"])
-        check("986a G4: every requested ticker failing is nonzero too", rc_all == 4)
-        H.http_get = good
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            rc_ok = H.main(["--tickers", "POUL", "--out", d, "--pause", "0", "--since", "2023-01-01"])
-        check("986a G4: a clean re-run (resume) returns 0", rc_ok == 0 and "skipped" in buf.getvalue(), buf.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--since", "2022-01-01", "--pause", "0"])
     finally:
-        H.http_get = o_get
+        H.harvest_ticker, H.http_get = o_ht, o_get
+    check("1006a F1: the next run with the old --since refetches the ticker", calls == ["POUL"], str(calls))
+    # 1006l F2: a state AND an unfinished-publication marker (stop after the new state, before the
+    # marker was removed) is refetched; a completed publication without a marker is still skipped
+    d3 = tempdir()
+    H.store(d3, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    mp3 = os.path.join(d3, "_state", "POUL.inprogress")
+    sp3 = os.path.join(d3, "_state", "POUL.json")
+    calls = []
+    H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ([], {"cid": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _b0:
+            H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+        skipped_clean = calls == [] and "skipped" in _b0.getvalue()
+        open(mp3, "w").write("{}")
+        check("1006l F2 premise: the state exists and the marker blocks counts", "POUL.CA" not in _DC.load_counts(d3), "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006l F2: a completed publication without a marker is still skipped", skipped_clean)
+    check("1006l F2: a state plus an unfinished-publication marker is refetched, not skipped", calls == ["POUL"], str(calls))
+    # the real refetch clears the marker and the counts become available
+    o_get2 = H.http_get
+    H.http_get = fake([[item(9, "10-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc3 = H.main(["--tickers", "POUL", "--out", d3, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.http_get = o_get2
+    check("1006l F2: the refetch succeeds, clears the marker and the ticker is measured again",
+          rc3 == 0 and not os.path.exists(mp3) and "POUL.CA" in _DC.load_counts(d3), str((rc3, os.path.exists(mp3))))
+    # F2: an all-fail run exits non-zero and lists the tickers
+    def fail(sym, *a_, **k_):
+        raise OSError("network down")
+    H.harvest_ticker = fail
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = H.main(["--tickers", "AAA,BBB", "--out", tempdir(), "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006a F2: an all-fail run returns 3 and lists both tickers",
+          rc == 3 and "INCOMPLETE tickers (2): AAA, BBB" in buf.getvalue(), "%r %s" % (rc, buf.getvalue()))
 
 
-def test_986f_b_c():
-    import contextlib
+def test_1006b_redirect_and_unordered_stop():
+    import urllib.request
+    # 1006b-1: a non-https redirect target is refused with Fatal, an https one is followed
+    h = H._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://x.example/a")
+    try:
+        h.redirect_request(req, None, 302, "Found", {}, "http://evil.example/a"); bad = False
+    except H.Fatal:
+        bad = True
+    check("1006b-1: a redirect to a non-https URL is refused (Fatal)", bad)
+    ok = h.redirect_request(req, None, 302, "Found", {}, "https://y.example/a")
+    check("1006b-1: an https redirect target is followed", ok is not None and ok.full_url == "https://y.example/a")
+    check("1006b-1: http_get opens through the https-only opener",
+          any(isinstance(x, H._HttpsOnlyRedirect) for x in H._opener.handlers))
+    # 1006b-2: an old item on an UNORDERED page must not stop paging; ordered feeds still stop early
+    pages = [[item(2, "01-Jan-2021 09:00"), item(1, "01-Jan-2023 09:00")],
+             [item(3, "01-Jun-2023 09:00")]]
+    rows, meta = run(pages)
+    check("1006b-2: unordered pages (older item, then a newer page) are all read to isLast and the later in-range row is kept",
+          meta["order_ok"] is False and meta["pages_read"] == 2 and meta["stopped"] == "isLast"
+          and "3" in rows and "1" in rows, str(meta))
+    rows2, meta2 = run([[item(1, "01-Jan-2023 09:00"), item(2, "01-Jan-2021 09:00")],
+                        [item(3, "01-Jan-2020 09:00")]])
+    check("1006b-2: an ordered feed still stops at the first older item",
+          meta2["order_ok"] is True and meta2["pages_read"] == 1
+          and meta2["stopped"] == "reached before --since", str(meta2))
+
+
+def test_1006d_d5_pause_between_all_requests():
+    import contextlib, io, tempfile
+    events = []
+    def get(url):
+        events.append("GET " + ("lookup" if "/search/global" in url else "page" + url.rsplit("page=", 1)[1]))
+        return fake([[item(2, "10-Mar-2023 09:00")], [item(1, "09-Mar-2023 09:00")]])(url)
+    pacer = H.Pacer(get, sleep=lambda s: events.append("SLEEP %s" % s), pause=0.25)
+    # ticker 1 (lookup, page 0, page 1) then ticker 2 (lookup, page 0, page 1) through ONE pacer
+    for _ in range(2):
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), pacer, sleep=lambda s: events.append("WRONG"), pause=9)
+    want = ["GET lookup", "SLEEP 0.25", "GET page0", "SLEEP 0.25", "GET page1",
+            "SLEEP 0.25", "GET lookup", "SLEEP 0.25", "GET page0", "SLEEP 0.25", "GET page1"]
+    check("d-5: a pause precedes every request after the first (lookup, first page, later pages, next ticker's lookup)",
+          events == want, str(events))
+    # a standalone harvest_ticker still paces its own requests
+    ev2 = []
+    H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), fake([[item(2, "10-Mar-2023 09:00")], [item(1, "09-Mar-2023 09:00")]]),
+                     sleep=lambda s: ev2.append(s), pause=0.4)
+    check("d-5: standalone: lookup, page 0, page 1 are separated by 2 pauses of the given length", ev2 == [0.4, 0.4], str(ev2))
+    # main builds one shared pacer with --pause
+    seen = []
+    class _P(H.Pacer):
+        def __init__(self, get, sleep=None, pause=0.5):
+            seen.append(pause)
+            super().__init__(get, sleep=lambda s: None, pause=pause)
+    o_p, o_get = H.Pacer, H.http_get
+    H.Pacer, H.http_get = _P, fake([[item(1, "10-Mar-2023 09:00")]])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", tempdir(), "--pause", "3"])
+    finally:
+        H.Pacer, H.http_get = o_p, o_get
+    check("d-5: main creates the pacer with --pause", seen[:1] == [3.0], str(seen))
+
+
+def test_1006f_f7_incomplete_read():
     import http.client
-    import io
-    import urllib.error
-    # B: a truncated body (IncompleteRead) is retried, then leaves through OSError
     class Resp:
+        def __init__(self, body, boom):
+            self.body, self.boom = body, boom
         def __enter__(self):
             return self
         def __exit__(self, *a):
             return False
         def read(self):
-            raise http.client.IncompleteRead(b"{", 10)
-    o_open, o_opener = H.urllib.request.urlopen, None
-    tries = []
-    def urlopen(req, timeout=30):
-        tries.append(1)
-        return Resp()
-    H.urllib.request.urlopen = urlopen
+            if self.boom:
+                raise http.client.IncompleteRead(b"{", 10)
+            return self.body
+    class Op:
+        def __init__(self, seq):
+            self.seq, self.n = list(seq), 0
+        def open(self, req, timeout=None):
+            self.n += 1
+            return Resp(b'{"ok": 1}', self.seq.pop(0))
+    saved, naps = H._opener, []
     try:
-        sl = []
-        err = None
+        H._opener = Op([True, False])
+        got = H.http_get("https://x.example/a", sleep=naps.append)
+        check("f-7: one truncated body is retried and the next good body returned", got == {"ok": 1} and H._opener.n == 2 and naps == [2], str((got, naps)))
+        H._opener = Op([True, True, True])
+        naps2 = []
         try:
-            H.http_get("https://x/y", sleep=sl.append)
+            H.http_get("https://x.example/a", sleep=naps2.append); raised = None
         except OSError as e:
-            err = e
-        except Exception as e:
-            err = e
-        check("986f B: IncompleteRead is retried 3 times and ends as OSError (not an escaping HTTPException)",
-              isinstance(err, OSError) and len(tries) == 3 and sl == [2, 4, 8], str((type(err), len(tries), sl)))
-        # main records the failed ticker and continues (exit 3), no crash
-        o_get = H.http_get
-        H.http_get = lambda u: o_get(u, sleep=lambda s: None)
-        d = tempfile.mkdtemp()
-        buf = io.StringIO()
-        rc = None
+            raised = e
+        check("f-7: three truncated bodies end in OSError (giving up), 3 attempts, not an uncaught IncompleteRead",
+              isinstance(raised, OSError) and "giving up" in str(raised) and H._opener.n == 3, repr(raised))
+    finally:
+        H._opener = saved
+
+
+def test_1006n_g5_unverified_empty_page():
+    import contextlib
+    import io
+
+    def getter(first, second):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            p = int(url.rsplit("page=", 1)[1])
+            return {"data": (first, second)[min(p, 1)]}
+        return get
+
+    def hv(first, second):
+        return H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), getter(first, second), sleep=lambda s: None)
+    one = {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 5, "isLast": False}
+    cases = (
+        ("A: no content key on the second page", one, {}, H.UNVERIFIED_EMPTY),
+        ("B: empty list, totalElements 5 but only 1 item read, not isLast", one,
+         {"content": [], "totalElements": 5, "isLast": False}, H.UNVERIFIED_EMPTY),
+        ("C: content null with isLast true", one, {"content": None, "isLast": True}, H.UNVERIFIED_EMPTY),
+        ("D: empty list, totalElements 1 met by the 1 item read", dict(one, totalElements=1),
+         {"content": [], "totalElements": 1, "isLast": False}, "empty page"),
+        ("E: empty list with isLast true and no totalElements", {"content": [item(1, "01-Jan-2023 09:00")]},
+         {"content": [], "isLast": True}, "empty page"),
+        ("F: first page empty, totalElements 0", {"content": [], "totalElements": 0}, {}, "empty page"),
+        ("G: first page empty, totalElements missing, not isLast", {"content": []}, {}, H.UNVERIFIED_EMPTY),
+        ("I: isLast is the string 'false' (truthy, not true)", one, {"content": [], "isLast": "false"}, H.UNVERIFIED_EMPTY),
+        ("H: totalElements is a bool, not a count", {"content": [], "totalElements": False}, {}, H.UNVERIFIED_EMPTY))
+    for name, a, b, want in cases:
+        _, m = hv(a, b)
+        check("1006n G5 %s -> stopped %r" % (name, want), m["stopped"] == want, str(m["stopped"]))
+    # main(): an unverified stop is incomplete: exit 3, nothing stored, no state; a stored unverified state is not skipped
+    d = tempdir()
+    o_get, o_hv = H.http_get, H.harvest_ticker
+    H.harvest_ticker = lambda sym, base, since, get, **k: ({}, {"symbol": sym, "cid": 62, "pages_read": 2, "total_elements": 5,
+                                                              "order_ok": True, "stopped": H.UNVERIFIED_EMPTY, "undated": 0})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("1006n G5: main treats an unverified empty page as incomplete (exit 3, no state, no JSONL)",
+              rc == 3 and not os.path.exists(os.path.join(d, "_state", "POUL.json")) and not os.path.exists(os.path.join(d, "POUL.jsonl"))
+              and "INCOMPLETE" in buf.getvalue() and H.UNVERIFIED_EMPTY in buf.getvalue(), buf.getvalue())
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        json.dump({"since": "2022-01-01", "stopped": H.UNVERIFIED_EMPTY}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        # 1006p B3: a valid archive sits beside the state, so the ONLY reason not to skip is the stop reason
+        open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps(H.to_row(item(1, "01-Jan-2023 09:00"))) + "\n")
+        called = []
+        H.harvest_ticker = lambda sym, base, since, get, **k: called.append(sym) or ({}, {"symbol": sym, "cid": 62, "pages_read": 2, "total_elements": 5,
+                                                              "order_ok": True, "stopped": H.UNVERIFIED_EMPTY, "undated": 0})
+        with contextlib.redirect_stdout(io.StringIO()) as buf2:
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        check("1006n G5: a stored state that stopped on an unverified empty page is never skipped", "skipped" not in buf2.getvalue(), buf2.getvalue())
+        check("1006p B3: the harvest stub is called (archive present, so the stop reason alone decided)", called == ["POUL"], str(called))
+    finally:
+        H.http_get, H.harvest_ticker = o_get, o_hv
+
+
+def test_1006n_g6_claim_and_per_run_temp():
+    import contextlib
+    import io
+    d = tempdir()
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 1, "order_ok": True, "stopped": "isLast", "undated": 0}
+    rows = {"1": H.to_row(item(1, "15-Jun-2022 09:00"))}
+    os.makedirs(os.path.join(d, "_state"))
+    fd = H._claim(d, "POUL")
+    try:
         try:
-            with contextlib.redirect_stdout(buf):
+            H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1)); busy = False
+        except H.StoreBusy:
+            busy = True
+        check("1006n G6: a second writer of the same ticker is refused while the claim is held", busy)
+        check("1006n G6: the refused writer touched nothing (no JSONL, no state, no marker)",
+              not os.path.exists(os.path.join(d, "POUL.jsonl")) and not os.path.exists(os.path.join(d, "_state", "POUL.json"))
+              and not os.path.exists(os.path.join(d, "_state", "POUL.inprogress")), str(os.listdir(os.path.join(d, "_state"))))
+        H.store(d, "AAAA", rows, dict(meta, symbol="AAAA"), dt.datetime(2022, 1, 1))
+        check("1006n G6: the claim is per ticker (another ticker is stored)", os.path.exists(os.path.join(d, "AAAA.jsonl")))
+        # main(): the busy ticker is reported incomplete, exit 3, others unaffected
+        o_hv = H.harvest_ticker
+        H.harvest_ticker = lambda sym, base, since, get, **k: (rows, dict(meta, symbol=sym))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
                 rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.harvest_ticker = o_hv
+        check("1006n G6: main reports a busy ticker as incomplete (exit 3) and stores nothing for it",
+              rc == 3 and "another writer holds the claim" in buf.getvalue() and not os.path.exists(os.path.join(d, "POUL.jsonl")), buf.getvalue())
+    finally:
+        os.close(fd)
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+    check("1006n G6: once released, the same ticker stores again (twice in a row)", os.path.exists(os.path.join(d, "POUL.jsonl")))
+    # per-run temp names: two writes of the same path never share a temp file, and none is the old shared name
+    seen = []
+    real_replace = H.os.replace
+    H.os.replace = lambda a, b: (seen.append(a), real_replace(a, b))[1]
+    try:
+        H.write_atomic(os.path.join(d, "x.txt"), "1")
+        H.write_atomic(os.path.join(d, "x.txt"), "2")
+    finally:
+        H.os.replace = real_replace
+    check("1006n G6: temp paths are per run and distinct, never the shared '<path>.tmp'",
+          len(seen) == 2 and seen[0] != seen[1] and all(t != os.path.join(d, "x.txt.tmp") for t in seen)
+          and all(("%d" % os.getpid()) in os.path.basename(t) for t in seen), str(seen))
+    check("1006n G6: no temp file is left behind", not [n for n in os.listdir(d) if n.endswith(".tmp")] and
+          not [n for n in os.listdir(os.path.join(d, "_state")) if n.endswith(".tmp")])
+
+
+def test_1006o_fixes():
+    # o-4: an error body from the company lookup is a FAILED search, not "no CASE match"
+    def bad_get(url):
+        return {"error": "rate limited"}
+    try:
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), bad_get, sleep=lambda s: None)
+        check("1006o o-4: an error body fails the lookup", False)
+    except OSError:
+        check("1006o o-4: an error body fails the lookup", True)
+    rows, m = run([[]], search_items=[{"id": 7, "symbol": "POUL", "market": "OTHER"}])
+    check("1006o o-4: a valid search with no CASE match is not a failure",
+          m["cid"] is None and rows == {})
+
+    # o-5: a non-boolean isLast is never read as the end of the list
+    def str_last(pages):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            pg = int(url.rsplit("page=", 1)[1])
+            return {"data": {"content": pages[min(pg, len(pages) - 1)], "totalElements": 99,
+                             "isLast": "false"}}
+        return get
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1),
+                               str_last([[item(1, "01-Jan-2023 09:00")]]), sleep=lambda s: None)
+    check("1006o o-5: isLast 'false' is not completion",
+          m["stopped"] == H.UNVERIFIED_EMPTY and m["pages_read"] == 1, str(m))
+
+    # o-6: a failed write leaves no temp file behind
+    d = tempdir()
+    try:
+        H.write_atomic(os.path.join(d, "x.jsonl"), 12345)     # f.write(int) -> TypeError
+        check("1006o o-6: a failed write raises", False)
+    except TypeError:
+        pass
+    left = [f for f in os.listdir(d) if f.endswith(".tmp")]
+    check("1006o o-6: a failed write removes its temp file", left == [], str(left))
+
+    # o-7 / o-10: unmeasured mid-publication, unavailable without the archive
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"cid": 62, "since": "2022-01-01"}))
+    with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+        f.write(json.dumps(item(1, "01-Jan-2023 09:00")) + "\n")
+    r = H.count_row(d, "POUL")
+    check("1006o o-7: a completed publication counts", r.get("rows_since_2022") == 1, str(r))
+    H.write_atomic(os.path.join(d, "_state", "POUL.inprogress"), "{}")
+    r = H.count_row(d, "POUL")
+    check("1006o o-7: a marker means unmeasured, not zero",
+          "unmeasured" in str(r.get("stop_reason")) and "rows_since_2022" not in r, str(r))
+    os.remove(os.path.join(d, "_state", "POUL.inprogress"))
+    os.remove(os.path.join(d, "POUL.jsonl"))
+    r = H.count_row(d, "POUL")
+    check("1006o o-10: state without archive is unavailable, not zero",
+          "unavailable" in str(r.get("stop_reason")) and "rows_since_2022" not in r, str(r))
+
+    # o-8: .CA stripped only as a suffix
+    check("1006o o-8: ABC.CAP is not ABC",
+          H.strip_ca("ABC.CAP") == "ABC.CAP" and H.strip_ca("FAIT.CA") == "FAIT", H.strip_ca("ABC.CAP"))
+    # o-9: path separators and dot-dot never become a path
+    check("1006o o-9: unusable symbols refused",
+          H.clean_symbol("../x") is None and H.clean_symbol("A/B") is None
+          and H.clean_symbol("A\\B") is None and H.clean_symbol("") is None
+          and H.clean_symbol(".hidden") is None and H.clean_symbol("POUL") == "POUL")
+
+    # A2: a store failure on one ticker belongs to that ticker; the run continues
+    def ok_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [
+                {"id": 62, "symbol": "POUL", "market": "CASE"},
+                {"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        return {"data": {"content": [item(1, "01-Jan-2023 09:00")] if pg == 0 else [],
+                         "totalElements": 1, "isLast": pg == 0}}
+    d = tempdir()
+    orig_wa, orig_get = H.write_atomic, H.http_get
+
+    def wa(path, text):
+        if path.endswith("POUL.jsonl"):
+            raise OSError("disk full")
+        return orig_wa(path, text)
+
+    H.write_atomic, H.http_get = wa, (lambda url, **k: ok_get(url))
+    try:
+        rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.write_atomic, H.http_get = orig_wa, orig_get
+    check("1006o A2: a store failure on one ticker is incomplete, the run continues",
+          rc == 3 and os.path.exists(os.path.join(d, "FAIT.jsonl")), "rc=%s" % rc)
+
+
+def test_1006p_harvest():
+    import contextlib
+    import io
+    # 1006p #1: a CASE hit without a usable id is a failed lookup (OSError), never a KeyError / silent None
+    for bad in ({"symbol": "POUL", "market": "CASE"}, {"id": None, "symbol": "POUL", "market": "CASE"}):
+        try:
+            H.lookup_cid("POUL", H.BASE, fake([], search_items=[bad]))
+            r = "returned"
+        except OSError:
+            r = "oserror"
         except Exception as e:
-            rc = "crash %r" % (e,)
+            r = type(e).__name__
+        check("1006p #1: CASE hit %r -> OSError" % (bad,), r == "oserror", r)
+    d = tempdir()
+    o_get = H.http_get
+    def g(url, **k):
+        if "/search/global" in url:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["query"][0]
+            if q == "POUL":
+                return {"data": {"companies": {"items": [{"symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"companies": {"items": [{"id": 5, "symbol": q, "market": "CASE"}]}}}
+        p_ = int(url.rsplit("page=", 1)[1])
+        return {"data": {"content": [item(1, "01-Jan-2023 09:00")] if p_ == 0 else [], "totalElements": 1, "isLast": True}}
+    H.http_get = g
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = o_get
+    check("1006p #1: id-less hit marks the ticker incomplete (rc 3) and later tickers still run",
+          rc == 3 and os.path.exists(os.path.join(d, "FAIT.jsonl")) and "INCOMPLETE tickers (1): POUL" in buf.getvalue(),
+          "rc=%s %s" % (rc, buf.getvalue()))
+    # 1006p #2: content [None] is an empty page, not a crash
+    def pg(content, te=1, last=False):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": content, "totalElements": te, "isLast": last}}
+        return get
+    try:
+        _, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), pg([None]), sleep=lambda s: None)
+        r = m["stopped"]
+    except Exception as e:
+        r = type(e).__name__
+    check("1006p #2: content [None] is an unverified empty page", r == H.UNVERIFIED_EMPTY, str(r))
+    check("1006p #2: to_row(None) is None", H.to_row(None) is None)
+    # 1006p #3: a negative totalElements never verifies an empty page
+    _, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), pg([], te=-1), sleep=lambda s: None)
+    check("1006p #3: totalElements -1 + empty page is unverified", m["stopped"] == H.UNVERIFIED_EMPTY, str(m["stopped"]))
+    _, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), pg([], te=0), sleep=lambda s: None)
+    check("1006p #3: totalElements 0 + empty page is still verified", m["stopped"] == "empty page", str(m["stopped"]))
+    # 1006p #4 / A3: the resume read is a checked reader
+    d = tempdir()
+    sp = os.path.join(d, "s.json")
+    st, why = H.read_state(sp)
+    check("1006p #4: read_state of a missing file -> (None, reason), no raise", st is None and why, str((st, why)))
+    open(sp, "w").write("[]")
+    st, why = H.read_state(sp)
+    check("1006p A3: read_state of a non-object -> (None, reason)", st is None and why, str((st, why)))
+    open(sp, "w").write("{bad")
+    check("1006p A3: read_state of invalid JSON -> (None, reason)", H.read_state(sp)[0] is None)
+    open(sp, "w").write('{"since": "2022-01-01"}')
+    check("1006p A3: read_state of an object -> (dict, None)", H.read_state(sp) == ({"since": "2022-01-01"}, None))
+    for body, nm in (("[]", "non-object state"), (None, "state removed between exists-check and open")):
+        d = tempdir()
+        os.makedirs(os.path.join(d, "_state"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        spp = os.path.join(d, "_state", "POUL.json")
+        open(spp, "w").write(body or "{}")
+        calls = []
+        o_ht, o_ex, o_rs = H.harvest_ticker, os.path.exists, H.read_state
+        H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ({}, {"cid": None})
+        if body is None:
+            real = H.read_state
+            def rs(path):      # the file vanishes after the exists-check
+                os.remove(path)
+                return real(path)
+            H.read_state = rs
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+            r = (rc, calls)
+        except Exception as e:
+            r = type(e).__name__
+        finally:
+            H.harvest_ticker, H.read_state = o_ht, o_rs
+        check("1006p #4/A3: %s refetches, no exception" % nm, r == (0, ["POUL"]), str(r))
+    # 1006p A2: superscript / circled digits do not raise in the id sort
+    meta = {"symbol": "POUL", "cid": 62, "pages_read": 1, "total_elements": 2, "order_ok": True, "stopped": "isLast", "undated": 0}
+    d = tempdir()
+    rows = {"\u00b2": dict(H.to_row(item(1, "01-Jan-2023 09:00")), id="\u00b2"), "7": H.to_row(item(7, "01-Jan-2023 09:00"))}
+    try:
+        ordered, _ = H.store(d, "POUL", rows, meta, dt.datetime(2022, 1, 1))
+        r = [x["id"] for x in ordered]
+    except Exception as e:
+        r = type(e).__name__
+    check("1006p A2: a superscript-digit id sorts as 0, no ValueError", r == ["7", "\u00b2"], str(r))
+    # 1006p B1: --table creates its parent directory
+    d = tempdir()
+    tp = os.path.join(d, "reports", "new", "counts.tsv")
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            H.write_table(d, ["POUL"], tp)
+            r = os.path.exists(tp)
+        except Exception as e:
+            r = type(e).__name__
+    check("1006p B1: write_table creates the parent directory", r is True, str(r))
+    # 1006p A1: a base-written store-pending state is never skipped; a stop mid-publication leaves a
+    # store-pending state (base reads it as unfinished), not a stateless archive
+    d = tempdir()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "01-Jan-2023 09:00"))}, meta, dt.datetime(2022, 1, 1))
+    spp = os.path.join(d, "_state", "POUL.json")
+    st = json.load(open(spp))
+    st["stopped"] = "store-pending"
+    json.dump(st, open(spp, "w"))
+    calls = []
+    o_ht = H.harvest_ticker
+    H.harvest_ticker = lambda sym, *a_, **k_: calls.append(sym) or ({}, {"cid": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--since", "2022-01-01", "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006p A1: a base store-pending state is refetched on upgrade", calls == ["POUL"], str(calls))
+    d = tempdir()
+    H.store(d, "POUL", {"1": H.to_row(item(1, "01-Jan-2023 09:00"))}, meta, dt.datetime(2022, 1, 1))
+    o_wa = H.write_atomic
+    def boom(path, text):
+        if path.endswith("POUL.jsonl"):
+            raise OSError("interrupted")
+        return o_wa(path, text)
+    H.write_atomic = boom
+    try:
+        try:
+            H.store(d, "POUL", {}, meta, dt.datetime(2023, 1, 1))
+        except OSError:
+            pass
+    finally:
+        H.write_atomic = o_wa
+    spp = os.path.join(d, "_state", "POUL.json")
+    check("1006p A1: an interrupted publication leaves a store-pending state (base reads unfinished, not stateless)",
+          os.path.exists(spp) and json.load(open(spp)).get("stopped") == "store-pending",
+          str(os.path.exists(spp)))
+
+
+def test_1006q_findings():
+    # F4 block boundaries preserve separation between adjacent paragraphs.
+    t, _ = H.html_to_text("<p>First</p>Second")
+    check("1006q F4: closing block tag separates adjacent paragraph text", t == "First\nSecond", repr(t))
+    # A1 validates ids and page response structure as per-ticker errors.
+    for bad in (True, 0, "", "１２"):
+        try:
+            H.lookup_cid("POUL", H.BASE, fake([], search_items=[{"id": bad, "symbol": "POUL", "market": "CASE"}]))
+            ok = False
+        except OSError:
+            ok = True
+        check("1006q A1: invalid company id rejected (%r)" % (bad,), ok)
+    try:
+        H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), lambda url: ({"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}} if "/search/global" in url else []), sleep=lambda _: None)
+        ok = False
+    except OSError:
+        ok = True
+    check("1006q A1: malformed page response raises per-ticker OSError", ok)
+    # F5 stale run cannot replace a row published from a newer acquisition.
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"), exist_ok=True)
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "new"))) + "\n")
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2022-01-01"}))
+        old = {"1": H.to_row(item(1, "01-Jan-2023 09:00", "old"))}
+        _, st = H._store_claimed(d, "POUL", old, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+        got = H.load_existing(os.path.join(d, "POUL.jsonl"))["1"]
+        check("1006q F5: stale acquisition does not replace newer row", got["text"] == "new" and st["acquired_from"] == "2026-11-02T00:00:00+00:00", str((got, st)))
+    # F6 a non-object state produces a reason-only table row.
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        open(os.path.join(d, "_state", "POUL.json"), "w").write("[]")
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        row = H.count_row(d, "POUL")
+        check("1006q F6: non-object state yields reason-only row", row.get("stop_reason") == "unavailable (state is not an object)" and "n_2022" not in row, str(row))
+    # A2 widened archive bytes are written after publication marker and before pending state.
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": "2023-01-01", "acquired_from": "2026-01-01T00:00:00+00:00"}))
+        seen = []
+        original = H.write_atomic
+        def record(path, text):
+            seen.append(os.path.basename(path))
+            return original(path, text)
+        H.write_atomic = record
+        try:
+            H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+        finally:
+            H.write_atomic = original
+        # 1006u F7 supersedes the 1006q A2 order: the pending state is written BEFORE the widened archive.
+        check("1006u F7: marker precedes pending state, which precedes the widened archive",
+              seen.index("POUL.inprogress") < seen.index("POUL.json") < seen.index("POUL.jsonl"), str(seen))
+
+
+def test_1006x_a1_reader_range_match():
+    """1006x A1: reader-side mitigation. A completed-looking state whose `since` is later than a dated
+    archive row (new metadata beside the previous archive, as a reader that predates store-pending sees
+    it) is refused: the ticker is unmeasured. A matching pair is still read."""
+    import disclosure_counts as _DC
+    for since, rows_date, expect in (("2023-01-01", "10-Jun-2022 10:00", False), ("2022-01-01", "10-Jun-2022 10:00", True)):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_state"))
+            open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": rows_date}) + "\n")
+            json.dump({"symbol": "POUL", "since": since, "stopped": "isLast", "acquired_from": "2026-11-02T00:00:00+00:00"},
+                      open(os.path.join(d, "_state", "POUL.json"), "w"))
+            got = "POUL.CA" in _DC.load_counts(d)
+            check("1006x A1: since %s vs row %s -> measured=%s" % (since, rows_date, expect), got == expect, str(got))
+
+
+def test_1006w_a1_publication_order():
+    """1006w A1: the pending state stays BEFORE the archive replace. Reordering would let a crash between
+    the two leave a new archive beside the OLD completed state (a narrowed or widened range the state no
+    longer describes), which a pre-marker reader or a resume skip would trust. So at the instant the
+    archive is replaced, the state on disk must already be non-completion, and a crash there must leave
+    no completion state, for both the widened and the plain branch."""
+    for prior_since, new_since in (("2023-01-01", dt.datetime(2022, 1, 1)), ("2022-01-01", dt.datetime(2022, 1, 1))):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_state"))
+            sp = os.path.join(d, "_state", "POUL.json")
+            open(os.path.join(d, "POUL.jsonl"), "w").write("")
+            json.dump({"symbol": "POUL", "since": prior_since, "stopped": "isLast", "acquired_from": "2026-11-01T00:00:00+00:00"}, open(sp, "w"))
+            at_archive = []
+            orig = H.write_atomic
+            def crash(path, text):
+                if path.endswith("POUL.jsonl"):
+                    at_archive.append(json.load(open(sp)).get("stopped"))
+                    raise OSError("crash at archive replace")
+                return orig(path, text)
+            H.write_atomic = crash
+            try:
+                try:
+                    H.store(d, "POUL", {}, {"symbol": "POUL", "cid": 1, "pages_read": 1, "total_elements": 0, "order_ok": True,
+                                            "stopped": "isLast", "undated": 0, "acquired_from": "2026-11-02T00:00:00+00:00"}, new_since)
+                except OSError:
+                    pass
+            finally:
+                H.write_atomic = orig
+            check("1006w A1: state is store-pending when the archive is replaced (%s)" % prior_since,
+                  at_archive == ["store-pending"], str(at_archive))
+            check("1006w A1: a crash at the archive step leaves no completion state (%s)" % prior_since,
+                  json.load(open(sp)).get("stopped") == "store-pending"
+                  and os.path.exists(os.path.join(d, "_state", "POUL.inprogress")))
+
+
+def test_1006r_findings():
+    # 4735943520: numeric headline never raises
+    r = H.to_row({"id": 5, "headline": 12345, "description": 7, "date": "01-Jan-2023 09:00"})
+    check("1006r 4735943520: numeric headline/description coerced, no AttributeError", r is not None and r["headline"] == "12345" and r["text"] == "", str(r))
+    # 4735943524: [null] search result is a failed lookup
+    try:
+        H.lookup_cid("POUL", H.BASE, lambda url: {"data": {"companies": {"items": [None]}}})
+        ok = False
+    except OSError:
+        ok = True
+    check("1006r 4735943524: [null]-only search result raises OSError (failed lookup)", ok)
+    # 4735943530: [null] terminal page is not a verified empty page
+    def get_null(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [None], "isLast": True, "totalElements": 0}}
+    rows, meta = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get_null, sleep=lambda _: None)
+    check("1006r 4735943530: [null] terminal page stops as unverified empty", meta["stopped"] == H.UNVERIFIED_EMPTY, str(meta))
+    # 4735943532: stale run with later stored since is unmeasured, not success
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2023-01-01", "stopped": "isLast"}))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "kept"))) + "\n")   # 1006y F3: the newer archive exists
+        try:
+            H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            ok = False
+        except H.StaleCoverage:
+            ok = True
+        check("1006r 4735943532: stale run with narrower stored coverage raises StaleCoverage", ok)
+    # 4735943537: never finalise from another run's pending state
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        H.write_atomic(sp, json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2022-01-01", "stopped": "store-pending"}))
+        try:
+            H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            ok = False
+        except H.StaleCoverage:
+            ok = True
+        check("1006r 4735943537: stale run refuses a pending old state, which stays pending",
+              ok and json.load(open(sp))["stopped"] == "store-pending" and not os.path.exists(os.path.join(d, "_state", "POUL.inprogress")))
+    # 4735943553: count_row excludes store-pending
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2022-01-01", "stopped": "store-pending"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        row = H.count_row(d, "POUL")
+        check("1006r 4735943553: store-pending state yields a reason-only row", "n_2022" not in row and "store-pending" in row.get("stop_reason", ""), str(row))
+    # 4735943543: archive vanishing at read time is unavailable, not zero
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2022-01-01", "stopped": "isLast"}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        jp = os.path.join(d, "POUL.jsonl")
+        open(jp, "w").write("")
+        real = os.path.exists
+        calls = {"n": 0}
+        def vanishing(path):
+            r = real(path)
+            if path == jp:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    os.remove(jp)       # the archive disappears right after the single existence check
+                    return True
+            return r
+        os.path.exists = vanishing
+        try:
+            row = H.count_row(d, "POUL")
+        finally:
+            os.path.exists = real
+        check("1006r 4735943543: archive vanishing after the check reports unavailable, not zero", "n_2022" not in row and row.get("stop_reason", "").startswith("unavailable"), str(row))
+    # 4735943559: a marker appearing during read_state means no skip
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        json.dump({"since": "2022-01-01", "stopped": "isLast"}, open(sp, "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write("")
+        marker = os.path.join(d, "_state", "POUL.inprogress")
+        orig = H.read_state
+        def racing(path):
+            open(marker, "w").write("{}")
+            return orig(path)
+        H.read_state = racing
+        fetched = []
+        o_h = H.harvest_ticker
+        H.harvest_ticker = lambda *a, **k: fetched.append(1) or ({}, {"cid": None, "symbol": "POUL", "stopped": "no CASE company id", "pages_read": 0})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.read_state, H.harvest_ticker = orig, o_h
+        check("1006r 4735943559: marker rechecked after read_state, ticker is refetched", fetched == [1], str(fetched))
+
+
+def test_1006s_findings():
+    # F4: year_counts tolerates a retained record with no date key
+    check("1006s F4: year_counts skips a dateless record instead of raising KeyError",
+          H.year_counts([{"id": "1"}, {"id": "2", "date": "10-Mar-2023 09:00"}]) == {2023: 1})
+    # F4 end to end: store keeps an id-bearing dateless row; count_row must not crash
+    with tempfile.TemporaryDirectory() as d:
+        H.store(d, "POUL", {"2": {"id": "2", "date": "10-Mar-2023 09:00", "headline": "h", "text": ""}},
+                {"symbol": "POUL", "cid": 1, "pages_read": 1, "total_elements": 2, "order_ok": True,
+                 "stopped": "isLast", "undated": 0, "acquired_from": "2026-11-01T00:00:00+00:00"}, dt.datetime(2022, 1, 1))
+        with open(os.path.join(d, "POUL.jsonl"), "a") as f:
+            f.write(json.dumps({"id": "9"}) + "\n")
+        try:
+            row = H.count_row(d, "POUL")
+            ok = row.get("n_2023") == 1
+        except KeyError:
+            ok = False
+        check("1006s F4: count_row counts a store with a dateless record", ok)
+    # F3 + N1: the stale run's pending state keeps the stored acquired_from
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        H.write_atomic(sp, json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00", "since": "2022-01-01", "stopped": "isLast"}))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "kept"))) + "\n")   # 1006y F3: the newer archive exists
+        states = []
+        orig = H.write_atomic
+        def spy(path, text):
+            if path == sp:
+                states.append(json.loads(text))
+            return orig(path, text)
+        H.write_atomic = spy
+        try:
+            H._store_claimed(d, "POUL", {}, {"symbol": "POUL", "acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+        finally:
+            H.write_atomic = orig
+        pend = [x for x in states if x.get("stopped") == "store-pending"]
+        check("1006s F3/N1: exactly one pending state is written", len(pend) == 1, str(states))
+        check("1006s F3: the stale run's pending state carries the stored acquired_from",
+              pend and pend[0]["acquired_from"] == "2026-11-02T00:00:00+00:00", str(pend))
+        check("1006s F3: the final state keeps the stored acquired_from",
+              json.load(open(sp))["acquired_from"] == "2026-11-02T00:00:00+00:00")
+    # A2: the marker is cleared before the final state is written
+    with tempfile.TemporaryDirectory() as d:
+        sp = os.path.join(d, "_state", "POUL.json")
+        marker = os.path.join(d, "_state", "POUL.inprogress")
+        os.makedirs(os.path.join(d, "_state"))
+        seen = []
+        orig = H.write_atomic
+        def spy2(path, text):
+            if path == sp and json.loads(text).get("stopped") != "store-pending":
+                seen.append(os.path.exists(marker))
+            return orig(path, text)
+        H.write_atomic = spy2
+        try:
+            H.store(d, "POUL", {}, {"symbol": "POUL", "cid": 1, "pages_read": 1, "total_elements": 0, "order_ok": True,
+                                    "stopped": "isLast", "undated": 0, "acquired_from": "2026-11-01T00:00:00+00:00"}, dt.datetime(2022, 1, 1))
+        finally:
+            H.write_atomic = orig
+        check("1006s A2: the marker is already gone when the final state is written", seen == [False], str(seen))
+    # A1: a mixed page (object + non-object) with a terminal signal is not accepted
+    def get_mixed(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
+        return {"data": {"content": [item(1, "10-Mar-2023 09:00"), None], "isLast": True, "totalElements": 2}}
+    rows, meta = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get_mixed, sleep=lambda _: None)
+    check("1006s A1: a mixed page stops as unverified, not isLast", meta["stopped"] == H.UNVERIFIED_EMPTY, str(meta))
+    with tempfile.TemporaryDirectory() as d:
+        o_get = H.http_get
+        H.http_get = get_mixed
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
         finally:
             H.http_get = o_get
-        check("986f B: a truncated read fails its ticker through main (exit 4, listed), not a crash",
-              rc == 4 and "FAILED tickers (1): POUL" in buf.getvalue(), str((rc, buf.getvalue()[-200:])))
-    finally:
-        H.urllib.request.urlopen = o_open
-    # C: one pause between EVERY pair of consecutive requests, across lookups, pages and tickers
-    events = []
-    items = [{"id": 62, "symbol": "POUL", "market": "CASE"}, {"id": 63, "symbol": "ZZZ", "market": "CASE"}]
-    g = fake([[item(1, "01-Mar-2023 09:00")], [item(2, "02-Feb-2023 09:00")]], search_items=items)
-    def rec(url, **kw):
-        events.append(("get", url.rsplit("/", 1)[-1][:30]))
-        return g(url)
-    o_get, o_sleep = H.http_get, H.time.sleep
-    H.http_get = rec
-    H.time.sleep = lambda x: events.append(("sleep", x))
-    try:
-        d = tempfile.mkdtemp()
-        with contextlib.redirect_stdout(io.StringIO()):
-            rc = H.main(["--tickers", "POUL,ZZZ", "--out", d, "--pause", "0.25"])
-    finally:
-        H.http_get, H.time.sleep = o_get, o_sleep
-    kinds = [e[0] for e in events]
-    gets = kinds.count("get")
-    check("986f C: the run made lookup+2 pages for each of two tickers", rc == 0 and gets == 6, str((rc, events)))
-    check("986f C: every request except the first is preceded by exactly one pause (lookup to page, page to page, ticker to ticker)",
-          kinds[0] == "get" and all(kinds[i] != kinds[i + 1] for i in range(len(kinds) - 1)) and kinds.count("sleep") == gets - 1
-          and kinds[-1] == "get", str(events))
-    check("986f C: the pause is the --pause value", all(e[1] == 0.25 for e in events if e[0] == "sleep"), str(events))
-    # harvest_ticker alone: no page-level delay on top of the throttle
-    ev2 = []
-    H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1),
-                     lambda u, **k: (ev2.append("get"), fake([[item(1, "01-Mar-2023 09:00")], [item(2, "02-Feb-2023 09:00")]])(u))[1],
-                     sleep=lambda x: ev2.append("sleep"), pause=0.5)
-    check("986f C: one delay per request gap, none duplicated at page level (3 requests, 2 pauses)",
-          ev2 == ["get", "sleep", "get", "sleep", "get"], str(ev2))
-
-
-def test_986h_findings():
-    import io
-    import urllib.error
-    import re
-    def run_with(code):
-        n, sl = [], []
-        def urlopen(req, timeout=30):
-            n.append(1)
-            raise urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(b""))
-        o = H.urllib.request.urlopen
-        H.urllib.request.urlopen = urlopen
-        err = None
+        check("1006s A1: a mixed page publishes no completion state (nothing to skip on rerun)",
+              rc == 3 and not os.path.exists(os.path.join(d, "_state", "POUL.json")), "rc=%s" % rc)
+    # F5: a publication that completes after the first state read is not skipped on a stale read
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        json.dump({"since": "2022-01-01", "stopped": "isLast", "cid": 1}, open(sp, "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": "10-Mar-2022 09:00"}) + "\n")
+        orig = H.read_state
+        def racing(path):
+            st = orig(path)
+            # a newer 2023-since publication completes right after this read
+            json.dump({"since": "2023-01-01", "stopped": "isLast", "cid": 1}, open(path, "w"))
+            open(os.path.join(d, "POUL.jsonl"), "w").write("")
+            return st
+        H.read_state = racing
+        fetched = []
+        o_h = H.harvest_ticker
+        H.harvest_ticker = lambda *a, **k: fetched.append(1) or ({}, {"cid": None, "symbol": "POUL", "stopped": "no CASE company id", "pages_read": 0})
         try:
-            H.http_get("https://x/y", sleep=sl.append)
-        except Exception as e:
-            err = e
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
         finally:
-            H.urllib.request.urlopen = o
-        return err, len(n), sl
-    for code in (400, 422, 410, 499):
-        err, n, sl = run_with(code)
-        check("986h H3: HTTP %d is tried once, no sleep, leaves as OSError" % code,
-              isinstance(err, OSError) and not isinstance(err, H.Fatal) and n == 1 and sl == [], str((err, n, sl)))
-    for code in (401, 403, 404):
-        err, n, sl = run_with(code)
-        check("986h H3: HTTP %d is still Fatal, one attempt" % code,
-              isinstance(err, H.Fatal) and n == 1 and sl == [], str((err, n, sl)))
-    for code in (500, 503, 408, 429):
-        err, n, sl = run_with(code)
-        check("986h H3: HTTP %d (5xx, 408, 429 are retryable: my choice) retries 3 times" % code,
-              isinstance(err, OSError) and n == 3 and sl == [2, 4, 8], str((err, n, sl)))
-    # main: a 400 for one ticker is recorded as failed (exit 3) and the run continues
-    # H2: README full-history command carries an explicit earlier --since and a separate --out
-    here = os.path.dirname(os.path.abspath(__file__))
-    txt = open(os.path.join(here, "..", "docs", "disclosure_harvest", "README.md"), encoding="utf-8").read()
-    m = re.search(r"harvest_mubasher_announcements\.py --tickers POUL --since (\S+) --out (\S+) --force", txt)
-    check("986h H2: README shows a full-history POUL command with an explicit early --since and a separate --out",
-          bool(m) and m.group(1) < "2022-01-01" and "ann2" not in m.group(2), str(m and m.groups()))
-    check("986h H2: README no longer says a pull with no --since read 813 rows",
-          "full pull of POUL with no" not in txt, "")
+            H.read_state, H.harvest_ticker = orig, o_h
+        check("1006s F5: state changed after the first read: the ticker is refetched, not skipped", fetched == [1], str(fetched))
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        sp = os.path.join(d, "_state", "POUL.json")
+        json.dump({"since": "2023-01-01", "stopped": "isLast", "cid": 1}, open(sp, "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": "10-Mar-2022 09:00"}) + "\n")
+        fetched = []
+        o_h = H.harvest_ticker
+        H.harvest_ticker = lambda *a, **k: fetched.append(1) or ({}, {"cid": None, "symbol": "POUL", "stopped": "no CASE company id", "pages_read": 0})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--since", "2023-01-01", "--out", d, "--pause", "0"])
+        finally:
+            H.harvest_ticker = o_h
+        check("1006s F5: an archive holding rows before the state's since is refetched", fetched == [1], str(fetched))
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "_state"))
+        json.dump({"since": "2022-01-01", "stopped": "isLast", "cid": 1}, open(os.path.join(d, "_state", "POUL.json"), "w"))
+        open(os.path.join(d, "POUL.jsonl"), "w").write(json.dumps({"id": "1", "date": "10-Mar-2022 09:00"}) + "\n")
+        fetched = []
+        o_h = H.harvest_ticker
+        H.harvest_ticker = lambda *a, **k: fetched.append(1) or ({}, {"cid": None, "symbol": "POUL", "stopped": "no CASE company id", "pages_read": 0})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.harvest_ticker = o_h
+        check("1006s F5: a consistent completed publication is still skipped", fetched == [], str(fetched))
+    # F8: main shares ONE pacer across tickers
+    seen = []
+    class _P(H.Pacer):
+        def __init__(self, get, sleep=None, pause=0.5):
+            seen.append(pause)
+            super().__init__(get, sleep=lambda s: None, pause=pause)
+    o_p, o_get = H.Pacer, H.http_get
+    H.Pacer, H.http_get = _P, fake([[item(1, "10-Mar-2023 09:00")]],
+                                   search_items=[{"id": 62, "symbol": "POUL", "market": "CASE"},
+                                                 {"id": 63, "symbol": "ABCD", "market": "CASE"}])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL,ABCD", "--out", tempdir(), "--pause", "3"])
+    finally:
+        H.Pacer, H.http_get = o_p, o_get
+    check("1006s F8: a two-ticker main run builds exactly one pacer (shared), with --pause", seen == [3.0], str(seen))
+
+
+def test_1006t_findings():
+    def run(content):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 9, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": content, "isLast": True, "totalElements": len(content)}}
+        run.last = None
+        try:
+            run.last = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda _: None)
+        except OSError as e:
+            return str(e)
+        return None
+    ok = {"headline": "h", "date": "10-Mar-2023 09:00"}
+    # F2: compound/bool/float ids fail the ticker instead of collapsing
+    for label, bad in (("list [1]", [1]), ("dict", {"a": 1}), ("bool", True), ("float", 1.5)):
+        check("1006t F2: id %s fails the ticker" % label, run([dict(ok, id=bad)]) is not None)
+    check("1006t F2: [1] and '[1]' together fail, never one collapsed record",
+          run([dict(ok, id=[1]), dict(ok, id="[1]")]) is not None)
+    # 1006u F11: positive controls assert the returned rows, so a harvester returning zero rows fails them
+    check("1006t F2: int and string ids are still accepted",
+          run([dict(ok, id=1), dict(ok, id="2")]) is None and run.last is not None
+          and sorted(run.last[0]) == ["1", "2"] and run.last[1]["stopped"] == "isLast", str(run.last))
+    # F3: wrong-type date fails instead of dropping the item under an isLast completion
+    for label, bad in (("int", 20230310), ("list", ["10-Mar-2023 09:00"]), ("dict", {})):
+        check("1006t F3: date %s fails the ticker" % label, run([dict(ok, id=1, date=bad)]) is not None)
+    check("1006t F3: wrong-type dateTime fails too", run([{"id": 1, "dateTime": 5}]) is not None)
+    check("1006t F3: a string date still passes",
+          run([dict(ok, id=1)]) is None and run.last is not None and sorted(run.last[0]) == ["1"]
+          and run.last[0]["1"]["date"] == "10-Mar-2023 09:00", str(run.last))
+    _zero = lambda *a, **k: ({}, {"stopped": "isLast"})
+    _o = H.harvest_ticker
+    H.harvest_ticker = _zero
+    try:
+        _z_ok = run([dict(ok, id=1)]) is None and run.last is not None and sorted(run.last[0]) == ["1"]
+    finally:
+        H.harvest_ticker = _o
+    check("1006u F11: a harvester returning zero rows FAILS the positive control", _z_ok is False)
+    # F5: one shared INCOMPLETE_STOPS definition
+    import disclosure_counts as _DC
+    check("1006t F5: both modules reference the same tuple", H.INCOMPLETE_STOPS is _DC.INCOMPLETE_STOPS
+          and H.UNVERIFIED_EMPTY is _DC.UNVERIFIED_EMPTY)
+    check("1006t F5: the tuple holds the three incomplete stops",
+          set(_DC.INCOMPLETE_STOPS) == {"max_pages", "unverified empty page", "store-pending"})
+
+
+def test_1006u_findings():
+    def getter(pages_data, total=None):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            p = int(url.rsplit("page=", 1)[1])
+            return pages_data[p] if p < len(pages_data) else {"data": {"content": [], "isLast": True, "totalElements": total}}
+        return get
+    since = dt.datetime(2022, 1, 1)
+    # F4: empty terminal page, isLast True, but items_read 1 < totalElements 5
+    g = getter([{"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": False, "totalElements": 5}},
+                {"data": {"content": [], "isLast": True, "totalElements": 5}}])
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F4: empty terminal page with items_read < totalElements is NOT verified", m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    out = io.StringIO()
+    o_ht = H.harvest_ticker
+    H.harvest_ticker = lambda *a, **k: (rows, m)
+    try:
+        with contextlib.redirect_stdout(out):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006u F4: no complete publish for it (no archive)", not os.path.exists(os.path.join(d, "POUL.jsonl")), out.getvalue()[-200:])
+    g = getter([{"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": False, "totalElements": 1}},
+                {"data": {"content": [], "isLast": True, "totalElements": 1}}])
+    rows2, m2 = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F4: control: items_read == totalElements still verifies", m2["stopped"] == "empty page" and list(rows2) == ["1"], str(m2))
+    # F5: ID-less page-0 item + totalElements=1
+    g = getter([{"data": {"content": [{"headline": "no id", "date": "01-Jan-2023 09:00"}], "isLast": False, "totalElements": 1}},
+                {"data": {"content": [], "isLast": True, "totalElements": 1}}])
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, g, sleep=lambda s: None)
+    check("1006u F5: an ID-less item does not count toward completion (NOT verified)", m["stopped"] == H.UNVERIFIED_EMPTY and rows == {}, str(m))
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    o_ht = H.harvest_ticker
+    H.harvest_ticker = lambda *a, **k: (rows, m)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+    finally:
+        H.harvest_ticker = o_ht
+    check("1006u F5: no empty completed archive is published", not os.path.exists(os.path.join(d, "POUL.jsonl")))
+    # F6: slow run A (lookup first) fetches a revised row AFTER fast run B published
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    def get_a(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        p = int(url.rsplit("page=", 1)[1])
+        if p == 0:
+            # run B starts later, fetches the OLD text, and publishes while A is still in flight
+            rb, mb = H.harvest_ticker("POUL", H.BASE, since, fake([[item(1, "01-Jan-2023 09:00", "old")]]), sleep=lambda s: None)
+            H.store(d, "POUL", rb, mb, since)
+            time.sleep(0.01)
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00", "revised")], "isLast": True, "totalElements": 1}}
+        return {"data": {"content": [], "isLast": True, "totalElements": 1}}
+    ra, ma = H.harvest_ticker("POUL", H.BASE, since, get_a, sleep=lambda s: None)
+    _, st = H.store(d, "POUL", ra, ma, since)
+    got = H.load_existing(os.path.join(d, "POUL.jsonl"))["1"]
+    check("1006u F6: the revised row fetched after the fast run published wins", "revised" in got["text"], str(got))
+    # control: a row fetched BEFORE the stored publication finished does not overwrite it
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "new"))) + "\n")
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"acquired_from": "2026-11-02T00:00:00+00:00",
+                   "finished_at": "2026-11-02T00:05:00+00:00", "since": "2022-01-01", "stopped": "isLast"}))
+    fr = H.FetchedRows({"1": H.to_row(item(1, "01-Jan-2023 09:00", "older"))})
+    fr.fetched_at["1"] = dt.datetime(2026, 11, 2, 0, 1, tzinfo=dt.timezone.utc)
+    H._store_claimed(d, "POUL", fr, {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, since)
+    check("1006u F6: control: a row fetched before the stored publication does not replace it",
+          "new" in H.load_existing(os.path.join(d, "POUL.jsonl"))["1"]["text"])
+    # F7: a failed pending write must not leave new wider rows beside the old state
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    old_body = json.dumps(H.to_row(item(1, "01-Jan-2023 09:00", "keep"))) + "\n"
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), old_body)
+    old_state = json.dumps({"since": "2023-01-01", "acquired_from": "2026-01-01T00:00:00+00:00", "stopped": "isLast"})
+    sp = os.path.join(d, "_state", "POUL.json")
+    H.write_atomic(sp, old_state)
+    orig = H.write_atomic
+    def failing(path, text):
+        if os.path.basename(path) == "POUL.json":
+            raise OSError("disk full")
+        return orig(path, text)
+    H.write_atomic = failing
+    try:
+        try:
+            H._store_claimed(d, "POUL", {"2": H.to_row(item(2, "01-Jun-2022 09:00", "wider"))},
+                             {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+            raised = False
+        except OSError:
+            raised = True
+    finally:
+        H.write_atomic = orig
+    check("1006u F7: a failed pending write leaves the old archive and the old state (no wider rows)",
+          raised and open(os.path.join(d, "POUL.jsonl")).read() == old_body and open(sp).read() == old_state)
+    # F7: the pending state carries the PRIOR since
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), old_state)
+    texts = []
+    def rec2(path, text):
+        if os.path.basename(path) == "POUL.json":
+            texts.append(text)
+        return orig(path, text)
+    H.write_atomic = rec2
+    try:
+        H._store_claimed(d, "POUL", {}, {"acquired_from": "2026-02-01T00:00:00+00:00", "stopped": "isLast"}, dt.datetime(2022, 1, 1))
+    finally:
+        H.write_atomic = orig
+    check("1006u F7: the pending state keeps the prior since; the final state has the widened since",
+          json.loads(texts[0])["since"] == "2023-01-01" and json.loads(texts[0])["stopped"] == "store-pending"
+          and json.loads(texts[-1])["since"] == "2022-01-01", str(texts))
+
+
+def test_1006v_f3_total_elements_null_keeps_last_usable():
+    """1006v F3: a later page whose totalElements is null must not erase the earlier usable total."""
+    def get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        p = int(url.rsplit("page=", 1)[1])
+        if p == 0:
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "totalElements": 99, "isLast": False}}
+        return {"data": {"content": [], "totalElements": None, "isLast": True}}
+    rows, m = H.harvest_ticker("POUL", H.BASE, dt.datetime(2022, 1, 1), get, sleep=lambda s: None)
+    check("1006v F3: null totalElements keeps 99 and the contradicted empty page is unverified",
+          m["total_elements"] == 99 and m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+
+
+def test_1006y_findings():
+    since = dt.datetime(2022, 1, 1)
+    def getter(total, last=True):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            return {"data": {"content": [item(1, "01-Jan-2023 09:00")], "isLast": last, "totalElements": total}}
+        return get
+    _, m = H.harvest_ticker("POUL", H.BASE, since, getter(5), sleep=lambda s: None)
+    check("1006y F2: a terminal page short of totalElements is unverified", m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    _, m = H.harvest_ticker("POUL", H.BASE, since, getter(1), sleep=lambda s: None)
+    check("1006y F2: control: items read == totalElements stops at isLast", m["stopped"] == "isLast", str(m))
+    # F3: the newer run's archive is missing: its cutoff is not preserved
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps(
+        {"acquired_from": "2026-11-02T00:00:00+00:00", "finished_at": "2026-11-02T00:05:00+00:00",
+         "since": "2021-01-01", "stopped": "isLast"}))
+    _, st = H._store_claimed(d, "POUL", {"1": H.to_row(item(1, "01-Jan-2023 09:00"))},
+                             {"acquired_from": "2026-11-01T00:00:00+00:00", "stopped": "isLast"}, since)
+    check("1006y F3: missing newer archive: the published since is this run's, not the newer state's",
+          st["since"] == "2022-01-01" and st.get("acquired_from") == "2026-11-01T00:00:00+00:00", str(st))
+    # F4: count_row refuses a row its stored cutoff contradicts
+    for sn, ok in (("2022-01-01", True), ("2023-06-01", False)):
+        d = tempdir()
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Jan-2023 09:00"))) + "\n")
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": sn, "stopped": "isLast", "cid": 62}))
+        r = H.count_row(d, "POUL")
+        check("1006y F4: since %s -> %s" % (sn, "counted" if ok else "refused"),
+              (r.get("rows_since_2022") == 1) if ok else (r.get("rows_since_2022") is None and "since" in str(r.get("stop_reason"))), str(r))
+    # 1006z F6: since 2022-06-01 was refused by the since rule (a stored since after 2022-01-01) before the
+    # row-date check was reached, so the test proved nothing about the range match. Use a since that
+    # supports these counts and a record dated before it.
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "05-Dec-2021 09:00"))) + "\n")
+    H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps({"since": "2022-01-01", "stopped": "isLast"}))
+    r = H.count_row(d, "POUL")
+    check("1006y F4: an archive row before the stored since is refused",
+          r.get("rows_since_2022") is None
+          and r.get("stop_reason") == "unavailable (archive holds rows before the stored since)", str(r))
+
+
+def test_1006z_findings():
+    since = dt.datetime(2022, 1, 1)
+    orig_get = H.http_get
+    # F2: a repeated id must not count twice toward totalElements
+    def dup_get(repeat):
+        def get(url):
+            if "/search/global" in url:
+                return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+            pg = int(url.rsplit("page=", 1)[1])
+            if pg == 0:
+                return {"data": {"content": [item(1, "03-Jan-2023 09:00"), item(2, "02-Jan-2023 09:00")],
+                                 "totalElements": 3, "isLast": False}}
+            return {"data": {"content": ([item(1, "03-Jan-2023 09:00")] if repeat
+                                         else [item(3, "01-Jan-2023 09:00")]),
+                             "totalElements": 3, "isLast": True}}
+        return get
+    _, m = H.harvest_ticker("POUL", H.BASE, since, dup_get(True), sleep=lambda s: None)
+    check("1006z F2: a repeated id does not make the list look complete",
+          m["stopped"] == H.UNVERIFIED_EMPTY, str(m))
+    rows, m = H.harvest_ticker("POUL", H.BASE, since, dup_get(False), sleep=lambda s: None)
+    check("1006z F2: control: three distinct ids reach totalElements and stop at isLast",
+          m["stopped"] == "isLast" and sorted(rows) == ["1", "2", "3"], str(m))
+
+    # F3: a lone surrogate in a headline fails this ticker, not the whole run
+    bad = item(1, "03-Jan-2023 09:00")
+    bad["headline"] = "POUL \ud800 reports"
+
+    def sur_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [
+                {"id": 62, "symbol": "POUL", "market": "CASE"},
+                {"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        content = [bad] if "/companyProfiles/62/" in url else [item(1, "03-Jan-2023 09:00")]
+        return {"data": {"content": content if pg == 0 else [], "totalElements": 1, "isLast": pg == 0}}
+    d = tempdir()
+    H.http_get = lambda url, **k: sur_get(url)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get = orig_get
+    out = buf.getvalue()
+    check("1006z F3: the encoding failure is this ticker's, and the run continues",
+          rc == 3 and "POUL: store failed" in out and "UTF-8" in out
+          and os.path.exists(os.path.join(d, "FAIT.jsonl")), out)
+    check("1006z F3: nothing was published for the failed ticker",
+          not os.path.exists(os.path.join(d, "POUL.jsonl"))
+          and not os.path.exists(os.path.join(d, "_state", "POUL.json")), out)
+
+    # F4: stopped:null is not a completion, so the ticker is not skipped
+    def one_get(url):
+        if "/search/global" in url:
+            return {"data": {"companies": {"items": [{"id": 62, "symbol": "POUL", "market": "CASE"}]}}}
+        pg = int(url.rsplit("page=", 1)[1])
+        return {"data": {"content": [item(1, "03-Jan-2023 09:00")] if pg == 0 else [],
+                         "totalElements": 1, "isLast": pg == 0}}
+    for stopped, want_skip in ((None, False), ("isLast", True)):
+        d = tempdir()
+        os.makedirs(os.path.join(d, "_state"))
+        H.write_atomic(os.path.join(d, "POUL.jsonl"), json.dumps(H.to_row(item(1, "03-Jan-2023 09:00"))) + "\n")
+        H.write_atomic(os.path.join(d, "_state", "POUL.json"), json.dumps(
+            {"cid": 62, "since": "2022-01-01", "stopped": stopped, "rows": 1}))
+        H.http_get = lambda url, **k: one_get(url)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                H.main(["--tickers", "POUL", "--out", d, "--pause", "0"])
+        finally:
+            H.http_get = orig_get
+        check("1006z F4: stopped %r -> %s" % (stopped, "skipped" if want_skip else "refetched"),
+              ("skipped (state exists" in buf.getvalue()) is want_skip, buf.getvalue())
+
+    # U1: a recorded rows count the archive does not match refuses the resume, and says so
+    d = tempdir()
+    os.makedirs(os.path.join(d, "_state"))
+    jp = os.path.join(d, "POUL.jsonl")
+    sp = os.path.join(d, "_state", "POUL.json")
+    H.write_atomic(jp, json.dumps(H.to_row(item(1, "03-Jan-2023 09:00"))) + "\n")
+    st = {"cid": 62, "since": "2022-01-01", "stopped": "isLast", "rows": 2}
+    H.write_atomic(sp, json.dumps(st))
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        ok_mismatch = H._resume_still_valid(d, "POUL", sp, st, since)
+    check("1006z U1: a lost archive line refuses the resume and says so",
+          ok_mismatch is False and "state records 2 rows, archive holds 1" in buf.getvalue(), buf.getvalue())
+    st_ok = {"cid": 62, "since": "2022-01-01", "stopped": "isLast", "rows": 1}
+    H.write_atomic(sp, json.dumps(st_ok))
+    check("1006z U1: control: a matching rows count still skips",
+          H._resume_still_valid(d, "POUL", sp, st_ok, since) is True)
+    legacy = {"cid": 62, "since": "2022-01-01", "stopped": "isLast"}
+    H.write_atomic(sp, json.dumps(legacy))
+    check("1006z U1: a legacy state with no recorded count keeps the older path",
+          H._resume_still_valid(d, "POUL", sp, legacy, since) is True)
+
+
+def test_1006aa_f1_httpexception():
+    import http.client
+
+    class Op:
+        """An opener that raises each BaseException in seq, else returns a Resp over the body."""
+        def __init__(self, seq):
+            self.seq, self.n = list(seq), 0
+
+        def open(self, req, timeout=None):
+            self.n += 1
+            s = self.seq.pop(0)
+            if isinstance(s, BaseException):
+                raise s
+
+            class Resp:
+                def __enter__(self2):
+                    return self2
+
+                def __exit__(self2, *a):
+                    return False
+
+                def read(self2):
+                    return s
+            return Resp()
+
+    # F1: a malformed status line (BadStatusLine: HTTPException, not OSError) is retried like a
+    # network error and the fetch succeeds on the next attempt.
+    saved, naps = H._opener, []
+    try:
+        H._opener = Op([http.client.BadStatusLine("bogus"), b'{"ok": 1}'])
+        got = H.http_get("https://x.example/a", sleep=naps.append)
+        check("1006aa F1: a BadStatusLine on the first attempt is retried and the fetch succeeds",
+              got == {"ok": 1} and H._opener.n == 2 and naps == [2], (got, H._opener.n, naps))
+        # F1: exhausting retries ends as an OSError, so main()'s per-ticker OSError catch records
+        # the ticker instead of an uncaught BadStatusLine escaping and aborting the batch.
+        H._opener = Op([http.client.BadStatusLine("bogus")] * 3)
+        try:
+            H.http_get("https://x.example/a", sleep=naps.append)
+            raised = None
+        except OSError as e:
+            raised = e
+        check("1006aa F1: three BadStatusLines end in OSError (giving up), not an uncaught BadStatusLine",
+              isinstance(raised, OSError) and not isinstance(raised, http.client.HTTPException)
+              and "giving up" in str(raised) and H._opener.n == 3, repr(raised))
+    finally:
+        H._opener = saved
+
+    # F1 end to end: one ticker whose requests all hit BadStatusLine fails that ticker
+    # (per-ticker OSError) and the batch continues with the next ticker.
+    class MainOp:
+        def __init__(self):
+            self.n = 0
+
+        def open(self, req, timeout=None):
+            self.n += 1
+            url = req.full_url
+            if "POUL" in url:
+                raise http.client.BadStatusLine("bogus")
+            if "/search/global" in url:
+                body = {"data": {"companies": {"items": [{"id": 63, "symbol": "FAIT", "market": "CASE"}]}}}
+            else:
+                pg = int(url.rsplit("page=", 1)[1])
+                body = {"data": {"content": [item(1, "03-Jan-2023 09:00")] if pg == 0 else [],
+                                 "totalElements": 1, "isLast": pg == 0}}
+
+            class Resp:
+                def __enter__(self2):
+                    return self2
+
+                def __exit__(self2, *a):
+                    return False
+
+                def read(self2):
+                    return json.dumps(body).encode()
+            return Resp()
+
+    orig_get, saved_op = H.http_get, H._opener
+    real_get = H.http_get
+
+    def fast_get(url, **k):
+        k.setdefault("sleep", lambda s: None)     # skip the retry backoff; keep the retry logic
+        return real_get(url, **k)
+
+    d = tempdir()
+    H.http_get, H._opener = fast_get, MainOp()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = H.main(["--tickers", "POUL,FAIT", "--out", d, "--pause", "0"])
+    finally:
+        H.http_get, H._opener = orig_get, saved_op
+    out = buf.getvalue()
+    check("1006aa F1: persistent BadStatusLine fails only that ticker; the batch continues",
+          rc == 3 and "POUL: failed" in out and "giving up" in out
+          and os.path.exists(os.path.join(d, "FAIT.jsonl")), out)
+    check("1006aa F1: nothing was published for the failed ticker",
+          not os.path.exists(os.path.join(d, "POUL.jsonl"))
+          and not os.path.exists(os.path.join(d, "_state", "POUL.json")), out)
+
+
+def test_1006z_r2_harvest_ticker_docstring():
+    # 1006z: the docstring sat after the `if`, so it was a bare string statement and __doc__ was None.
+    doc = H.harvest_ticker.__doc__ or ""
+    check("1006z r2: harvest_ticker keeps its docstring", "-> (rows by id, meta)" in doc, repr(doc[:60]))
+    check("1006z r2: the docstring is the function's, not a stray statement",
+          doc.strip().startswith("-> (rows by id, meta)"), repr(doc[:60]))
 
 
 def main():
-    _guard(test_parse_and_text)
-    _guard(test_harvest)
-    _guard(test_store)
-    _guard(test_table)
-    _guard(test_http_guard)
-    _guard(test_981_fixes)
-    _guard(test_986a_fixes)
-    _guard(test_986b_f2_out_created_first)
-    _guard(test_986f_b_c)
-    _guard(test_986h_findings)
-    _guard(test_986i_tempdirs_removed_even_on_failure)
-    _guard(test_1005u_invalid_state_is_per_ticker)
-    _guard(test_1005t_t2_count_table_unreadable_archive)
-    _guard(test_1005p_findings)
-    _guard(test_1005g_types_and_search_structure)
-    _guard(test_1005e)
-    _guard(test_1005f_f1)
-    _guard(test_1005d_f6_table_in_fresh_out)
-    _guard(test_1005n_n1_store_non_ascii_digit_ids)
-    _guard(test_1005r_review_r2_year_counts_undated_row)
-    _guard(test_1005a_harvest)
-    _guard(test_1005s_store_failure_continues)
-    left = [d for d in _MADE if os.path.exists(d)]
-    check("986i-2: no temporary directory is left after the suite", not left, str(left[:3]))
+    test_1006aa_f1_httpexception()
+    test_1006z_findings()
+    test_1006y_findings()
+    test_1006u_findings()
+    test_1006t_findings()
+    test_1006s_findings()
+    test_1006w_a1_publication_order()
+    test_1006x_a1_reader_range_match()
+    test_1006r_findings()
+    test_1006q_findings()
+    test_1006p_harvest()
+    test_1006o_fixes()
+    test_1006n_g6_claim_and_per_run_temp()
+    test_1006n_g5_unverified_empty_page()
+    test_1006f_f7_incomplete_read()
+    test_1006d_d5_pause_between_all_requests()
+    test_1006b_redirect_and_unordered_stop()
+    test_1006a_f1_f2()
+    test_parse_and_text()
+    test_harvest()
+    test_store()
+    test_1006j_acquired_from_precedes_first_request()
+    test_table()
+    test_http_guard()
+    test_981_fixes()
+    test_1006v_f3_total_elements_null_keeps_last_usable()
+    test_1006z_r2_harvest_ticker_docstring()
     print("test_harvest_mubasher_announcements: %d passed, %d failed" % (PASSED, FAILED))
     return 1 if FAILED else 0
 

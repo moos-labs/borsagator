@@ -50,8 +50,8 @@ import regime_macro_tilt_shadow as RM  # noqa: E402
 import replay_band_candidates as R  # noqa: E402
 import score_adoption_594 as A  # noqa: E402
 import backtest_score as bs  # noqa: E402
+import backtest as BT  # noqa: E402
 import ensemble as ens_mod  # noqa: E402
-import backtest as BT  # noqa: E402   (986k k-3: the one EGX_CLOSE_REPAIRS table)
 
 MIN_CELL, MAX_CELL = 91, 102
 HORIZONS = A.HORIZONS
@@ -62,22 +62,15 @@ BAR_START = "2021-12-01"
 
 
 class MissingSession(ValueError):
-    """986k k-3 (restored, 1005v v-2): a session the repair table KNOWS the price feed lost is absent."""
+    """A known EGX price-feed repair date is absent from the store."""
 
 
 def load_bars(store, ticker):
-    """[(date, adjclose, close)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START.
-    1005r-review r-1: a session whose adjclose is missing, non-finite or non-positive STAYS in the
-    sequence with adjclose None (its date is a session); it is never dropped, since dropping it would
-    compress the session positions (a one-session target would span two sessions, week and month
-    targets too many). Windows touching it are unusable: see unmeasurable_adjustment.
-    1005v v-2: a session with NO row at all is a different case (nothing marks it, and the next
-    bar would stand in for it). A date in scripts/backtest.py EGX_CLOSE_REPAIRS for this ticker
-    (2024-05-01, 2024-07-01), on or after BAR_START and strictly inside the file's date range,
-    with no row, is refused loudly (MissingSession) before any label is built. Design choice
-    (mine, as on main): refuse, do not repair, since the repair table holds RAW closes and this
-    series is adjclose. No other absent date is treated as missing (there is no session calendar
-    here to tell a holiday from a lost session)."""
+    """[(date, adjclose or None)] from STORE/<SYM>_CA.csv (NVDA.csv), from BAR_START.
+    1006p #5: a bar with a missing, invalid, non-finite or non-positive adjclose is KEPT with adjclose
+    None (the base behaviour), never dropped: dropping it compressed the list, and training_pool indexes
+    bars[i + k] by position, so a dropped Monday made a day target starting Sunday span two sessions.
+    Windows touching a None endpoint are skipped by training_pool."""
     stem = ticker.replace(".", "_")
     path = os.path.join(store, stem + ".csv")
     if not os.path.exists(path):
@@ -88,64 +81,61 @@ def load_bars(store, ticker):
         for r in csv.DictReader(f):
             if r.get("date"):
                 seen.append(r["date"])
+            d = r.get("date")
+            if not d or d < BAR_START:
+                continue
             try:
                 v = float(r["adjclose"])
             except (ValueError, KeyError, TypeError):
                 v = None
-            try:
-                c = float(r["close"])
-            except (ValueError, KeyError, TypeError):
-                c = None
-            if c is not None and not (math.isfinite(c) and c > 0):
-                c = None
             if v is not None and not (math.isfinite(v) and v > 0):
                 v = None
-            if r["date"] >= BAR_START:
-                out.append((r["date"], v, c))   # 1005a-9: close kept to detect adjustment events
-    have = {b[0] for b in out}
+            out.append((d, v))
+    have = {d for d, _ in out}
     key = ticker.upper()
     for d in sorted(BT.EGX_CLOSE_REPAIRS):
         if (key in BT.EGX_CLOSE_REPAIRS[d] and d >= BAR_START and d not in have
                 and seen and min(seen) < d < max(seen)):
-            raise MissingSession(
-                "%s has no row for %s, a session the price feed is known to have lost "
-                "(scripts/backtest.py EGX_CLOSE_REPAIRS); refusing: the next bar would stand in "
-                "for it and shift every label over the gap" % (ticker, d))
+            raise MissingSession("%s has no row for %s, a known price repair session; refusing positional labels"
+                                 % (ticker, d))
     return out
 
 
-def has_dividend_gap(b0, b1):
-    """1005a-9: True when the adjusted-close factor (adjclose / close) differs
-    between two bars, i.e. a dividend or split adjustment falls inside the
-    window. The scored target is the ledger's realised move, which dividend-gap
-    rows are excluded from (prereg section 4), so the training label must not
-    be an adjusted-close move for such a window. A bar with no usable close
-    cannot be tested: see unmeasurable_adjustment (1005q q-1)."""
-    if b0[2] is None or b1[2] is None:
-        return False
-    return abs((b1[1] / b1[2]) / (b0[1] / b0[2]) - 1.0) > 1e-6
-
-
-def unmeasurable_adjustment(b0, b1):
-    """1005q q-1 (and 1005r-review r-1: also an endpoint without a usable adjclose): True when either endpoint lacks a usable close, so whether a
-    dividend or split adjustment falls inside the window cannot be measured.
-    Such a window is no training label: the adjusted-close move may differ from
-    the ledger's realised move, and treating it as free of adjustments would be
-    a guess."""
-    return b0[1] is None or b1[1] is None or b0[2] is None or b1[2] is None
-
-
-FEATURES = ("d5", "d21", "r21", "regime", "since_dec")   # the features to_vector requires
-
-
 def counts_by_bar(counts, dates):
-    """Move session-date counts onto bar dates (first bar on or after)."""
+    """Move session-date counts onto bar dates (first bar on or after).
+    1006j j-4: a bar that absorbs a session the harvest only PARTLY covered is itself partial. The
+    result carries `first_full_bar`, the first bar whose bucket (previous bar, bar] holds no count key
+    and no trading weekday before the first fully covered session of the harvest start, and which is
+    not itself before it; Q.effective_start honours it. None when no start is known (a plain dict)."""
     out = DC.TickerCounts()
-    out.start = getattr(counts, "start", None)   # 986i / 1005v v-3: keep the harvest start
+    out.start = getattr(counts, "start", None)   # 1006f f-1: keep the harvest start
+    out.end = getattr(counts, "end", None)       # 1006i i-1: and its coverage end
+    out.end_unknown = bool(getattr(counts, "end_unknown", False))   # 1006u F9: and an unknown coverage end
+    first_key = {}
     for d, n in counts.items():
         j = bisect.bisect_left(dates, d)
         if j < len(dates):
             out[dates[j]] = out.get(dates[j], 0) + n
+            if dates[j] not in first_key or d < first_key[dates[j]]:
+                first_key[dates[j]] = d
+    full = DC.first_full_session(out.start) if out.start else None
+    out.first_full_bar = None
+    if full is not None:
+        for j, b in enumerate(dates):
+            partial = first_key.get(b, b) < full      # a key is <= its bar, so this also covers b < full
+            if j == 0:
+                # 1006k k-2: the first bar's bucket has no known lower boundary (the previous bar is not in
+                # the series), so a partially covered session before it cannot be ruled out. Never full.
+                partial = True
+            if not partial and j > 0:
+                d = dt.date.fromisoformat(dates[j - 1]) + dt.timedelta(days=1)
+                last = dt.date.fromisoformat(b)
+                while d < last and not partial:     # an absent bar date's own session, even with no count
+                    partial = d.weekday() in DC.TRADING_DAYS and d.isoformat() < full
+                    d += dt.timedelta(days=1)
+            if not partial:
+                out.first_full_bar = b
+                break
     return out
 
 
@@ -156,27 +146,35 @@ def dense_features(cb, dates, decisions, cpi):
     pre = [0]
     for s in dates:
         pre.append(pre[-1] + cb.get(s, 0))
+    # 1006a F3: prefix of the prefix sums, so the mean trailing-21 count over
+    # [i-HIST, i) is O(1) per bar (integer sums, exact).
+    pp = [0]
+    for v in pre:
+        pp.append(pp[-1] + v)
     ok = [d for d in decisions if RM.usable_decision(d)]
-    start = Q.effective_start(cb)   # 1005v v-3: measured history (DATA_START or the harvest start)
+    start = Q.effective_start(cb)   # 1006f f-1: measured history, not the constant alone
+    e_end = Q.effective_end(cb)     # 1006i i-1: sessions after the coverage end are unmeasured
+    end_unknown = bool(getattr(cb, "end_unknown", False))   # 1006u F9
     out = []
     for i in range(n):
         d5 = pre[i + 1] - pre[max(0, i + 1 - 5)] if i + 1 >= 5 else None
         d21 = pre[i + 1] - pre[max(0, i + 1 - 21)] if i + 1 >= 21 else None
         r21 = None
-        # 1005n n-3: the same guard as qrf_centre.build_features (1005k k-1): every denominator
-        # window needs measured history, so the earliest window's 20 extra look-back sessions must
-        # also be on or after the ticker's effective start (v-3).
         if i >= Q.HIST + 20 and dates[i - Q.HIST - 20] >= start:
-            m = Q.mean_21_session_count(pre, i)   # 1005i i-2: same registered denominator as build_features
+            a_, b_ = i - Q.HIST, i
+            tot = (pp[b_ + 1] - pp[a_ + 1]) - (pp[b_ - 20] - pp[a_ - 20])   # sum of pre[j+1] - pre[j-20], j in [a_, b_)
+            m = tot / float(Q.HIST)
             if m > 0 and d21 is not None:
                 r21 = d21 / m
         as_of = dates[i]
+        if end_unknown or (e_end is not None and as_of > e_end):
+            d5 = d21 = r21 = None    # 1006u F9: unknown coverage end: nothing is measured
         reg = RM.regime_from_decisions(decisions, as_of)
         prior = [d for d in ok if d["published_date"] < as_of]
         since = None
         if prior:
             last = max(d["published_date"] for d in prior)
-            since = i + 1 - bisect.bisect_right(dates, last)
+            since = i + 1 - bisect.bisect_right(dates, last)   # 1006g g-5, as qrf_centre.build_features
         cv, cc = Q.cpi_at(cpi, as_of)
         out.append({"d5": d5, "d21": d21, "r21": r21,
                     "regime": None if reg is None else Q.REGIMES[reg],
@@ -184,11 +182,10 @@ def dense_features(cb, dates, decisions, cpi):
     return out
 
 
-def training_pool(store, counts, decisions, cpi, rejected=None):
-    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info).
-    1005q q-2: when `rejected` is a list, one (ticker, date, missing features)
-    tuple is appended for every bar whose feature vector is undefined (and so
-    gives no training row), in ticker and bar order."""
+def training_pool(store, counts, decisions, cpi, undefined=None):
+    """({horizon: [(maturity_date, vector, target_pct)]}, per-ticker info). 1006 round 2 (P2): `undefined`
+    (optional dict) receives {ticker: n} for the bar rows whose feature vector is undefined (to_vector None);
+    those rows stay out of the pool, as before, but are now counted instead of vanishing."""
     pool = {h: [] for h in SESSIONS}
     info = {}
     for t in sorted(counts):
@@ -200,30 +197,19 @@ def training_pool(store, counts, decisions, cpi, rejected=None):
         feats = dense_features(counts_by_bar(counts[t], dates), dates,
                                decisions, cpi)
         n_used = 0
-        n_div = 0
-        n_unm = 0
         for i, f in enumerate(feats):
             v = Q.to_vector(f)
             if v is None:
-                if rejected is not None:
-                    rejected.append((t, dates[i], tuple(x for x in FEATURES if f[x] is None)))
+                if undefined is not None:
+                    undefined[t] = undefined.get(t, 0) + 1
                 continue
             n_used += 1
             for h, k in SESSIONS.items():
-                if i + k < len(bars):
-                    if unmeasurable_adjustment(bars[i], bars[i + k]):
-                        n_unm += 1   # 1005q q-1: excluded and counted, never labelled
-                        continue
-                    if has_dividend_gap(bars[i], bars[i + k]):
-                        n_div += 1   # excluded and counted, never labelled
-                        continue
+                # 1006p #5: skip a window with a None endpoint (the base unmeasurable_adjustment rule)
+                if i + k < len(bars) and bars[i][1] is not None and bars[i + k][1] is not None:
                     y = (bars[i + k][1] / bars[i][1] - 1.0) * 100.0
                     pool[h].append((dates[i + k], v, y))
         info[t] = n_used
-        if n_div:
-            info["%s dividend-gap windows excluded from the labels" % t] = n_div
-        if n_unm:
-            info["%s windows with an unmeasurable close excluded from the labels" % t] = n_unm
     return pool, info
 
 
@@ -238,9 +224,10 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     i = bisect.bisect_right(dates, as_of) - 1
     if i < 0:
         return None, "no bar on or before as_of"
-    f = dict(dense_features(counts_by_bar(counts[t], dates), dates, decisions, cpi)[i])
-    # 1005t t-1: price-session and disclosure features stay at the last bar, but the CPI is the
-    # latest one published on or before the cutoff itself (a Friday cutoff sees a Friday release).
+    f = dense_features(counts_by_bar(counts[t], dates), dates, decisions, cpi)[i]
+    # 1006c c-4: disclosure windows stay aligned to the last bar, but the CPI release and its change
+    # are those published by the scored cutoff (as_of), not by the last bar: a release on a day with
+    # no bar (as_of Friday, last bar Thursday) is included. as_of equal to the bar date changes nothing.
     f["cpi"], f["cpi_chg"] = Q.cpi_at(cpi, as_of)
     v = Q.to_vector(f)
     if v is None:
@@ -249,38 +236,30 @@ def scored_vector(store, t, as_of, counts, decisions, cpi):
     return v, None
 
 
+def caps_in(roots, lo, hi, rejects=None):
+    """1006g g-1/g-2, 1006p #6/B15: captures of cells lo..hi, found RECURSIVELY under every root
+    (A.find_captures walks each root with os.walk, so a worker-runs/<date>/run-cell91/backtest/<cutoff>/<T>
+    layout is found, not only root/<d1>/<d2>). Both cell bounds are applied inside find_captures BEFORE it
+    keeps one path per (cutoff, ticker), so a lexically later cell (say cell 103) cannot win the dedup and
+    hide the eligible cell 102 capture. A rejects list collects incomplete in-range captures with a reason."""
+    return [c for c in A.find_captures(list(roots), lo, hi, rejects)
+            if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
+
+
 def _model_code_id():
-    """1005x F2: sha256 of the model source (scripts/qrf_centre.py, the module Q is loaded from). A
-    change to the model code changes the fingerprint even when the training rows, config and
-    predicted vectors are unchanged, so cached predictions of the previous model are not reused."""
+    """Stable digest of the code that controls cached predictions."""
     import hashlib
     with open(Q.__file__, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
 
 
 def fingerprint(tr, n_trees, need):
-    """1005a-10/12: digest of everything a cached prediction depends on: the
-    training rows (vector and target), the model config (trees, seed), the model
-    source (1005x F2) and the predicted vectors per ticker. A cache entry is reused only when it matches."""
+    """Digest of model inputs, including registered seed and source code."""
     import hashlib
-    body = json.dumps({"tr": [[list(v), y] for v, y in tr], "n_trees": n_trees,
-                       "seed": SEED, "model": _model_code_id(), "need": {t: list(x) for t, x in sorted(need.items())}},
-                      sort_keys=True, allow_nan=False)
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
-
-
-def split_gaps(gaps):
-    """1005f f-3: a "realised window rebuilt" gap is a repair the row survives
-    (the row is kept and scored); every other gap is an exclusion. Same rule
-    as the conformal scorer's split_gaps."""
-    rep = [g for g in gaps if "realised window rebuilt" in g]
-    return rep, [g for g in gaps if "realised window rebuilt" not in g]
-
-
-def gap_report(gaps, dropped):
-    """(repairs, exclusion lines): only true exclusions are listed and counted."""
-    repairs, excl = split_gaps(gaps)
-    return repairs, ["excluded: %s" % g for g in excl] + list(dropped)
+    h = hashlib.sha256()
+    h.update(json.dumps([tr, n_trees, SEED, _model_code_id(), sorted(need.items()), Q.LEAF_RULE],
+                        sort_keys=True, allow_nan=False, default=repr).encode("utf-8"))
+    return h.hexdigest()
 
 
 def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
@@ -310,13 +289,11 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
         ent = cache.setdefault(key, {"n": None, "c": {}})
         tr = [(v, y) for (m, v, y) in pool[h] if m <= a]
         fp = fingerprint(tr, n_trees, need)
-        if ent.get("fp") != fp:
-            # 1005a-10: inputs or model config changed (or an old entry with
-            # no fingerprint): the stored centres are stale, rebuild them.
-            ent.clear()
-            ent.update({"n": None, "c": {}, "fp": fp})
-        if ent["n"] is not None and all(t in ent["c"] for t in need):
+        if ent["n"] is not None and ent.get("fp") == fp and all(t in ent["c"] for t in need):
             continue
+        if ent.get("fp") != fp:
+            ent["c"] = {}      # inputs changed (or an old cache without a fingerprint): refit
+        ent["fp"] = fp
         ent["n"] = len(tr)
         if tr:
             model = Q.QRF(n_trees=n_trees, seed=SEED).fit(
@@ -341,10 +318,9 @@ def centres(rows, pool, store, counts, decisions, cpi, n_trees=100,
             "is_ch": bs.winkler_is(r["real"], c - v2h, c + v2h),
             "in_v2": abs(r["real"]) <= v2h,
             "in_ch": abs(r["real"] - c) <= v2h})
-    # 1005e e-4 (986j J2 rule): only the current run's (as_of, horizon) keys are
-    # reported; other cache entries stay in the cache.
-    _run_keys = {"%s %s" % (a, h) for _r, a, h, _x in usable}
-    fit_info = {k: v["n"] for k, v in cache.items() if k in _run_keys}
+    # 1006n G4: only the (as_of, horizon) fits this run actually used; inactive cache entries stay in the
+    # cache (and the saved file) but are not reported as this run's training rows.
+    fit_info = {"%s %s" % (a, h): cache["%s %s" % (a, h)]["n"] for a, h in keys}
     return pairs, dropped, fit_info
 
 
@@ -393,6 +369,17 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_repairs(repairs, pairs):
+    """1006y F7: (repairs of captures with a scored pair, the rest). A capture dir is .../<as_of>/<TICKER>;
+    a rebuilt-window notice is "<capture dir>: realised window rebuilt ...". The REPAIRS heading claims
+    "rows still scored", so only the first list goes under it."""
+    keys = {(str(p["ticker"]).upper(), str(p["as_of"])[:10]) for p in pairs}
+    def scored(g):
+        cap = os.path.normpath(str(g).split(": realised window rebuilt", 1)[0])
+        return (os.path.basename(cap).upper(), os.path.basename(os.path.dirname(cap))) in keys
+    return [g for g in repairs if scored(g)], [g for g in repairs if not scored(g)]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -418,12 +405,14 @@ def main(argv=None):
     cpi_skipped = []
     cpi = Q.load_cpi(a.cpi, cpi_skipped)
     counts = DC.load_counts(a.harvest)
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
-            if A.cell_number(c) is not None
-            and a.min_cell <= A.cell_number(c) <= a.max_cell]
-    rows, gaps = R.build_rows(caps, caps)
-    rejected = []
-    pool, tinfo = training_pool(a.store, counts, decisions, cpi, rejected)
+    # 1006p B7: a rejects list collects an incomplete in-range capture (find_captures records one only
+    # when it is given a list) so the EXCLUSIONS report names it instead of dropping it silently.
+    # 1006p B6: a repairs list keeps a retained capture's rebuilt-window notice out of the exclusions.
+    rejects, repairs = [], []
+    caps = caps_in(a.captures, a.min_cell, a.max_cell, rejects)   # 1006o caps_in: the 05:11 decision
+    rows, gaps = R.build_rows(caps, caps, repairs)
+    undefined = {}
+    pool, tinfo = training_pool(a.store, counts, decisions, cpi, undefined)
     cache = {}
     if a.cache and os.path.exists(a.cache):
         with open(a.cache, encoding="utf-8") as f:
@@ -436,27 +425,35 @@ def main(argv=None):
             os.replace(a.cache + ".tmp", a.cache)
     pairs, dropped, fit_info = centres(rows, pool, a.store, counts, decisions,
                                        cpi, cache=cache, save=save)
-    repairs, ex = gap_report(gaps, dropped)
+    ex = ["excluded: %s" % r_ for r_ in rejects] + ["excluded: %s" % g for g in gaps] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d exclusions=%d decisions_usable=%d rejected=%d"
           % (len(caps), len(rows), len(pairs), len(ex), len(decisions), rej))
-    Q.print_cpi_skipped(cpi_skipped)
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
+    Q.print_cpi_skipped(cpi_skipped)
     print("TRAINING (rows per scored cutoff and horizon, walk-forward)")
     for k in sorted(fit_info):
         print("  %s: %d" % (k, fit_info[k]))
     print("TRAINING TICKERS (usable feature rows)")
     for t in sorted(tinfo):
         print("  %s: %s" % (t, tinfo[t]))
-    print("TRAINING ROWS REJECTED FOR UNDEFINED FEATURES (every one listed: ticker, date, missing): %d" % len(rejected))
-    print("\n".join("  %s %s: undefined %s" % (t, d, ",".join(m)) for t, d, m in rejected))
+    print("TRAINING BAR ROWS WITH AN UNDEFINED FEATURE VECTOR (left out of the pool): %d" % sum(undefined.values()))
+    for t in sorted(undefined):
+        print("  %s: %d" % (t, undefined[t]))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
+    # 1006y F7: the heading claims "rows still scored", so it lists only the repairs of captures that
+    # produced a scored pair (capture dir = .../<as_of>/<TICKER>). A rebuilt-window notice for a capture
+    # whose rows were all excluded above is printed apart, under its own heading.
+    repairs_scored, repairs_unscored = split_repairs(repairs, pairs)
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs_scored))
+    print("\n".join("repaired: %s" % g for g in repairs_scored))
+    if repairs_unscored:
+        print("REPAIR NOTICES FOR CAPTURES WITH NO SCORED ROW (the capture is excluded above): %d" % len(repairs_unscored))
+        print("\n".join("not scored: %s" % g for g in repairs_unscored))
     res = evaluate(pairs, a.reps, a.seed)
     print("DESCRIPTIVE ONLY cells %d-%d, QRF centre with frozen v2 width, %d reps seed %d, "
           "cutoff-clustered bootstrap" % (a.min_cell, a.max_cell, a.reps, a.seed))
@@ -471,9 +468,9 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": repairs,
-                       "training_rows": fit_info, "training_tickers": tinfo, "cpi_skipped": cpi_skipped,
-                       "training_rejected": [[t, d, list(m)] for t, d, m in rejected],
+            json.dump({"descriptive": True, "results": res, "excluded": ex, "repairs": [str(g) for g in repairs_scored],
+                       "repairs_unscored": [str(g) for g in repairs_unscored],
+                       "training_rows": fit_info, "training_tickers": tinfo, "training_undefined_rows": undefined,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0
 
