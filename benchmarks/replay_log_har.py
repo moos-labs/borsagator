@@ -156,9 +156,15 @@ def build_rows(capture_dirs, ref_dirs):
     for cap in capture_dirs:
         rows, g = R.build_rows([cap], ref_dirs)
         gaps.extend(g)
+        if not rows:   # 1005m m-1: a capture R.build_rows rejected is not enriched
+            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        bars = R.read_ohlc(cap, str((ens or {}).get("base_date")
-                                    or "")[:10])
+        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
+        if bdate is None:
+            gaps.append("%s: ensemble.json is not an object or has no valid "
+                        "base_date, capture rejected" % cap)
+            continue
+        bars = R.read_ohlc(cap, bdate)
         cache = {}
         for r in rows:
             h = r["horizon"]

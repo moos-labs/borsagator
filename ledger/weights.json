@@ -9,24 +9,24 @@
  ],
  "factors": {
   "price-forecast": {
-   "factor": 0.65,
-   "skill": -0.35,
-   "n": 64
+   "factor": 0.658,
+   "skill": -0.342,
+   "n": 67
   },
   "technicals": {
-   "factor": 0.821,
-   "skill": -0.179,
-   "n": 66
+   "factor": 0.822,
+   "skill": -0.178,
+   "n": 69
   },
   "sentiment": {
-   "factor": 1.024,
-   "skill": 0.024,
-   "n": 64
+   "factor": 1.025,
+   "skill": 0.025,
+   "n": 70
   },
   "agent": {
    "factor": 1.0,
    "skill": 0.75,
-   "n": 1
+   "n": 2
   },
   "fundamentals": {
    "factor": 1.0,

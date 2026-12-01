@@ -1,0 +1,18 @@
+COUNTS post: raw n=863, cutoff clusters=325, tickers=36
+COUNTS pre: raw n=2657, cutoff clusters=743, tickers=35
+regime post, ewma94 day: raw n=863, 325 cutoff clusters, 36 tickers
+  full: RangeSkill 0.034 (v2 0.015), coverage 0.816, CI [0.017, 0.053], p 0.001
+  leave-one-ticker-out (36 removals): RangeSkill min 0.029 (without ICFC_CA), max 0.038 (without LCSW_CA); CI lower bound min 0.011; removals with CI lower bound <= 0: 0
+  leave-one-cutoff-out: RangeSkill min 0.033, max 0.037; removals with RangeSkill <= 0: 0
+  top-5 cutoffs removed (k=5): RangeSkill 0.027, share of total contribution 0.242
+  top-10 cutoffs removed (k=10): RangeSkill 0.021, share of total contribution 0.435
+  top-20 cutoffs removed (k=20): RangeSkill 0.012, share of total contribution 0.711
+  top-5pct cutoffs removed (k=16): RangeSkill 0.015, share of total contribution 0.614
+regime pre, ewma94 day: raw n=2657, 743 cutoff clusters, 35 tickers
+  full: RangeSkill 0.020 (v2 0.007), coverage 0.794, CI [0.002, 0.035], p 0.018
+  leave-one-ticker-out (35 removals): RangeSkill min 0.018 (without EFID_CA), max 0.024 (without ATQA_CA); CI lower bound min 0.001; removals with CI lower bound <= 0: 0
+  leave-one-cutoff-out: RangeSkill min 0.019, max 0.026; removals with RangeSkill <= 0: 0
+  top-5 cutoffs removed (k=5): RangeSkill 0.015, share of total contribution 0.257
+  top-10 cutoffs removed (k=10): RangeSkill 0.012, share of total contribution 0.444
+  top-20 cutoffs removed (k=20): RangeSkill 0.005, share of total contribution 0.762
+  top-5pct cutoffs removed (k=37): RangeSkill -0.003, share of total contribution 1.110

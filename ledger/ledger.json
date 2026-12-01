@@ -4,16 +4,16 @@
  "source": {
   "repo": "moos-labs/borsagator",
   "branch": "archive",
-  "tree_sha": "2c96d037701638056fb935b7604f007054327119",
-  "commit_sha": "2c96d037701638056fb935b7604f007054327119",
+  "tree_sha": "c98f86d3f5f8d3068b39d209bed3cb2345e2f193",
+  "commit_sha": "c98f86d3f5f8d3068b39d209bed3cb2345e2f193",
   "tree_via": "api-token"
  },
  "counts": {
-  "sweeps": 126,
-  "sweeps_with_ensemble": 105,
-  "forecasts": 309,
-  "matured": 82,
-  "pending": 212,
+  "sweeps": 129,
+  "sweeps_with_ensemble": 108,
+  "forecasts": 318,
+  "matured": 88,
+  "pending": 215,
   "invalid": 15,
   "dividend_adjusted": 8,
   "excluded_flagged": 12
@@ -212,9 +212,9 @@
    "invalid": 0
   },
   "POUL.CA": {
-   "found": 90,
-   "matured": 47,
-   "pending": 34,
+   "found": 99,
+   "matured": 53,
+   "pending": 37,
    "invalid": 9
   },
   "RACC.CA": {
@@ -250,15 +250,15 @@
  },
  "by_horizon": {
   "day": {
-   "n": 55,
-   "hit_rate": 0.2,
-   "mean_abs_error_pp": 5.45,
-   "range_coverage": 0.764
+   "n": 59,
+   "hit_rate": 0.186,
+   "mean_abs_error_pp": 5.32,
+   "range_coverage": 0.78
   },
   "week": {
-   "n": 15,
-   "hit_rate": 0.0,
-   "mean_abs_error_pp": 18.28,
+   "n": 17,
+   "hit_rate": 0.059,
+   "mean_abs_error_pp": 17.63,
    "range_coverage": 1.0
   },
   "month": {
@@ -271,27 +271,27 @@
  "family_skill": {
   "agent": {
    "mean_skill": 0.75,
-   "n": 1
+   "n": 2
   },
   "ensemble (net_score)": {
-   "mean_skill": -0.167,
-   "n": 69
+   "mean_skill": -0.153,
+   "n": 75
   },
   "fundamentals": {
    "mean_skill": 0.1,
    "n": 1
   },
   "price-forecast": {
-   "mean_skill": -0.35,
-   "n": 64
+   "mean_skill": -0.342,
+   "n": 67
   },
   "sentiment": {
-   "mean_skill": 0.024,
-   "n": 64
+   "mean_skill": 0.025,
+   "n": 70
   },
   "technicals": {
-   "mean_skill": -0.179,
-   "n": 66
+   "mean_skill": -0.178,
+   "n": 69
   }
  },
  "series": {
@@ -910,9 +910,9 @@
    ]
   },
   "POUL.CA": {
-   "points": 3053,
+   "points": 3056,
    "first_date": "2014-06-04",
-   "last_date": "2026-11-25",
+   "last_date": "2026-11-30",
    "sources": [
     {
      "sweep": "sweeps/2026-11-12/163459__backfill-issue-14__sweep-lite-poul-ca-market-egx",
@@ -1099,6 +1099,24 @@
      "file": "sweeps/2026-11-26/074217__sweep-lite-poul-ca-market-egx__runsched-2026-11-26/collected/egx-data/egxpy_poul.csv",
      "points": 3000,
      "last_date": "2026-11-25"
+    },
+    {
+     "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+     "file": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29/collected/egx-data/egxpy_poul.csv",
+     "points": 3000,
+     "last_date": "2026-11-26"
+    },
+    {
+     "sweep": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30",
+     "file": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30/collected/egx-data/egxpy_poul.csv",
+     "points": 3000,
+     "last_date": "2026-11-29"
+    },
+    {
+     "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+     "file": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01/collected/egx-data/egxpy_poul.csv",
+     "points": 3000,
+     "last_date": "2026-11-30"
     }
    ]
   },
@@ -1235,7 +1253,7 @@
     "sentiment": -0.757
    },
    "net_skill": -0.287,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1273,7 +1291,7 @@
     "sentiment": -0.757
    },
    "net_skill": -0.26,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1296,7 +1314,7 @@
    "sessions": 21,
    "corporate_actions": [],
    "status": "pending",
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "NVDA",
@@ -1418,7 +1436,7 @@
     "price-forecast": 0.11
    },
    "net_skill": -0.061,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1456,7 +1474,7 @@
     "price-forecast": 0.187
    },
    "net_skill": 0.002,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1479,7 +1497,7 @@
    "sessions": 21,
    "corporate_actions": [],
    "status": "pending",
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "NVDA",
@@ -1588,7 +1606,7 @@
     "price-forecast": 0.11
    },
    "net_skill": 0.067,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1628,7 +1646,7 @@
     "price-forecast": 0.187
    },
    "net_skill": 0.207,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1653,7 +1671,7 @@
    "sessions": 21,
    "corporate_actions": [],
    "status": "pending",
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1691,7 +1709,7 @@
     "price-forecast": -0.344
    },
    "net_skill": -0.203,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1729,7 +1747,7 @@
     "price-forecast": 0.165
    },
    "net_skill": 0.006,
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1753,7 +1771,7 @@
    "sessions": 21,
    "corporate_actions": [],
    "status": "pending",
-   "sessions_available": 9
+   "sessions_available": 12
   },
   {
    "ticker": "POUL.CA",
@@ -1798,7 +1816,7 @@
     "price-forecast": -0.344
    },
    "net_skill": -0.253,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -1843,7 +1861,7 @@
     "price-forecast": 0.213
    },
    "net_skill": -0.038,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -1874,7 +1892,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -1912,7 +1930,7 @@
     "price-forecast": -0.343
    },
    "net_skill": -0.249,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -1950,7 +1968,7 @@
     "price-forecast": 0.213
    },
    "net_skill": -0.034,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -1974,7 +1992,7 @@
    "sessions": 14,
    "corporate_actions": [],
    "status": "pending",
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "COMI.CA",
@@ -2089,7 +2107,7 @@
     "price-forecast": -0.343
    },
    "net_skill": -0.242,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2134,7 +2152,7 @@
     "price-forecast": 0.213
    },
    "net_skill": -0.001,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2165,7 +2183,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2210,7 +2228,7 @@
     "price-forecast": -0.343
    },
    "net_skill": -0.24,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2255,7 +2273,7 @@
     "price-forecast": 0.213
    },
    "net_skill": 0.001,
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2286,7 +2304,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 8
+   "sessions_available": 11
   },
   {
    "ticker": "POUL.CA",
@@ -2329,7 +2347,7 @@
     "sentiment": 0.028
    },
    "net_skill": -0.165,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2372,7 +2390,7 @@
     "sentiment": 0.028
    },
    "net_skill": -0.132,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2402,7 +2420,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2447,7 +2465,7 @@
     "price-forecast": -0.687
    },
    "net_skill": -0.35,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2492,7 +2510,7 @@
     "price-forecast": 0.137
    },
    "net_skill": -0.015,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2523,7 +2541,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2568,7 +2586,7 @@
     "price-forecast": -0.687
    },
    "net_skill": -0.344,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2613,7 +2631,7 @@
     "price-forecast": 0.137
    },
    "net_skill": -0.008,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2644,7 +2662,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2689,7 +2707,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.457,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2734,7 +2752,7 @@
     "price-forecast": -0.996
    },
    "net_skill": -0.452,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2765,7 +2783,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2810,7 +2828,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.43,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2855,7 +2873,7 @@
     "price-forecast": -0.996
    },
    "net_skill": -0.423,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2886,7 +2904,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2931,7 +2949,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.427,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -2976,7 +2994,7 @@
     "price-forecast": -0.996
    },
    "net_skill": -0.42,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3007,7 +3025,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3052,7 +3070,7 @@
     "price-forecast": -0.045
    },
    "net_skill": -0.106,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3097,7 +3115,7 @@
     "price-forecast": 0.036
    },
    "net_skill": -0.05,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3128,7 +3146,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3173,7 +3191,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.402,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3218,7 +3236,7 @@
     "price-forecast": -0.996
    },
    "net_skill": -0.39,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3249,7 +3267,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3294,7 +3312,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.433,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3339,7 +3357,7 @@
     "price-forecast": -0.996
    },
    "net_skill": -0.427,
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3370,7 +3388,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 7
+   "sessions_available": 10
   },
   {
    "ticker": "POUL.CA",
@@ -3506,7 +3524,7 @@
     "price-forecast": -0.765
    },
    "net_skill": -0.426,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3551,7 +3569,7 @@
     "price-forecast": -0.891
    },
    "net_skill": -0.463,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3582,7 +3600,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3627,7 +3645,7 @@
     "price-forecast": -0.697
    },
    "net_skill": -0.399,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3672,7 +3690,7 @@
     "price-forecast": -0.845
    },
    "net_skill": -0.443,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3703,7 +3721,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3748,7 +3766,7 @@
     "price-forecast": -0.697
    },
    "net_skill": -0.315,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3793,7 +3811,7 @@
     "price-forecast": -0.845
    },
    "net_skill": -0.325,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3824,7 +3842,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3869,7 +3887,7 @@
     "price-forecast": -0.697
    },
    "net_skill": -0.317,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3914,7 +3932,7 @@
     "price-forecast": -0.845
    },
    "net_skill": -0.328,
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3945,7 +3963,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 5
+   "sessions_available": 8
   },
   {
    "ticker": "POUL.CA",
@@ -3990,7 +4008,7 @@
     "price-forecast": -0.697
    },
    "net_skill": -0.319,
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4035,7 +4053,7 @@
     "price-forecast": -0.845
    },
    "net_skill": -0.331,
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4066,7 +4084,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4111,7 +4129,7 @@
     "price-forecast": -0.697
    },
    "net_skill": -0.33,
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4156,7 +4174,7 @@
     "price-forecast": -0.845
    },
    "net_skill": -0.344,
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4187,7 +4205,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 4
+   "sessions_available": 7
   },
   {
    "ticker": "POUL.CA",
@@ -4323,7 +4341,7 @@
     "price-forecast": -1.0
    },
    "net_skill": -0.531,
-   "sessions_available": 2
+   "sessions_available": 5
   },
   {
    "ticker": "POUL.CA",
@@ -4352,8 +4370,23 @@
      "mechanical_pct": -27.03
     }
    ],
-   "status": "pending",
-   "sessions_available": 2
+   "status": "matured",
+   "maturity_date": "2026-11-26",
+   "close_at_maturity": 6.83,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -2.84,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 18.74,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.497,
+    "sentiment": -0.045,
+    "price-forecast": -0.909
+   },
+   "net_skill": -0.484,
+   "sessions_available": 5
   },
   {
    "ticker": "POUL.CA",
@@ -4384,7 +4417,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 2
+   "sessions_available": 5
   },
   {
    "ticker": "POUL.CA",
@@ -4504,8 +4537,23 @@
      "mechanical_pct": -27.7
     }
    ],
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-26",
+   "close_at_maturity": 6.83,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.44,
+   "realized_direction": "flat",
+   "direction_hit": false,
+   "move_error_pp": 3.83,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.497,
+    "sentiment": -0.064,
+    "price-forecast": -0.299
+   },
+   "net_skill": -0.305,
+   "sessions_available": 3
   },
   {
    "ticker": "POUL.CA",
@@ -4534,8 +4582,23 @@
      "mechanical_pct": -27.7
     }
    ],
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 7.14,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.08,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 6.84,
+   "in_range": true,
+   "family_skill": {
+    "technicals": 0.497,
+    "sentiment": 0.064,
+    "price-forecast": 0.644
+   },
+   "net_skill": 0.359,
+   "sessions_available": 3
   },
   {
    "ticker": "POUL.CA",
@@ -4566,7 +4629,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 3
   },
   {
    "ticker": "ACGC.CA",
@@ -7503,8 +7566,22 @@
      "mechanical_pct": -28.23
     }
    ],
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-26",
+   "close_at_maturity": 6.83,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.49,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.49,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.031,
+    "agent": 0.75
+   },
+   "net_skill": 0.318,
+   "sessions_available": 3
   },
   {
    "ticker": "POUL.CA",
@@ -7534,7 +7611,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 3
   },
   {
    "ticker": "POUL.CA",
@@ -7565,7 +7642,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 3
   },
   {
    "ticker": "POUL.CA",
@@ -7592,8 +7669,21 @@
      "mechanical_pct": -28.23
     }
    ],
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 7.0,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.01,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 4.01,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.048
+   },
+   "net_skill": 0.048,
+   "sessions_available": 2
   },
   {
    "ticker": "POUL.CA",
@@ -7622,7 +7712,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 2
   },
   {
    "ticker": "POUL.CA",
@@ -7652,7 +7742,7 @@
     }
    ],
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 2
   },
   {
    "ticker": "ACGC.CA",
@@ -9981,6 +10071,280 @@
    ],
    "status": "pending",
    "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-29",
+   "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+   "formula": "v2-594",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -5.23,
+   "range_high_pct": 5.23,
+   "confidence": 0.45,
+   "net_score": 0.129,
+   "base_price": 6.83,
+   "families": {
+    "sentiment": 0.129
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.82
+    }
+   ],
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 7.14,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.54,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 4.54,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.129
+   },
+   "net_skill": 0.129,
+   "sessions_available": 1
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-29",
+   "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+   "formula": "v2-594",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -13.01,
+   "range_high_pct": 13.01,
+   "confidence": 0.45,
+   "net_score": 0.34,
+   "base_price": 6.83,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.129
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.82
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 1
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-29",
+   "sweep": "sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29",
+   "formula": "v2-594",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -24.99,
+   "range_high_pct": 24.99,
+   "confidence": 0.45,
+   "net_score": 0.412,
+   "base_price": 6.83,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.129,
+    "fundamentals": 0.4
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.82
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 1
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-30",
+   "sweep": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30",
+   "formula": "v2-594",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -5.22,
+   "range_high_pct": 5.22,
+   "confidence": 0.45,
+   "net_score": 0.09,
+   "base_price": 7.0,
+   "families": {
+    "sentiment": 0.09
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.14
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-30",
+   "sweep": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30",
+   "formula": "v2-594",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -12.99,
+   "range_high_pct": 12.99,
+   "confidence": 0.45,
+   "net_score": 0.323,
+   "base_price": 7.0,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.09
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.14
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-11-30",
+   "sweep": "sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30",
+   "formula": "v2-594",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -24.97,
+   "range_high_pct": 24.97,
+   "confidence": 0.45,
+   "net_score": 0.408,
+   "base_price": 7.0,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.09,
+    "fundamentals": 0.4
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -27.14
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-12-01",
+   "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+   "formula": "v2-594",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -5.23,
+   "range_high_pct": 5.23,
+   "confidence": 0.45,
+   "net_score": 0.078,
+   "base_price": 7.14,
+   "families": {
+    "sentiment": 0.078
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -26.61
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-12-01",
+   "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+   "formula": "v2-594",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -13.02,
+   "range_high_pct": 13.02,
+   "confidence": 0.45,
+   "net_score": 0.318,
+   "base_price": 7.14,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.078
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -26.61
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "POUL.CA",
+   "as_of": "2026-12-01",
+   "sweep": "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01",
+   "formula": "v2-594",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -25.02,
+   "range_high_pct": 25.02,
+   "confidence": 0.45,
+   "net_score": 0.407,
+   "base_price": 7.14,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.078,
+    "fundamentals": 0.4
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 1.8999999998,
+     "ex_date": "2026-11-16",
+     "entitlement_end": "2026-11-15",
+     "mechanical_pct": -26.61
+    }
+   ],
+   "status": "pending",
+   "sessions_available": 0
   }
  ],
  "gaps": [
@@ -10017,7 +10381,7 @@
   "ORHD.CA: actuals series has 3001 sessions, 2014-06-29 → 2026-11-26 (last source: sweeps/2026-11-27/094837__sweep-lite-orhd-ca-market-egx__runw6-sweeplite-orhd-002/collected/egx-data/egxpy_orhd.csv)",
   "ORWE.CA: actuals series has 3001 sessions, 2014-07-20 → 2026-11-26 (last source: sweeps/2026-11-27/101006__sweep-lite-orwe-ca-market-egx__runw6-sweeplite-orwe-002/collected/egx-data/egxpy_orwe.csv)",
   "PHDC.CA: actuals series has 3001 sessions, 2014-07-21 → 2026-11-26 (last source: sweeps/2026-11-27/101353__sweep-lite-phdc-ca-market-egx__runw6-sweeplite-phdc-002/collected/egx-data/egxpy_phdc.csv)",
-  "POUL.CA: actuals series has 3053 sessions, 2014-06-04 → 2026-11-25 (last source: sweeps/2026-11-26/074217__sweep-lite-poul-ca-market-egx__runsched-2026-11-26/collected/egx-data/egxpy_poul.csv)",
+  "POUL.CA: actuals series has 3056 sessions, 2014-06-04 → 2026-11-30 (last source: sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01/collected/egx-data/egxpy_poul.csv)",
   "RACC.CA: actuals series has 2326 sessions, 2015-02-12 → 2026-11-26 (last source: sweeps/2026-11-27/101646__sweep-lite-racc-ca-market-egx__runw6-sweeplite-racc-002/collected/egx-data/egxpy_racc.csv)",
   "RMDA.CA: actuals series has 1700 sessions, 2019-11-27 → 2026-11-26 (last source: sweeps/2026-11-27/101919__sweep-lite-rmda-ca-market-egx__runw6-sweeplite-rmda-002/collected/egx-data/egxpy_rmda.csv)",
   "SAUD.CA: actuals series has 3001 sessions, 2014-06-25 → 2026-11-26 (last source: sweeps/2026-11-27/102356__sweep-lite-saud-ca-market-egx__runw6-sweeplite-saud-002/collected/egx-data/egxpy_saud.csv)",

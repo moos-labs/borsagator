@@ -1,0 +1,12 @@
+{
+ "symbol": "ADIB",
+ "cid": 308,
+ "pages_read": 2,
+ "total_elements": 550,
+ "order_ok": true,
+ "stopped": "reached before --since",
+ "undated": 0,
+ "rows": 173,
+ "since": "2022-01-01",
+ "finished_at": "2026-11-28T17:06:19.321267+00:00"
+}
