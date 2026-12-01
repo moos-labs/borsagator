@@ -1,0 +1,7 @@
+{
+ "job_id": "fwd-phdc-2026-11-28T0620Z",
+ "job": "sweep-lite PHDC.CA market=EGX",
+ "at": "2026-12-01T13:47:13.516492+00:00",
+ "worker": "borsagator-worker-6",
+ "reason": "scheduled fire missed: slot superseded without running (worker down or busy past the catch-up window); only the latest slot catches up \u2014 never silently dropped (issue #66 extension)"
+}
