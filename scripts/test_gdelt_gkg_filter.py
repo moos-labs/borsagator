@@ -5595,6 +5595,83 @@ def test_help_text_memory_claim():
     check("finalize help does not claim 'tens of MB'", "tens of MB" not in (G.__doc__ or ""))
 
 
+def test_geo_upgrade_resume_drops_stale_rows():
+    """959 round2: the stale-macro drop must also run on a RESUME after a geo-evidence upgrade
+    crashed between the ledger reset and the drop. Run 1 is the upgrade run, stopped in that
+    window by a corrupt stream ledger (retryable exit 75): it has already written the new
+    config, cleared macro_done.txt, marked it .unreconciled and written the .geo_replay marker,
+    and the old rows are still there. Run 2 is the resume and must replace them. The same
+    crashed state WITHOUT the marker is the 959de F-1074 preserve case, asserted as the
+    boundary."""
+    blob = gkg_line(rec="G9", orgs="Nope,1", source="example.com",
+                    url="https://example.com/g9", themes="ECON_INFLATION",
+                    locs="2#Cairo#EG#EG#31.25#30.05#EG")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("20240515000000.gkg.csv", blob)
+    payload = buf.getvalue()
+    name = "20240515000000.gkg.csv.zip"
+    # both are rows of the PRE-upgrade evidence version: one for the archive the resume replays,
+    # one for an archive outside the listing (never replayed, so never dropped).
+    stale = {"file": name, "gkg_record_id": "STALE1", "url": "https://example.com/stale", "geo": []}
+    foreign = {"file": "20240516000000.gkg.csv.zip", "gkg_record_id": "STALE2",
+               "url": "https://example.com/foreign", "geo": []}
+
+    def _crashed_upgrade(keep_marker):
+        d = os.path.realpath(_mkd())
+        st, out = os.path.join(d, "st"), os.path.join(d, "out")
+        os.makedirs(out)
+        _run_fetch_with(st, out, ["20240515000000"], lambda u: payload, themes=THEMES_CSV)
+        mcfg_path = os.path.join(st, "macro_config.json")
+        mcfg = json.load(open(mcfg_path))
+        del mcfg["geo_evidence_version"]          # roll the checkpoint back to pre-upgrade
+        json.dump(mcfg, open(mcfg_path, "w"))
+        with open(os.path.join(out, "macro_matches.jsonl"), "w") as f:
+            f.write(json.dumps(stale) + "\n" + json.dumps(foreign) + "\n")
+        open(os.path.join(st, "done_streams.txt"), "wb").write(
+            name.encode() + b" english\nbad\xff english\n")   # corrupt: exit 75 after the config write
+        code = None
+        try:
+            _run_fetch_with(st, out, ["20240515000000"], lambda u: payload, themes=THEMES_CSV)
+        except SystemExit as e:
+            code = e.code
+        md = os.path.join(st, "macro_done.txt")
+        crashed = {
+            "code": code,
+            "version": json.load(open(mcfg_path)).get("geo_evidence_version"),
+            "cleared": open(md).read() == "",
+            "unrec": os.path.exists(md + ".unreconciled"),
+            "marker": os.path.exists(md + ".geo_replay"),
+            "rows": open(os.path.join(out, "macro_matches.jsonl")).read(),
+        }
+        if not keep_marker:
+            os.remove(md + ".geo_replay")
+        open(os.path.join(st, "done_streams.txt"), "w").write(name + " english\n")
+        _run_fetch_with(st, out, ["20240515000000"], lambda u: payload, themes=THEMES_CSV)
+        return crashed, open(os.path.join(out, "macro_matches.jsonl")).read(), \
+            os.path.exists(md + ".geo_replay")
+
+    crashed, txt, marker_after = _crashed_upgrade(True)
+    check("959 round2: the upgrade run crashes after the ledger reset and before the drop (exit 75)",
+          crashed["code"] == G.CHECKPOINT_IO_EXIT, repr(crashed["code"]))
+    check("959 round2: that run already wrote the new geo version and cleared the ledger",
+          crashed["version"] == G.GEO_EVIDENCE_VERSION and crashed["cleared"]
+          and crashed["unrec"], repr(crashed))
+    check("959 round2: that run left the geo-replay marker and BOTH old rows (the drop never ran)",
+          crashed["marker"] and "STALE1" in crashed["rows"] and "STALE2" in crashed["rows"],
+          repr(crashed))
+    check("959 round2: the resume drops the stale row of the archive it replays",
+          "STALE1" not in txt, txt)
+    check("959 round2: the resume keeps the row of an archive it does not replay",
+          "STALE2" in txt, txt)
+    check("959 round2: the replayed archive's own rows are written",
+          "G9" in txt, txt)
+    check("959 round2: the marker is cleared once the replay is through", marker_after is False)
+    _, txt2, _m2 = _crashed_upgrade(False)
+    check("959de F-1074 boundary: the same crashed state without the marker preserves the old rows",
+          "STALE1" in txt2 and "STALE2" in txt2, txt2)
+
+
 def test_geo_evidence_version_regenerates():
     """A geo-evidence upgrade alone invalidates the macro checkpoint: the
     resumed run reprocesses completed archives and the corrected replay
@@ -6080,6 +6157,7 @@ def _main_tests():
                test_summary_key_helper_catches_replaced_row,
                test_finalize_lock_opens_read_only_for_second_operator,
                test_geo_evidence_version_regenerates,
+               test_geo_upgrade_resume_drops_stale_rows,
                test_legacy_geo_core_replay,
                test_replay_replaces_prior_macro_rows):
         fn()

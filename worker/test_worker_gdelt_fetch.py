@@ -10192,6 +10192,9 @@ def test_959az2_f5_direct_git_tests_are_isolated():
     check("959az2 F5: the inherited variable is restored after the wrapped test", after == "/nonexistent/index", str(after))
     test_959dh_worker_findings()
     test_959di_superseded_checkpoint()
+    test_959_round2_queue_full_ref()
+    test_959_round2_mode_only_run_is_not_a_candidate()
+    test_959_round2_own_mismatch_tries_predecessor()
     check("959az2 F5: test_restore_from_dated_dirs is wrapped (direct calls are isolated)",
           getattr(test_restore_from_dated_dirs, "__wrapped__", None) is not None)
 
@@ -10617,6 +10620,97 @@ def test_959di_superseded_checkpoint():
           len(ranked) == 2 and "110000" in ranked[1][0], str([r[0] for r in ranked]))
     check("959di A1: an unknown publication id marks nothing",
           worker._gdelt_mark_superseded({"id": jid}, "nope") is False)
+
+
+def test_959_round2_queue_full_ref():
+    """959 round2 (Major): every publication read of the queue uses the full remote-tracking ref.
+    Premise: a tag named `origin/queue` shadows the SHORT name, so a short-name reset/read would
+    build the marker commit on the tag's commit and the push would be rejected."""
+    repo = Path(_test_tmp.mkdtemp()) / "q"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    (repo / "a").write_text("1")
+    _git("add", "-A", cwd=repo)
+    _git("commit", "-m", "one", cwd=repo)
+    old = _git("rev-parse", "HEAD", cwd=repo).strip()
+    (repo / "a").write_text("2")
+    _git("add", "-A", cwd=repo)
+    _git("commit", "-m", "two", cwd=repo)
+    head = _git("rev-parse", "HEAD", cwd=repo).strip()
+    _git("update-ref", "refs/remotes/origin/queue", head, cwd=repo)
+    _git("tag", "origin/queue", old, cwd=repo)
+    short = _git("rev-parse", "origin/queue", cwd=repo).strip()
+    full = _git("rev-parse", "refs/remotes/origin/queue^{commit}", cwd=repo).strip()
+    check("959 round2 Major: premise: a tag named origin/queue shadows the short ref name",
+          short == old and full == head, str((short, full, old, head)))
+    src_pd = inspect.getsource(worker._publish_done)
+    src_rr = inspect.getsource(worker._pub_remote_record)
+    check("959 round2 Major: the done-marker reset uses the full remote-tracking ref",
+          "reset --hard refs/remotes/origin/queue" in src_pd
+          and "reset --hard origin/queue" not in src_pd, "publish_done source")
+    check("959 round2 Major: the done-record reads (ls-tree/show) use the full remote-tracking ref",
+          "refs/remotes/origin/queue" in src_rr
+          and "ls-tree origin/queue" not in src_rr and "show origin/queue:" not in src_rr,
+          "pub_remote_record source")
+
+
+def test_959_round2_mode_only_run_is_not_a_candidate():
+    """959 round2 (Major): a published run whose state dir holds only gdelt-state/mode.json (a
+    fresh run whose master download failed) is not a restore point, so the next attempt does not
+    refuse with resume-mode-mismatch."""
+    jid = "cr3-mode-only"
+    arch = worker.ROOT / "archive-push"
+    d = _make_archive_run("2024-06-02", "060000", "cr3", jid, "", config={},
+                          extra_state={worker.GDELT_STATE_MODE: json.dumps({"mode": "fixtures"})},
+                          published=False, no_matches=True)
+    (d / "gdelt-state" / "done.txt").unlink()   # only the mode record, as a failed master download leaves it
+    _git("add", "-A", str(d), cwd=arch)
+    _git("commit", "-m", "run cr3", cwd=arch)
+    _git("push", "origin", "HEAD:archive", cwd=arch)
+    got = None
+    try:
+        got = worker._gdelt_pick_published_ranked(arch, jid, "fixtures")
+    except worker.GdeltRestoreMismatch as e:
+        got = "mismatch: %s" % e
+    check("959 round2 Major: a mode-only run is not a restore point (no resume-mode-mismatch)",
+          got == [], str(got))
+    check("959 round2 Major: ... and no candidate is offered for it",
+          worker._gdelt_pick_published(arch, jid, "fixtures") is None)
+
+
+def test_959_round2_own_mismatch_tries_predecessor():
+    """959 round2 (Major): an incompatible own-ID run must not skip the explicit --resume-from
+    predecessor. The same mismatch with no predecessor still refuses."""
+    fixjob = "gdelt-fetch --start 20240501000000 --end 20240501000000 --mode fixtures"
+    calls, restored = [], []
+    o_pick, o_rest = worker._gdelt_pick_published_ranked, worker._gdelt_restore_remote
+
+    def pick(arch_, src, mode, strict=False, window=None, digests=None):
+        calls.append(src)
+        if src == "cr4-own":
+            raise worker.GdeltRestoreMismatch("cr4-own: mode fixtures is not the checkpoint's mode")
+        return [("/run/cr4-pred", 0, 0)]
+
+    def rest(arch_, src, st_, out_, **k):
+        restored.append(src)
+
+    worker._gdelt_pick_published_ranked, worker._gdelt_restore_remote = pick, rest
+    try:
+        res, seen = _run_capture({"id": "cr4-own", "job": fixjob + " --resume-from cr4-pred"},
+                                 worker.OUT / "t959cr4-pred", lambda c: _Res())
+        calls1, restored1 = list(calls), list(restored)
+        res2, _seen2 = _run_capture({"id": "cr4-own", "job": fixjob},
+                                    worker.OUT / "t959cr4-nopred", lambda c: _Res())
+    finally:
+        worker._gdelt_pick_published_ranked, worker._gdelt_restore_remote = o_pick, o_rest
+    check("959 round2 Major: an own-ID mismatch does not skip the explicit --resume-from predecessor",
+          calls1 == ["cr4-own", "cr4-pred"] and restored1 == ["cr4-pred"],
+          str((calls1, restored1)))
+    check("959 round2 Major: ... and the run does not report resume-mode-mismatch",
+          (res or {}).get("gdelt-fetch") not in ("resume-mode-mismatch", "resume-predecessor-missing"),
+          str(res))
+    check("959 round2 Major: boundary: the same mismatch with no predecessor still refuses",
+          res2 == {"gdelt-fetch": "resume-mode-mismatch"}, str(res2))
 
 
 def main():

@@ -912,6 +912,35 @@ def note_ledger_missing(path, rows_path):
     fsync_dir(os.path.dirname(os.path.abspath(marker)))
 
 
+def _geo_replay_marker(path):
+    return path + ".geo_replay"
+
+
+def note_geo_replay(path):
+    """959 round2: record that the macro channel was reset by a geo-evidence upgrade, so a
+    resume after a crash between that reset and the stale-row drop still replaces the old rows.
+    The cleared ledger cannot carry this by itself: once it is recreated by appending, the
+    ledger plus its `.unreconciled` sidecar read as an ORDINARY missing ledger (959de F-1074:
+    preserve, never drop), and the rows of the archives about to be replayed would survive into
+    finalize. I/O errors propagate to ck_setup, as for note_ledger_missing."""
+    marker = _geo_replay_marker(path)
+    with open(marker, "wb") as f:
+        f.flush()
+        os.fsync(f.fileno())
+    fsync_dir(os.path.dirname(os.path.abspath(marker)))
+
+
+def geo_replay_pending(path):
+    """959 round2: True while a geo-evidence upgrade's replay is pending. Cleared by the run
+    that sees every listed archive done or absent (see run_fetch); until then the drop only
+    replaces the rows of the archives the run is about to replay, which is always safe."""
+    try:
+        os.stat(_geo_replay_marker(path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def read_completion_ledger(path):
     """959ba F1: ONE bytes-based reader for BOTH completion ledgers (done.txt and
     macro_done.txt). Only the unterminated tail is dropped (an interrupted append, as
@@ -1283,6 +1312,9 @@ def run_fetch(a):
                         # the cleared ledger lists nothing: rows of archives
                         # this run does not replay are not orphans (959df)
                         note_ledger_missing(md_path, macro_matches_path)
+                        # 959 round2: and record WHY it is unreconciled, so a resume after a
+                        # crash before the drop below still replaces the stale macro rows.
+                        note_geo_replay(md_path)
                         _write_config(mcfg_path, mcfg)
                 else:
                     sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
@@ -1475,7 +1507,8 @@ def run_fetch(a):
     # inside a tier. Files never attempted (or never failed) run before
     # repeat failures, so a failing prefix cannot starve the rest.
     files.sort(key=lambda it: transient.get(url_name(it[0]), 0))
-    if macro is not None and (geo_upgraded or not ledger_missing(md_path)):
+    if macro is not None and (geo_upgraded or geo_replay_pending(md_path)
+                              or not ledger_missing(md_path)):
         # 959de F-1074: with the done ledger missing (or its .unreconciled
         # marker set) the committed rows are not evidence of orphans, so
         # nothing is dropped; a present ledger replaces as below.
@@ -1730,6 +1763,18 @@ def run_fetch(a):
     # Machine-readable: files that failed for a reason other than a
     # permanent HTTP 404 (unfinished) and files GDELT does not serve (absent).
     print(f"gkg-filter-status unfinished={n_unfinished} absent={n_absent}", flush=True)
+    if n_unfinished == 0 and n_absent == 0 and geo_replay_pending(md_path):
+        # 959 round2: the upgrade's replay is through (every listed archive is done or absent),
+        # so the marker has done its work and the state dir stops carrying it. Best effort: a
+        # failed removal only means a later resume drops the rows of the archives it replays,
+        # which is safe, so it never fails the run.
+        try:
+            os.remove(_geo_replay_marker(md_path))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print(f"could not clear the geo-replay marker {_geo_replay_marker(md_path)} ({e})",
+                  flush=True)
 
 class _JoinedJsonl:
     """959am-7: read <path> as one byte stream, or, when only line-aligned parts
