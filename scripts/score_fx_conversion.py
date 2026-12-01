@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
 import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
+import publish_core as PC
 
 HOLDOUT_START = "2026-01-01"
 MAJORS = ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "EURGBP", "EURJPY"]
@@ -288,14 +289,14 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
-    tmp = "%s.tmp-%d" % (a.out_json, os.getpid())    # F7: serialise first, then rename, so a failure leaves the old file intact
+    # publish_core: serialise first, then one atomic publish (temp beside the target, one os.replace), so a
+    # failure leaves the previous report in place and no temp file behind.
+    text = json.dumps(res, indent=1, sort_keys=True, allow_nan=False)
     try:
-        with open(tmp, "w") as f:
-            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
-        os.replace(tmp, a.out_json)
-    finally:
-        if os.path.lexists(tmp):
-            os.remove(tmp)
+        PC.publish_file(a.out_json, text, validate=None, policy="closed")
+    except PC.PublishError as e:
+        print("refusing: %s" % e)
+        return 2
     return 0
 
 

@@ -176,10 +176,11 @@ def test_all():
     res3, _ = run_dir(flat_from="2026-01-01")
     check("zero-move gate fires on a leakage-like series and stops before any v2 number",
           res3["gate"]["stop_positive_skill"] is True and all("range_skill_v2_vs_naive" not in h for c in res3["cells"].values() for h in c["horizons"].values()) and res3["rows"] == [])
-    out_json, out_md = os.path.join(tmpdir(), "o.json"), os.path.join(tmpdir(), "o.md")
+    _o = tmpdir()
+    out_json, out_md = os.path.join(_o, "o.json"), os.path.join(_o, "o.md")
     d3 = _d
     rc = H.main(["--data", d3, "--asof", "2026-04-01", "--out-json", out_json, "--out-md", out_md])
-    check("main returns 0 on a passing gate", rc == 0 and os.path.exists(out_json))
+    check("main returns 0 on a passing gate", rc == 0 and os.path.exists(os.path.join(H.PC.resolve_dir(os.path.join(_o, "published")), "o.json")))
     check("main refuses non-registered reps", H.main(["--data", d3, "--asof", "2026-04-01", "--out-json", out_json, "--out-md", out_md, "--reps", "10"]) == 2)
     check("gate fires on any positive skill, not on zero or negative", H.gate_positive(1e-9) and not H.gate_positive(0.0) and not H.gate_positive(-0.2))
     # call-site pin: clusters whose zero band scores marginally BETTER than naive must fire the gate
@@ -413,12 +414,13 @@ def test_990e_e1():
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()):
         rc = H.main(argv)
-    j = json.load(open(os.path.join(out, "a.json")))
-    check("990e e-1: main without --out-cutoffs-json writes no identities anywhere and none in the report", rc == 0 and "cutoff_identities" not in j and not os.path.exists(os.path.join(out, "c.json")), str(rc))
+    gp = lambda n: os.path.join(H.PC.resolve_dir(os.path.join(out, "published")), n)
+    j = json.load(open(gp("a.json")))
+    check("990e e-1: main without --out-cutoffs-json writes no identities anywhere and none in the report", rc == 0 and "cutoff_identities" not in j and not os.path.exists(gp("c.json")), str(rc))
     with contextlib.redirect_stdout(io.StringIO()):
         rc = H.main(argv + ["--out-cutoffs-json", os.path.join(out, "c.json")])
-    c = json.load(open(os.path.join(out, "c.json")))
-    j = json.load(open(os.path.join(out, "a.json")))
+    c = json.load(open(gp("c.json")))
+    j = json.load(open(gp("a.json")))
     check("990e e-1: with --out-cutoffs-json the identities are in the separate file only", rc == 0 and len(c["cutoff_identities"]) == len(ids) and "cutoff_identities" not in j
           and "first_cutoff" not in json.dumps([v for cc in j["cells"].values() for k, v in cc["horizons"].items() if v.get("counts_only")]))
 
@@ -467,26 +469,25 @@ def test_990w_f3_f4():
 
 
 def test_arch3_report_generation():
-    """6112464884 ARCH-3: the JSON / MD / hold-out-cutoff files are one report generation: everything is
-    serialised before any destination is touched, and a commit marker naming the generation and every
-    file's sha256 is replaced last."""
-    import hashlib
+    """ARCH-3 (publish_core): the JSON / MD / hold-out-cutoff files are ONE directory generation behind the
+    <out>/published symlink. Everything is serialised before any destination is touched; a failure anywhere
+    leaves the previous generation intact. The old .generation marker is gone (the symlink is the commit)."""
     fails0 = FAIL
     res, d = run_dir()
     out = tmpdir()
     oj, om, oc = (os.path.join(out, n) for n in ("r.json", "r.md", "c.json"))
+    link = os.path.join(out, "published")
     argv = ["--data", d, "--asof", "2026-04-01", "--out-json", oj, "--out-md", om, "--out-cutoffs-json", oc]
     with contextlib.redirect_stdout(__import__("io").StringIO()):
         rc = H.main(argv)
-    marker_p = oj + ".generation"
-    check("ARCH-3: the run writes the three reports and the commit marker, exit 0",
-          rc == 0 and all(os.path.exists(p) for p in (oj, om, oc, marker_p)), str(rc))
-    marker = json.load(open(marker_p))
-    check("ARCH-3: the marker names every report file with its sha256",
-          set(marker["files"]) == {oj, om, oc} and all(
-              hashlib.sha256(open(p, "rb").read()).hexdigest() == h for p, h in marker["files"].items()), str(marker))
-    # a serialisation failure anywhere leaves the WHOLE previous generation - reports and marker - intact
-    before = {p: open(p, "rb").read() for p in (oj, om, oc, marker_p)}
+    gen = H.PC.resolve_dir(link)
+    names = ("r.json", "r.md", "c.json")
+    check("ARCH-3: the run publishes the three reports as one generation, exit 0, no marker file",
+          rc == 0 and all(os.path.exists(os.path.join(gen, n)) for n in names)
+          and not any(os.path.lexists(p + ".generation") for p in (oj, om, oc)), str(rc))
+    check("ARCH-3: nothing is written at the old per-file paths", not any(os.path.lexists(p) for p in (oj, om, oc)))
+    snap = lambda: {n: open(os.path.join(H.PC.resolve_dir(link), n), "rb").read() for n in names}
+    before = snap()
     saved = H.run
     H.run = lambda *a, **k: {"gate": {"stop_positive_skill": False}, "x": float("nan")}
     try:
@@ -497,9 +498,8 @@ def test_arch3_report_generation():
             err = e
     finally:
         H.run = saved
-    check("ARCH-3: a NaN anywhere fails before any write; the whole previous generation (marker included) survives",
-          err is not None and all(open(p, "rb").read() == b for p, b in before.items()), repr(err))
-    # a render failure (after serialisation succeeds) also leaves every destination of the set intact
+    check("ARCH-3: a NaN anywhere fails before any write; the previous generation survives",
+          err is not None and snap() == before and H.PC.resolve_dir(link) == gen, repr(err))
     saved_render = H.render
     H.render = lambda res_: (_ for _ in ()).throw(ValueError("render failed"))
     try:
@@ -510,9 +510,8 @@ def test_arch3_report_generation():
             err2 = e
     finally:
         H.render = saved_render
-    check("ARCH-3: a render failure fails before any write; reports and marker are the previous generation",
-          err2 is not None and all(open(p, "rb").read() == b for p, b in before.items()), repr(err2))
-    # a shared destination is refused before either report is written
+    check("ARCH-3: a render failure fails before any write; the previous generation survives",
+          err2 is not None and snap() == before and H.PC.resolve_dir(link) == gen, repr(err2))
     shared = os.path.join(out, "shared.out")
     rc2 = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", shared, "--out-md", shared])
     check("ARCH-3: a shared report destination is refused and nothing is written", rc2 == 2 and not os.path.lexists(shared), str(rc2))
@@ -544,25 +543,46 @@ def test_990s_pin():
           seen == [os.path.realpath(d)] and isinstance(res, dict), str(seen))
 
 
-def test_f4_generation_marker_alias():
-    """CodeRabbit F4: a report destination equal to <out-json>.generation is refused before any write."""
+def test_f4_published_link_guard():
+    """The .generation commit marker is gone (the symlink is the commit point), so the guard that mattered - a
+    report destination colliding with the commit point - now applies to the published link itself, and the pair
+    must still live in one directory."""
     fails0 = FAIL
     res, d = run_dir()
     out = tmpdir()
     oj = os.path.join(out, "r.json")
-    for label, extra in (("out-md", ["--out-md", oj + ".generation"]),
-                         ("out-cutoffs-json", ["--out-md", os.path.join(out, "r.md"), "--out-cutoffs-json", oj + ".generation"]),
-                         ("spelling variant", ["--out-md", os.path.join(out, ".", "r.json.generation")])):
+    link = os.path.join(out, "published")
+    for label, extra in (("out-md is the published link", ["--out-md", link]),
+                         ("out-cutoffs-json is the published link",
+                          ["--out-md", os.path.join(out, "r.md"), "--out-cutoffs-json", link])):
         with contextlib.redirect_stdout(__import__("io").StringIO()):
             rc = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", oj] + extra)
-        check("F4: %s aliasing the generation marker is refused, nothing written" % label,
+        check("%s: refused, nothing written" % label,
               rc == 2 and os.listdir(out) == [], str((rc, os.listdir(out))))
-    assert FAIL == fails0, "test_f4_generation_marker_alias: %d check(s) failed" % (FAIL - fails0)
+    # a destination equal to the JSON is a shared destination: refused
+    with contextlib.redirect_stdout(__import__("io").StringIO()):
+        rc2 = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", oj, "--out-md", oj])
+    check("a shared report destination is refused, nothing written", rc2 == 2 and os.listdir(out) == [], str(rc2))
+    # a set spanning two directories cannot be one generation
+    other = tmpdir()
+    with contextlib.redirect_stdout(__import__("io").StringIO()):
+        rc3 = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", oj,
+                      "--out-md", os.path.join(other, "r.md")])
+    check("a report set spanning two directories is refused, nothing written",
+          rc3 == 2 and os.listdir(out) == [] and os.listdir(other) == [], str((rc3, os.listdir(out))))
+    # and the marker is no longer written by a successful run
+    with contextlib.redirect_stdout(__import__("io").StringIO()):
+        rc4 = H.main(["--data", d, "--asof", "2026-04-01", "--out-json", oj,
+                      "--out-md", os.path.join(out, "r.md")])
+    live = H.PC.resolve_dir(link) if rc4 == 0 else ""
+    check("a successful run publishes the set as one generation, with no .generation marker",
+          rc4 == 0 and sorted(os.listdir(live)) == ["r.json", "r.md"], str((rc4, live and os.listdir(live))))
+    assert FAIL == fails0, "test_f4_published_link_guard: %d check(s) failed" % (FAIL - fails0)
 
 
 if __name__ == "__main__":
     try:
-        test_f4_generation_marker_alias()
+        test_f4_published_link_guard()
         test_all()
         test_review_990a()
         test_990b()

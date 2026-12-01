@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
+import publish_core as PC
 
 HOLDOUT_START = "2026-01-01"
 TRAIN_START = "2019-01-01"
@@ -334,6 +335,19 @@ def render(res):
     return "\n".join(L) + "\n"
 
 
+def _generation_validator(names):
+    """validate(gen) for publish_core.publish_dir: every file of the report set is present, regular and non-empty."""
+    def validate(gen):
+        for name in names:
+            p = os.path.join(gen, name)
+            if not os.path.isfile(p) or os.path.islink(p):
+                raise RuntimeError("report set is missing %s" % name)
+            if os.path.getsize(p) == 0:
+                raise RuntimeError("%s is empty" % name)
+        return True
+    return validate
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -345,49 +359,33 @@ def main(argv=None):
     if os.path.realpath(a.out_json) == os.path.realpath(a.out_md):
         print("refusing: --out-json and --out-md resolve to the same path (%s)" % os.path.realpath(a.out_json))
         return 2
+    # the pair publishes as ONE generation, which holds the files of one directory
+    if os.path.dirname(os.path.realpath(a.out_json)) != os.path.dirname(os.path.realpath(a.out_md)):
+        print("refusing: --out-json and --out-md must be in one directory (the pair publishes as one generation)")
+        return 2
     try:
         res = run(a.data)
     except DataError as e:
         print("refusing: %s" % e)
         return 2
-    # 990x F10: serialise BOTH reports before touching either destination, then write temp files and os.replace,
-    # so a NaN (or any render/serialise failure) leaves the previous valid report intact.
+    # publish_core: the two reports are ONE directory generation, switched by one symlink replace, so a reader
+    # that resolves the link once never sees the new MD beside the old JSON. Both are serialised before anything
+    # is written: a NaN or a render failure publishes nothing and leaves the previous generation live.
     json_text = json.dumps(res, indent=2, sort_keys=True, allow_nan=False)
     md_text = render(res)
-    # A10: one generation. Both temp files are written first, then both replaced; if the second replace
-    # fails the first destination is rolled back to its previous content (or removed if it did not exist).
-    pairs = [(a.out_json, json_text), (a.out_md, md_text)]
-    tmps = {}
-    try:
-        for path, text in pairs:
-            tmp = "%s.tmp-%d" % (path, os.getpid())
-            tmps[path] = tmp
-            with open(tmp, "w") as f:
+    texts = {os.path.basename(a.out_json): json_text, os.path.basename(a.out_md): md_text}
+    link = os.path.join(os.path.dirname(os.path.realpath(a.out_json)), "published")
+
+    def build(gen):
+        for name, text in sorted(texts.items()):
+            with open(os.path.join(gen, name), "w", encoding="utf-8") as f:
                 f.write(text)
-        old = {}
-        for path, _ in pairs:
-            if os.path.exists(path):
-                with open(path, "rb") as f:
-                    old[path] = f.read()
-        done = []
-        try:
-            for path, _ in pairs:
-                os.replace(tmps[path], path)
-                done.append(path)
-        except BaseException:
-            for path in done:
-                if path in old:
-                    rb = "%s.rollback-%d" % (path, os.getpid())
-                    with open(rb, "wb") as f:
-                        f.write(old[path])
-                    os.replace(rb, path)
-                else:
-                    os.unlink(path)
-            raise
-    finally:
-        for tmp in tmps.values():
-            if os.path.lexists(tmp):
-                os.unlink(tmp)
+
+    try:
+        PC.publish_dir(link, build, validate=_generation_validator(sorted(texts)), policy="closed")
+    except PC.PublishError as e:
+        print("refusing: %s" % e)
+        return 2
     return 0
 
 

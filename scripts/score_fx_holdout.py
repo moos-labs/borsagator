@@ -25,6 +25,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
 import fetch_fx_metals_store as F  # noqa: E402  (990s: the store's read pin and stranded-generation recovery)
+import publish_core as PC
 
 HOLDOUT_START = "2026-01-01"
 MIN_CLUSTERS = 10
@@ -387,6 +388,19 @@ def _atomic_write(path, write):
             os.unlink(tmp)
 
 
+def _generation_validator(names):
+    """validate(gen) for publish_core.publish_dir: every file of the report set is present, regular and non-empty."""
+    def validate(gen):
+        for name in names:
+            p = os.path.join(gen, name)
+            if not os.path.isfile(p) or os.path.islink(p):
+                raise RuntimeError("report set is missing %s" % name)
+            if os.path.getsize(p) == 0:
+                raise RuntimeError("%s is empty" % name)
+        return True
+    return validate
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -410,15 +424,19 @@ def main(argv=None):
         print("refusing: %s" % e)
         return 2
     ids = res.pop("cutoff_identities", [])      # never part of the counts-only report
-    # 6112464884 ARCH-3: the JSON, MD and hold-out-cutoff files are ONE report generation. Everything is
-    # serialised before any destination is touched (a serialise/render failure anywhere leaves the whole
-    # previous generation intact, including the marker), each file is then replaced, and a commit marker
-    # naming the generation and every file's sha256 is replaced LAST: a reader that needs a single
-    # generation reads <out-json>.generation and verifies each report file against it before using it.
+    # publish_core: the JSON, the MD and the hold-out-cutoff file are ONE directory generation, switched by one
+    # symlink replace. The .generation commit marker is gone: the symlink is the commit point, and a reader that
+    # needs one set resolves the link once (publish_core.resolve_dir) and opens every file beneath it.
     outs = [a.out_json, a.out_md] + ([a.out_cutoffs_json] if a.out_cutoffs_json else [])
-    outs_all = outs + [a.out_json + ".generation"]   # the commit marker is a destination too
-    if len({os.path.realpath(p) for p in outs_all}) != len(outs_all):
+    if len({os.path.realpath(p) for p in outs}) != len(outs):
         print("refusing: report destinations must be distinct paths")
+        return 2
+    if len({os.path.dirname(os.path.realpath(p)) for p in outs}) != 1:
+        print("refusing: the report set publishes as ONE generation, so every destination must be in one directory")
+        return 2
+    link = os.path.join(os.path.dirname(os.path.realpath(a.out_json)), "published")
+    if any(os.path.abspath(p) == link for p in outs):
+        print("refusing: a report destination is the published link itself (%s)" % link)
         return 2
     texts = {a.out_json: json.dumps(res, indent=1, sort_keys=True, allow_nan=False),
              a.out_md: render(res)}
@@ -426,13 +444,18 @@ def main(argv=None):
         cutoff_doc = {"asof_utc_date": a.asof, "note": "cutoff identities of counts-only groups; do not join to the all_rows records in a counts-only release",
                       "cutoff_identities": ids}
         texts[a.out_cutoffs_json] = json.dumps(cutoff_doc, indent=1, sort_keys=True, allow_nan=False)
-    for path, text in texts.items():
-        _atomic_write(path, lambda f, t=text: f.write(t))
-    marker = {"generation": uuid.uuid4().hex,
-              "note": "commit marker for one report generation: replaced after every report file; "
-                      "verify a read against these sha256 hashes before using the set",
-              "files": {p: hashlib.sha256(t.encode("utf-8")).hexdigest() for p, t in sorted(texts.items())}}
-    _atomic_write(a.out_json + ".generation", lambda f: json.dump(marker, f, indent=1, sort_keys=True))
+    by_name = {os.path.basename(p): t for p, t in texts.items()}
+
+    def build(gen):
+        for name, text in sorted(by_name.items()):
+            with open(os.path.join(gen, name), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+
+    try:
+        PC.publish_dir(link, build, validate=_generation_validator(sorted(by_name)), policy="closed")
+    except PC.PublishError as e:
+        print("refusing: %s" % e)
+        return 2
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill on the hold-out; treat as leakage/bug")
         return 3

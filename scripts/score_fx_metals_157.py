@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_fx_descriptive as D  # noqa: E402
 import score_fx_holdout as H  # noqa: E402
 import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
+import publish_core as PC
 
 K_GRID = [round(0.50 + 0.05 * i, 2) for i in range(51)]   # 0.50 .. 3.00
 MIN_TRAIN_ROWS = 20
@@ -380,20 +381,14 @@ def main(argv=None):
     except D.DataError as e:
         print("refusing: %s" % e)
         return 2
-    # 990q: write beside the target and os.replace onto it only once write and close succeeded, so a failed
-    # serialisation leaves the previous report in place (same pattern as score_fx_shrinkage_159.publish_json)
-    dest = os.path.dirname(os.path.abspath(a.out_json))
-    fd, tmp = tempfile.mkstemp(prefix=".fx-metals-157-", suffix=".tmp", dir=dest)
+    # publish_core: serialise first, then one atomic publish, so a failed serialisation leaves the previous
+    # report in place and no temp file behind (same shape as score_fx_shrinkage_159.publish_json)
+    text = json.dumps(res, indent=1, sort_keys=True, allow_nan=False)
     try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
-        os.replace(tmp, a.out_json)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+        PC.publish_file(a.out_json, text, validate=None, policy="closed")
+    except PC.PublishError as e:
+        print("refusing: %s" % e)
+        return 2
     if res["gate"]["stop_positive_skill"]:
         print("STOP: zero-move band shows positive skill; treat as leakage/bug")
         return 3

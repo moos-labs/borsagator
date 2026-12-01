@@ -279,24 +279,20 @@ def test_990s_mature_bounds():
 
 
 def test_990t_stranded_store():
-    """990t (the one 990s partial, CodeRabbit review 6106560007 arch Trivial 2): the descriptive scorer
-    reads the store under the store's publish pin, so a generation stranded by a publish killed between
-    its two renames is restored before the read instead of the run dying on a missing store."""
+    """990t (publish_core): the descriptive scorer reads the store under pinned_store, which resolves
+    <store>/published ONCE. The rename-recovery machinery is gone: there is no stranded state, because a publish
+    is one symlink replace. A reader that resolved a generation keeps reading it after a newer one is published."""
     import fetch_fx_metals_store as F
     fails0 = FAIL
     with tempfile.TemporaryDirectory() as d:
         store = os.path.join(d, "store")
         os.mkdir(store)
-        open(os.path.join(store, F.STORE_MARKER), "w").close()
         rows = [("2018-12-03", 1.1), ("2018-12-04", 1.2)]   # pre-start: loadable, zero sessions kept
-        for n in ("EURUSD", "USDJPY", "USDEGP"):
-            write(os.path.join(store, n + ".csv"), rows)
-        # a publish killed between its two renames: final absent, the previous generation stranded,
-        # and (6112464884 ARCH-2) the publication record naming it, which the restore follows
-        stranded = store + ".old-4321-deadbeef"
-        os.rename(store, stranded)
-        import json as _json
-        open(store + ".publish.lock", "w").write(_json.dumps({"seq": 3, "state": "moving", "old": os.path.basename(stranded)}))
+
+        def build(gen):
+            for n in ("EURUSD", "USDJPY", "USDEGP"):
+                write(os.path.join(gen, n + ".csv"), rows)
+        F.PC.publish_dir(os.path.join(store, "published"), build, validate=lambda g: None, policy="closed")
         seen = []
         orig = F.pinned_store
 
@@ -311,14 +307,15 @@ def test_990t_stranded_store():
             res = S.run(store, reps=10)
         finally:
             S.F.pinned_store = orig
-        check("990t: run() reads the store under pinned_store",
-              seen == [os.path.realpath(store)], str(seen))
-        check("990t: a stranded generation is restored before the read (cells returned, no FileNotFoundError)",
+        check("990t: run() reads the store under pinned_store", seen == [os.path.realpath(store)], str(seen))
+        check("990t: cells are returned from the generation behind <store>/published",
               isinstance(res, dict) and set(res["cells"]) == {"EURUSD", "USDJPY", "USDEGP"}, str(type(res)))
-        check("990t: the restore is real on disk (final exists again, the stranded directory is consumed)",
-              os.path.isdir(store) and not os.path.lexists(stranded))
-        check("990t: the recovered store is the one read (its pre-start rows load and filter to 0 sessions)",
+        check("990t: its pre-start rows load and filter to 0 sessions",
               isinstance(res, dict) and all(c["sessions"] == 0 for c in res["cells"].values()))
+        with orig(store) as g1:
+            F.PC.publish_dir(os.path.join(store, "published"), build, validate=lambda g: None, policy="closed")
+            check("990t: a reader's resolved generation stays on disk after a newer publish",
+                  os.path.isdir(g1) and os.path.realpath(os.path.join(store, "published")) != g1)
     assert FAIL == fails0, "test_990t_stranded_store: %d check(s) failed" % (FAIL - fails0)
 
 
@@ -379,8 +376,7 @@ def test_990x_f10_atomic_report():
     fails0 = FAIL
     with tempfile.TemporaryDirectory() as d:
         oj, om = os.path.join(d, "r.json"), os.path.join(d, "r.md")
-        open(oj, "w").write('{"prev": 1}')
-        open(om, "w").write("previous md")
+        link = os.path.join(d, "published")
         real_run = S.run
         S.run = lambda data: {"cells": {"x": {"v": float("nan")}}}
         real_render = S.render
@@ -393,38 +389,32 @@ def test_990x_f10_atomic_report():
                 err = e
         finally:
             S.run, S.render = real_run, real_render
-        check("990x F10: a NaN raises during serialisation", err is not None, str(err))
-        check("990x F10: the previous JSON and MD reports are intact and no temp file is left",
-              open(oj).read() == '{"prev": 1}' and open(om).read() == "previous md" and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
+        check("a NaN raises during serialisation", err is not None, str(err))
+        check("a failed serialisation publishes nothing: no link and no generation",
+              not os.path.lexists(link) and not [n for n in os.listdir(d) if ".gen-" in n], str(os.listdir(d)))
         S.run, S.render = (lambda data: {"ok": 1}), (lambda res: "new md")
         try:
             rc = S.main(["--data", d, "--out-json", oj, "--out-md", om])
         finally:
             S.run, S.render = real_run, real_render
-        check("990x F10: a valid run replaces both reports", rc == 0 and '"ok": 1' in open(oj).read() and open(om).read() == "new md"
-              and sorted(os.listdir(d)) == ["r.json", "r.md"], str(os.listdir(d)))
-        # A10: the MD replace fails after the JSON replace: the JSON is rolled back, so the pair stays one generation
-        open(oj, "w").write('{"prev": 2}')
-        open(om, "w").write("previous md 2")
-        real_replace = os.replace
-        def failing_replace(src, dst):
-            if dst == om:
-                raise OSError("simulated MD replace failure")
-            return real_replace(src, dst)
-        os.replace = failing_replace
+        first = S.PC.resolve_dir(link)
+        check("a valid run publishes both reports as ONE generation",
+              rc == 0 and sorted(os.listdir(first)) == ["r.json", "r.md"]
+              and '"ok": 1' in open(os.path.join(first, "r.json")).read()
+              and open(os.path.join(first, "r.md")).read() == "new md", str(os.listdir(first)))
         S.run, S.render = (lambda data: {"ok": 3}), (lambda res: "newer md")
         try:
-            try:
-                S.main(["--data", d, "--out-json", oj, "--out-md", om])
-                err2 = None
-            except OSError as e:
-                err2 = e
+            rc2 = S.main(["--data", d, "--out-json", oj, "--out-md", om])
         finally:
-            os.replace = real_replace
             S.run, S.render = real_run, real_render
-        check("A10: an MD replace failure rolls the JSON back to the previous generation, no temp or rollback file left",
-              err2 is not None and open(oj).read() == '{"prev": 2}' and open(om).read() == "previous md 2"
-              and sorted(os.listdir(d)) == ["r.json", "r.md"], str((err2, os.listdir(d))))
+        second = S.PC.resolve_dir(link)
+        check("a second run switches to a new generation and keeps the previous one intact",
+              rc2 == 0 and second != first and os.path.isdir(first)
+              and open(os.path.join(first, "r.md")).read() == "new md"
+              and open(os.path.join(second, "r.md")).read() == "newer md", str((first, second)))
+        other = tempfile.mkdtemp()
+        check("a pair spanning two directories is refused (one generation holds one directory)",
+              S.main(["--data", d, "--out-json", oj, "--out-md", os.path.join(other, "r.md")]) == 2)
     assert FAIL == fails0, "test_990x_f10_atomic_report: %d check(s) failed (see FAIL lines above)" % (FAIL - fails0)
 
 
@@ -477,7 +467,7 @@ def test_f3_shared_destination():
         okj, okm = os.path.join(d, "o.json"), os.path.join(d, "o.md")
         rc3 = S.main(["--data", d, "--out-json", okj, "--out-md", okm])
         check("F3: distinct destinations still write both reports (the guard is not vacuous)",
-              rc3 == 0 and os.path.exists(okj) and os.path.exists(okm), str(rc3))
+              rc3 == 0 and all(os.path.exists(os.path.join(S.PC.resolve_dir(os.path.join(d, "published")), n)) for n in ("o.json", "o.md")), str(rc3))
     assert FAIL == fails0, "test_f3_shared_destination: %d check(s) failed" % (FAIL - fails0)
 
 

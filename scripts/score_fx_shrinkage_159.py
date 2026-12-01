@@ -15,6 +15,7 @@ import score_fx_descriptive as D  # noqa: E402
 import score_fx_holdout as H  # noqa: E402
 import score_fx_metals_157 as S  # noqa: E402
 import fetch_fx_metals_store as F  # noqa: E402  (990t: the store's read pin and stranded-generation recovery)
+import publish_core as PC
 
 GRID = [round(0.05 * i, 2) for i in range(21)]
 BASE_WINDOW = 250
@@ -224,20 +225,10 @@ def _run(data_dir, asof, reps=D.REPS, seed=D.SEED):
 
 
 def publish_json(path, res):
-    """990p F4: write to a temporary file in the destination directory, close it, then os.replace onto the
-    target, so a failed write (e.g. a NaN under allow_nan=False) leaves the previous report in place."""
-    d = os.path.dirname(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(prefix=".fx-shrinkage-", suffix=".tmp", dir=d)
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(res, f, indent=1, sort_keys=True, allow_nan=False)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    """990p F4: one atomic publish through the shared core (temp beside the target, one os.replace), so a failed
+    write (e.g. a NaN under allow_nan=False) leaves the previous report in place and no temp file behind."""
+    PC.publish_file(path, json.dumps(res, indent=1, sort_keys=True, allow_nan=False),
+                    validate=None, policy="closed")
 
 
 def main(argv=None):

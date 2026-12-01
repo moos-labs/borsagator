@@ -43,6 +43,8 @@ import sys
 import time
 import uuid
 
+import publish_core as PC
+
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -428,324 +430,18 @@ def validate_out(path):
     return final
 
 
-def _exchange(a, b):
-    """Atomically exchange two directory entries (renameat2 RENAME_EXCHANGE). False when the platform has no such call."""
-    try:
-        import ctypes
-        libc = ctypes.CDLL(None, use_errno=True)
-        fn = libc.renameat2
-        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        return fn(-100, os.fsencode(a), -100, os.fsencode(b), 2) == 0
-    except (AttributeError, OSError):
-        return False
-
-
-def _is_own_tmp_name(n):
-    """990x F7: True only for a temp name this fetcher actually creates: _tmp_name() applied to one of its CSV
-    files, '<csv>.tmp-<pid>-<8 hex>'. The manifest and marker writers create no temp file, so a name such as
-    FROZEN_DEFINITIONS.json.tmp-notes is an operator's file, never ours."""
-    m = re.fullmatch(r"(.+)\.tmp-\d+-[0-9a-f]{8}", n)
-    return bool(m) and m.group(1) in store_csv_names()
-
-
-def _foreign_names(path):
-    """990w F1/F2/F5: names in directory `path` this fetcher never wrote (unrelated files, subdirectories, links).
-    Ownership is decided by contents, never by the directory's name or the liveness of a process. This fetcher's
-    own atomic-write temp files (<csv>.tmp-*) count as its own. An unreadable directory reports its failure as a
-    foreign marker so it is preserved, not deleted."""
-    own = store_csv_names() | set(_STORE_FILE_OK)
-    try:
-        names = os.listdir(path)
-    except OSError:
-        return ["<unreadable>"]
-    return [n for n in names
-            if not ((n in own or _is_own_tmp_name(n))
-                    and os.path.isfile(os.path.join(path, n)) and not os.path.islink(os.path.join(path, n)))]
-
-
-def _preserve_or_remove(path, final):
-    """990w F1/F2/F5: the one rule for deleting a generation or staging directory: when it holds unrelated files
-    it is renamed to <final>.preserved-* and left for the operator (the _discard_generation rule); only a
-    directory holding this fetcher's own files is removed. Returns "preserved:<new path>" or "removed"."""
-    foreign = _foreign_names(path)
-    if foreign:
-        keep = "%s.preserved-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-        os.rename(path, keep)
-        print("kept directory with unrelated files %s at %s" % (sorted(foreign), keep))
-        return "preserved:" + keep
-    shutil.rmtree(path, ignore_errors=True)
-    if os.path.lexists(path):         # 990z: ignore_errors hides a failed removal; report it instead of "removed"
-        return "failed:" + path
-    return "removed"
-
-
-def _discard_generation(path, final):
-    """990v F4/F6: remove a replaced previous generation. A marked store may hold files this fetcher never wrote;
-    those are never deleted: such a generation is renamed to <final>.preserved-* and left for the operator. A
-    generation holding only this fetcher's own files is removed (path is first renamed to a .trash-* name when it
-    is not already one, so a failed removal is reclaimed by sweep_stranded). 990w: the foreign check is
-    _foreign_names, and every other deleter (_reclaim_leftovers, main's finally) applies the same rule."""
-    foreign = _foreign_names(path)
-    if foreign:
-        keep = "%s.preserved-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-        os.rename(path, keep)
-        print("kept previous generation with unrelated files %s at %s" % (sorted(foreign), keep))
-        return
-    if ".trash-" not in os.path.basename(path):
-        trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-        os.rename(path, trash)
-        path = trash
-    shutil.rmtree(path, ignore_errors=True)
-    if os.path.lexists(path):         # 990z: surfaces through _cleanup_after_publish as a warning; publication stays successful
-        raise OSError("previous generation %s could not be removed" % path)
-
-
-def _cleanup_after_publish(fn):
-    """990x A3 (decision recorded): once the new generation is live, a failure while cleaning up the previous one
-    must not look like a failed publish. Cleanup runs best-effort; an ordinary error (Exception, so Ctrl-C and
-    kill still propagate) is returned as a warning string and the caller reports 'published with cleanup
-    warning' with exit status 0. publish_dir therefore returns None (clean) or the warning text, and it raises
-    only when the publish itself did not happen. The leftover previous generation is listed or reclaimed by the
-    next sweep_stranded."""
-    try:
-        fn()
-    except Exception as e:     # noqa: BLE001
-        return "%s: %s" % (type(e).__name__, e)
-    return None
-
-
-def _join_warnings(*ws):
-    """F5: combine cleanup warnings (None when all are clean) so a failed live-record write is surfaced, not dropped."""
-    ws = [w for w in ws if w]
-    return "; ".join(ws) if ws else None
-
-
-def _open_lock_nofollow(lockp, mode):
-    """6112464884 ARCH-1: the publish lock doubles as the mutable recovery record, so opening it must not
-    follow a symlink: a swapped-in link at the lock path would redirect the truncating record write (or the
-    exclusive lock itself) to an arbitrary file. Opens by fd with O_NOFOLLOW; a symlink at the lock path
-    raises OSError (ELOOP) and the callers refuse. mode is 'a+' (create + read/write) or 'r' (read only)."""
-    flags = {"a+": os.O_RDWR | os.O_CREAT, "r": os.O_RDONLY}[mode]
-    fd = os.open(lockp, flags | getattr(os, "O_NOFOLLOW", 0), 0o666)
-    return os.fdopen(fd, "r+" if mode == "a+" else "r")
-
-
-def _read_record(lockp):
-    """990z: the publication record kept in <final>.publish.lock: {"seq", "state": "moving"|"live", "old"?}.
-    None when absent, empty (a lock file from before records existed) or unreadable. 6112464884 ARCH-1: a
-    symlinked lock is never followed, so its content cannot steer recovery either; it reads as no record."""
-    try:
-        with _open_lock_nofollow(lockp, "r") as fh:
-            rec = json.loads(fh.read() or "null")
-    except (OSError, ValueError):
-        return None
-    return rec if isinstance(rec, dict) and isinstance(rec.get("seq"), int) else None
-
-
-def _write_record(lf, rec):
-    """990z: replace the record in the open lock file. Caller holds the exclusive publish lock."""
-    lf.seek(0)
-    lf.truncate()
-    lf.write(json.dumps(rec, sort_keys=True))
-    lf.flush()
-    os.fsync(lf.fileno())
-
-
-def publish_dir(stage, final):
-    """990p F9: publish a completely written staging directory as `final`, as a unit. A single-publisher lock
-    (flock on <final>.publish.lock) stops a second publisher from removing a just-installed generation. When the
-    platform has an atomic exchange the two directories swap in one step, so `final` is never absent and every
-    file in it is complete; otherwise the old directory is moved aside and put back on ANY interruption, and
-    `final` is briefly absent between the two renames. 990q: what is promised is a complete directory, not a
-    multi-file snapshot - a reader that opens several files by path across a publish can see one file from the
-    previous generation and the next from the new one (scripts/score_fx_holdout.py cross_counts does exactly
-    that). A consumer that needs one generation must hold <final>.publish.lock while it reads, or read a single
-    file; pinned_store() below is that read lock for a scorer, and it restores a stranded generation before
-    reading (990s; 990x A2: see pinned_store for what that costs on a read-only mount). An existing `final` that does not look like a store is refused (990p F8).
-    990r: "put back on ANY interruption" covers an exception raised in this process (the except branch below
-    renames the old directory back). It does NOT cover the process being killed (SIGKILL, power loss) between
-    the two renames: then `final` stays absent and <final>.old-<pid>-<id> holds the previous generation.
-    sweep_stranded() below puts it back at the next start; until then readers see no store."""
-    import fcntl
-    final = os.path.realpath(final)
-    lockp = final + ".publish.lock"
-    try:                                       # ARCH-1: a symlink at the lock path is refused, never followed
-        lf = _open_lock_nofollow(lockp, "a+")
-    except OSError as e:
-        raise StoreRefused("publish lock %s is not a regular file (%s); refusing to publish" % (lockp, e))
-    try:
-        try:
-            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise StoreRefused("another publisher holds %s" % lockp)
-        prev = _read_record(lockp)
-        seq = (prev["seq"] if prev else 0) + 1
-        if not os.path.lexists(final):
-            os.rename(stage, final)
-            return _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # F4/F5
-        if not looks_like_store(final):
-            raise StoreRefused("%s exists and does not look like a store (no %s marker, other files present); not replacing it"
-                               % (final, STORE_MARKER))
-        if _exchange(stage, final):
-            # the exchanged-out previous generation (990x A3: failure here is a warning, final is already the new one)
-            w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
-            return _join_warnings(w1, _cleanup_after_publish(lambda: _discard_generation(stage, final)))
-        old = "%s.old-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-        # 990z: the record naming the generation about to be moved aside is written (and synced) BEFORE the first
-        # rename, under the exclusive lock, so a kill between the two renames leaves proof of which directory is the
-        # last live generation.
-        _write_record(lf, {"seq": seq, "state": "moving", "old": os.path.basename(old)})
-        # 6112464884 F1: BOTH renames sit inside the try. The rollback restores the previous generation from
-        # whichever rename state the failure left behind: only when the first rename happened and the second
-        # did not (a failed rollback still leaves the "moving" record for sweep_stranded to recover from).
-        try:
-            os.rename(final, old)
-            os.rename(stage, final)
-        except BaseException:
-            # ARCH (CodeRabbit 6113591936): decide from the filesystem, not from a flag set after the first
-            # rename, so an interrupt between the rename and the flag cannot leave `final` absent and the
-            # record marked live: when final is gone and the moved-aside generation exists, put it back.
-            if not os.path.lexists(final) and os.path.isdir(old):
-                os.rename(old, final)
-            if os.path.lexists(final):      # an absent store is never marked live; "moving" stays for sweep_stranded
-                _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))   # publish failed; the original exception propagates
-            raise
-        w1 = _cleanup_after_publish(lambda: _write_record(lf, {"seq": seq, "state": "live"}))
-        trash = "%s.trash-%d-%s" % (final, os.getpid(), uuid.uuid4().hex[:8])
-
-        def _cleanup():
-            os.rename(old, trash)
-            _discard_generation(trash, final)
-        return _join_warnings(w1, _cleanup_after_publish(_cleanup))
-    finally:
-        # 990q: flock guards the open file, not the pathname. Unlinking lockp on the way out - including the
-        # refusal path - would let a new publisher create and lock a fresh file while this one still holds the
-        # old inode, so the lock file stays and only the descriptor is closed.
-        lf.close()
-
-
-# 990z (was 990x A1 RESIDUAL): recovery no longer trusts directory mtime. publish_dir records, under the exclusive
-# publish lock and before its first rename, {"seq", "state": "moving", "old": <basename>} in <final>.publish.lock and
-# rewrites it with state "live" once the new generation is in place. A stranded '<final>.old-*' directory is restored
-# only when the record says state "moving" and names it. 6112464884 ARCH-2: the legacy mtime heuristic for a missing
-# or unreadable record is REMOVED - it picked a store-shaped sibling by mtime and even an empty directory passed.
-# Recovery now restores the generation named in the record, or refuses: a store whose last publish predates the
-# record (empty lock file) is left for the operator, and an empty candidate directory is never restored. The record
-# does not prove the generation's contents are complete; there is still no per-generation content manifest or hash.
-# 990x F9 added: only generated '.trash-<pid>-<hex>' / '.stage-<pid>-<hex>' names are reclaimed.
-def _stranded_olds(final):
-    """Every <final>.old-* directory, newest mtime first (order is used only for listing). A publish killed
-    between its two renames leaves one holding the previous generation."""
-    olds = [p for p in glob.glob(glob.escape(final) + ".old-*") if os.path.isdir(p) and not os.path.islink(p)]
-    return sorted(olds, key=lambda p: (os.stat(p).st_mtime_ns, p), reverse=True)
-
-
-def _pick_stranded(final, olds):
-    """The stranded generation that would be restored as `final`, or None (same rules as _restore_stranded_locked).
-    6112464884 ARCH-2: selection is narrowed to the generation NAMED by the publication record. When the record is
-    missing or unreadable there is no proof of order, so recovery refuses (no mtime guess); a candidate must look
-    like a store AND hold at least one file, so an empty directory never passes."""
-    rec = _read_record(final + ".publish.lock")
-    if rec is None:
-        return None                                   # ARCH-2: no usable record -> refuse, never pick by mtime
-    cands = [p for p in olds
-             if not os.path.lexists(p + ".publish.lock") and looks_like_store(p) and os.listdir(p)]
-    named = os.path.join(os.path.dirname(final), rec.get("old") or "")
-    return named if rec.get("state") == "moving" and named in cands else None
-
-
-def _restore_stranded_locked(final, olds):
-    """Put the last live generation back as `final` when `final` is absent. The caller holds the publish lock.
-    990z: the generation comes from the publication record; a sibling that has its own .publish.lock is a separately
-    published store and is never adopted. Returns the report lines and drops the moved directory from `olds`."""
-    if os.path.lexists(final):
-        return []
-    pick = _pick_stranded(final, olds)
-    if pick is None:
-        return []
-    os.rename(pick, final)
-    olds.remove(pick)
-    return ["restored %s from stranded %s (a publish was killed between its renames)" % (final, pick)]
-
-
-def _open_pin_lock(lockp):
-    """990x A2: (file, writable). Opens the publish lock for writing when the directory allows it; on a read-only
-    mount or a directory the scorer cannot write, falls back to a read-only open of an existing lock file (a
-    shared flock works on it). (None, False) when there is no lock file and none can be created; the caller
-    refuses that case (990z): a legacy store published before its lock file existed can still be replaced by a
-    writer, so reading it unlocked is not safe."""
-    try:
-        return _open_lock_nofollow(lockp, "a+"), True     # ARCH-1: O_NOFOLLOW; a symlinked lock is never opened
-    except OSError:
-        pass
-    try:
-        return _open_lock_nofollow(lockp, "r"), False
-    except OSError:
-        return None, False
-
-
-def _read_only_fallback(final, olds, why):
-    """ARCH-3: `final` is absent and could not be restored (%s). Returns the stranded generation to read in place
-    (with a warning on stderr), or raises FileNotFoundError naming what to do."""
-    pick = _pick_stranded(final, olds)
-    if pick is None:
-        raise FileNotFoundError("store %s is absent and no stranded generation can be identified (%s); run the harvest "
-                                "or restore the store from a writable location" % (final, why))
-    sys.stderr.write("warning: store %s is absent (a publish was killed between its renames); %s; reading the "
-                     "stranded previous generation %s in place. Run the harvest or a writable scorer to restore it.\n"
-                     % (final, why, pick))
-    return pick
-
-
 @contextlib.contextmanager
 def pinned_store(final):
-    """990s: read a store as ONE generation. Holds <final>.publish.lock for the whole read, so a publish
-    cannot swap the directory between two separate opens - the hazard publish_dir documents, and what
-    score_fx_holdout.run does when it loads the derived series and then re-opens USDEGP.csv and the cross-rate
-    sources for the cross diagnostics. The lock waits out a publisher in flight instead of refusing. A
-    generation left stranded by a publish killed between its two renames is restored first (the same recovery
-    sweep_stranded does at the next harvest), so a scorer never reads a store that is absent only because a
-    publish died. Yields `final` unchanged.
-    990x A2 (decision recorded): the 990s/990t restore-before-read is kept as designed, but it is the ONLY
-    mutation the pin path makes and it needs write access to the store's parent directory. When the lock cannot
-    be opened for writing (read-only mount, unwritable directory) the pin takes a shared lock on the existing
-    lock file read-only and does NOT restore, so an otherwise readable store can still be scored; 990z: with no lock
-    file at all (and none creatable) it raises PermissionError instead of reading unlocked. Scoring on a writable parent can still restore a stranded generation.
-    990x F8: when the parent directory is missing there is nothing to pin, and yielding unpinned could let a
-    reader span a publish, so this fails loudly (FileNotFoundError) instead of yielding."""
-    import fcntl
-    final = os.path.realpath(final)
-    if not os.path.isdir(os.path.dirname(final)):
-        raise FileNotFoundError("store parent directory %s does not exist, cannot pin %s"
-                                % (os.path.dirname(final), final))
-    lf, writable = _open_pin_lock(final + ".publish.lock")
-    if lf is None:
-        raise PermissionError("cannot open or create %s.publish.lock, so %s cannot be pinned; refusing to read it unlocked"
-                              % (final, final))
-    try:
-        fcntl.flock(lf, fcntl.LOCK_EX if writable else fcntl.LOCK_SH)   # waits out a publisher in flight
-        target = final
-        if writable:
-            olds = _stranded_olds(final)
-            try:
-                _restore_stranded_locked(final, olds)
-            except OSError as e:
-                if os.path.lexists(final):
-                    raise
-                target = _read_only_fallback(final, olds, "restore failed: %s" % e)
-            if not os.path.lexists(final) and target == final and olds:
-                # ARCH-2: stranded generations exist but none can be identified (no usable record, or the
-                # named generation is gone). Fail with the same clear diagnostic the read-only path gives
-                # instead of yielding an absent store. With no stranded generations at all the store is
-                # simply absent and the reader's own open fails inside the pin, as before.
-                target = _read_only_fallback(final, olds, "no stranded generation can be identified")
-        elif not os.path.lexists(final):
-            # ARCH-3: read-only pin, final absent (a publish was killed between its renames). Never skip silently:
-            # read the stranded generation in place with a warning, or fail with a diagnostic.
-            target = _read_only_fallback(final, _stranded_olds(final), "the lock is read-only, so it cannot be restored")
-        yield target
-    finally:
-        lf.close()
+    """Read the store as ONE generation: resolve <store>/published ONCE and open every file beneath the
+    returned path. A publish switches the link with one os.replace and the generation the reader resolved stays
+    on disk (generations are pruned only by an explicit operator step), so no lock is needed to keep a reader on
+    one generation. A store written before this build has no link: it is a plain directory and is read in place
+    (nothing can switch it under the reader, because only this build publishes generations)."""
+    link = os.path.join(final, "published")
+    if os.path.lexists(link):
+        yield PC.resolve_dir(link)
+        return
+    yield final
 
 
 def write_proxy_csv(path, rows):
@@ -816,80 +512,23 @@ def egp_regime(date):
     return "float" if date >= EGP_FLOAT_FIRST_CLOSE else "pre-float"
 
 
-def _pid_alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
+def _store_validator(store):
+    """validate(gen) for publish_core.publish_dir: the marker, the manifest and every harvested series the run
+    wrote are present as regular files, and no harvested CSV is header-only."""
+    def validate(gen):
+        for name in (STORE_MARKER, "FROZEN_DEFINITIONS.json"):
+            p = os.path.join(gen, name)
+            if not os.path.isfile(p) or os.path.islink(p):
+                raise RuntimeError("store is missing %s" % name)
+        for name in sorted(store):
+            p = os.path.join(gen, name + ".csv")
+            if not os.path.isfile(p) or os.path.islink(p):
+                raise RuntimeError("store is missing %s.csv" % name)
+            with open(p, encoding="utf-8") as fh:
+                if sum(1 for _ in fh) <= 1:
+                    raise RuntimeError("%s.csv is header-only" % name)
         return True
-    return True
-
-
-_LEFTOVER_RE = re.compile(r"\.(trash|stage)-(\d+)-[0-9a-f]{8}")
-
-
-def _reclaim_leftovers(final):
-    """990v F6: delete <final>.trash-* (only ever created under the publish lock) and <final>.stage-<pid>-* whose
-    run is no longer alive; a live run's staging directory is left alone. Caller holds the publish lock."""
-    out = []
-    for p in glob.glob(glob.escape(final) + ".trash-*") + glob.glob(glob.escape(final) + ".stage-*"):
-        if os.path.islink(p) or not os.path.isdir(p):
-            continue
-        # 990x F9: only names this fetcher generates ('.trash-<pid>-<8 hex>', '.stage-<pid>-<8 hex>') are ours; a
-        # sibling such as store.trash-manual is a legal --out path and is never touched.
-        m = _LEFTOVER_RE.fullmatch(p[len(final):])
-        if not m:
-            continue
-        # 990y F9: a generated-looking name that has its own '<name>.publish.lock' is a legal --out store of its own
-        # (only a published store ever has that lock), so it is never reclaimed as a leftover of `final`.
-        if os.path.lexists(p + ".publish.lock"):
-            continue
-        if m.group(1) == "stage":
-            pid = int(m.group(2))
-            if pid == os.getpid() or _pid_alive(pid):
-                continue
-        res = _preserve_or_remove(p, final)       # 990w F1/F5: a leftover holding unrelated files is kept, not deleted
-        if res == "removed":
-            out.append("reclaimed leftover %s" % p)
-        elif res.startswith("failed:"):
-            out.append("could not remove leftover %s (still present)" % p)
-        else:
-            out.append("kept leftover %s with unrelated files at %s" % (p, res[len("preserved:"):]))
-    return out
-
-
-def sweep_stranded(final):
-    """990r A3: startup recovery for a publish killed between its two renames (see publish_dir). Runs under the
-    same publish lock, so it never races a live publisher (when the lock is held it does nothing and says so).
-    Returns a list of report lines. With `final` absent, the NEWEST <final>.old-* directory that looks like a
-    store is renamed back to `final`; any other .old-* directory is left and listed, never deleted. With `final`
-    present, leftovers are only listed (a publisher that finished its renames but was killed before rmtree), never
-    deleted by this sweep: deleting a previous generation is the publisher's job, and an operator can remove it."""
-    import fcntl
-    final = os.path.realpath(final)
-    out = []
-    if not os.path.isdir(os.path.dirname(final)):
-        return out
-    try:                                       # ARCH-1: a symlink at the lock path is refused, never followed
-        lf = _open_lock_nofollow(final + ".publish.lock", "a+")
-    except OSError as e:
-        return ["sweep skipped: cannot open %s.publish.lock safely (%s)" % (final, e)]
-    try:
-        try:
-            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return ["sweep skipped: another publisher holds %s.publish.lock" % final]
-        out += _reclaim_leftovers(final)
-        olds = _stranded_olds(final)
-        if not olds:
-            return out
-        out += _restore_stranded_locked(final, olds)
-        for p in olds:
-            out.append("stranded previous generation left in place: %s" % p)
-        return out
-    finally:
-        lf.close()
+    return validate
 
 
 def main(argv=None):
@@ -911,11 +550,22 @@ def main(argv=None):
     except StoreRefused as e:
         print("refusing: %s" % e)
         return 2
-    for _line in sweep_stranded(final_out):      # 990r A3: before anything else looks at final_out
-        print(_line)
-    if os.path.lexists(final_out) and not looks_like_store(final_out):
-        print("refusing: %s exists and does not look like a store (no %s marker, other files present); not replacing it"
+    # publish_core: --out is the store DIRECTORY and <out>/published is the link to one generation directory. A
+    # real directory at the link path is never converted (no live conversion in this build), and a store directory
+    # that holds files but no published generation is never replaced (it may be hand-curated: 990p F8).
+    link = os.path.join(final_out, "published")
+    if os.path.lexists(link) and not os.path.islink(link):
+        print("refusing: %s exists and is not a published generation link; this build does not convert a live "
+              "store (move it aside and run again, or give a new --out)" % link)
+        return 2
+    if os.path.isdir(final_out) and os.listdir(final_out) and not os.path.islink(link):
+        print("refusing: %s exists, holds files and has no published store (no %s marker); not replacing it"
               % (final_out, STORE_MARKER))
+        return 2
+    try:
+        os.makedirs(final_out, exist_ok=True)
+    except OSError as e:
+        print("refusing: cannot create %s (%s)" % (final_out, e))
         return 2
     stage = "%s.stage-%d-%s" % (final_out, os.getpid(), uuid.uuid4().hex[:8])
     os.makedirs(stage)
@@ -1009,28 +659,27 @@ def main(argv=None):
         if fails:
             print("run incomplete: %d fetch failure(s), nothing published, %s left as it was" % (fails, final_out))
             return 1
+
+        def build(gen):
+            """The run's stage is complete: move it into the generation directory, so publish_core validates and
+            switches it with one os.replace and removes it whole if anything fails."""
+            for n in sorted(os.listdir(stage)):
+                os.replace(os.path.join(stage, n), os.path.join(gen, n))
+
         try:
-            warn = publish_dir(stage, final_out)
-        except StoreRefused as e:
+            PC.publish_dir(link, build, validate=_store_validator(store), policy="closed")
+        except PC.PublishError as e:
             print("refusing: %s" % e)
             return 2
-        if warn:                                      # 990x A3: the new generation IS live; only cleanup failed
-            print("published with cleanup warning: %s is the new generation; cleanup or live-record write failed (%s)"
-                  % (final_out, warn))
+        print("published %s -> %s" % (link, os.path.basename(PC.resolve_dir(link))))
         return 0
-    finally:                                          # 990v F6: every exit removes this run's stage dir
+    finally:                                          # every exit removes this run's own stage dir
         if os.path.lexists(stage) and not os.path.islink(stage):
-            # 990w F2/F5: after publish_dir's exchange `stage` holds the PREVIOUS generation. Ordinary failed-harvest
-            # staging data holds only this fetcher's files and is removed; a directory with unrelated files (the
-            # exchanged-out generation, e.g. when _discard_generation was interrupted) is preserved.
-            try:                                      # 990z: after publish_dir returned, cleanup must not turn exit 0 into a traceback
-                res_c = _preserve_or_remove(stage, final_out)
-                if res_c.startswith("failed:"):
-                    print("warning: could not remove %s; sweep_stranded or an operator can clear it" % stage)
-            except Exception as e:                    # noqa: BLE001
-                print("warning: final cleanup of %s failed (%s: %s); left in place" % (stage, type(e).__name__, e))
-        elif os.path.islink(stage):
-            os.unlink(stage)
+            # the stage only ever holds files this run wrote: publish_core moved them into the generation it
+            # switched, so what is left here is an incomplete run's debris
+            shutil.rmtree(stage, ignore_errors=True)
+            if os.path.lexists(stage):
+                print("warning: could not remove the run's stage directory %s" % stage)
 
 
 if __name__ == "__main__":
