@@ -125,7 +125,12 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-import publish_core as PC
+# publish_core sits beside this file. Running by path (python scripts/x.py) puts this directory on sys.path, but
+# runpy.run_path and an import from another working directory do not, so put it there explicitly.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import publish_core as PC  # noqa: E402
 
 # 27-column GKG 2.x layout, both streams (see module docstring).
 C_ID, C_DATE, C_SOURCE, C_URL, C_THEMES, C_LOCS, C_ORGS, C_TONE = 0, 1, 3, 4, 7, 10, 14, 15
