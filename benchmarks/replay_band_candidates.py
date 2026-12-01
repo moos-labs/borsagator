@@ -93,7 +93,7 @@ MAX_CI_WIDTH = 0.15
 _W_EPS = 1e-9
 
 
-def coverage_ci_ok(ci, band=None):
+def coverage_ci_ok(ci, band=None, cutoffs=None):
     """Coverage leg of every keep rule (Moos ruling, round 11): the
     cutoff-clustered 95% coverage CI must OVERLAP [0.75, 0.85], using
     the same clustering and draws as the scorer's RangeSkill CI. A point
@@ -101,6 +101,8 @@ def coverage_ci_ok(ci, band=None):
     undefined CI (fewer than two cutoffs) is not an overlap, and a CI
     wider than MAX_CI_WIDTH (round 9) cannot establish overlap."""
     lo, hi = band or COV_BAND
+    if cutoffs is not None and cutoffs < 2:
+        return False    # one cutoff cluster gives a degenerate (zero-width) bootstrap CI
     if not ci or ci[0] is None or ci[1] is None:
         return False
     if ci[1] - ci[0] > MAX_CI_WIDTH + _W_EPS:
@@ -298,7 +300,7 @@ def endpoint_date(session_dates, as_of, horizon):
 
 
 def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
-               pending=None, dropped=None):
+               pending=None, excluded=None, dropped=None, sigma_cut=None):
     """One row per matured, non-gap (capture, horizon) with realised
     move, naive band, v2 sigma, and each candidate's daily sigma.
     gaps carries every real exclusion, including the rejection reasons
@@ -318,12 +320,14 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
     When `pending` is a list, one record per captured (ticker, cutoff,
     horizon) that is NOT matured (status pending etc.) is appended to it
     as (ticker, as_of, horizon, status); those rows never enter `rows`.
-    995k k-2: when `dropped` is a list, every naive-range row that is NOT
-    turned into a row (not matured, or a dividend gap) is also appended to it
-    as {"cell", "ticker", "as_of", "horizon", "reason"}, so a caller can account
-    for it structurally. With None (the default) nothing changes. (Merged with
-    main's build_rows: `dropped` is the last parameter, so main's positional
-    order is kept; callers pass it by keyword.)"""
+    994e: when `excluded` is a list, a matured dividend_gap row (kept out of the rows, as always)
+    is recorded in it as {"cell", "ticker", "as_of", "horizon", "reason": "dividend_gap"}. The
+    return value is unchanged, so the many existing callers are untouched (design choice mine:
+    an optional out-list instead of a changed return shape).
+    995k k-2 (merged on the 994 merge-forward): when `dropped` is a list, every naive-range row that is NOT
+    turned into a row (not matured, or a dividend gap) is also appended to it as {"cell", "ticker", "as_of",
+    "horizon", "reason"}. Both out-lists are optional and independent; with None nothing changes. `dropped` is
+    the last parameter (main's order), callers pass it by keyword."""
     rows, gaps = [], []
     n_info_dropped = 0
     prices = price_reference(ref_dirs if ref_dirs is not None
@@ -356,9 +360,28 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
                 held_info = list(scored_gaps)
             else:
                 gaps.extend(scored_gaps)
+            if not scored and excluded is not None:
+                # 994h: score_capture returns ([], gaps) when it refuses a capture (for example a
+                # realised/ensemble ticker mismatch); the gaps were dropped. Record each as an
+                # exclusion with its reason (horizon "all": the whole capture). Design choice mine:
+                # only when nothing was scored, and only into the optional out-list.
+                for g_ in (scored_gaps or ["score_capture returned no rows and no reason"]):
+                    excluded.append({"cell": A.cell_number(cap),
+                                     "ticker": os.path.basename(cap).upper(),
+                                     "as_of": os.path.basename(os.path.dirname(cap)),
+                                     "horizon": "all",
+                                     "reason": "capture not scored: %s" % g_})
             real_end = _realised_endpoints(staged)
         except Exception as e:
             gaps.append("%s: scoring failed: %s" % (cap, e))
+            if excluded is not None:
+                # 994j j-2: a capture whose staging or scoring raised is an excluded capture, with
+                # its identity and the failure reason (one whole-capture entry, horizon "all").
+                excluded.append({"cell": A.cell_number(cap),
+                                 "ticker": os.path.basename(cap).upper(),
+                                 "as_of": os.path.basename(os.path.dirname(cap)),
+                                 "horizon": "all",
+                                 "reason": "capture not scored: scoring failed: %s" % e})
             continue
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -367,13 +390,43 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             # so the OHLC check must not add a second exclusion for the
             # same capture (958q). Its held notices are not released.
             continue
-        # 986k k-2 (merged with #958u/#969): every naive-range row a split
-        # invalidated is listed with its reason, whether or not other rows of
-        # the capture scored. The per-row loop below already lists each
-        # non-matured naive-range row with score_capture's invalid_reason
-        # ("no matured row (status invalid: split inside the horizon ...)"),
-        # so no second line is added for the same row.
+        # Status-based drops are recorded before the OHLC-history gate, so pending identity survives missing history.
+        for r in scored:
+            if r.get("entrant") != "naive-range":
+                continue
+            if r.get("status") != "matured" and pending is not None and not r.get("dividend_gap"):
+                pending.append((r["ticker"], r["as_of"], r["horizon"], r.get("status")))
+            if r.get("status") != "matured" or r.get("dividend_gap"):
+                if r.get("status") != "matured":
+                    why = "pending, %s sessions available" % r.get("sessions_available", 0) if r.get("status") == "pending" else "status %s" % r.get("status")
+                    if r.get("status") == "invalid" and r.get("invalid_reason"):
+                        why += ": %s" % r.get("invalid_reason")
+                    dwhy = "not matured (status %s%s)" % (r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
+                else:
+                    why = "dividend_gap %s" % r.get("dividend_gap")
+                    dwhy = "dividend gap inside the horizon"
+                gaps.append("%s %s %s: no matured row (%s)" % (r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
+                if dropped is not None:
+                    dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": dwhy})
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
+        # 994i i-2/i-3: exclusions are recorded BEFORE the history guard, so a row that cannot be
+        # scored for lack of indicator history is still listed. i-3: a matured dividend_gap
+        # naive-range row. i-2: an invalid naive-range row (for example a split in the first realised
+        # session: status "invalid" with invalid_reason, returned inside a non-empty result), with its
+        # reason; it stays out of the scored rows.
+        if excluded is not None:
+            for r in scored:
+                if r.get("entrant") != "naive-range":
+                    continue
+                if r.get("status") == "matured" and r.get("dividend_gap"):
+                    excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                     "as_of": r["as_of"], "horizon": r["horizon"],
+                                     "reason": "dividend_gap"})
+                elif r.get("status") == "invalid":
+                    excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                     "as_of": r["as_of"], "horizon": r["horizon"],
+                                     "reason": "invalid: %s" % (r.get("invalid_reason")
+                                                                or "no reason given")})
         bdate = cutoff_date(ens)     # 1005n n-2/n-4, 1004f f-3
         if bdate is None:
             # no usable base_date, so no pre-cutoff bound for the OHLC history: the capture is listed with
@@ -381,10 +434,50 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             gaps.append("%s: ensemble.json has no usable base_date (%r), no pre-cutoff OHLC history"
                         % (cap, (ens or {}).get("base_date") if isinstance(ens, dict) else None))
             continue
-        sig = sigmas(read_ohlc(cap, bdate))
+        cut_ = bdate
+        if sigma_cut is not None:
+            # 995w R245-07: caller-supplied sigma cutoff (the ledger row's as_of); base_date stays validated above
+            cut_ = sigma_cut(cap) or bdate
+        try:
+            sig = sigmas(read_ohlc(cap, cut_))
+        except (ValueError, OverflowError, ZeroDivisionError) as e:
+            # 995w R245-04: an unusable close history (1e300 then 1e-300 gives a 0.0 ratio, math.log raises)
+            # excludes this capture with a reason instead of aborting the run
+            gaps.append("%s: close history unusable for sigma (%s), capture rejected" % (cap, type(e).__name__))
+            if excluded is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                         "as_of": r["as_of"], "horizon": r["horizon"],
+                                         "reason": "close history unusable for sigma (%s)" % type(e).__name__})
+            if dropped is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"),
+                                        "horizon": r.get("horizon"),
+                                        "reason": "close history unusable for sigma (%s)" % type(e).__name__})
+            continue
         v2sig = A._sigma60(ens or {})
         if sig.get("s60") is None:
             gaps.append("%s: no usable pre-cutoff OHLC history" % cap)
+            if excluded is not None:
+                # 994k k-3: each matured, non-gap naive-range row is excluded for the missing
+                # history, with its identity. Invalid and dividend_gap rows were recorded above
+                # and are not repeated; the return value is unchanged for other callers.
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        excluded.append({"cell": A.cell_number(cap), "ticker": r["ticker"],
+                                         "as_of": r["as_of"], "horizon": r["horizon"],
+                                         "reason": "no usable pre-cutoff OHLC history"})
+            if dropped is not None:
+                for r in scored:
+                    if (r.get("entrant") == "naive-range" and r.get("status") == "matured"
+                            and not r.get("dividend_gap")):
+                        dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"), "as_of": r.get("as_of"),
+                                        "horizon": r.get("horizon"), "reason": "no usable pre-cutoff OHLC history"})
             continue
         # Retained = rows returned AND the OHLC check passed: release the
         # held notices. A no-rows capture is already in gaps; its notices
@@ -400,34 +493,6 @@ def build_rows(capture_dirs, ref_dirs=None, repairs=None, info=None,
             else:
                 n_info_dropped += len(held_info)
         for r in scored:
-            if (pending is not None and r.get("entrant") == "naive-range"
-                    and r.get("status") != "matured"
-                    and not r.get("dividend_gap")):
-                pending.append((r["ticker"], r["as_of"], r["horizon"],
-                                r.get("status")))
-            if r.get("entrant") == "naive-range" and (
-                    r.get("status") != "matured" or r.get("dividend_gap")):
-                # every dropped naive-range horizon gets its own reason
-                if r.get("status") != "matured":
-                    why = "pending, %s sessions available" % r.get(
-                        "sessions_available", 0) if r.get(
-                        "status") == "pending" else "status %s" % r.get("status")
-                    if r.get("status") == "invalid" and r.get("invalid_reason"):
-                        # 958u: keep the specific cause score_capture gives
-                        why += ": %s" % r.get("invalid_reason")
-                else:
-                    why = "dividend_gap %s" % r.get("dividend_gap")
-                gaps.append("%s %s %s: no matured row (%s)" % (
-                    r["ticker"], str(r["as_of"])[:10], r["horizon"], why))
-            if r.get("entrant") == "naive-range" and dropped is not None and (
-                    r.get("status") != "matured" or r.get("dividend_gap")):
-                if r.get("status") != "matured":
-                    dwhy = "not matured (status %s%s)" % (
-                        r.get("status"), ": %s" % r["invalid_reason"] if r.get("invalid_reason") else "")
-                else:
-                    dwhy = "dividend gap inside the horizon"
-                dropped.append({"cell": A.cell_number(cap), "ticker": r.get("ticker"),
-                                "as_of": r.get("as_of"), "horizon": r.get("horizon"), "reason": dwhy})
             if (r.get("entrant") != "naive-range"
                     or r.get("status") != "matured"
                     or r.get("dividend_gap")):
@@ -551,7 +616,8 @@ def score_rows(rows, frozen):
 def _boot(pairs, by, reps, seed):
     groups = {}
     for p in pairs:
-        groups.setdefault(p[by], []).append(p)
+        key = p.get("cluster_key", p[by]) if by == "as_of" else p[by]
+        groups.setdefault(key, []).append(p)
     keys = sorted(groups)
     rng = random.Random(seed)
     skill, cov = [], []
@@ -559,14 +625,13 @@ def _boot(pairs, by, reps, seed):
         draw = []
         for _ in keys:
             draw.extend(groups[rng.choice(keys)])
-        # 995m F2: the draw's coverage is recorded whether or not its skill is defined
-        # (range_skill is None on an aggregate overflow with all-finite rows too); skill semantics
-        # are unchanged: an undefined skill is still dropped from the skill list.
-        cov.append(sum(p["in_ch"] for p in draw) / len(draw))
+        # 994s F2: coverage is defined for any non-empty draw, so it is kept even when the skill is
+        # undefined (naive-score sum zero); only the skill list omits such a draw.
+        if draw:
+            cov.append(sum(p["in_ch"] for p in draw) / len(draw))
         s = A.range_skill(draw, "ch")
-        if s is None:
-            continue
-        skill.append(s)
+        if s is not None:
+            skill.append(s)
     return skill, cov
 
 
@@ -575,7 +640,7 @@ def evaluate(pairs, reps=A.DEFAULT_REPS, seed=A.DEFAULT_SEED):
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         n = len(hp)
-        cell = {"n": n, "cutoffs": len({p["as_of"] for p in hp}),
+        cell = {"n": n, "cutoffs": len({p.get("cluster_key", p["as_of"]) for p in hp}),
                 "tickers": len({p["ticker"] for p in hp})}
         for name in ("v2", "ch"):
             cell[name] = {
@@ -603,7 +668,10 @@ def keep_verdict(res):
         if sk is None or sk < SKILL_FLOOR:
             bad.append("%s RangeSkill %s < +%.2f" % (h, _f(sk),
                                                       SKILL_FLOOR))
-        if not coverage_ci_ok(c["ch_cov_ci_cutoff"]):
+        if c.get("cutoffs") is not None and c["cutoffs"] < 2:
+            bad.append("%s has %d cutoff cluster(s), fewer than two, so the coverage CI is degenerate"
+                       % (h, c["cutoffs"]))
+        elif not coverage_ci_ok(c["ch_cov_ci_cutoff"], cutoffs=c.get("cutoffs")):
             bad.append(coverage_ci_reason(h, c["ch_cov_ci_cutoff"], cov))
         v2 = c["v2"]["range_skill"]
         if sk is not None and v2 is not None and sk < v2:

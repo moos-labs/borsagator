@@ -41,6 +41,9 @@ import urllib.request
 from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import bar_quality  # noqa: E402
 
 MIN_HISTORY_YEARS = 3
 MAX_GAP_SESSIONS_EST = 10
@@ -156,7 +159,13 @@ def fetch_chart(ticker, period1=0, period2=None, attempts=3):
     tz_name = meta.get("exchangeTimezoneName") or "UTC"
     rows = []
     dropped_dates = []
-    for stamp, close in zip(stamps, closes):
+    # INS-DQ-GATE: carry the other bar fields when the feed has
+    # them, as OPTIONAL keys (rows without them stay close-only, so
+    # every close-only consumer is unchanged). They are raw so the
+    # bar-quality gate can see a bad value instead of it vanishing.
+    extra = {k: quote[0].get(k) for k in
+             ("open", "high", "low", "volume") if k in quote[0]}
+    for idx, (stamp, close) in enumerate(zip(stamps, closes)):
         try:
             import datetime as _dt
             d = _dt.datetime.fromtimestamp(
@@ -192,7 +201,11 @@ def fetch_chart(ticker, period1=0, period2=None, attempts=3):
             # to realised.json as a bare NaN token.
             dropped_dates.append(day)
             continue
-        rows.append({"date": day, "close": close_f})
+        row = {"date": day, "close": close_f}
+        for k, arr in extra.items():
+            if arr is not None and idx < len(arr):
+                row[k] = arr[idx]
+        rows.append(row)
     rows.sort(key=lambda r: r["date"])
     dropped_dates.sort()
     events = []
@@ -279,9 +292,25 @@ def max_gap(rows):
     return worst_days, worst_missed
 
 
+def bar_quality_record(ticker, rows, enforced=False):
+    """INS-DQ-GATE (H3): bar-quality counts for fetched rows, or None
+    when no row carries bar fields (a close-only feed). Zero counts
+    are returned as zeros, never omitted."""
+    if not any(k in r for r in rows
+               for k in ("high", "low", "open", "volume")):
+        return None
+    _clean, quar, warn = bar_quality.validate_bars(
+        rows, ticker=ticker, source="yahoo-chart")
+    rec = bar_quality.summarize(quar, warn)
+    rec["quarantined_dates"] = [[q["date"], q["rule"]]
+                                for q in quar[:50]]
+    rec["enforced"] = bool(enforced)
+    return rec
+
+
 def gate_ticker(ticker, rows, events_available, latest_cutoff,
                 series_start=None, events_error=None,
-                history_floor=None):
+                history_floor=None, enforce_bar_quality=False):
     """Pure admission decision (design §4). `rows` are
     {"date", "close"} sorted by date; `latest_cutoff` is the last
     cutoff the ticker must cover. `series_start` is the first
@@ -475,6 +504,17 @@ def gate_ticker(ticker, rows, events_available, latest_cutoff,
                 % events_error)
         else:
             reasons.append("dividend/split events feed not retrievable")
+    # INS-DQ-GATE (H3): when enforced, a quarantined bar fails
+    # admission. The always-present record lives OUTSIDE the gate
+    # record (bar_quality_record), so the gate record's shape is
+    # unchanged for every existing comparison.
+    if enforce_bar_quality:
+        bq = bar_quality_record(ticker, usable)
+        if bq and bq["quarantined"]:
+            reasons.append(
+                "bar quality: %d bar(s) quarantined (%s), first %s"
+                % (bq["quarantined"], ", ".join(sorted(bq["by_rule"])),
+                   bq["quarantined_dates"][0][0]))
     return {"ticker": ticker, "passed": not reasons,
             "reasons": reasons,
             "rows": len(usable),
@@ -519,6 +559,9 @@ def main(argv=None):
                     help="Offline mode: assert the events feed is "
                          "retrievable (default False when --history-csv "
                          "is used without this flag).")
+    ap.add_argument("--enforce-bar-quality", action="store_true",
+                    help="INS-DQ-GATE: a quarantined bar fails "
+                    "admission. Default is report-only.")
     args = ap.parse_args(argv)
     events_error = None
     if args.history_csv:
@@ -542,7 +585,8 @@ def main(argv=None):
                      else args.history_floor)
     rec = gate_ticker(args.ticker, rows, events_available,
                       args.latest_cutoff, args.series_start,
-                      events_error, history_floor=history_floor)
+                      events_error, history_floor=history_floor,
+                      enforce_bar_quality=args.enforce_bar_quality)
     print(json.dumps(rec, indent=1))
     return 0 if rec["passed"] else 1
 

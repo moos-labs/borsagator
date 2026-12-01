@@ -208,6 +208,16 @@ def load_themes(path):
             geo_names.add(val.split(":", 1)[1].strip().lower())
     return theme2family, geo_countries, geo_names, features, sha
 
+CORE_GEO_NAMES = ("egypt", "suez", "red sea")  # mirrors ins_macro_news_mil
+
+# Bump when the geo evidence a captured macro row carries changes (the
+# geo_core rules or the exported geo list). The macro checkpoint identity
+# (macro_config.json) carries it, so an upgrade regenerates completed macro
+# inputs on resume instead of finalizing stale or blank geo evidence
+# (ARCH-1045-2).
+GEO_EVIDENCE_VERSION = 1
+
+
 def match_macro(themes_field, locs_field, theme2family, geo_countries,
                 geo_names, feature_tokens=frozenset()):
     """Capture a row for the macro channel: at least one exact V1Themes token
@@ -229,18 +239,35 @@ def match_macro(themes_field, locs_field, theme2family, geo_countries,
     if not matched:
         return None
     geo_hits = []
+    geo_core = 0  # from the FULL location field, not the capped geo list
     for ent in locs_field.split(";"):
         parts = ent.split("#")
         if len(parts) < 3:
             continue
         fullname, cc = parts[1], parts[2]
+        # the name arm only applies where the country code is Egypt or absent
+        # (water bodies carry none); "Egypt, Arkansas" (US) is not core
+        # GDELT writes XX for a recognized water body with no country
+        # ("Suez Canal#XX"), so XX counts as missing country evidence here.
+        # A real foreign code (US "Suez Township") stays rejected.
+        if cc == "EG" or (cc.strip() in ("", "XX") and any(
+                n in fullname.lower() for n in CORE_GEO_NAMES)):
+            geo_core = 1
         if cc in geo_countries:
             geo_hits.append(fullname or cc)
         elif any(n in fullname.lower() for n in geo_names):
-            geo_hits.append(fullname)
+            # a core name carrying a non-Egypt country code is a namesake the
+            # geo_core arm already rejected; exporting it would let a
+            # name-only consumer override the carried negative (ARCH-1045-1).
+            # Water bodies carry no country code (GDELT writes XX) and stay.
+            cc_s = cc.strip()
+            if cc_s in ("", "XX", "EG") or not any(
+                    n in fullname.lower() for n in CORE_GEO_NAMES):
+                geo_hits.append(fullname)
     if not geo_hits:
         return None
-    return matched, sorted(set(matched.values())), geo_hits[:5], feats
+    return (matched, sorted(set(matched.values())), geo_hits[:5], feats,
+            geo_core)
 
 def match_orgs(org_field, alias_items, block_map, require_map):
     """Match V2Organizations entries ('Name,charoffset';'-separated) against
@@ -316,14 +343,14 @@ def process_blob(name, stream, blob, alias_items, block_map, require_map, prefil
                              theme2family, geo_countries, geo_names,
                              feature_tokens)
             if mm is not None:
-                matched, families, geo_hits, feats = mm
+                matched, families, geo_hits, feats, geo_core = mm
                 tone = parse_tone(cols[C_TONE])
                 macro_out.append({
                     "file": name, "stream": stream, "gkg_record_id": cols[C_ID],
                     "date": cols[C_DATE], "source": src, "url": cols[C_URL],
                     "themes": sorted(matched), "families": families,
                     "theme_families": matched, "features": feats,
-                    "geo": geo_hits,
+                    "geo": geo_hits, "geo_core": geo_core,
                     "tone": tone[0], "positive": tone[1],
                     "negative": tone[2], "word_count": tone[6],
                 })
@@ -394,6 +421,34 @@ def truncate_incomplete_tail(path):
     return size - cut
 
 
+def drop_stale_macro_rows(path, archives):
+    """Atomically rewrite macro_matches.jsonl without the rows captured from
+    the given archive names. Rows without a file key and unparsable lines are
+    kept untouched. Returns the number of rows removed."""
+    if not archives or not os.path.exists(path) or os.path.getsize(path) == 0:
+        return 0
+    removed = 0
+    tmp = path + ".tmp"
+    with open(path, "rb") as src, open(tmp, "wb") as dst:
+        for raw_line in src:
+            try:
+                r = json.loads(raw_line.decode("utf-8"))
+                stale = r.get("file") in archives
+            except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+                stale = False
+            if stale:
+                removed += 1
+            else:
+                dst.write(raw_line)
+        dst.flush()
+        os.fsync(dst.fileno())
+    if removed:
+        os.replace(tmp, path)
+    else:
+        os.remove(tmp)
+    return removed
+
+
 def run_fetch(a):
     os.makedirs(a.state, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
@@ -442,7 +497,8 @@ def run_fetch(a):
         theme2family, geo_countries, geo_names, feature_tokens, tsha = load_themes(a.themes)
         macro = (theme2family, geo_countries, geo_names, feature_tokens)
         mcfg = {"themes_sha256": tsha, "start": a.start, "end": a.end,
-                "out": os.path.abspath(a.out)}
+                "out": os.path.abspath(a.out),
+                "geo_evidence_version": GEO_EVIDENCE_VERSION}
         mcfg_path = os.path.join(a.state, "macro_config.json")
         if os.path.exists(mcfg_path):
             try:
@@ -451,9 +507,33 @@ def run_fetch(a):
                 sys.exit(f"macro state config unreadable ({e}); rebind with a fresh --out "
                          f"directory: delete {mcfg_path} and macro_done.txt")
             if oldm != mcfg:
-                sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
-                         f"fresh --out directory (delete {mcfg_path} and macro_done.txt), "
-                         f"or delete macro_matches.jsonl as well to reuse the out dir")
+                # a geo-evidence upgrade alone is not a rebind: it invalidates
+                # every completed archive, so the resumed run regenerates the
+                # completed macro inputs and the corrected replay replaces
+                # the stale rows at finalize time (ARCH-1045-2). Clear the
+                # done-list before republishing the config, so a crash
+                # between the two just replays the upgrade on the next run.
+                base_old = {k: v for k, v in oldm.items()
+                            if k != "geo_evidence_version"}
+                base_new = {k: v for k, v in mcfg.items()
+                            if k != "geo_evidence_version"}
+                if (base_old == base_new
+                        and int(oldm.get("geo_evidence_version", 0))
+                        < GEO_EVIDENCE_VERSION):
+                    print("geo evidence v%s -> v%d: regenerating completed "
+                          "macro inputs" % (oldm.get("geo_evidence_version", 0),
+                                            GEO_EVIDENCE_VERSION), flush=True)
+                    open(md_path, "w").close()
+                    tmp = mcfg_path + ".tmp"
+                    with open(tmp, "w") as f:
+                        json.dump(mcfg, f, indent=1)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp, mcfg_path)
+                else:
+                    sys.exit(f"macro state config mismatch: {oldm} vs {mcfg}; rebind with a "
+                             f"fresh --out directory (delete {mcfg_path} and macro_done.txt), "
+                             f"or delete macro_matches.jsonl as well to reuse the out dir")
         else:
             if os.path.exists(macro_matches_path) and os.path.getsize(macro_matches_path) > 0:
                 sys.exit(f"{macro_matches_path} has rows from a previous configuration; use a "
@@ -484,6 +564,14 @@ def run_fetch(a):
         need_m = macro is not None and name not in macro_done
         if need_c or need_m:
             files.append((u, s, need_c, need_m))
+    if macro is not None:
+        # Replace, never append to, the prior macro output of every archive
+        # about to be (re)played: after a filter upgrade a row that no longer
+        # qualifies would otherwise survive into finalize. The archives are
+        # still absent from macro_done.txt until their replay lands, so a
+        # crash after this rewrite just replays them again.
+        replay = {u.rsplit("/", 1)[-1] for u, _s, _c, nm in files if nm}
+        drop_stale_macro_rows(macro_matches_path, replay)
     t0, n_done, n_bytes, n_rows, n_mrows, n_malformed = time.time(), 0, 0, 0, 0, 0
     print(f"todo={len(files)} done_prev={len(done)} macro_done_prev={len(macro_done)} "
           f"prefilter={prefilter.engine}", flush=True)
@@ -612,7 +700,7 @@ def run_finalize(a):
           f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
     mpath = os.path.join(a.out, "macro_matches.jsonl")
     if os.path.exists(mpath):
-        mrows, mseen, m_corrupt = [], set(), 0
+        mrows, mseen, m_corrupt = [], {}, 0
         with open(mpath, "rb") as f:
             for raw_line in f:
                 try:
@@ -622,20 +710,25 @@ def run_finalize(a):
                     continue
                 k = (r["gkg_record_id"], r["url"])
                 if k in mseen:
+                    # a corrected replay (carries geo_core) replaces a stale
+                    # first copy captured before geo_core existed
+                    j = mseen[k]
+                    if "geo_core" not in mrows[j] and "geo_core" in r:
+                        mrows[j] = r
                     continue
-                mseen.add(k)
+                mseen[k] = len(mrows)
                 mrows.append(r)
         mrows.sort(key=lambda r: (r["date"], r["gkg_record_id"]))
         mflat = [{
             "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
             "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
             "families": ";".join(r["families"]), "features": ";".join(r["features"]),
-            "geo": ";".join(r["geo"]),
+            "geo": ";".join(r["geo"]), "geo_core": (str(int(r["geo_core"])) if r.get("geo_core") is not None else ""),
             "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
             "word_count": r["word_count"],
         } for r in mrows]
         mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
-                 "families", "features", "geo", "tone", "positive", "negative", "word_count"]
+                 "families", "features", "geo", "geo_core", "tone", "positive", "negative", "word_count"]
         try:
             import pyarrow as pa
             import pyarrow.parquet as pq
