@@ -143,9 +143,9 @@ def main():
     check("missing centre listed", p == [] and "no stored QRF centre" in d[0], str(d))
     p, d = M.hybrid_pairs([row(park=None)], want, cen)
     check("missing park60 listed", p == [] and "park60" in d[0])
-    p, d = M.hybrid_pairs([row(park=0.0)], want, cen)
-    check("1006d d-4: a zero park60 has its own reason, not the under-60-bars one",
-          p == [] and len(d) == 1 and "zero park60 sigma" in d[0] and "under 60" not in d[0], str(d))
+    p, d = M.hybrid_pairs([row(park=0.0, real=0.2)], want, cen)
+    check("1005a-8: a valid zero park60 sigma (60 flat bars) is scored, not excluded",
+          len(p) == 1 and d == [] and p[0]["half_park"] == 0.0 and p[0]["in_ch"] is False, str((p, d)))
     p, d = M.hybrid_pairs([row(park=None)], want, cen)
     check("1006d d-4: a missing park60 keeps the under-60-bars reason", p == [] and "under 60 valid bars" in d[0], str(d))
     p, d = M.hybrid_pairs([row(v2=0)], want, cen)
