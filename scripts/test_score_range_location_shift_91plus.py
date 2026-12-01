@@ -28,7 +28,28 @@ def row(h="day", real=0.0, t="AAA"):
             "v2_sigma": 0.02, "naive_half": 3.0}
 
 
+def test_1006s_f7_read_bounded_at_capture_asof():
+    """1006s F7: a base_date later than the capture's as-of date must not widen the read."""
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB", "/r/cell91/2025-08-15/CCC"]
+    bases = {"AAA": "2025-09-30", "BBB": "2025-08-01", "CCC": "2025-08-15"}
+    seen = {}
+    saved = (M.bs.load_json, M.R.read_ohlc, M.location_mean)
+    M.bs.load_json = lambda path: {"base_date": bases[path.split("/")[4]]}
+    M.R.read_ohlc = lambda cap, base: seen.__setitem__(cap.split("/")[-1], base) or []
+    M.location_mean = lambda ohlc: 0.0
+    try:
+        M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc, M.location_mean = saved
+    check("1006s F7: a later base_date is bounded at the as-of date", seen.get("AAA") == "2025-08-15", str(seen))
+    check("1006s F7: an earlier base_date is kept", seen.get("BBB") == "2025-08-01", str(seen))
+    check("1006s F7: an equal base_date is unchanged", seen.get("CCC") == "2025-08-15", str(seen))
+
+
 def main():
+    check("1006b-7: a point difference is None when either RangeSkill is None, a number otherwise",
+          M.point_diff(None, 0.1) is None and M.point_diff(0.2, None) is None
+          and abs(M.point_diff(0.3, 0.1) - 0.2) < 1e-12)
     # location_mean: close at the high = +1, at the low = -1, mid = 0
     check("close at high gives +1", abs(M.location_mean(bars(20)) - 1.0) < 1e-12)
     check("close at low gives -1", abs(M.location_mean(bars(20, c=8.0)) + 1.0) < 1e-12)
@@ -89,185 +110,197 @@ def main():
     check("refuses other seed", M.main(["--captures", "x", "--seed", "1"]) == 2)
     check("refuses cell outside 91-102", M.main(["--captures", "x", "--max-cell", "103"]) == 2)
     check("refuses cell below 91", M.main(["--captures", "x", "--min-cell", "90"]) == 2)
-    # 1005i i-3/i-4: a rebuilt-window note is a repair (kept, scored), not an exclusion.
-    import contextlib, io, json as _json, tempfile
-    _saved = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
-    M.HA.load_centres = lambda: {}
-    M.A.find_captures = lambda roots, lo, hi=None: []
-    M.AS.build = lambda caps: ([], ["x: realised window rebuilt (n)", "y: no price file"], {})
-    M.build_mom = lambda caps, no_base=None: {}
-    M.shifted_centres = lambda *a, **k: ({}, {})
-    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], ["excluded row z: missing or zero v2_sigma"])
-    try:
-        with tempfile.TemporaryDirectory() as _d:
-            _jp = os.path.join(_d, "o.json")
-            _buf = io.StringIO()
-            with contextlib.redirect_stdout(_buf):
-                _rc = M.main(["--captures", "x", "--json", _jp])
-            _out, _js = _buf.getvalue(), _json.load(open(_jp))
-    finally:
-        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved):
-            setattr(_o, _a, _v[1])
-    check("1005k k-7 range_location_shift: teardown restores the original callables, not the saved pairs",
-          all(getattr(_o, _a) is _v[1] and callable(_v[1]) for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved)))
-    check("1005i i-3/4 (range_location_shift): the repair is printed apart and not counted as an exclusion",
-          _rc == 0 and "exclusions=2" in _out and "repaired: x: realised window rebuilt (n)" in _out
-          and "excluded: x: realised window rebuilt" not in _out and "excluded: y: no price file" in _out, _out[:500])
-    _nt = len({(r["ticker"], r["as_of"], r["horizon"]) for r in _json.load(open(M.HA.ROWS_JSON))["rows"]})
-    check("1005i i-6 (range_location_shift): every unscored target key is printed and serialised (%d)" % _nt,
-          _nt > 0 and _out.count("not scored from the 179 set:") == _nt and len(_js["not_scored"]) == _nt, str(len(_js.get("not_scored", []))))
-    check("1005i i-3/4 (range_location_shift): the JSON carries repairs apart from excluded",
-          _js["repairs"] == ["x: realised window rebuilt (n)"] and not any("rebuilt" in e for e in _js["excluded"])
-          and "excluded: y: no price file" in _js["excluded"])
-    # 1005x F1: the stale status of the stored centres is carried into the output and the JSON
-    check("1005x F1 (range_location_shift): the output carries a STALE INPUT line naming the centres",
-          "STALE INPUT: the q50 centres" in _out, _out[:400])
-    check("1005x F1 (range_location_shift): the JSON carries stale_centres",
-          isinstance(_js.get("stale_centres"), str) and "STALE" in _js["stale_centres"], str(_js.get("stale_centres")))
-    _o_note = M.HA.HQ.centres_stale_note
-    M.HA.HQ.centres_stale_note = lambda *a, **k: None
-    saved2 = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
-    M.HA.load_centres = lambda: {}
-    M.A.find_captures = lambda roots, lo, hi=None: []
-    M.AS.build = lambda caps: ([], [], {})
-    M.build_mom = lambda caps, no_base=None: {}
-    M.shifted_centres = lambda *a, **k: ({}, {})
-    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
-    try:
-        with tempfile.TemporaryDirectory() as _d:
-            _jp = os.path.join(_d, "o.json")
-            _buf = io.StringIO()
-            with contextlib.redirect_stdout(_buf):
-                M.main(["--captures", "x", "--json", _jp])
-            _js2, _out2 = _json.load(open(_jp)), _buf.getvalue()
-    finally:
-        M.HA.HQ.centres_stale_note = _o_note
-        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], saved2):
-            setattr(_o, _a, _v[1])
-    check("1005x F1 (range_location_shift): with current centres the key is present as null and no STALE line prints",
-          "stale_centres" in _js2 and _js2["stale_centres"] is None and "STALE INPUT" not in _out2, str(_js2.get("stale_centres")))
     print("test_score_range_location_shift_91plus: %d passed, %d failed" % (N["pass"], N["fail"]))
     return 1 if N["fail"] else 0
 
 
-def test_1005b_10_none_rangeskill_difference():
+def test_1006c_c5_per_capture_keys():
+    """Two captures share cell 91 (different cutoffs): each row gets its own location mean and sigma."""
+    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]
+    saved = (M.bs.load_json, M.R.read_ohlc, M.location_mean)
+    M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda cap, base: cap
+    M.location_mean = lambda ohlc: 0.4 if ohlc.endswith("AAA") else -0.4
+    try:
+        mom = M.build_mom(caps)
+    finally:
+        M.bs.load_json, M.R.read_ohlc, M.location_mean = saved
+    kA, kB = (91, "2025-08-15", "AAA"), (91, "2025-08-22", "BBB")
+    ok1 = mom == {kA: 0.4, kB: -0.4}
+    rows = [{"cell": 91, "ticker": "AAA", "as_of": "2025-08-15", "horizon": "day"},
+            {"cell": 91, "ticker": "BBB", "as_of": "2025-08-22", "horizon": "day"}]
+    cen = {("AAA", "2025-08-15", "day"): 0.0, ("BBB", "2025-08-22", "day"): 0.0}
+    sg = {kA: (0.02, 0.03, 0.01, 30, 30, []), kB: (0.04, 0.03, 0.01, 30, 30, [])}
+    c1, info = M.shifted_centres(rows, cen, sg, mom, 0.25)
+    a = c1[("AAA", "2025-08-15", "day")]; b = c1[("BBB", "2025-08-22", "day")]
+    ok2 = abs(a - 0.25 * 0.4 * 0.02 * 100) < 1e-9 and abs(b - 0.25 * -0.4 * 0.04 * 100) < 1e-9
+    print(("ok" if ok1 and ok2 else "FAIL") + ": 1006c c-5: each capture of a shared cell keeps its own location mean and sigma", mom, a, b)
+    assert ok1 and ok2
+
+
+def test_1006f_f2_f3_bounds_and_repairs():
     import contextlib
     import io
     import tempfile
-    saved = (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
-             M.HA.hybrid_pairs)
-    M.HA.load_centres = lambda: {}
-    M.A.find_captures = lambda roots, lo, hi=None: []
-    M.AS.build = lambda caps: ([], [], {})
-    M.build_mom = lambda caps, no_base=None: {}
-    M.shifted_centres = lambda *a, **k: ({}, {})
-    M.HA.hybrid_pairs = lambda rows, want, c1, sig: ([], [])
-    err, rc, buf = None, None, io.StringIO()
+    d = tempfile.mkdtemp()
+    caps = {}
+    for root, cell in (("a", 91), ("z", 103)):
+        pth = os.path.join(d, root + "-cell%d" % cell, "2025-08-15", "AAA")
+        os.makedirs(os.path.join(pth, "digest"))
+        for f in ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json")):
+            open(os.path.join(pth, f), "w").write("{}")
+        caps[cell] = pth
+    seen = {}
+    note = "%s: realised window rebuilt to 21 sessions from price.csv" % caps[91]
+    removed = "%s: no usable pre-cutoff OHLC history" % caps[91]
+
+    class Stop(Exception):
+        pass
+
+    def fake_build(cs):
+        seen["caps"] = list(cs)
+        return [], [note, removed], {}
+
+    def fake_hybrid(*a, **k):
+        return [], []
+
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows)
+    M.AS.build, M.HA.load_centres, M.build_mom = fake_build, (lambda: {}), (lambda cs, nb=None, rows=None: {})
+    M.HA.hybrid_pairs = fake_hybrid
+    M.same_rows = lambda p, q: True
+    buf = io.StringIO()
+    old_eval = M.S.evaluate
+    M.S.evaluate = lambda *a, **k: (_ for _ in ()).throw(Stop())
     try:
-        with tempfile.TemporaryDirectory() as d:
-            try:
-                with contextlib.redirect_stdout(buf):
-                    rc = M.main(["--captures", "x", "--json", os.path.join(d, "o.json")])
-            except Exception as e:
-                err = e
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
     finally:
-        (M.HA.load_centres, M.A.find_captures, M.AS.build, M.build_mom, M.shifted_centres,
-         M.HA.hybrid_pairs) = saved
-    check("1005b-10: an empty selection (RangeSkill None) does not raise on the difference", err is None, repr(err))
-    check("1005b-10: the point-difference line prints n/a", "A minus 186 RangeSkill: n/a" in buf.getvalue(), buf.getvalue()[-300:])
+        M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows = saved
+        M.S.evaluate = old_eval
+    text = buf.getvalue()
+    check("f-2: the cell91 capture survives although a cell103 rerun sorts later", seen.get("caps") == [caps[91]], str(seen))
+    check("f-3: a rebuilt window is a repair, not an exclusion",
+          "repaired: " + str(note) in text and "excluded: " + str(note) not in text, text[-600:])
+    check("f-3: a removed capture is still an exclusion and the count excludes the repair",
+          "excluded: " + removed in text and "exclusions=1" in text, text[-600:])
+    check("f-3: repairs are counted apart", "REPAIRS (rows still scored, listed separately from exclusions): 1" in text)
 
 
-def test_1005k_4_no_base_date_never_reads_uncut_bars():
-    import contextlib, io, tempfile
-    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-15/BBB"]
-    saved = (M.bs.load_json, M.R.read_ohlc)
-    calls = []
-    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
-    M.R.read_ohlc = lambda cap, base: calls.append((cap, base)) or bars(100, c=12.0)
+def test_1006f_f4_non_object_ensemble():
+    import tempfile
+    d = tempfile.mkdtemp()
+    caps = []
+    for name, body in (("A", "[1, 2]"), ("B", "null"), ("C", '"x"'), ("D", "{}"), ("E", '{"base_date": "2025-08-15"}')):
+        p = os.path.join(d, "cell91", "2025-08-15", name)
+        os.makedirs(os.path.join(p, "digest"))
+        open(os.path.join(p, "digest", "ensemble.json"), "w").write(body)
+        caps.append(p)
+    saved = (M.R.read_ohlc, M.location_mean)
+    reads = []
+    M.R.read_ohlc = lambda cap, base: reads.append((cap, base)) or [1]
+    M.location_mean = lambda ohlc: 0.5
     nb = []
     try:
         mom = M.build_mom(caps, nb)
-        mom_bare = M.build_mom(caps)
+        mom2 = M.build_mom(caps)
     finally:
-        M.bs.load_json, M.R.read_ohlc = saved
-    k_a, k_b = (91, "2025-08-15", "AAA"), (91, "2025-08-15", "BBB")
-    check("1005k k-4: the capture without base_date is never read (no read_ohlc call with an empty cutoff)",
-          all(b == "2025-08-15" for _c, b in calls) and not any(c.endswith("AAA") for c, _b in calls), str(calls))
-    check("1005k k-4: its mean is None and it is reported in no_base; the other capture keeps its mean",
-          mom[k_a] is None and mom[k_b] == 1.0 and [k for k, _c in nb] == [k_a], str((mom, nb)))
-    check("1005k k-4: calling without a no_base list is still safe (mean None, no uncut read)",
-          mom_bare[k_a] is None)
-    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
-    kept, gaps2 = M.drop_no_base(rows, ["old gap"], nb)
-    check("1005k k-4: drop_no_base removes only that capture's rows and lists the capture once",
-          [r["ticker"] for r in kept] == ["BBB"] and len(gaps2) == 2 and gaps2[0] == "old gap"
-          and "/r/cell91/2025-08-15/AAA" in gaps2[1] and "no base_date" in gaps2[1], str((kept, gaps2)))
-    # main wiring: the scored rows exclude the capture and the exclusion is counted
-    _saved = [(obj, getattr(obj, attr)) for obj, attr in [(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")]]
-    seen = []
+        M.R.read_ohlc, M.location_mean = saved
+    check("f-4: list, null, string and empty-object ensembles give no location mean and are never read uncut",
+          [mom[M.AS.cap_key(c)] for c in caps] == [None, None, None, None, 0.5]
+          and reads == [(caps[4], "2025-08-15")] * 2, str((mom, reads)))
+    check("f-4: the captures without a base date are listed", nb == caps[:4], str(nb))
+    check("f-4: no_base is optional", mom2 == mom)
+
+
+def test_1006p_b17_b18():
+    import contextlib
+    import io
+    import tempfile
+    d = tempfile.mkdtemp()
+    good = os.path.join(d, "a-cell91", "2025-08-15", "AAA")
+    bad = os.path.join(d, "a-cell91", "2025-08-15", "BBB")      # no realised.json
+    for p, fl in ((good, ("manifest.json", "realised.json", os.path.join("digest", "ensemble.json"))),
+                  (bad, ("manifest.json", os.path.join("digest", "ensemble.json")))):
+        os.makedirs(os.path.join(p, "digest"))
+        for f in fl:
+            open(os.path.join(p, f), "w").write("{}")
+
+    class Stop(Exception):
+        pass
+
+    saved = (M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows, M.S.evaluate)
+    M.AS.build = lambda cs: ([], [], {})
     M.HA.load_centres = lambda: {}
-    M.A.find_captures = lambda roots, lo, hi=None: []
-    M.AS.build = lambda c: (rows, [], {})
-    M.build_mom = lambda c, no_base=None: (no_base.append((k_a, "/r/cell91/2025-08-15/AAA")), {})[1]
-    M.shifted_centres = lambda *a, **k: ({}, {})
-    M.HA.hybrid_pairs = lambda r, want, c1, sig: (seen.append([x["ticker"] for x in r]) or [], [])
+    M.build_mom = lambda cs, nb=None, rows=None: (nb.append(good) if nb is not None else None) or {}
+    M.HA.hybrid_pairs = lambda *a, **k: ([], [])
+    M.same_rows = lambda p, q: True
+    M.S.evaluate = lambda *a, **k: (_ for _ in ()).throw(Stop())
+    buf = io.StringIO()
     try:
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            M.main(["--captures", "x"])
+        try:
+            with contextlib.redirect_stdout(buf):
+                M.main(["--captures", d])
+        except Stop:
+            pass
     finally:
-        for (_o, _a), _v in zip([(M.HA,"load_centres"),(M.A,"find_captures"),(M.AS,"build"),(M,"build_mom"),(M,"shifted_centres"),(M.HA,"hybrid_pairs")], _saved):
-            setattr(_o, _a, _v[1])
-    out = buf.getvalue()
-    check("1005k k-4: main scores no row of the capture without base_date, in every arm", seen and all(t == ["BBB"] for t in seen), str(seen))
-    check("1005k k-4: main lists that capture as one exclusion", "exclusions=1" in out and "excluded: /r/cell91/2025-08-15/AAA: ensemble has no base_date" in out, out[:600])
+        M.AS.build, M.HA.load_centres, M.build_mom, M.HA.hybrid_pairs, M.same_rows, M.S.evaluate = saved
+    text = buf.getvalue()
+    check("1006p B18: a capture lacking realised.json is listed in EXCLUSIONS with the missing file",
+          "excluded: incomplete capture %s: missing realised.json" % bad in text and "exclusions=1" in text, text[-700:])
+    check("1006p B17: the no-location-mean message does not claim the rows are still scored",
+          "rows still scored" not in text.split("NO LOCATION MEAN")[1].split("\n")[0]
+          and "excluded" in text.split("NO LOCATION MEAN")[1].split("\n")[0], text[-700:])
 
 
-def test_1005e_5_capture_keyed_mom_and_sig():
-    caps = ["/r/cell91/2025-08-15/AAA", "/r/cell91/2025-08-22/BBB"]    # two captures, one cell number
+def test_1004l_build_mom_rejected_capture_not_read():
+    """R244-1: with the build_rows rows given, a capture that produced no row is not read (usable cutoff or not);
+    without rows the old behaviour holds."""
     saved = (M.bs.load_json, M.R.read_ohlc)
+    caps = ["/r/a-cell91/2025-08-15/AAA", "/r/b-cell92/2025-08-15/BBB"]
+    reads = []
     M.bs.load_json = lambda path: {"base_date": "2025-08-15"}
-    M.R.read_ohlc = lambda cap, base: bars(100, c=12.0) if cap.endswith("AAA") else bars(100, c=8.0)
+    M.R.read_ohlc = lambda cap, base: (reads.append(os.path.basename(cap)), bars(20, c=8.0))[1]
     try:
-        mom = M.build_mom(caps)
-        sigs = M.AS.build.__globals__["side_sigmas"]
+        mom = M.build_mom(caps, rows=[{"cell": 92, "as_of": "2025-08-15", "ticker": "BBB"}])
+        reads_rows = list(reads)
+        del reads[:]
+        mom_all = M.build_mom(caps)
     finally:
         M.bs.load_json, M.R.read_ohlc = saved
-    k_a, k_b = (91, "2025-08-15", "AAA"), (91, "2025-08-22", "BBB")
-    check("1005e e-5: both captures of a shared cell number keep their own mean", mom == {k_a: 1.0, k_b: -1.0}, str(mom))
-    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91, as_of="2025-08-22")]
-    sg = {k_a: (0.02, 0.03, 0.01, 30, 30, []), k_b: (0.02, 0.03, 0.01, 30, 30, [])}
-    cen = {("AAA", "2025-08-15", "day"): 0.0, ("BBB", "2025-08-22", "day"): 0.0}
-    c1, info = M.shifted_centres(rows, cen, sg, mom, 0.25)
-    check("1005e e-5: each row is shifted by its OWN capture's mean (opposite signs)",
-          info[("AAA", "2025-08-15", "day")][0] == 1.0 and info[("BBB", "2025-08-22", "day")][0] == -1.0
-          and c1[("AAA", "2025-08-15", "day")] > 0 > c1[("BBB", "2025-08-22", "day")], str(info))
-    sg2 = {k_a: (0.02, 0.03, 0.01, 30, 30, [])}
-    c2, info2 = M.shifted_centres(rows, cen, sg2, mom, 0.25)
-    check("1005e e-5: a row whose capture has no sigma entry is not scored with another capture's", ("BBB", "2025-08-22", "day") not in info2)
+    check("1004l R244-1: only the capture with a row is read", reads_rows == ["BBB"], str(reads_rows))
+    check("1004l R244-1: only that capture gets a location mean", mom == {M.AS.cap_key(caps[1]): -1.0}, str(mom))
+    check("1004l R244-1: without rows every dated capture is read (interface unchanged)",
+          reads == ["AAA", "BBB"] and len(mom_all) == 2, str((reads, mom_all)))
 
 
-def test_1005p_3_no_base_capture_listed_once():
-    cap = "/r/cell91/2025-08-15/AAA"
-    k = (91, "2025-08-15", "AAA")
-    rej = "%s: ensemble.json is not an object or has no valid base_date, capture rejected" % cap
-    rows = [dict(row(t="AAA"), cell=91), dict(row(t="BBB"), cell=91)]
-    kept, gaps = M.drop_no_base(rows, ["old gap", rej], [(k, cap)])
-    check("1005p p-3: a capture already rejected for its base_date keeps its single original record",
-          [r["ticker"] for r in kept] == ["BBB"] and gaps == ["old gap", rej], str(gaps))
-    other = "%s: no usable pre-cutoff OHLC history" % cap
-    kept, gaps = M.drop_no_base(rows, [other], [(k, cap)])
-    check("1005p p-3: a capture with no base_date line yet gets exactly one", len(gaps) == 2 and gaps[0] == other
-          and "no base_date" in gaps[1], str(gaps))
-    kept, gaps = M.drop_no_base(rows, ["/r/cell91/2025-08-15/AAAB: no valid base_date"], [(k, cap)])
-    check("1005p p-3: a different capture's base_date line does not suppress this one's record", len(gaps) == 2, str(gaps))
-    ex = M.S.gap_report(gaps, [])[1]
-    check("1005p p-3: the exclusion count through the shared reporter is not overstated", len(ex) == 2, str(ex))
+def test_1004l_no_row_capture_one_exclusion():
+    """CodeRabbit F1: a capture that produced no row and has no base_date is already excluded once by build_rows;
+    build_mom must not also put it in no_base ."""
+    saved = (M.bs.load_json, M.R.read_ohlc)
+    cap = "/r/a-cell91/2025-08-15/AAA"
+    other = "/r/a-cell91/2025-08-15/BBB"
+    M.bs.load_json = lambda path: {"base_date": None} if "AAA" in path else {"base_date": "2025-08-15"}
+    M.R.read_ohlc = lambda c, base: bars(20, c=8.0)
+    nb = []
+    rows = [{"cell": 91, "as_of": "2025-08-15", "ticker": "BBB"}]
+    try:
+        mom = M.build_mom([cap, other], nb, rows=rows)
+    finally:
+        M.bs.load_json, M.R.read_ohlc = saved
+    check("1004l F1: a no-row capture is not in no_base", nb == [], str(nb))
+    check("1004l F1: the capture with a row keeps its mean", mom == {M.AS.cap_key(other): -1.0}, str(mom))
 
 
 if __name__ == "__main__":
-    test_1005p_3_no_base_capture_listed_once()
-    test_1005e_5_capture_keyed_mom_and_sig()
-    test_1005k_4_no_base_date_never_reads_uncut_bars()
-    test_1005b_10_none_rangeskill_difference()
+    test_1004l_build_mom_rejected_capture_not_read()
+    test_1004l_no_row_capture_one_exclusion()
+    test_1006p_b17_b18()
+
+    test_1006f_f2_f3_bounds_and_repairs()
+    test_1006f_f4_non_object_ensemble()
+    test_1006c_c5_per_capture_keys()
+    test_1006s_f7_read_bounded_at_capture_asof()
     sys.exit(main())

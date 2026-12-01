@@ -21,6 +21,7 @@ arm and for frozen v2. Refuses reps other than 5000, a seed other than 20261125,
 any cell outside 91-102.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -71,9 +72,8 @@ def side_sigmas(ohlc):
 
 
 def cap_key(cap):
-    """1005e e-5: capture identity (cell, cutoff, TICKER). Several accepted
-    captures can share a cell number, so per-capture values are keyed by this,
-    never by the cell number alone."""
+    """1006c c-5: capture identity (cell, cutoff, TICKER). Several captures can share a cell
+    number, so per-capture values are keyed by this, never by the cell number alone."""
     return (A.cell_number(cap), os.path.basename(os.path.dirname(cap)),
             os.path.basename(cap).upper())
 
@@ -83,23 +83,41 @@ def row_key(r):
     return (r["cell"], str(r["as_of"])[:10], str(r["ticker"]).upper())
 
 
+def bounded_cutoff(cap, base):
+    """1006 round 2 (cubic P1): the OHLC read bound of a capture, min(base_date, as-of date), where the as-of
+    date is the capture's cutoff directory name. A base_date LATER than the as-of date must not admit bars
+    after the as-of date (1006s F7 did this for the location mean; the side sigmas share it now)."""
+    try:
+        asof = datetime.date.fromisoformat(os.path.basename(os.path.dirname(cap))[:10]).isoformat()
+    except ValueError:
+        return base
+    return min(base, asof)
+
+
 def build(caps):
-    """Rows from R.build_rows plus the side sigmas of each capture
-    (keyed by cap_key)."""
+    """Rows from R.build_rows plus the side sigmas of each capture (keyed by cap_key)."""
     rows, gaps = R.build_rows(caps, caps)
     sig = {}
-    accepted = {row_key(r) for r in rows}   # 1005m m-1: only captures R.build_rows accepted
+    produced = {row_key(r) for r in rows}   # only captures R.build_rows accepted are enriched
+    gaps = list(gaps)
     for cap in caps:
-        if cap_key(cap) not in accepted:
-            continue
         ens = bs.load_json(os.path.join(cap, "digest", "ensemble.json"))
-        bdate = bs.ensemble_base_date(ens)     # 1005n n-2/n-4
-        if bdate is None:
-            gaps.append("%s: ensemble.json is not an object or has no valid "
-                        "base_date, capture rejected" % cap)
+        if not isinstance(ens, dict):
+            # 1003a: R.build_rows already rejected this capture and kept the reason in gaps; a
+            # non-object ensemble.json must not abort scoring of the other captures
             continue
-        ohlc = R.read_ohlc(cap, bdate)
-        sig[cap_key(cap)] = side_sigmas(ohlc)
+        if cap_key(cap) not in produced:
+            # 1004l R244-1 / 1004n: R.build_rows rejected this capture and kept the reason in gaps; no row
+            # looks up its side sigma, so indicators.csv is not parsed for it. This check comes before the
+            # cutoff check, so a rejected capture is never listed a second time.
+            continue
+        cut = R.cutoff_date(ens)
+        if cut is None:
+            # 1004f f-1: an unusable base_date never reaches read_ohlc (an empty cutoff takes post-cutoff
+            # bars). A produced row always has a usable base_date, so this is defensive; the side sigma
+            # stays unavailable and the row is listed by asym_pairs as under WINDOW valid bars.
+            continue
+        sig[cap_key(cap)] = side_sigmas(R.read_ohlc(cap, bounded_cutoff(cap, cut)))
     return rows, gaps, sig
 
 
@@ -113,6 +131,10 @@ def asym_pairs(rows, want, sig):
             continue
         if not r.get("v2_sigma"):
             dropped.append("excluded row %s: missing or zero v2_sigma" % tag)
+            continue
+        _rl = r.get("real")      # 1006n G2: a non-finite realised move is dropped before any arithmetic
+        if not (isinstance(_rl, (int, float)) and not isinstance(_rl, bool) and math.isfinite(_rl)):
+            dropped.append("excluded row %s: missing or non-finite realised move" % tag)
             continue
         s = sig.get(row_key(r))
         if s is None:
@@ -135,12 +157,30 @@ def asym_pairs(rows, want, sig):
     return pairs, dropped
 
 
+def split_gaps(gaps):
+    """1006b-4: a "realised window rebuilt" gap is a repair the row survives (it is
+    still scored); every other gap is an exclusion. Same split as the day-k script
+    and the conformal scorer."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+
+
 def share(hp, key):
     return sum(1 for p in hp if p[key]) / len(hp) if hp else None
 
 
 def f3(v):
     return "n/a" if v is None else "%.3f" % v
+
+
+def caps_in(roots, lo, hi, rejects=None):
+    """1006g g-1/g-2, 1006p #6/B15: captures of cells lo..hi, found RECURSIVELY under every root
+    (A.find_captures walks each root with os.walk, so a worker-runs/<date>/run-cell91/backtest/<cutoff>/<T>
+    layout is found, not only root/<d1>/<d2>). Both cell bounds are applied inside find_captures BEFORE it
+    keeps one path per (cutoff, ticker), so a lexically later cell (say cell 103) cannot win the dedup and
+    hide the eligible cell 102 capture. A rejects list collects incomplete in-range captures with a reason."""
+    return [c for c in A.find_captures(list(roots), lo, hi, rejects)
+            if A.cell_number(c) is not None and lo <= A.cell_number(c) <= hi]
 
 
 def main(argv=None):
@@ -160,13 +200,14 @@ def main(argv=None):
         return 2
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
-    rejects = []   # 1005v v-1: incomplete in-range captures, listed with their reason
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects)
-            if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
+    # 1006o caps_in: the call site returns to caps_in (the 05:11 decision), and it carries the
+    # rejects list main passes (1005v v-1), so an incomplete in-range capture is named.
+    rejects = []
+    caps = caps_in(a.captures, a.min_cell, a.max_cell, rejects)
     rows, gaps, sig = build(caps)
     pairs, dropped = asym_pairs(rows, want, sig)
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005g g-3: repairs reported apart from exclusions
-    ex = ["excluded: %s" % r for r in rejects] + ex   # 1005v v-1: counted and listed with the other exclusions
+    repairs, excl = split_gaps(gaps)   # 1006b-4: rebuilt-window notices are repairs, not exclusions
+    ex = ["excluded: %s" % g for g in excl] + ["excluded: %s" % g for g in rejects] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
@@ -182,7 +223,7 @@ def main(argv=None):
         if p["horizon"] == "day":
             print("  %s %s: up %d down %d fallback %s" % (p["ticker"], p["as_of"], p["n_up"],
                                                            p["n_down"], p["fallback"] or "none"))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
     print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
@@ -204,7 +245,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

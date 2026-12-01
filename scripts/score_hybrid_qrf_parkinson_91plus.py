@@ -34,31 +34,25 @@ ROWS_JSON = os.path.join(ROOT, "docs", "qrf_score_91plus", "score_cells_91_102.j
 CENTRES_JSON = os.path.join(ROOT, "docs", "qrf_width_91plus", "score_width_91_102.json")
 
 
+CENTRES_README = os.path.join(ROOT, "docs", "qrf_width_91plus", "README.md")
+STALE_CENTRES_NOTE = ("the stored centres (docs/qrf_width_91plus/score_width_91_102.json) are marked STALE in "
+                      "docs/qrf_width_91plus/README.md (r21 denominator, not regenerated)")
+
+
+def centres_stale(readme=CENTRES_README):
+    """1006s F6: True when the centres artifact's README carries a STALE heading. An unreadable
+    README is reported stale too (provenance unknown), never silently clean."""
+    try:
+        with open(readme, encoding="utf-8") as f:
+            return any(l.startswith("#") and "STALE" in l for l in f)
+    except OSError:
+        return True
+
+
 def load_centres(path=CENTRES_JSON):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
     return {(r["ticker"], r["as_of"], r["horizon"]): r["centre"] for r in d["arms"]["a"]["rows"]}
-
-
-WIDTH_README = os.path.join(ROOT, "docs", "qrf_width_91plus", "README.md")
-
-
-def centres_stale_note(readme=WIDTH_README):
-    """1005k k-3: the stored q50 centres come from docs/qrf_width_91plus, whose README marks them
-    STALE (built with the earlier r21 denominator, not regenerated). Rather than refuse, the
-    stale status is carried into this script's output and JSON (design choice, mine). Returns the
-    note while the width README carries a '## STALE' heading, else None. An unreadable README is
-    treated as stale (the provenance cannot be shown to be current)."""
-    try:
-        with open(readme, encoding="utf-8") as f:
-            marked = any(ln.startswith("## STALE") for ln in f)
-    except OSError:
-        return "centres provenance unreadable: treated as stale (%s)" % readme
-    if not marked:
-        return None
-    return ("the q50 centres read from docs/qrf_width_91plus are marked STALE in that README "
-            "(earlier r21 denominator, not regenerated): these hybrid scores are NOT results of "
-            "the current code")
 
 
 def hybrid_pairs(rows, want, centres):
@@ -103,6 +97,12 @@ def f3(v):
     return "n/a" if v is None else "%.3f" % v
 
 
+def split_gaps(gaps):
+    """1006c c-3: a \"realised window rebuilt\" gap is a repair (the row is still scored); every other gap is an exclusion (same split as score_asymmetric_band_91plus.split_gaps)."""
+    rep = [g for g in gaps if "realised window rebuilt" in g]
+    return rep, [g for g in gaps if "realised window rebuilt" not in g]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--captures", nargs="+", required=True)
@@ -121,28 +121,36 @@ def main(argv=None):
     with open(ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = load_centres()
-    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell)
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away (6 live failures).
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away (6 live failures).
+    # 1006o follow-up (Moos): the 1004e pattern - a rejects list collects the incomplete captures
+    # find_captures refuses, and the exclusion report lists them.
+    rejects = []
+    caps = [c for c in A.find_captures(a.captures, a.min_cell, a.max_cell, rejects=rejects)
             if A.cell_number(c) is not None and a.min_cell <= A.cell_number(c) <= a.max_cell]
     rows, gaps = R.build_rows(caps, caps)
     pairs, dropped = hybrid_pairs(rows, want, centres)
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    repairs, excl = split_gaps(gaps)   # 1006c c-3: a rebuilt window is a repair the row survives
+    ex = ["excluded: %s" % g for g in rejects] + ["excluded: %s" % g for g in excl] + dropped
     unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
+    stale = centres_stale()
+    if stale:
+        print("STALE INPUT: " + STALE_CENTRES_NOTE)
     print("COUNTS (printed before any statistic), cells %d-%d" % (a.min_cell, a.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; stored centres=%d; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(centres), len(ex)))
-    stale = centres_stale_note()
-    if stale:
-        print("STALE INPUT: " + stale)
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the keep rule's bar is 10 clusters)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
     for u in unscored:
         print("not scored from the 179 set: %s %s %s" % u)
+    print("REPAIRS (rows still scored, listed separately from exclusions): %d" % len(repairs))
+    print("\n".join("repaired: %s" % g for g in repairs))
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, a.reps, a.seed)
     ratio = {h: mean_ratio(pairs, h) for h in HORIZONS}
     print("HYBRID QRF q50 centre + Parkinson-60 width, k = frozen v2 k %s, %d reps seed %d, "
@@ -159,7 +167,7 @@ def main(argv=None):
             f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs,
+            json.dump({"descriptive": True, "stale_centres": stale, "k": ens_mod.V2_BAND_K, "excluded": ex, "repaired": [str(g) for g in repairs],
                        "not_scored": [list(u) for u in unscored], "results": res,
                        "mean_half_ratio": ratio, "rows": pairs}, fh, indent=1, allow_nan=False)
     return 0

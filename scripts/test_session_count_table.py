@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline tests for scripts/session_count_table.py: fixed synthetic inputs."""
+import contextlib
 import json
 import os
 import sys
@@ -88,7 +89,103 @@ def test_1005m_m2_non_object_lines():
         check("1005m m-2: the other ticker is still summarised", a["BBB"]["items"] == 1 and len(sessions) == 2, str((a, sessions)))
 
 
+def test_1006o_o13_o14():
+    """1006o o-13: an interrupted publication is excluded; o-14: identical outputs are refused."""
+    with tempfile.TemporaryDirectory() as d:      # 1006s F10: removed after the run
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        summary, _ = S.summarise(d)
+        check("1006o o-13: a completed publication is summarised", len(summary) == 1, str(summary))
+        with open(os.path.join(d, "_state", "POUL.inprogress"), "w") as f:
+            f.write("{}")
+        summary, sessions = S.summarise(d)
+        check("1006o o-13: a marked publication is excluded from the session tables",
+              summary == [] and sessions == [], str(summary))
+        out = os.path.join(d, "both.tsv")
+        rc = S.main([d, "--summary", out, "--sessions", os.path.join(d, ".", "both.tsv")])
+        check("1006o o-14: identical output paths are refused", rc == 2, "rc=%s" % rc)
+
+
+def test_1006s_f1_markerless_incomplete_state():
+    """1006s F1: a markerless store-pending / max_pages / unverified-empty state is excluded from the
+    session tables, as the ledger reader excludes it; a completed state is still summarised."""
+    for stop, expect_rows in (("store-pending", 0), ("max_pages", 0), ("unverified empty page", 0), ("isLast", 1)):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "_state"))
+            with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+                f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+            with open(os.path.join(d, "_state", "POUL.json"), "w") as f:
+                json.dump({"since": "2022-01-01", "stopped": stop}, f)
+            summary, sessions = S.summarise(d)
+            check("1006s F1: markerless state stopped=%r gives %d summary rows" % (stop, expect_rows),
+                  len(summary) == expect_rows and len(sessions) == expect_rows, str(summary))
+
+
+def test_1006p_b4_hardlink():
+    with tempfile.TemporaryDirectory() as d:      # 1006s F10: removed after the run
+        with open(os.path.join(d, "POUL.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+        open(a, "w").write("keep\n")
+        os.link(a, b)
+        rc = S.main([d, "--summary", a, "--sessions", b])
+        check("1006p B4: hard-linked outputs are refused (samefile)", rc == 2, "rc=%s" % rc)
+        check("1006p B4: the shared file is untouched", open(a).read() == "keep\n")
+        x, y = os.path.join(d, "x.tsv"), os.path.join(d, "y.tsv")
+        rc = S.main([d, "--summary", x, "--sessions", y])
+        # 1006s F11: both reports must exist for distinct paths
+        check("1006p B4: distinct outputs are still written (both reports)",
+              rc in (0, None) and os.path.exists(x) and os.path.exists(y), "rc=%s" % rc)
+
+
+def test_1006u_f10_publication_during_read():
+    """1006u F10: a publication that starts while the JSONL is being read excludes the file."""
+    with contextlib.ExitStack() as stack:
+        _f10_body(stack)
+
+
+def _f10_body(stack):
+    def build():
+        d = stack.enter_context(tempfile.TemporaryDirectory())   # 1006v F6: removed when the test ends
+        os.makedirs(os.path.join(d, "_state"))
+        with open(os.path.join(d, "AAA.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "1", "date": "10-Nov-2026 09:00"}) + "\n")
+        with open(os.path.join(d, "_state", "AAA.json"), "w") as f:
+            f.write("{}")
+        return d
+    d = build()
+    orig = S.DC.session_date
+    def hook(v):
+        open(os.path.join(d, "_state", "AAA.inprogress"), "w").write("{}")   # store() sets the marker mid-read
+        return orig(v)
+    S.DC.session_date = hook
+    try:
+        summary, sessions = S.summarise(d)
+    finally:
+        S.DC.session_date = orig
+    check("1006u F10: a publication starting mid-read gives the file excluded, not counted",
+          summary == [] and sessions == [], str((summary, sessions)))
+    d = build()
+    summary, _ = S.summarise(d)
+    check("1006u F10: control: with no publication the file is counted", len(summary) == 1 and summary[0]["assigned"] == 1, str(summary))
+    d = build()
+    def hook2(v):
+        open(os.path.join(d, "_state", "AAA.json"), "w").write(json.dumps({"stopped": "store-pending"}))
+        return orig(v)
+    S.DC.session_date = hook2
+    try:
+        summary, _ = S.summarise(d)
+    finally:
+        S.DC.session_date = orig
+    check("1006u F10: a state replaced by an unfinished one mid-read excludes the file", summary == [], str(summary))
+
+
 def main():
+    test_1006u_f10_publication_during_read()
+    test_1006p_b4_hardlink()
+    test_1006o_o13_o14()
+    test_1006s_f1_markerless_incomplete_state()
     test_summarise()
     test_1005b_11_id_less_records()
     test_1005m_m2_non_object_lines()

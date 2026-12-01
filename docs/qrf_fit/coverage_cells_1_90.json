@@ -5,22 +5,7 @@
    "ticker": "COMI.CA",
    "as_of": "2023-12-29",
    "session_used": "2023-12-28",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
-   }
+   "has_harvest": false
   },
   {
    "cell": 2,
@@ -35,13 +20,13 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": false
+    "cpi_chg": true
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
    }
   },
   {
@@ -57,13 +42,13 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": false
+    "cpi_chg": true
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
    }
   },
   {
@@ -79,13 +64,13 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": false
+    "cpi_chg": true
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
+    "day": 8877,
+    "week": 8745,
+    "month": 8217
    }
   },
   {
@@ -100,22 +85,7 @@
    "ticker": "COMI.CA",
    "as_of": "2024-03-31",
    "session_used": "2024-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 11340,
-    "week": 11196,
-    "month": 10620
-   }
+   "has_harvest": false
   },
   {
    "cell": 7,
@@ -134,9 +104,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 11340,
-    "week": 11196,
-    "month": 10620
+    "day": 11055,
+    "week": 10923,
+    "month": 10395
    }
   },
   {
@@ -156,9 +126,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 11340,
-    "week": 11196,
-    "month": 10620
+    "day": 11055,
+    "week": 10923,
+    "month": 10395
    }
   },
   {
@@ -180,66 +150,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2023-12-29",
    "session_used": "2023-12-28",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
-   }
+   "has_harvest": false
   },
   {
    "cell": 15,
    "ticker": "HRHO.CA",
    "as_of": "2023-12-29",
    "session_used": "2023-12-28",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 8964,
-    "week": 8820,
-    "month": 8244
-   }
+   "has_harvest": false
   },
   {
    "cell": 16,
    "ticker": "COMI.CA",
    "as_of": "2024-09-30",
    "session_used": "2024-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 16056,
-    "week": 15912,
-    "month": 15336
-   }
+   "has_harvest": false
   },
   {
    "cell": 17,
@@ -258,9 +183,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 16056,
-    "week": 15912,
-    "month": 15336
+    "day": 15378,
+    "week": 15246,
+    "month": 14718
    }
   },
   {
@@ -280,9 +205,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 16056,
-    "week": 15912,
-    "month": 15336
+    "day": 15378,
+    "week": 15246,
+    "month": 14718
    }
   },
   {
@@ -297,66 +222,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2024-03-31",
    "session_used": "2024-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 11340,
-    "week": 11196,
-    "month": 10620
-   }
+   "has_harvest": false
   },
   {
    "cell": 21,
    "ticker": "HRHO.CA",
    "as_of": "2024-03-31",
    "session_used": "2024-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 11340,
-    "week": 11196,
-    "month": 10620
-   }
+   "has_harvest": false
   },
   {
    "cell": 24,
    "ticker": "COMI.CA",
    "as_of": "2024-12-31",
    "session_used": "2024-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 18432,
-    "week": 18288,
-    "month": 17712
-   }
+   "has_harvest": false
   },
   {
    "cell": 25,
@@ -371,13 +251,13 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": false
+    "cpi_chg": true
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 18432,
-    "week": 18288,
-    "month": 17712
+    "day": 17556,
+    "week": 17424,
+    "month": 16896
    }
   },
   {
@@ -393,13 +273,13 @@
     "regime": true,
     "since_dec": true,
     "cpi": true,
-    "cpi_chg": false
+    "cpi_chg": true
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 18432,
-    "week": 18288,
-    "month": 17712
+    "day": 17556,
+    "week": 17424,
+    "month": 16896
    }
   },
   {
@@ -414,110 +294,35 @@
    "ticker": "SWDY.CA",
    "as_of": "2024-09-30",
    "session_used": "2024-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 16056,
-    "week": 15912,
-    "month": 15336
-   }
+   "has_harvest": false
   },
   {
    "cell": 29,
    "ticker": "HRHO.CA",
    "as_of": "2024-09-30",
    "session_used": "2024-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 16056,
-    "week": 15912,
-    "month": 15336
-   }
+   "has_harvest": false
   },
   {
    "cell": 30,
    "ticker": "SWDY.CA",
    "as_of": "2024-12-31",
    "session_used": "2024-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 18432,
-    "week": 18288,
-    "month": 17712
-   }
+   "has_harvest": false
   },
   {
    "cell": 31,
    "ticker": "HRHO.CA",
    "as_of": "2024-12-31",
    "session_used": "2024-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": false
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 18432,
-    "week": 18288,
-    "month": 17712
-   }
+   "has_harvest": false
   },
   {
    "cell": 32,
    "ticker": "COMI.CA",
    "as_of": "2025-03-31",
    "session_used": "2025-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 20736,
-    "week": 20592,
-    "month": 20016
-   }
+   "has_harvest": false
   },
   {
    "cell": 33,
@@ -536,9 +341,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 20736,
-    "week": 20592,
-    "month": 20016
+    "day": 19668,
+    "week": 19536,
+    "month": 19008
    }
   },
   {
@@ -558,9 +363,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 20736,
-    "week": 20592,
-    "month": 20016
+    "day": 19668,
+    "week": 19536,
+    "month": 19008
    }
   },
   {
@@ -575,66 +380,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2025-03-31",
    "session_used": "2025-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 20736,
-    "week": 20592,
-    "month": 20016
-   }
+   "has_harvest": false
   },
   {
    "cell": 37,
    "ticker": "HRHO.CA",
    "as_of": "2025-03-31",
    "session_used": "2025-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 20736,
-    "week": 20592,
-    "month": 20016
-   }
+   "has_harvest": false
   },
   {
    "cell": 38,
    "ticker": "COMI.CA",
    "as_of": "2025-06-30",
    "session_used": "2025-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 23076,
-    "week": 22932,
-    "month": 22356
-   }
+   "has_harvest": false
   },
   {
    "cell": 39,
@@ -653,9 +413,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 23076,
-    "week": 22932,
-    "month": 22356
+    "day": 21813,
+    "week": 21681,
+    "month": 21153
    }
   },
   {
@@ -675,9 +435,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 23076,
-    "week": 22932,
-    "month": 22356
+    "day": 21813,
+    "week": 21681,
+    "month": 21153
    }
   },
   {
@@ -692,66 +452,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2025-06-30",
    "session_used": "2025-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 23076,
-    "week": 22932,
-    "month": 22356
-   }
+   "has_harvest": false
   },
   {
    "cell": 43,
    "ticker": "HRHO.CA",
    "as_of": "2025-06-30",
    "session_used": "2025-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 23076,
-    "week": 22932,
-    "month": 22356
-   }
+   "has_harvest": false
   },
   {
    "cell": 44,
    "ticker": "COMI.CA",
    "as_of": "2025-09-30",
    "session_used": "2025-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 25452,
-    "week": 25308,
-    "month": 24732
-   }
+   "has_harvest": false
   },
   {
    "cell": 45,
@@ -770,9 +485,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 25452,
-    "week": 25308,
-    "month": 24732
+    "day": 23991,
+    "week": 23859,
+    "month": 23331
    }
   },
   {
@@ -792,9 +507,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 25452,
-    "week": 25308,
-    "month": 24732
+    "day": 23991,
+    "week": 23859,
+    "month": 23331
    }
   },
   {
@@ -809,66 +524,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2025-09-30",
    "session_used": "2025-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 25452,
-    "week": 25308,
-    "month": 24732
-   }
+   "has_harvest": false
   },
   {
    "cell": 49,
    "ticker": "HRHO.CA",
    "as_of": "2025-09-30",
    "session_used": "2025-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 25452,
-    "week": 25308,
-    "month": 24732
-   }
+   "has_harvest": false
   },
   {
    "cell": 50,
    "ticker": "COMI.CA",
    "as_of": "2025-12-31",
    "session_used": "2025-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 27828,
-    "week": 27684,
-    "month": 27108
-   }
+   "has_harvest": false
   },
   {
    "cell": 51,
@@ -887,9 +557,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 27828,
-    "week": 27684,
-    "month": 27108
+    "day": 26169,
+    "week": 26037,
+    "month": 25509
    }
   },
   {
@@ -909,9 +579,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 27828,
-    "week": 27684,
-    "month": 27108
+    "day": 26169,
+    "week": 26037,
+    "month": 25509
    }
   },
   {
@@ -926,66 +596,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2025-12-31",
    "session_used": "2025-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 27828,
-    "week": 27684,
-    "month": 27108
-   }
+   "has_harvest": false
   },
   {
    "cell": 55,
    "ticker": "HRHO.CA",
    "as_of": "2025-12-31",
    "session_used": "2025-12-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 27828,
-    "week": 27684,
-    "month": 27108
-   }
+   "has_harvest": false
   },
   {
    "cell": 56,
    "ticker": "COMI.CA",
    "as_of": "2026-03-31",
    "session_used": "2026-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 30180,
-    "week": 30032,
-    "month": 29440
-   }
+   "has_harvest": false
   },
   {
    "cell": 57,
@@ -1004,9 +629,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 30180,
-    "week": 30032,
-    "month": 29440
+    "day": 28329,
+    "week": 28193,
+    "month": 27649
    }
   },
   {
@@ -1026,9 +651,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 30180,
-    "week": 30032,
-    "month": 29440
+    "day": 28329,
+    "week": 28193,
+    "month": 27649
    }
   },
   {
@@ -1043,66 +668,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-03-31",
    "session_used": "2026-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 30180,
-    "week": 30032,
-    "month": 29440
-   }
+   "has_harvest": false
   },
   {
    "cell": 61,
    "ticker": "HRHO.CA",
    "as_of": "2026-03-31",
    "session_used": "2026-03-31",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 30180,
-    "week": 30032,
-    "month": 29440
-   }
+   "has_harvest": false
   },
   {
    "cell": 62,
    "ticker": "COMI.CA",
    "as_of": "2026-06-30",
    "session_used": "2026-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 32585,
-    "week": 32437,
-    "month": 31845
-   }
+   "has_harvest": false
   },
   {
    "cell": 63,
@@ -1121,9 +701,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 32585,
-    "week": 32437,
-    "month": 31845
+    "day": 30539,
+    "week": 30403,
+    "month": 29859
    }
   },
   {
@@ -1143,9 +723,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 32585,
-    "week": 32437,
-    "month": 31845
+    "day": 30539,
+    "week": 30403,
+    "month": 29859
    }
   },
   {
@@ -1160,66 +740,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-06-30",
    "session_used": "2026-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 32585,
-    "week": 32437,
-    "month": 31845
-   }
+   "has_harvest": false
   },
   {
    "cell": 67,
    "ticker": "HRHO.CA",
    "as_of": "2026-06-30",
    "session_used": "2026-06-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 32585,
-    "week": 32437,
-    "month": 31845
-   }
+   "has_harvest": false
   },
   {
    "cell": 68,
    "ticker": "COMI.CA",
    "as_of": "2026-09-30",
    "session_used": "2026-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 35027,
-    "week": 34879,
-    "month": 34287
-   }
+   "has_harvest": false
   },
   {
    "cell": 69,
@@ -1238,9 +773,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 35027,
-    "week": 34879,
-    "month": 34287
+    "day": 32783,
+    "week": 32647,
+    "month": 32103
    }
   },
   {
@@ -1260,9 +795,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 35027,
-    "week": 34879,
-    "month": 34287
+    "day": 32783,
+    "week": 32647,
+    "month": 32103
    }
   },
   {
@@ -1277,44 +812,14 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-09-30",
    "session_used": "2026-09-30",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 35027,
-    "week": 34879,
-    "month": 34287
-   }
+   "has_harvest": false
   },
   {
    "cell": 73,
    "ticker": "COMI.CA",
    "as_of": "2026-08-14",
    "session_used": "2026-08-13",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 33769,
-    "week": 33621,
-    "month": 33029
-   }
+   "has_harvest": false
   },
   {
    "cell": 74,
@@ -1333,9 +838,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 33769,
-    "week": 33621,
-    "month": 33029
+    "day": 31627,
+    "week": 31491,
+    "month": 30947
    }
   },
   {
@@ -1355,9 +860,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 33769,
-    "week": 33621,
-    "month": 33029
+    "day": 31627,
+    "week": 31491,
+    "month": 30947
    }
   },
   {
@@ -1372,66 +877,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-08-14",
    "session_used": "2026-08-13",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 33769,
-    "week": 33621,
-    "month": 33029
-   }
+   "has_harvest": false
   },
   {
    "cell": 78,
    "ticker": "HRHO.CA",
    "as_of": "2026-08-14",
    "session_used": "2026-08-13",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 33769,
-    "week": 33621,
-    "month": 33029
-   }
+   "has_harvest": false
   },
   {
    "cell": 79,
    "ticker": "COMI.CA",
    "as_of": "2026-05-15",
    "session_used": "2026-05-14",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 31364,
-    "week": 31216,
-    "month": 30624
-   }
+   "has_harvest": false
   },
   {
    "cell": 80,
@@ -1450,9 +910,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 31364,
-    "week": 31216,
-    "month": 30624
+    "day": 29417,
+    "week": 29281,
+    "month": 28737
    }
   },
   {
@@ -1472,9 +932,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 31364,
-    "week": 31216,
-    "month": 30624
+    "day": 29417,
+    "week": 29281,
+    "month": 28737
    }
   },
   {
@@ -1489,66 +949,21 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-05-15",
    "session_used": "2026-05-14",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 31364,
-    "week": 31216,
-    "month": 30624
-   }
+   "has_harvest": false
   },
   {
    "cell": 84,
    "ticker": "HRHO.CA",
    "as_of": "2026-05-15",
    "session_used": "2026-05-14",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 31364,
-    "week": 31216,
-    "month": 30624
-   }
+   "has_harvest": false
   },
   {
    "cell": 85,
    "ticker": "COMI.CA",
    "as_of": "2026-02-13",
    "session_used": "2026-02-12",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 28959,
-    "week": 28811,
-    "month": 28224
-   }
+   "has_harvest": false
   },
   {
    "cell": 86,
@@ -1567,9 +982,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 28959,
-    "week": 28811,
-    "month": 28224
+    "day": 27207,
+    "week": 27071,
+    "month": 26532
    }
   },
   {
@@ -1589,9 +1004,9 @@
    },
    "usable_vector": true,
    "train_rows": {
-    "day": 28959,
-    "week": 28811,
-    "month": 28224
+    "day": 27207,
+    "week": 27071,
+    "month": 26532
    }
   },
   {
@@ -1606,51 +1021,14 @@
    "ticker": "SWDY.CA",
    "as_of": "2026-02-13",
    "session_used": "2026-02-12",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 28959,
-    "week": 28811,
-    "month": 28224
-   }
+   "has_harvest": false
   },
   {
    "cell": 90,
    "ticker": "HRHO.CA",
    "as_of": "2026-02-13",
    "session_used": "2026-02-12",
-   "has_harvest": true,
-   "feature_defined": {
-    "d5": true,
-    "d21": true,
-    "r21": true,
-    "regime": true,
-    "since_dec": true,
-    "cpi": true,
-    "cpi_chg": true
-   },
-   "usable_vector": true,
-   "train_rows": {
-    "day": 28959,
-    "week": 28811,
-    "month": 28224
-   }
+   "has_harvest": false
   }
- ],
- "decision_proximity": {
-  "items": 7706,
-  "near": 660,
-  "outside_calendar": 0,
-  "dates": 38
- },
- "cpi_skipped": []
+ ]
 }

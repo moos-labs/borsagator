@@ -30,6 +30,12 @@ def side_coverage(hp, key):
     return None if not hp else 1.0 - share(hp, key)
 
 
+def beyond(cov):
+    """1006a F11: share beyond an edge from its coverage; None stays None (an
+    empty horizon has no rows, and 1 - None raised before the JSON write)."""
+    return None if cov is None else 1.0 - cov
+
+
 def main(argv=None):
     a = SH.argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--captures", nargs="+", required=True)
@@ -48,32 +54,27 @@ def main(argv=None):
     with open(HA.ROWS_JSON, encoding="utf-8") as f:
         want = {(r["ticker"], r["as_of"], r["horizon"]) for r in json.load(f)["rows"]}
     centres = HA.load_centres()
-    stale = HA.HQ.centres_stale_note()   # 1005x F1: computed once after the centres load, as the hybrid scorers do
-    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell)
+    # 1006o caps_in (2): max_cell is passed, so the dedup runs inside the range; filtering after a
+    # min-cell-only dedup let a later cell's rerun win and then be filtered away.
+    # 1006o follow-up (Moos): the 1004e pattern - a rejects list collects the incomplete captures
+    # find_captures refuses, and the exclusion report lists them (max_cell was added by 1006o).
+    rejects = []
+    caps = [c for c in SH.A.find_captures(o.captures, o.min_cell, o.max_cell, rejects=rejects)
             if SH.A.cell_number(c) is not None and o.min_cell <= SH.A.cell_number(c) <= o.max_cell]
     rows, gaps, sig = SH.AS.build(caps)
-    _nb = []
-    mom = SH.build_mom(caps, _nb)
-    rows, gaps = SH.drop_no_base(rows, gaps, _nb)
+    mom = SH.build_mom(caps, rows=rows)   # 1004m: read OHLC only for captures that produced a row
     c1, _ = SH.shifted_centres(rows, centres, sig, mom, SH.LAMBDA)
     pairs, dropped = HA.hybrid_pairs(rows, want, c1, sig)
-    repairs, ex = S.gap_report(gaps, dropped)   # 1005i i-3/i-4: a rebuilt window is a repair, not an exclusion
+    ex = ["excluded: %s" % g for g in list(gaps) + list(rejects)] + dropped
     print("COUNTS (printed before any statistic), cells %d-%d" % (o.min_cell, o.max_cell))
     print("captures=%d rows_built=%d rows_scored=%d of %d in the 179 set; exclusions=%d"
           % (len(caps), len(rows), len(pairs), len(want), len(ex)))
-    if stale:
-        print("STALE INPUT: " + stale)
     for h in HORIZONS:
         hp = [p for p in pairs if p["horizon"] == h]
         print("%s: rows=%d cutoff clusters=%d tickers=%d (the loop bar needs 10 clusters per horizon: not met)"
               % (h, len(hp), len({p["as_of"] for p in hp}), len({p["ticker"] for p in hp})))
-    unscored = sorted(want - {(p["ticker"], p["as_of"], p["horizon"]) for p in pairs})
-    for u in unscored:
-        print("not scored from the 179 set: %s %s %s" % u)
     print("EXCLUSIONS (every one listed, before any statistic)")
     print("\n".join(ex))
-    print("REPAIRS (rows kept and scored; not exclusions): %d" % len(repairs))
-    print("\n".join("repaired: %s" % g for g in repairs))
     res = S.evaluate(pairs, o.reps, o.seed)
     out = {}
     print("SHIFT (lambda %s cap %s lookback %d) + ASYMMETRIC width, k = frozen v2 k %s, %d reps seed %d, "
@@ -91,17 +92,15 @@ def main(argv=None):
         print("%s: n=%d, %d cutoffs, %d tickers" % (h, c["n"], c["cutoffs"], c["tickers"]))
         print("  arm: RangeSkill %s CI cutoff [%s, %s]" % (f3(c["rs_qrf"]), f3(c["rs_qrf_ci_cutoff"][0]), f3(c["rs_qrf_ci_cutoff"][1])))
         print("  arm: coverage %s CI cutoff [%s, %s]" % (f3(c["cov_qrf"]), f3(c["cov_qrf_ci_cutoff"][0]), f3(c["cov_qrf_ci_cutoff"][1])))
-        # 1005a-13: an empty horizon has no side shares (None); the complement
-        # is computed only when its source exists, so the line prints n/a.
         print("  arm: upper-edge coverage %s (share above the upper edge %s), lower-edge coverage %s (share below %s)"
-              % (f3(up), f3(None if up is None else 1 - up), f3(lo), f3(None if lo is None else 1 - lo)))
+              % (f3(up), f3(beyond(up)), f3(lo), f3(beyond(lo))))
         print("  frozen v2: RangeSkill %s coverage %s, upper-edge coverage %s, lower-edge coverage %s"
               % (f3(c["rs_v2"]), f3(c["cov_v2"]), f3(upv), f3(lov)))
         print("  arm minus v2 RangeSkill: %s CI cutoff [%s, %s]" % (f3(c["delta"]), f3(c["delta_ci_cutoff"][0]), f3(c["delta_ci_cutoff"][1])))
     if o.json:
         with open(o.json, "w", encoding="utf-8") as fh:
-            json.dump({"descriptive": True, "stale_centres": stale, "lambda": SH.LAMBDA, "cap": SH.CAP, "lookback": SH.LOOKBACK,
-                       "k": ens_mod.V2_BAND_K, "excluded": ex, "repairs": repairs, "not_scored": [list(u) for u in unscored], "results": out, "rows": pairs},
+            json.dump({"descriptive": True, "lambda": SH.LAMBDA, "cap": SH.CAP, "lookback": SH.LOOKBACK,
+                       "k": ens_mod.V2_BAND_K, "excluded": ex, "results": out, "rows": pairs},
                       fh, indent=1, allow_nan=False)
     return 0
 
