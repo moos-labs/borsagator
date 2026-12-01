@@ -57,13 +57,24 @@ Fetch mode:
 
 Finalize mode:
   gdelt_gkg_filter.py --finalize --out out
-      -> out/matches.parquet (if pyarrow installed) else out/matches.csv,
-         out/alias_hit_summary.csv (rows per ticker x matched org entry,
-         paired per ticker so multi-issuer rows never cross-pair; column 4
-         ticker_distinct_days is the ticker's distinct day count, the same
-         value on every entry row of that ticker)
-      with macro rows present also -> out/macro_matches.parquet (or .csv)
-         and out/macro_theme_summary.csv (theme, family, rows, distinct_days)
+      -> out/published/matches.parquet (if pyarrow installed) else .csv,
+         out/published/alias_hit_summary.csv (rows per ticker x matched org
+         entry, paired per ticker so multi-issuer rows never cross-pair;
+         column 4 ticker_distinct_days is the ticker's distinct day count, the
+         same value on every entry row of that ticker)
+      with macro rows present also -> out/published/macro_matches.parquet
+         (or .csv) and out/published/macro_theme_summary.csv (theme, family,
+         rows, distinct_days)
+      out/published is a SYMLINK to one generation directory
+      (published.gen-<ns>-<rand>/). --finalize builds a complete new
+      generation and switches the link with ONE os.replace, so both pairs
+      switch together and a reader that resolved the link once never sees new
+      matches beside an old summary. A failed build keeps the old generation
+      and leaves no partial one. Generations are never pruned automatically:
+      publish_core.prune_generations(<out>/published, keep) is an explicit
+      operator step, never while a reader holds an older generation.
+      Readers: resolve the link ONCE (publish_core.resolve_dir) and open every
+      file beneath the returned path.
   Streams input and output with bounded memory (INS-FIX-1049, issue #1049):
   dedupe, sort and the summary aggregates run in a temporary SQLite db
   (page cache capped, temp b-trees on disk) instead of in-memory lists,
@@ -113,6 +124,8 @@ except ImportError:  # non-POSIX: no advisory lock available
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+import publish_core as PC
 
 # 27-column GKG 2.x layout, both streams (see module docstring).
 C_ID, C_DATE, C_SOURCE, C_URL, C_THEMES, C_LOCS, C_ORGS, C_TONE = 0, 1, 3, 4, 7, 10, 14, 15
@@ -712,149 +725,82 @@ def _row_group_rows(total):
     return min(MAX_GROUP_ROWS, max(MIN_GROUP_ROWS, want))
 
 
-_ACL_XATTR = "system.posix_acl_access"
-# Only these mean "no ACL here" (ENODATA: none set; ENOTSUP/EOPNOTSUPP: the
-# filesystem has no ACLs). Any other errno is a real failure (INS-FIX-1049m D).
-_NO_ACL_ERRNOS = frozenset(
-    getattr(errno, n) for n in ("ENODATA", "ENOTSUP", "EOPNOTSUPP")
-    if hasattr(errno, n))
+# ------------------------------------------------------------- publishing
+# Every published report set is ONE directory generation, switched by ONE
+# symlink replace (publish_core.publish_dir): <out>/published ->
+# <out>/published.gen-<ns>-<rand>/. A reader calls
+# publish_core.resolve_dir(<out>/published) ONCE and opens every file beneath
+# the returned path, so it never reads new matches beside an old summary.
+# The core keeps the group of the replaced generation and fails closed when it
+# cannot; the owner is not transferred and no ACL is copied. Generations are
+# never pruned automatically (prune_generations is an explicit operator step).
+PUBLISHED_DIR = "published"
+PARQUET_MAGIC = b"PAR1"
 
 
-def _preserve_access(path, ref):
-    """Give `path` (a stage this run created) the group and, where the
-    platform supports it, the access ACL of the report `ref` it will replace,
-    so the published file never widens the reader group to the process or a
-    setgid-directory group (INS-FIX-1051 A2). The owner is not transferred
-    (only root can); this is the documented gap. If the group cannot be set
-    and the report is group-accessible, or an ACL exists that cannot be
-    copied, raise so nothing is published."""
-    st = os.stat(ref)
-    if hasattr(os, "chown"):
-        try:
-            os.chown(path, -1, st.st_gid)
-        except OSError as e:
-            if stat.S_IMODE(st.st_mode) & 0o070:
-                raise RuntimeError(
-                    "cannot give %s the group of the report it replaces (%s): "
-                    "%r; publishing would change who can read it"
-                    % (path, ref, e)) from e
-    if hasattr(os, "getxattr"):
-        try:
-            acl = os.getxattr(ref, _ACL_XATTR)
-        except OSError as e:
-            if e.errno not in _NO_ACL_ERRNOS:
-                # a permission or I/O error says nothing about the ACL: fail
-                # closed rather than publish with different access
-                # (INS-FIX-1049m D)
-                raise
-            acl = None  # no ACL, or the filesystem has none
-        if acl:
-            try:
-                os.setxattr(path, _ACL_XATTR, acl)
-            except OSError as e:
-                raise RuntimeError(
-                    "cannot copy the ACL of %s to %s: %r" % (ref, path, e)) from e
-        else:
-            # The report has no access ACL: strip any named entries the file
-            # inherited from a directory default ACL, or it keeps readers the
-            # old report never had (INS-FIX-1051 F1, ARCH-1).
-            try:
-                os.removexattr(path, _ACL_XATTR)
-            except OSError as e:
-                if e.errno not in _NO_ACL_ERRNOS:
-                    raise  # could not strip an inherited ACL: fail closed
+def _published_link(out):
+    return os.path.join(out, PUBLISHED_DIR)
 
 
-def _open_stage(path, stale_ok):
-    """Create a staging file exclusively and without following symlinks
-    (INS-FIX-1049f A1). stale_ok (finalize lock held, so any existing file is
-    debris from a crashed run): unlink it first; unlinking a planted symlink
-    removes the link, never its target. Without the lock the file may belong
-    to a live peer, so an existing path is an error."""
-    if stale_ok:
-        try:
-            os.unlink(path)
-        except FileNotFoundError:
-            pass
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    # The stage never gets wider than the report it replaces: create it
-    # private, then set the report's mode before any data is written
-    # (INS-FIX-1051 F2). A failed mode change aborts; nothing is published.
-    final = os.path.join(os.path.dirname(path),
-                         os.path.basename(path)[len(".finalize-stage-"):])
+def _rows_ext():
+    """The matches file extension this environment writes: parquet with
+    pyarrow, else csv."""
     try:
-        mode = stat.S_IMODE(os.stat(final).st_mode)
-    except FileNotFoundError:
-        mode = None
+        import pyarrow  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+        return ".parquet"
+    except ImportError:
+        return ".csv"
+
+
+def _expected_names(have_macro):
+    """Every file this run publishes. The generation validator checks the
+    WHOLE set, so a restart covers every matches format the environment can
+    write (parquet or csv), not only the name one branch of the code knew."""
+    ext = _rows_ext()
+    names = ["matches" + ext, "alias_hit_summary.csv"]
+    if have_macro:
+        names += ["macro_matches" + ext, "macro_theme_summary.csv"]
+    return names
+
+
+def _live_generation_modes(out):
+    """{name: mode} of the files in the generation that is live now, so a
+    republished report keeps the mode it had (a restricted report stays
+    restricted). No live generation yet -> {}."""
     try:
-        fd = os.open(path, flags, 0o600 if mode is not None else 0o644)
-    except FileExistsError:
-        raise RuntimeError("staging path already exists: " + path)
-    if mode is not None:
-        try:
-            _preserve_access(path, final)
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, mode)
-            else:
-                os.chmod(path, mode)
-        except BaseException:
-            os.close(fd)
-            _drop_staged([path])
-            raise
-    return fd
+        live = PC.resolve_dir(_published_link(out))
+    except PC.PublishError:
+        return {}
+    modes = {}
+    for name in os.listdir(live):
+        p = os.path.join(live, name)
+        if os.path.isfile(p) and not os.path.islink(p):
+            modes[name] = stat.S_IMODE(os.stat(p).st_mode)
+    return modes
 
 
-def _copy_private(src, dst):
-    """Copy src to dst with dst created 0600 first, so a restricted report's
-    backup is never readable by others while copying; the source's mode and
-    times are applied afterwards (INS-FIX-1051 F4), then its group and ACL
-    (a hard link would keep all three, so the copy fallback must too:
-    INS-FIX-1051 F3). Raises FileNotFoundError if src is missing, before dst
-    exists."""
-    with open(src, "rb") as fin:
-        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL
-                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        try:
-            with os.fdopen(fd, "wb") as fout:
-                shutil.copyfileobj(fin, fout)
-            # group and ACL first, while dst is still 0600, so it is never
-            # group-readable by a directory-inherited group; the source mode
-            # comes last (INS-FIX-1049m C)
-            _preserve_access(dst, src)
-            shutil.copystat(src, dst)
-        except BaseException:
-            _drop_staged([dst])
-            raise
-
-
-def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, track=None):
+def _write_rows_into(db, table, gen, base, cols, flatten):
     """Stream deduped rows ordered by (date, gkg_record_id, url) into
-    <base>.parquet or, without pyarrow, <base>.csv.
+    <gen>/<base>.parquet or, without pyarrow, <gen>/<base>.csv.
     Parquet row groups are capped by _row_group_rows(), so the metadata
     ParquetWriter retains until close stays near MAX_ROW_GROUPS entries (it
     grows by one entry per MAX_GROUP_ROWS rows beyond MAX_ROW_GROUPS *
     MAX_GROUP_ROWS rows); RSS is otherwise independent of shard size.
-    Writes a STAGED temp file (.finalize-stage-<name>), created O_EXCL and
-    O_NOFOLLOW; the caller publishes it with _publish_staged after the paired
-    summary is staged too (INS-FIX-1049f). The staged path is appended to
-    `track` as soon as it exists so the caller can clean it up after a
-    failure. Returns (final_name, staged_path)."""
+    The generation directory is new, so the file is created O_EXCL: nothing is
+    staged beside a live report and nothing has to be renamed away on failure.
+    Returns the file name."""
     total = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     cur = db.execute(f"SELECT payload FROM {table} ORDER BY date, rid, url")
-    try:
+    have_pa = _rows_ext() == ".parquet"
+    wrote = base + (".parquet" if have_pa else ".csv")
+    dest = os.path.join(gen, wrote)
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    if have_pa:
         import pyarrow as pa
         import pyarrow.parquet as pq
-        have_pa = True
-    except ImportError:
-        have_pa = False
-    if have_pa:
         group_rows = _row_group_rows(total)
-        wrote = base + ".parquet"
-        staged = os.path.join(out, ".finalize-stage-" + wrote)
         schema = pa.schema([(c, pa.string()) for c in cols])
-        fd = _open_stage(staged, stale_ok)
-        if track is not None:
-            track.append(staged)
         with os.fdopen(fd, "wb") as sink, \
                 pq.ParquetWriter(sink, schema) as writer:
             batch = []
@@ -868,232 +814,40 @@ def _finalize_write_rows(db, table, out, base, cols, flatten, stale_ok=True, tra
                 writer.write_table(pa.Table.from_pylist(batch, schema=schema),
                                    row_group_size=group_rows)
     else:
-        wrote = base + ".csv"
-        staged = os.path.join(out, ".finalize-stage-" + wrote)
-        fd = _open_stage(staged, stale_ok)
-        if track is not None:
-            track.append(staged)
         with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for (payload,) in cur:
                 w.writerow(flatten(json.loads(payload)))
-    return wrote, staged
+    return wrote
 
 
-# Backups kept because the restore of their final failed: they are the only
-# recovery path for that file, so no sweep may delete them (INS-FIX-1049h).
-_RETAINED_BACKUPS = set()
-_RETAINED_SUFFIX = ".retained"
-
-
-def _is_retained(path):
-    """A kept backup is recorded both in memory and by a marker file next to
-    it, so a later process keeps it too (INS-FIX-1051 F3)."""
-    if path.endswith(_RETAINED_SUFFIX):
-        return True  # the marker itself
-    return path in _RETAINED_BACKUPS or os.path.lexists(path + _RETAINED_SUFFIX)
-
-
-def _write_marker(bak):
-    """Create the retained marker next to `bak`. A failure is raised: a
-    marker that only exists in memory would not protect the backup from a
-    later process (INS-FIX-1051)."""
-    fd = os.open(bak + _RETAINED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
-    os.close(fd)
-
-
-def _mark_retained(bak):
-    _RETAINED_BACKUPS.add(bak)  # protects this process even if the write fails
-    _write_marker(bak)
-
-
-# Marker next to a final's backup path, written right after that final was
-# replaced by the new generation. It records only that THIS final switched: a
-# kill mid-switch (matches switched, summary still old) leaves it too, not only
-# a kill during cleanup. Whether both finals hold the new generation is decided
-# by reading the markers of the whole pair, never one final's marker alone
-# (INS-FIX-1049l F1). Also written when the final had no earlier version.
-_SWITCHED_SUFFIX = ".switched"
-# Suffix of the private temp a backup is copied through before it is renamed
-# to the recovery pathname (INS-FIX-1051 F2).
-_COPYING_SUFFIX = ".copying"
-
-
-def _publish_staged(out, pairs):
-    """Publish a (staged, final) set as one unit: matches and summary
-    together, only after every file for the stream was written. Each existing
-    final is first hard-linked (copied if links fail) to a backup; if any
-    replace fails, every final already switched is restored from its backup
-    (or removed if it did not exist before), so a failure never leaves new
-    matches beside an old summary (INS-FIX-1049f F2). A final is recorded in
-    `switched` BEFORE its rename, so a KeyboardInterrupt at any point still
-    restores a consistent pair (restoring an unswitched final just rewrites
-    its own backup). The staged file takes the mode of the report it
-    replaces. If a restore itself fails the backup is KEPT (never deleted by
-    this function or the finalize sweep) and the raised error names it and
-    the affected final. Every backup is marked retained before it is created,
-    so a SIGKILL mid-switch leaves marked backups that no later run deletes or
-    overwrites; a later publish refuses until they are resolved by hand (this
-    refuse-on-leftover rule stands even when no report was replaced yet:
-    fail closed, INS-FIX-1051 ARCH-2). A copied backup is written to a private
-    temp and renamed to the recovery pathname only after the copy closed and
-    its metadata is set, so the recovery pathname never holds an incomplete
-    report beside its retained marker (F2). Each switched final gets a
-    .switched marker. One marker alone proves only that final switched: a kill
-    mid-switch leaves it too, not only a kill during cleanup. A later run
-    directs removal only when EVERY final of the pair is marked switched (both
-    hold the new generation); in any other state it directs restoring the pair
-    and keeps the old-generation backups (INS-FIX-1049l F1). The staged file also takes the group and
-    ACL of the report (owner is not transferred)."""
-    backups = []   # (final_path, backup_path or None)
-    switched = []
-    # A backup that exists now was left by an earlier run that did not finish
-    # (SIGKILL, failed restore, or an older version that did not mark it): it
-    # may be the only copy of the previous generation, so never overwrite or
-    # delete it, marked or not (INS-FIX-1051 A1). Which instruction is safe
-    # depends on the state of BOTH finals (INS-FIX-1049l F1).
-    leftovers = [f for _, f in pairs
-                 if os.path.lexists(os.path.join(out, ".finalize-bak-" + f))]
-    if leftovers:
-        baks = {f: os.path.join(out, ".finalize-bak-" + f) for _, f in pairs}
-        new_gen = [f for _, f in pairs
-                   if os.path.lexists(baks[f] + _SWITCHED_SUFFIX)]
-        if len(new_gen) == len(pairs):
-            raise RuntimeError(
-                "recovery backups %s exist and every report in the pair is "
-                "marked switched: both already hold the new generation (an "
-                "earlier publish was killed during cleanup), so restoring "
-                "would revert it; remove the backups and their %s/%s markers, "
-                "do not restore them"
-                % (", ".join(baks[f] for f in leftovers), _RETAINED_SUFFIX,
-                   _SWITCHED_SUFFIX))
-        raise RuntimeError(
-            "recovery backup(s) from an earlier unfinished publish exist: %s; "
-            "the pair may hold a mix of generations (switched: %s; not "
-            "switched: %s). Restore the pair (move each backup over its "
-            "report; delete a report that has a switched marker but no backup, "
-            "it is new) before removing anything, and do not remove any "
-            "backup while a report may still be the old generation; only then "
-            "delete the backups and their %s/%s markers, and finalize again"
-            % (", ".join(baks[f] for f in leftovers),
-               ", ".join(new_gen) or "none",
-               ", ".join(f for _, f in pairs if f not in new_gen) or "none",
-               _RETAINED_SUFFIX, _SWITCHED_SUFFIX))
-    for _, final in pairs:
-        kept = os.path.join(out, ".finalize-bak-" + final)
-        # Orphan markers and a stale copy temp protect nothing (a kill before
-        # the temp was renamed leaves the live final as the only copy): drop.
-        _drop_staged([kept + _RETAINED_SUFFIX, kept + _SWITCHED_SUFFIX,
-                      kept + _COPYING_SUFFIX])
-    try:
-        for staged, final in pairs:
-            fpath = os.path.join(out, final)
-            bak = os.path.join(out, ".finalize-bak-" + final)
-            # Marked retained BEFORE the backup exists, so a kill at any
-            # later point leaves a protected backup, never an unmarked one.
-            _write_marker(bak)
+def _generation_validator(expected):
+    """validate(gen) for publish_dir: every expected file exists, is a regular
+    file (never a symlink), is not empty and carries its format's header, so a
+    generation that switched is complete for every matches format this
+    environment writes."""
+    def validate(gen):
+        for name in expected:
+            p = os.path.join(gen, name)
             try:
-                try:
-                    os.link(fpath, bak)
-                except OSError:
-                    tmp = bak + _COPYING_SUFFIX
-                    _copy_private(fpath, tmp)
-                    os.replace(tmp, bak)
-                backups.append((fpath, bak))
+                st = os.lstat(p)
             except FileNotFoundError:
-                _drop_staged([bak + _RETAINED_SUFFIX])
-                backups.append((fpath, None))
-            except BaseException:
-                _drop_staged([bak + _RETAINED_SUFFIX, bak + _COPYING_SUFFIX])
-                raise
-        for staged, final in pairs:
-            fpath = os.path.join(out, final)
-            try:  # keep a mode-restricted report restricted
-                want = stat.S_IMODE(os.stat(fpath).st_mode)
-            except FileNotFoundError:
-                want = None
-            if want is not None:  # a failure aborts and rolls back
-                _preserve_access(staged, fpath)
-                os.chmod(staged, want)
-            switched.append(fpath)  # record first: the rename may land
-            os.replace(staged, fpath)  # before an interrupt is delivered
-            # the final now holds the new generation; marker kept even when
-            # there was no earlier version, so the pair state stays readable
-            fd = os.open(os.path.join(out, ".finalize-bak-" + final)
-                         + _SWITCHED_SUFFIX, os.O_WRONLY | os.O_CREAT, 0o600)
-            os.close(fd)
-    except BaseException as exc:
-        failed = []
-        for i, (fpath, bak) in enumerate(backups):
-            if fpath not in switched:
-                continue
-            try:
-                if bak is not None:
-                    # Drop the switched marker BEFORE the restore: a kill after
-                    # the restore must never leave an old-generation final
-                    # marked switched with no backup, which a later run reads
-                    # as "new, delete it" (INS-FIX-1049m A). A kill between
-                    # the two leaves the backup and an unmarked final, which
-                    # the restore instruction handles.
-                    try:
-                        os.unlink(bak + _SWITCHED_SUFFIX)
-                    except FileNotFoundError:
-                        pass
-                    os.replace(bak, fpath)
-                else:
-                    os.unlink(fpath)
-            except FileNotFoundError:
-                if bak is not None:
-                    failed.append((fpath, bak, "backup missing"))
-            except OSError as e:
-                failed.append((fpath, bak, repr(e)))
-            except BaseException as e:
-                # An interrupt mid-rollback (KeyboardInterrupt, SystemExit)
-                # bypasses the OSError handlers above; this restore may not
-                # have landed and later switched finals stay unrestored. Keep
-                # every backup that can still recover one; only a completed
-                # publish or a finished restore makes a backup deletable
-                # (INS-FIX-1051 F5).
-                if bak is not None and os.path.lexists(bak):
-                    failed.append((fpath, bak, "restore interrupted (%r)" % (e,)))
-                for f2, b2 in backups[i + 1:]:
-                    if f2 in switched and b2 is not None and os.path.lexists(b2):
-                        failed.append((f2, b2, "rollback interrupted before "
-                                               "its restore"))
-                break
-        # A newly created final (no earlier version) has no backup, so the
-        # loop above records nothing when rollback was interrupted before
-        # removing it: report every such file still present (INS-FIX-1049l F2).
-        named = {f for f, _, _ in failed}
-        for fpath, bak in backups:
-            if (bak is None and fpath in switched and fpath not in named
-                    and os.path.lexists(fpath)):
-                failed.append((fpath, None, "new file still present; remove it"))
-        if failed:
-            for _, bak, _ in failed:
-                if bak is not None:
-                    try:
-                        _mark_retained(bak)
-                    except OSError:
-                        pass  # marker was written at creation; memory set holds
-            raise RuntimeError(
-                "finalize publish failed (%r) and restore also failed; output "
-                "may be a mixed pair. Recovery copies kept: %s" % (
-                    exc, "; ".join(
-                        ("%s -> %s (%s)" % (f, b, why)) if b is not None
-                        else ("%s (%s)" % (f, why))
-                        for f, b, why in failed))) from exc
-        raise
-    finally:
-        done = [b for _, b in backups
-                if b is not None and b not in _RETAINED_BACKUPS]
-        # markers of a final with no earlier version go too (no backup file)
-        nobak = [os.path.join(out, ".finalize-bak-" + os.path.basename(f))
-                 for f, b in backups if b is None]
-        _drop_staged(done + [b + s for b in done + nobak
-                             for s in (_RETAINED_SUFFIX, _SWITCHED_SUFFIX,
-                                       _COPYING_SUFFIX)])
+                raise RuntimeError("generation is missing %s" % name)
+            if not stat.S_ISREG(st.st_mode):
+                raise RuntimeError("%s is not a regular file" % name)
+            if st.st_size == 0:
+                raise RuntimeError("%s is empty" % name)
+            if name.endswith(".parquet"):
+                with open(p, "rb") as f:
+                    if f.read(4) != PARQUET_MAGIC:
+                        raise RuntimeError("%s is not a parquet file" % name)
+            elif name.endswith(".csv"):
+                with open(p, "rb") as f:
+                    if b"," not in f.readline():
+                        raise RuntimeError("%s has no csv header" % name)
+        return True
+    return validate
 
 
 def _drop_staged(paths):
@@ -1135,7 +889,6 @@ def run_finalize(a):
 
 def _run_finalize_locked(a, locked=True):
     db, dbpath = _finalize_db(a.out, sweep=locked)
-    staged_all = []
     try:
         db.execute("BEGIN")
         db.execute("CREATE TABLE rows (rid TEXT NOT NULL, url TEXT NOT NULL, "
@@ -1176,42 +929,25 @@ def _run_finalize_locked(a, locked=True):
         cols = ["gkg_record_id", "date", "stream", "source", "url", "tickers",
                 "matched_org_entries", "reason", "tone", "positive", "negative",
                 "word_count", "themes"]
-        wrote, m_staged = _finalize_write_rows(db, "rows", a.out, "matches", cols, lambda r: {
-            "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
-            "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
-            "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
-            "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
-            "word_count": r["word_count"], "themes": r["themes"],
-        }, stale_ok=locked, track=staged_all)
         # Per ticker x matched org entry, paired per ticker (no cross-pairing).
         # Column 4 is the TICKER's distinct day count -- len(days[t]) before
         # the streaming rewrite -- repeated on every entry row of that ticker,
         # NOT the (ticker, entry) pair's own count (INS-FIX-1049b).
         db.execute("CREATE TABLE alias_ticker AS "
                    "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
-        a_staged = os.path.join(a.out, ".finalize-stage-alias_hit_summary.csv")
-        with os.fdopen(_open_stage(a_staged, locked), "w", newline="", encoding="utf-8") as f:
-            staged_all.append(a_staged)
-            w = csv.writer(f)
-            w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
-            for t, e, n, nd in db.execute(
-                    "SELECT a.t, a.e, COUNT(*), k.nd FROM alias a "
-                    "JOIN alias_ticker k ON k.t = a.t "
-                    "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
-                w.writerow([t, e, n, nd])
-        _publish_staged(a.out, [(m_staged, wrote), (a_staged, "alias_hit_summary.csv")])
-        staged_all.clear()  # published: renamed away, no longer ours to drop
-        print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
-              f"corrupt_lines_skipped={n_corrupt} -> {wrote} + alias_hit_summary.csv")
         mpath = os.path.join(a.out, "macro_matches.jsonl")
-        if os.path.exists(mpath):
+        have_macro = os.path.exists(mpath)
+        n_mrows = m_corrupt = 0
+        mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
+                 "families", "features", "geo", "geo_core", "tone", "positive",
+                 "negative", "word_count"]
+        if have_macro:
             db.execute("BEGIN")
             db.execute("CREATE TABLE mrows (rid TEXT NOT NULL, url TEXT NOT NULL, "
                        "date TEXT NOT NULL, payload TEXT NOT NULL, "
                        "PRIMARY KEY (rid, url)) WITHOUT ROWID")
             db.execute("CREATE TABLE mtheme (t TEXT NOT NULL, fam TEXT NOT NULL, "
                        "d TEXT NOT NULL)")
-            n_mrows = m_corrupt = 0
             mbatch = []
             with open(mpath, "rb") as f:
                 for raw_line in f:
@@ -1246,9 +982,18 @@ def _run_finalize_locked(a, locked=True):
             if mbatch:
                 db.executemany("INSERT INTO mtheme VALUES (?,?,?)", mbatch)
             db.execute("COMMIT")
-            mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
-                     "families", "features", "geo", "geo_core", "tone", "positive", "negative", "word_count"]
-            mwrote, mm_staged = _finalize_write_rows(db, "mrows", a.out, "macro_matches", mcols, lambda r: {
+
+        def flatten_rows(r):
+            return {
+                "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
+                "source": r["source"], "url": r["url"], "tickers": ";".join(r["tickers"]),
+                "matched_org_entries": ";".join(r["matched_org_entries"]), "reason": r["reason"],
+                "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
+                "word_count": r["word_count"], "themes": r["themes"],
+            }
+
+        def flatten_macro(r):
+            return {
                 "gkg_record_id": r["gkg_record_id"], "date": r["date"], "stream": r["stream"],
                 "source": r["source"], "url": r["url"], "themes": ";".join(r["themes"]),
                 "families": ";".join(r["families"]), "features": ";".join(r["features"]),
@@ -1256,43 +1001,70 @@ def _run_finalize_locked(a, locked=True):
                 "geo_core": (str(int(r["geo_core"])) if r.get("geo_core") is not None else ""),
                 "tone": r["tone"], "positive": r["positive"], "negative": r["negative"],
                 "word_count": r["word_count"],
-            }, stale_ok=locked, track=staged_all)
-            t_staged = os.path.join(a.out, ".finalize-stage-macro_theme_summary.csv")
-            with os.fdopen(_open_stage(t_staged, locked), "w", newline="", encoding="utf-8") as f:
-                staged_all.append(t_staged)
+            }
+
+        modes = _live_generation_modes(a.out)
+        info = {}
+
+        def build(gen):
+            wrote = _write_rows_into(db, "rows", gen, "matches", cols, flatten_rows)
+            with open(os.path.join(gen, "alias_hit_summary.csv"), "w",
+                      newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
-                w.writerow(["theme", "family", "rows", "distinct_days"])
-                for t, fam, n, nd in db.execute(
-                        "SELECT t, MIN(fam), COUNT(*), COUNT(DISTINCT d) FROM mtheme "
-                        "GROUP BY t ORDER BY COUNT(*) DESC, t"):
-                    w.writerow([t, fam, n, nd])
-            _publish_staged(a.out, [(mm_staged, mwrote), (t_staged, "macro_theme_summary.csv")])
-            staged_all.clear()
+                w.writerow(["ticker", "org_entry", "rows", "ticker_distinct_days"])
+                for t, e, n, nd in db.execute(
+                        "SELECT a.t, a.e, COUNT(*), k.nd FROM alias a "
+                        "JOIN alias_ticker k ON k.t = a.t "
+                        "GROUP BY a.t, a.e ORDER BY COUNT(*) DESC, a.t, a.e"):
+                    w.writerow([t, e, n, nd])
+            if have_macro:
+                mwrote = _write_rows_into(db, "mrows", gen, "macro_matches",
+                                          mcols, flatten_macro)
+                with open(os.path.join(gen, "macro_theme_summary.csv"), "w",
+                          newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    w.writerow(["theme", "family", "rows", "distinct_days"])
+                    for t, fam, n, nd in db.execute(
+                            "SELECT t, MIN(fam), COUNT(*), COUNT(DISTINCT d) FROM mtheme "
+                            "GROUP BY t ORDER BY COUNT(*) DESC, t"):
+                        w.writerow([t, fam, n, nd])
+                info["mwrote"] = mwrote
+            # a republished report keeps the mode it had: never wider
+            for name in _expected_names(have_macro):
+                if name in modes:
+                    os.chmod(os.path.join(gen, name), modes[name])
+            info["wrote"] = wrote
+
+        # Both pairs switch together: one symlink replace publishes the set.
+        PC.publish_dir(_published_link(a.out), build,
+                       validate=_generation_validator(_expected_names(have_macro)),
+                       policy="closed")
+        print(f"rows={n_rows} alias_rows={n_rows-eg_only} eg_domain_only={eg_only} "
+              f"corrupt_lines_skipped={n_corrupt} -> "
+              f"{PUBLISHED_DIR}/{info['wrote']} + alias_hit_summary.csv")
+        if have_macro:
             print(f"macro_rows={n_mrows} corrupt_lines_skipped={m_corrupt} -> "
-                  f"{mwrote} + macro_theme_summary.csv")
+                  f"{PUBLISHED_DIR}/{info['mwrote']} + macro_theme_summary.csv")
     finally:
         db.close()
-        # leftovers only (published files were replaced away); also catches a
-        # stage whose write failed mid-way. Only when we hold the finalize lock.
-        # Each step is guarded so a failure in one never skips the next or
-        # masks the error that got us here (INS-FIX-1049f F3).
-        # Our own stages (created O_EXCL by this run and still unpublished)
-        # are dropped even without the lock, so a failed unlocked run does
-        # not block the next one (INS-FIX-1051 F7).
-        _drop_staged(staged_all)
-        if locked:  # without the lock a peer may own the rest of these paths
+        # Legacy debris only: this build publishes whole generations and
+        # creates no stage files. A .finalize-stage-* left by a pre-migration
+        # run is dropped, and only while we hold the finalize lock (otherwise
+        # it may belong to a live peer). .finalize-bak-* files and their
+        # markers are NEVER touched: any that exist may be the only copy of a
+        # pre-migration report, and no restart check reads them any more.
+        if locked:
             try:
                 names = os.listdir(a.out)
             except OSError:
                 names = []
             _drop_staged([os.path.join(a.out, n) for n in names
                           if n.startswith(".finalize-stage-")])
-            # .finalize-bak-* (and markers) are never swept: any that exist
-            # may be the only copy of the previous generation (A1)
         try:
             os.unlink(dbpath)
         except OSError:
             pass
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
