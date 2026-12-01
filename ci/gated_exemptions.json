@@ -12,6 +12,12 @@
    "pr": 1119,
    "review": "final round 16:52 (worker.py content unchanged since round 2)",
    "blob": "005cab210d1fa75b02a02b9d1d162ae8565d50df"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1125,
+   "review": "round 39",
+   "blob": "52593656b3a21dc296ef6c0efebbbd4cd93369c5"
   }
  ]
 }
