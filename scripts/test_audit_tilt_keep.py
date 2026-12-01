@@ -189,8 +189,34 @@ def test_main_empty_horizon_does_not_crash():
           txt)
 
 
+def test_one_cluster_horizon_is_not_a_coverage_overlap():
+    """994ac F1: scorer leg and cap leg pass the cluster count to
+    coverage_ci_ok, so one cluster is never a coverage overlap even when
+    the helper is handed an overlapping CI."""
+    one = [p for p in fixture() if p["horizon"] == "week" and p["as_of"] == "w0"]
+    for p in one:
+        p["horizon"] = "day"
+    seen = []
+    orig = K.R.coverage_ci_ok
+
+    def spy(ci, band=None, cutoffs=None):
+        seen.append(cutoffs)
+        return orig([0.78, 0.82], band, cutoffs=cutoffs)   # overlapping CI
+    K.R.coverage_ci_ok = spy
+    try:
+        res = K.audit(one, reps=50, seed=7)["day"]
+    finally:
+        K.R.coverage_ci_ok = orig
+    check("one cluster: cutoffs is 1", res["cutoffs"] == 1, res["cutoffs"])
+    check("one cluster: both calls got cutoffs=1", seen[:2] == [1, 1], seen)
+    check("one cluster: scorer coverage leg false",
+          res["scorer"]["coverage_leg"] is False, res["scorer"])
+    check("one cluster: cap coverage_ci_ok false",
+          res["cap"]["coverage_ci_ok"] is False, res["cap"])
+
+
 def main():
-    for fn in (test_main_empty_horizon_does_not_crash,test_audit_values, test_ticker_view_flags_one_ticker_carrying,
+    for fn in (test_one_cluster_horizon_is_not_a_coverage_overlap, test_main_empty_horizon_does_not_crash,test_audit_values, test_ticker_view_flags_one_ticker_carrying,
                test_leave_one_cutoff_out,
                test_main_output_no_verdict_and_filters):
         fn()

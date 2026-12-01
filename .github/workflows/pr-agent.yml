@@ -7,7 +7,7 @@ name: PR Agent
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, synchronize]
   issue_comment:
     types: [created]
 
@@ -35,6 +35,9 @@ jobs:
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "false"
+          github_action_config.handle_push_trigger: "true"
+          github_action_config.push_commands: '["/review"]'
+          github_action_config.push_trigger_ignore_merge_commits: "false"
           config.model: "openrouter/baidu/ernie-5.5-flash-preview:free"
           config.custom_model_max_tokens: "1024000"
           config.fallback_models: '["openrouter/inclusionai/ling-3.2-flash:free"]'

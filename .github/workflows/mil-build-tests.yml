@@ -1,0 +1,40 @@
+name: mil-build-tests
+
+# INS-MIL-BUILD-001 (issue #1044): the macro-news MIL pipeline is a stdlib-only
+# module with a stdlib-only test suite, so the whole check is one command on a
+# stock runner: no model download, no data, no secrets, no network.
+#
+# Scope: only the files this build touches. It is not a general test workflow
+# for the repo (there isn't one), and it deliberately does not gate anything
+# else. The year check (scripts/ins_macro_news_mil_year_check.py) is NOT run
+# here: it needs the private HF archive, which needs a token this workflow does
+# not have, and the embedding-text ruling is still open.
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/ins_macro_news_mil.py'
+      - 'scripts/ins_macro_news_mil_year_check.py'
+      - 'scripts/test_ins_macro_news_mil.py'
+      - 'evaluation/gdelt_alias_table.csv'
+      - 'evaluation/gdelt_macro_themes.csv'
+      - '.github/workflows/mil-build-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python version
+        run: python3 --version
+
+      - name: MIL pipeline tests
+        run: python3 scripts/test_ins_macro_news_mil.py
+
+      - name: Year-check harness self-test (synthetic rows, no data)
+        run: python3 scripts/ins_macro_news_mil_year_check.py --self-test

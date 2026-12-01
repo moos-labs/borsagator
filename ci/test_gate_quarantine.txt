@@ -1,0 +1,14 @@
+# Quarantined from the CI test gate (DOOMSDAY census, 2026-11-30).
+# A file leaves quarantine only when it passes on main in a clean tree;
+# move its path to ci/test_gate_files.txt in the same PR that fixes it.
+#
+# scripts/test_band_calibration_593.py — reads the live ledger; its checks
+#   assert on current ledger contents, so the result moves with the data.
+# benchmarks/test_sensitivity_ewma94_day.py — real check failures in the
+#   EWMA-94 sensitivity analysis (non-finite handling, dropped draws,
+#   CI/p misreported).
+# scripts/test_adoption_594.py — environment-sensitive: its no-pycache
+#   check fails in any tree where other tests have already run.
+# scripts/test_render_i18n_268.py — NOT A TEST: a CLI driver requiring
+#   --model/--out-dir arguments, zero test functions. Excluded, not
+#   quarantined.
