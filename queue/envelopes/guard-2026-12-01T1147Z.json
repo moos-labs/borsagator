@@ -1,0 +1,22 @@
+{
+ "job_id": "guard-2026-12-01T1147Z",
+ "branch": "publish/ledger-guard-2026-12-01T1147Z",
+ "envelope_commit": "a974a4560dc82e834e62c5bdb87ee0b713ba7eb5",
+ "heartbeat": {
+  "last_run_utc": "2026-12-01T12:03:50Z",
+  "run_id": "guard-2026-12-01T1147Z",
+  "status": "ok",
+  "workflow": "ledger-guard",
+  "note": "Written by every completed ledger-guard run; the watchdog (ledger-guard-watchdog.yml) pages when this is older than 90 minutes."
+ },
+ "blobs": {
+  "ledger/benchmark.json": "69424bd7cc18b846fad47e4b057a3ba326f2fec5",
+  "ledger/benchmark.md": "c42d5b947e0f90c09fe71efa75f84550aac77811",
+  "ledger/guard-heartbeat.json": "3e462364787c931a9fa5fc6c6638f6fa3fee501d",
+  "ledger/ledger.json": "4bf307a0a644960f46b8fa768e5c18d56a364bb4",
+  "ledger/ledger.md": "2ec7ce3dad9a3a40a950bba19d96772fcbfba6fc",
+  "ledger/weights.json": "b8897874a5d83d89f6da5f72f3da93a0840d691d"
+ },
+ "attempt_id": "borsagator-worker-6@2026-12-01T11:50:00.081312+00:00",
+ "persisted_at": "2026-12-01T12:03:54.915902+00:00"
+}
