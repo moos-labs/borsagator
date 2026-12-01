@@ -155,3 +155,4 @@ worker/test_worker_446_backtest.py
 worker/test_worker_450_shgroup.py
 worker/test_worker_610_4c.py
 worker/test_worker_env.py
+scripts/test_forward_rangeskill.py
