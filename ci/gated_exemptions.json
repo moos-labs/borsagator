@@ -18,6 +18,12 @@
    "pr": 1125,
    "review": "round 39",
    "blob": "52593656b3a21dc296ef6c0efebbbd4cd93369c5"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1132,
+   "review": "drive-50",
+   "blob": "5741de9063c8f84f02e586684d0eb1763885ca37"
   }
  ]
 }
