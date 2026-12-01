@@ -1,8 +1,8 @@
 # 🐊 Borsagator — calibration ledger (v1)
 
-Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1). Sweeps archived: 128 (107 with an ensemble).
+Source: `moos-labs/borsagator` branch `archive` (tree c98f86d3, commit c98f86d3). Sweeps archived: 129 (108 with an ensemble).
 
-**Forecasts found: 315 · matured: 86 · pending: 214 · invalid: 15 · dividend-adjusted: 8 · excluded from skill: 12 gap-flagged row(s) (issue #79)**
+**Forecasts found: 318 · matured: 88 · pending: 215 · invalid: 15 · dividend-adjusted: 8 · excluded from skill: 12 gap-flagged row(s) (issue #79)**
 
 ## By ticker
 
@@ -40,7 +40,7 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 | ORHD.CA | 6 | 1 | 5 | 0 | 2014-06-29 → 2026-11-26 |
 | ORWE.CA | 6 | 1 | 5 | 0 | 2014-07-20 → 2026-11-26 |
 | PHDC.CA | 6 | 1 | 5 | 0 | 2014-07-21 → 2026-11-26 |
-| POUL.CA | 96 | 51 | 36 | 9 | 2014-06-04 → 2026-11-29 |
+| POUL.CA | 99 | 53 | 37 | 9 | 2014-06-04 → 2026-11-30 |
 | RACC.CA | 6 | 1 | 5 | 0 | 2015-02-12 → 2026-11-26 |
 | RMDA.CA | 6 | 1 | 5 | 0 | 2019-11-27 → 2026-11-26 |
 | SAUD.CA | 6 | 1 | 5 | 0 | 2014-06-25 → 2026-11-26 |
@@ -51,8 +51,8 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 
 | Horizon | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| day | 58 | 0.19 | 5.33 | 0.776 |
-| week | 16 | 0.0 | 18.31 | 1.0 |
+| day | 59 | 0.186 | 5.32 | 0.78 |
+| week | 17 | 0.059 | 17.63 | 1.0 |
 | month | 0 | — | — | — |
 
 ## Family skill (mean of family_score × sign(realized), matured only)
@@ -60,11 +60,11 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 | Family | Mean skill | n |
 |---|---|---|
 | agent | +0.750 | 2 |
-| ensemble (net_score) | -0.164 | 73 |
+| ensemble (net_score) | -0.153 | 75 |
 | fundamentals | +0.100 | 1 |
-| price-forecast | -0.357 | 66 |
-| sentiment | +0.023 | 68 |
-| technicals | -0.188 | 68 |
+| price-forecast | -0.342 | 67 |
+| sentiment | +0.025 | 70 |
+| technicals | -0.178 | 69 |
 
 ## Forecasts
 
@@ -72,97 +72,97 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 |---|---|---|---|---|---|---|---|---|---|---|
 | POUL.CA | 2026-11-12 | day | flat | +0.53 | -1.96 | ❌ | 2.49 | ✅ |  | matured 2026-11-15 |
 | POUL.CA | 2026-11-12 | week | flat | -0.40 | -25.69 | ❌ | 25.29 | ❌ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-12 | month | down | -5.98 | — | — | — | — | | pending (11/21 sessions) |
+| POUL.CA | 2026-11-12 | month | down | -5.98 | — | — | — | — | | pending (12/21 sessions) |
 | NVDA | 2026-11-12 | day | flat | -0.54 | -0.82 | ❌ | 0.28 | ✅ |  | matured 2026-11-13 |
 | NVDA | 2026-11-12 | week | up | +8.07 | — | — | — | — | | pending (1/5 sessions) |
 | NVDA | 2026-11-12 | month | up | +17.76 | — | — | — | — | | pending (1/21 sessions) |
 | POUL.CA | 2026-11-13 | day | flat | -0.23 | -1.96 | ❌ | 1.73 | ✅ |  | matured 2026-11-15 |
 | POUL.CA | 2026-11-13 | week | down | -1.14 | -25.69 | ✅ | 24.55 | ❌ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-13 | month | down | -6.46 | — | — | — | — | | pending (11/21 sessions) |
+| POUL.CA | 2026-11-13 | month | down | -6.46 | — | — | — | — | | pending (12/21 sessions) |
 | NVDA | 2026-11-13 | day | flat | -0.71 | — | — | — | — | | pending (0/1 sessions) |
 | NVDA | 2026-11-13 | week | up | +6.93 | — | — | — | — | | pending (0/5 sessions) |
 | NVDA | 2026-11-13 | month | up | +18.61 | — | — | — | — | | pending (0/21 sessions) |
 | POUL.CA | 2026-11-13 | day | flat | -0.38 | -1.96 | ❌ | 1.58 | ✅ |  | matured 2026-11-15 |
 | POUL.CA | 2026-11-13 | week | down | -1.67 | -25.69 | ✅ | 24.02 | ❌ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-13 | month | down | -6.93 | — | — | — | — | | pending (11/21 sessions) |
+| POUL.CA | 2026-11-13 | month | down | -6.93 | — | — | — | — | | pending (12/21 sessions) |
 | POUL.CA | 2026-11-13 | day | up | +1.16 | -1.48 | ❌ | 2.64 | ✅ |  | matured 2026-11-15 |
 | POUL.CA | 2026-11-13 | week | down | -1.01 | -25.32 | ✅ | 24.31 | ❌ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-13 | month | down | -1.76 | — | — | — | — | | pending (11/21 sessions) |
+| POUL.CA | 2026-11-13 | month | down | -1.76 | — | — | — | — | | pending (12/21 sessions) |
 | POUL.CA | 2026-11-15 | day | up | +1.22 | -20.99 | ❌ | 22.21 | ❌ |  | matured 2026-11-16 |
 | POUL.CA | 2026-11-15 | week | down | -0.92 | -24.14 | ✅ | 23.22 | ❌ |  | matured 2026-11-18 |
-| POUL.CA | 2026-11-15 | month | down | -1.88 | — | — | — | — | | pending (10/14 sessions) |
+| POUL.CA | 2026-11-15 | month | down | -1.88 | — | — | — | — | | pending (11/14 sessions) |
 | POUL.CA | 2026-11-15 | day | up | +1.22 | -20.99 | ❌ | 22.21 | ❌ |  | matured 2026-11-16 |
 | POUL.CA | 2026-11-15 | week | down | -0.93 | -24.14 | ✅ | 23.21 | ❌ |  | matured 2026-11-18 |
-| POUL.CA | 2026-11-15 | month | down | -1.89 | — | — | — | — | | pending (10/14 sessions) |
+| POUL.CA | 2026-11-15 | month | down | -1.89 | — | — | — | — | | pending (11/14 sessions) |
 | COMI.CA | 2026-11-15 | day | up | +702.27 | — | — | — | — | | invalid — base_price 10.149999618530273 deviates 92.1% from the ticker-evidenced close 128.51 at 2026-11-15 — the sweep's data does not match COMI.CA (issue #87) |
 | COMI.CA | 2026-11-15 | week | up | +711.50 | — | — | — | — | | invalid — base_price 10.149999618530273 deviates 92.1% from the ticker-evidenced close 128.51 at 2026-11-15 — the sweep's data does not match COMI.CA (issue #87) |
 | COMI.CA | 2026-11-15 | month | up | +674.99 | — | — | — | — | | invalid — base_price 10.149999618530273 deviates 92.1% from the ticker-evidenced close 128.51 at 2026-11-15 — the sweep's data does not match COMI.CA (issue #87) |
 | POUL.CA | 2026-11-15 | day | up | +1.21 | -20.99 | ❌ | 22.20 | ❌ |  | matured 2026-11-16 |
 | POUL.CA | 2026-11-15 | week | down | -1.00 | -24.14 | ✅ | 23.14 | ❌ |  | matured 2026-11-18 |
-| POUL.CA | 2026-11-15 | month | down | -1.91 | — | — | — | — | | pending (10/14 sessions) |
+| POUL.CA | 2026-11-15 | month | down | -1.91 | — | — | — | — | | pending (11/14 sessions) |
 | POUL.CA | 2026-11-15 | day | up | +1.21 | -20.99 | ❌ | 22.20 | ❌ |  | matured 2026-11-16 |
 | POUL.CA | 2026-11-15 | week | down | -1.00 | -24.14 | ✅ | 23.14 | ❌ |  | matured 2026-11-18 |
-| POUL.CA | 2026-11-15 | month | down | -1.91 | — | — | — | — | | pending (10/14 sessions) |
+| POUL.CA | 2026-11-15 | month | down | -1.91 | — | — | — | — | | pending (11/14 sessions) |
 | POUL.CA | 2026-11-16 | day | flat | +0.19 | -5.30 | ❌ | 5.49 | ❌ | 💰 | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | flat | +0.26 | -5.20 | ❌ | 5.46 | ✅ | 💰 | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +1.39 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +1.39 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +2.26 | -5.30 | ❌ | 7.56 | ❌ | 💰 | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | flat | -0.61 | -5.20 | ❌ | 4.59 | ✅ | 💰 | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | down | -1.54 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | down | -1.54 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +2.25 | -5.30 | ❌ | 7.55 | ❌ | 💰 | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | flat | -0.63 | -5.20 | ❌ | 4.57 | ✅ | 💰 | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | down | -1.55 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | down | -1.55 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +18.71 | -5.61 | ❌ | 24.32 | ❌ |  | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | up | +16.73 | -5.49 | ❌ | 22.22 | ✅ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +16.36 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +16.36 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +18.62 | -5.61 | ❌ | 24.23 | ❌ |  | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | up | +16.55 | -5.49 | ❌ | 22.04 | ✅ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +16.34 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +16.34 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +18.61 | -5.61 | ❌ | 24.22 | ❌ |  | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | up | +16.54 | -5.49 | ❌ | 22.03 | ✅ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +16.33 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +16.33 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +1.90 | -6.70 | ❌ | 8.60 | ✅ | 💰 | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | flat | -0.61 | -12.02 | ❌ | 11.41 | ✅ | 💰 | matured 2026-11-22 |
-| POUL.CA | 2026-11-16 | month | up | +4.77 | — | — | — | — | | pending (9/15 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +4.77 | — | — | — | — | | pending (10/15 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +18.52 | -5.61 | ❌ | 24.13 | ❌ |  | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | up | +16.35 | -5.49 | ❌ | 21.84 | ✅ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +16.21 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +16.21 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-16 | day | up | +18.63 | -5.61 | ❌ | 24.24 | ❌ |  | matured 2026-11-17 |
 | POUL.CA | 2026-11-16 | week | up | +16.58 | -5.49 | ❌ | 22.07 | ✅ |  | matured 2026-11-19 |
-| POUL.CA | 2026-11-16 | month | up | +16.36 | — | — | — | — | | pending (9/14 sessions) |
+| POUL.CA | 2026-11-16 | month | up | +16.36 | — | — | — | — | | pending (10/14 sessions) |
 | POUL.CA | 2026-11-17 | day | up | +18.43 | — | — | — | — | | invalid — base_price 8.02 deviates 5.9% from the ticker-evidenced close 7.57 at 2026-11-17 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-17 | week | up | +16.17 | — | — | — | — | | invalid — base_price 8.02 deviates 5.9% from the ticker-evidenced close 7.57 at 2026-11-17 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-17 | month | up | +16.08 | — | — | — | — | | invalid — base_price 8.02 deviates 5.9% from the ticker-evidenced close 7.57 at 2026-11-17 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-18 | day | up | +7.68 | -0.79 | ❌ | 8.47 | ✅ |  | matured 2026-11-19 |
 | POUL.CA | 2026-11-18 | week | up | +15.28 | -7.07 | ❌ | 22.35 | ✅ |  | matured 2026-11-23 |
-| POUL.CA | 2026-11-18 | month | up | +17.56 | — | — | — | — | | pending (7/14 sessions) |
+| POUL.CA | 2026-11-18 | month | up | +17.56 | — | — | — | — | | pending (8/14 sessions) |
 | POUL.CA | 2026-11-18 | day | up | +7.08 | -1.56 | ❌ | 8.64 | ✅ |  | matured 2026-11-19 |
 | POUL.CA | 2026-11-18 | week | up | +14.61 | -7.79 | ❌ | 22.40 | ✅ |  | matured 2026-11-23 |
-| POUL.CA | 2026-11-18 | month | up | +16.94 | — | — | — | — | | pending (7/14 sessions) |
+| POUL.CA | 2026-11-18 | month | up | +16.94 | — | — | — | — | | pending (8/14 sessions) |
 | POUL.CA | 2026-11-18 | day | up | +6.79 | -1.56 | ❌ | 8.35 | ✅ |  | matured 2026-11-19 |
 | POUL.CA | 2026-11-18 | week | up | +13.91 | -7.79 | ❌ | 21.70 | ✅ |  | matured 2026-11-23 |
-| POUL.CA | 2026-11-18 | month | up | +16.77 | — | — | — | — | | pending (7/14 sessions) |
+| POUL.CA | 2026-11-18 | month | up | +16.77 | — | — | — | — | | pending (8/14 sessions) |
 | POUL.CA | 2026-11-18 | day | up | +6.79 | -1.56 | ❌ | 8.35 | ✅ |  | matured 2026-11-19 |
 | POUL.CA | 2026-11-18 | week | up | +13.92 | -7.79 | ❌ | 21.71 | ✅ |  | matured 2026-11-23 |
-| POUL.CA | 2026-11-18 | month | up | +16.78 | — | — | — | — | | pending (7/14 sessions) |
+| POUL.CA | 2026-11-18 | month | up | +16.78 | — | — | — | — | | pending (8/14 sessions) |
 | POUL.CA | 2026-11-19 | day | up | +6.80 | -8.70 | ❌ | 15.50 | ❌ |  | matured 2026-11-22 |
 | POUL.CA | 2026-11-19 | week | up | +13.94 | -10.91 | ❌ | 24.85 | ✅ |  | matured 2026-11-24 |
-| POUL.CA | 2026-11-19 | month | up | +16.79 | — | — | — | — | | pending (6/14 sessions) |
+| POUL.CA | 2026-11-19 | month | up | +16.79 | — | — | — | — | | pending (7/14 sessions) |
 | POUL.CA | 2026-11-19 | day | up | +6.84 | -8.70 | ❌ | 15.54 | ❌ |  | matured 2026-11-22 |
 | POUL.CA | 2026-11-19 | week | up | +14.02 | -10.91 | ❌ | 24.93 | ✅ |  | matured 2026-11-24 |
-| POUL.CA | 2026-11-19 | month | up | +16.84 | — | — | — | — | | pending (6/14 sessions) |
+| POUL.CA | 2026-11-19 | month | up | +16.84 | — | — | — | — | | pending (7/14 sessions) |
 | POUL.CA | 2026-11-22 | day | up | +4.98 | — | — | — | — | | invalid — base_price 7.58 deviates 7.8% from the ticker-evidenced close 7.03 at 2026-11-22 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-22 | week | up | +9.67 | — | — | — | — | | invalid — base_price 7.58 deviates 7.8% from the ticker-evidenced close 7.03 at 2026-11-22 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-22 | month | up | +15.16 | — | — | — | — | | invalid — base_price 7.58 deviates 7.8% from the ticker-evidenced close 7.03 at 2026-11-22 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-23 | day | up | +10.66 | -2.42 | ❌ | 13.08 | ❌ |  | matured 2026-11-24 |
 | POUL.CA | 2026-11-23 | week | up | +15.90 | -2.84 | ❌ | 18.74 | ✅ |  | matured 2026-11-26 |
-| POUL.CA | 2026-11-23 | month | up | +21.41 | — | — | — | — | | pending (4/14 sessions) |
+| POUL.CA | 2026-11-23 | month | up | +21.41 | — | — | — | — | | pending (5/14 sessions) |
 | POUL.CA | 2026-11-24 | day | up | +1.04 | — | — | — | — | | invalid — base_price 7.1 deviates 3.5% from the ticker-evidenced close 6.86 at 2026-11-24 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-24 | week | up | +4.82 | — | — | — | — | | invalid — base_price 7.1 deviates 3.5% from the ticker-evidenced close 6.86 at 2026-11-24 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-24 | month | up | +25.29 | — | — | — | — | | invalid — base_price 7.1 deviates 3.5% from the ticker-evidenced close 6.86 at 2026-11-24 — the sweep's data does not match POUL.CA (issue #87) |
 | POUL.CA | 2026-11-25 | day | up | +3.39 | -0.44 | ❌ | 3.83 | ✅ |  | matured 2026-11-26 |
-| POUL.CA | 2026-11-25 | week | up | +10.92 | — | — | — | — | | pending (2/3 sessions) |
-| POUL.CA | 2026-11-25 | month | up | +27.27 | — | — | — | — | | pending (2/14 sessions) |
+| POUL.CA | 2026-11-25 | week | up | +10.92 | +4.08 | ✅ | 6.84 | ✅ |  | matured 2026-11-30 |
+| POUL.CA | 2026-11-25 | month | up | +27.27 | — | — | — | — | | pending (3/14 sessions) |
 | ACGC.CA | 2026-11-25 | day | down | -1.01 | +2.10 | ❌ | 3.11 | ✅ |  | matured 2026-11-26 |
 | ACGC.CA | 2026-11-25 | week | flat | -0.14 | — | — | — | — | | pending (1/3 sessions) |
 | ACGC.CA | 2026-11-25 | month | down | -2.12 | — | — | — | — | | pending (1/14 sessions) |
@@ -269,11 +269,11 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 | TMGH.CA | 2026-11-25 | week | flat | +0.00 | — | — | — | — | | pending (1/5 sessions) |
 | TMGH.CA | 2026-11-25 | month | flat | +0.00 | — | — | — | — | | pending (1/21 sessions) |
 | POUL.CA | 2026-11-25 | day | flat | +0.00 | +1.49 | ❌ | 1.49 | ✅ |  | matured 2026-11-26 |
-| POUL.CA | 2026-11-25 | week | flat | +0.00 | — | — | — | — | | pending (2/5 sessions) |
-| POUL.CA | 2026-11-25 | month | flat | +0.00 | — | — | — | — | | pending (2/21 sessions) |
+| POUL.CA | 2026-11-25 | week | flat | +0.00 | — | — | — | — | | pending (3/5 sessions) |
+| POUL.CA | 2026-11-25 | month | flat | +0.00 | — | — | — | — | | pending (3/21 sessions) |
 | POUL.CA | 2026-11-26 | day | flat | +0.00 | +4.01 | ❌ | 4.01 | ✅ |  | matured 2026-11-29 |
-| POUL.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (1/5 sessions) |
-| POUL.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (1/21 sessions) |
+| POUL.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (2/5 sessions) |
+| POUL.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (2/21 sessions) |
 | ACGC.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
 | ACGC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
 | ACGC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
@@ -379,12 +379,15 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 | TMGH.CA | 2026-11-27 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
 | TMGH.CA | 2026-11-27 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
 | TMGH.CA | 2026-11-27 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
-| POUL.CA | 2026-11-29 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
-| POUL.CA | 2026-11-29 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
-| POUL.CA | 2026-11-29 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| POUL.CA | 2026-11-29 | day | flat | +0.00 | +4.54 | ❌ | 4.54 | ✅ |  | matured 2026-11-30 |
+| POUL.CA | 2026-11-29 | week | flat | +0.00 | — | — | — | — | | pending (1/5 sessions) |
+| POUL.CA | 2026-11-29 | month | flat | +0.00 | — | — | — | — | | pending (1/21 sessions) |
 | POUL.CA | 2026-11-30 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
 | POUL.CA | 2026-11-30 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
 | POUL.CA | 2026-11-30 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| POUL.CA | 2026-12-01 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
+| POUL.CA | 2026-12-01 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
+| POUL.CA | 2026-12-01 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
 
 ## Data gaps & notes
 
@@ -421,7 +424,7 @@ Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1)
 - ORHD.CA: actuals series has 3001 sessions, 2014-06-29 → 2026-11-26 (last source: sweeps/2026-11-27/094837__sweep-lite-orhd-ca-market-egx__runw6-sweeplite-orhd-002/collected/egx-data/egxpy_orhd.csv)
 - ORWE.CA: actuals series has 3001 sessions, 2014-07-20 → 2026-11-26 (last source: sweeps/2026-11-27/101006__sweep-lite-orwe-ca-market-egx__runw6-sweeplite-orwe-002/collected/egx-data/egxpy_orwe.csv)
 - PHDC.CA: actuals series has 3001 sessions, 2014-07-21 → 2026-11-26 (last source: sweeps/2026-11-27/101353__sweep-lite-phdc-ca-market-egx__runw6-sweeplite-phdc-002/collected/egx-data/egxpy_phdc.csv)
-- POUL.CA: actuals series has 3055 sessions, 2014-06-04 → 2026-11-29 (last source: sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30/collected/egx-data/egxpy_poul.csv)
+- POUL.CA: actuals series has 3056 sessions, 2014-06-04 → 2026-11-30 (last source: sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01/collected/egx-data/egxpy_poul.csv)
 - RACC.CA: actuals series has 2326 sessions, 2015-02-12 → 2026-11-26 (last source: sweeps/2026-11-27/101646__sweep-lite-racc-ca-market-egx__runw6-sweeplite-racc-002/collected/egx-data/egxpy_racc.csv)
 - RMDA.CA: actuals series has 1700 sessions, 2019-11-27 → 2026-11-26 (last source: sweeps/2026-11-27/101919__sweep-lite-rmda-ca-market-egx__runw6-sweeplite-rmda-002/collected/egx-data/egxpy_rmda.csv)
 - SAUD.CA: actuals series has 3001 sessions, 2014-06-25 → 2026-11-26 (last source: sweeps/2026-11-27/102356__sweep-lite-saud-ca-market-egx__runw6-sweeplite-saud-002/collected/egx-data/egxpy_saud.csv)

@@ -1,8 +1,8 @@
 # 🐊 Borsagator — forward quality benchmark (issue #79)
 
-Source: `moos-labs/borsagator` branch `archive` (tree 549a31b1, commit 549a31b1). Sweeps archived: 128 (84 with a benchmark freeze).
+Source: `moos-labs/borsagator` branch `archive` (tree c98f86d3, commit c98f86d3). Sweeps archived: 129 (85 with a benchmark freeze).
 
-**Benchmark rows: 1464 · matured: 297 · pending: 1113 · invalid: 54 · excluded gap-flagged: 0**
+**Benchmark rows: 1482 · matured: 309 · pending: 1119 · invalid: 54 · excluded gap-flagged: 0**
 
 Quality gate: no quality claim for any (entrant, horizon) cell with fewer than 10 matured forecasts — such cells show their count and the gate wording only. Public accuracy claims need n ≥ 30 matured forecasts (D4).
 
@@ -10,28 +10,28 @@ Quality gate: no quality claim for any (entrant, horizon) cell with fewer than 1
 
 | Entrant | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| ensemble | 58 | 0.19 | 5.33 | 0.776 |
-| buy-and-hold | 44 | 0.432 | 1.68 | 0.886 |
+| ensemble | 59 | 0.186 | 5.32 | 0.78 |
+| buy-and-hold | 45 | 0.422 | 1.74 | 0.889 |
 | family-agent | n=1 — below the n≥10 gate, no claim | — | — | — |
-| family-fundamentals | 43 | 0.419 | 1.87 | 1.0 |
+| family-fundamentals | 44 | 0.432 | 1.9 | 1.0 |
 | family-price-forecast | 37 | 0.216 | 4.21 | 0.811 |
-| family-sentiment | 38 | 0.395 | 1.8 | 1.0 |
-| family-technicals | 43 | 0.442 | 1.97 | 1.0 |
-| kronos-alone | 43 | 0.233 | 4.6 | 0.395 |
-| raw-llm-cohere | n=6 — below the n≥10 gate, no claim | — | — | — |
+| family-sentiment | 39 | 0.385 | 1.86 | 1.0 |
+| family-technicals | 44 | 0.455 | 1.99 | 1.0 |
+| kronos-alone | 44 | 0.227 | 4.64 | 0.386 |
+| raw-llm-cohere | n=7 — below the n≥10 gate, no claim | — | — | — |
 
 ## week (matured only)
 
 | Entrant | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| ensemble | 16 | 0.0 | 18.31 | 1.0 |
-| buy-and-hold | n=7 — below the n≥10 gate, no claim | — | — | — |
+| ensemble | 17 | 0.059 | 17.63 | 1.0 |
+| buy-and-hold | n=8 — below the n≥10 gate, no claim | — | — | — |
 | family-agent | n=0 — below the n≥10 gate, no claim | — | — | — |
-| family-fundamentals | n=7 — below the n≥10 gate, no claim | — | — | — |
-| family-price-forecast | n=7 — below the n≥10 gate, no claim | — | — | — |
-| family-sentiment | n=7 — below the n≥10 gate, no claim | — | — | — |
-| family-technicals | n=7 — below the n≥10 gate, no claim | — | — | — |
-| kronos-alone | n=7 — below the n≥10 gate, no claim | — | — | — |
+| family-fundamentals | n=8 — below the n≥10 gate, no claim | — | — | — |
+| family-price-forecast | n=8 — below the n≥10 gate, no claim | — | — | — |
+| family-sentiment | n=8 — below the n≥10 gate, no claim | — | — | — |
+| family-technicals | n=8 — below the n≥10 gate, no claim | — | — | — |
+| kronos-alone | n=8 — below the n≥10 gate, no claim | — | — | — |
 | raw-llm-cohere | n=0 — below the n≥10 gate, no claim | — | — | — |
 
 ## month (matured only)
@@ -54,43 +54,43 @@ Per-cell fit of the calibration layer (trailing 30 clean matured rows per cell; 
 
 | Ticker | Horizon | n | n_eff | Coverage (as published) | Coverage (calibrated, in-window) | k | b (pp) | Basis |
 |---|---|---|---|---|---|---|---|---|
-| ACGC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.530 | -0.40 | pool |
-| ADIB.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| AMOC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.530 | -0.40 | pool |
-| ARCC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ATQA.CA | day | 1 | 1 | 1.000 | 0.000 | 0.530 | -0.40 | pool |
-| CIRA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| CLHO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| EFIH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| EGAL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| EGAS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ETEL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ETRS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| FAIT.CA | day | 1 | 1 | 0.000 | 0.000 | 0.530 | -0.40 | pool |
-| FAITA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| GOUR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ICFC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.530 | -0.40 | pool |
-| IFAP.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ISPH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| JUFO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| LCSW.CA | day | 1 | 1 | 0.000 | 0.000 | 0.530 | -0.40 | pool |
-| MASR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| MCQE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| MPCO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| MTIE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| NVDA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| OCDI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| OLFI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ORHD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| ORWE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| PHDC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| POUL.CA | day | 23 | 23 | 0.522 | 0.652 | 1.126 | -5.94 | cell |
-| POUL.CA | week | 16 | 4 | 1.000 | 0.812 | 2.000 | -21.94 | cell |
-| RACC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| RMDA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| SAUD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| SKPC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
-| TMGH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.530 | -0.40 | pool |
+| ACGC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.631 | -0.40 | pool |
+| ADIB.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| AMOC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.631 | -0.40 | pool |
+| ARCC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ATQA.CA | day | 1 | 1 | 1.000 | 0.000 | 0.631 | -0.40 | pool |
+| CIRA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| CLHO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| EFIH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| EGAL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| EGAS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ETEL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ETRS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| FAIT.CA | day | 1 | 1 | 0.000 | 0.000 | 0.631 | -0.40 | pool |
+| FAITA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| GOUR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ICFC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| IFAP.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ISPH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| JUFO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| LCSW.CA | day | 1 | 1 | 0.000 | 0.000 | 0.631 | -0.40 | pool |
+| MASR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| MCQE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| MPCO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| MTIE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| NVDA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| OCDI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| OLFI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ORHD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| ORWE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| PHDC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| POUL.CA | day | 24 | 24 | 0.542 | 0.875 | 1.251 | -6.01 | cell |
+| POUL.CA | week | 17 | 4 | 1.000 | 0.824 | 2.000 | -21.84 | cell |
+| RACC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| RMDA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| SAUD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| SKPC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
+| TMGH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.631 | -0.40 | pool |
 
 ## Benchmark gaps & notes
 
@@ -278,6 +278,8 @@ Per-cell fit of the calibration layer (trailing 30 clean matured rows per cell; 
 - sweeps/2026-11-29/062545__sweep-lite-poul-ca-market-egx__runsched-2026-11-29: family-price-forecast absent (family-did-not-vote) — no rows
 - sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30: family-agent absent (family-did-not-vote) — no rows
 - sweeps/2026-11-30/062256__sweep-lite-poul-ca-market-egx__runsched-2026-11-30: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01: family-price-forecast absent (family-did-not-vote) — no rows
 - 54 benchmark row(s) invalidated (validation mismatch or the issue-#87 guard) — never scored: buy-and-hold POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002
 
 _The ensemble is the reference row: the table is symmetric and fixed-order, and every cell is published as scored._
