@@ -9042,6 +9042,7 @@ def _main_tests():
     test_959ai_worker_findings()
     test_959ak_job_runs_skip_history_scan()
     test_959akb_worker_findings()
+    test_1124_master_listing_malformed_lines()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -10711,6 +10712,45 @@ def test_959_round2_own_mismatch_tries_predecessor():
           str(res))
     check("959 round2 Major: boundary: the same mismatch with no predecessor still refuses",
           res2 == {"gdelt-fetch": "resume-mode-mismatch"}, str(res2))
+
+
+def test_1124_master_listing_malformed_lines():
+    """#1124: the live GDELT master listings carry malformed records (a bare
+    directory URL with no size and no checksum). list_files skips any line whose
+    field count is not 3 and counts an in-window archive name as unresolved work
+    (959w F1), so the validator skips the same way and still refuses a malformed
+    record that names an in-window archive."""
+    H = "https://data.gdeltproject.org/gdeltv2/"
+    win = ("20200615000000", "20200615235959")
+    def vf(text, w=win):
+        tf = Path(_test_tmp.mkdtemp()) / "m.txt"; tf.write_text(text)
+        try:
+            return worker._validate_master_file(tf, "english", "english", w)
+        except ValueError as e:
+            return str(e)
+    good = "123 abc %s20200615000000.gkg.csv.zip\n" % H
+    later = "456 def %s20200615003000.gkg.csv.zip\n" % H
+    # the live shape: a bare directory URL, no size, no checksum, between valid records
+    r = vf(good + H + "\n" + later)
+    check("1124a: a malformed out-of-window record is skipped and the listing passes",
+          r == 2, str(r))
+    # the same record naming an in-window archive is unresolved work, still refused
+    r = vf(good + "123 %s20200615120000.gkg.csv.zip\n" % H)
+    check("1124b: a malformed record naming an in-window archive still refuses the listing",
+          isinstance(r, str) and "malformed" in r, str(r))
+    # boundary mutant: the window's last second is refused, one second past it is skipped
+    r_in = vf(good + "123 %s20200615235959.gkg.csv.zip\n" % H)
+    r_out = vf(good + "123 %s20200616000000.gkg.csv.zip\n" % H)
+    check("1124c: boundary: an in-window name at the window's last second is refused, one second past it is skipped",
+          isinstance(r_in, str) and "malformed" in r_in and r_out == 1, str((r_in, r_out)))
+    # a wholly malformed listing is still refused (the empty-listing rule)
+    r = vf(H + "\n")
+    check("1124d: a listing of only malformed records is still refused",
+          isinstance(r, str) and "empty master listing" in r, str(r))
+    # a skipped record is not counted as a valid entry
+    r = vf(good + H + "\n")
+    check("1124e: the skipped record is not counted (n counts valid records only)",
+          r == 1, str(r))
 
 
 def main():
