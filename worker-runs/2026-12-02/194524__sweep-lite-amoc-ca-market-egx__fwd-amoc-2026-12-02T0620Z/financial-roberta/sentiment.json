@@ -1,0 +1,202 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 12,
+  "label_counts": {
+    "positive": 0,
+    "negative": 9,
+    "neutral": 3
+  },
+  "mean_probabilities": {
+    "positive": 0.00048637202902076143,
+    "negative": 0.7406519984239518,
+    "neutral": 0.2588616229040781
+  },
+  "items": [
+    {
+      "text": "What would an AMOC collapse mean for the US? Higher seas on the East Coast, and a different kind of cold - Nacionale",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0001755676494212821,
+        "negative": 0.9981568455696106,
+        "neutral": 0.0016676323721185327
+      },
+      "raw_probabilities": {
+        "negative": 0.9981568455696106,
+        "neutral": 0.0016676323721185327,
+        "positive": 0.0001755676494212821
+      }
+    },
+    {
+      "text": "What did the AMOC collapse wargame find? A 2031 big freeze, and a warning about the 'imagination gap' - Nacionale",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00024240119091700763,
+        "negative": 0.9979873895645142,
+        "neutral": 0.001770113012753427
+      },
+      "raw_probabilities": {
+        "negative": 0.9979873895645142,
+        "neutral": 0.001770113012753427,
+        "positive": 0.00024240119091700763
+      }
+    },
+    {
+      "text": "Climate Experts Simulate Security Risks From AMOC Collapse - SuaraGarut.ID",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0005625455523841083,
+        "negative": 0.03093462437391281,
+        "neutral": 0.9685028195381165
+      },
+      "raw_probabilities": {
+        "neutral": 0.9685028195381165,
+        "negative": 0.03093462437391281,
+        "positive": 0.0005625455523841083
+      }
+    },
+    {
+      "text": "100 experts wargamed the collapse of a vital Atlantic current. This is what happened - The Guardian",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.00033829562016762793,
+        "negative": 0.009466604329645634,
+        "neutral": 0.990195095539093
+      },
+      "raw_probabilities": {
+        "neutral": 0.990195095539093,
+        "negative": 0.009466604329645634,
+        "positive": 0.00033829562016762793
+      }
+    },
+    {
+      "text": "Europe Wargames AMOC Collapse Scenarios - Wisevoter",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0013065566308796406,
+        "negative": 0.8649985194206238,
+        "neutral": 0.1336948722600937
+      },
+      "raw_probabilities": {
+        "negative": 0.8649985194206238,
+        "neutral": 0.1336948722600937,
+        "positive": 0.0013065566308796406
+      }
+    },
+    {
+      "text": "Europe is wargaming ‘unimaginable’ climate disaster - POLITICO.eu",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0008500563562847674,
+        "negative": 0.9967586398124695,
+        "neutral": 0.002391319489106536
+      },
+      "raw_probabilities": {
+        "negative": 0.9967586398124695,
+        "neutral": 0.002391319489106536,
+        "positive": 0.0008500563562847674
+      }
+    },
+    {
+      "text": "AMOC Risks Running AMOK: Putting Europe Into Deep Freeze and Disrupting Monsoon Patterns in Africa and Asia - Health Policy Watch",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00026351623819209635,
+        "negative": 0.9990071654319763,
+        "neutral": 0.0007293604430742562
+      },
+      "raw_probabilities": {
+        "negative": 0.9990071654319763,
+        "neutral": 0.0007293604430742562,
+        "positive": 0.00026351623819209635
+      }
+    },
+    {
+      "text": "AMOC collapse risk may reach 50%, scientist says — Health Policy Watch - UA.NEWS",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00022920899209566414,
+        "negative": 0.9983469247817993,
+        "neutral": 0.0014238691655918956
+      },
+      "raw_probabilities": {
+        "negative": 0.9983469247817993,
+        "neutral": 0.0014238691655918956,
+        "positive": 0.00022920899209566414
+      }
+    },
+    {
+      "text": "Scientists Warn of Real-Life ‘Day After Tomorrow’ Disaster - SURFER Magazine",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00018257081683259457,
+        "negative": 0.9971556663513184,
+        "neutral": 0.002661739243194461
+      },
+      "raw_probabilities": {
+        "negative": 0.9971556663513184,
+        "neutral": 0.002661739243194461,
+        "positive": 0.00018257081683259457
+      }
+    },
+    {
+      "text": "Atlantic Meridional Overturning Circulation (AMOC) | Thermohaline, Effects, Collapse, & Facts - Britannica",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0003018256393261254,
+        "negative": 0.00020119905821047723,
+        "neutral": 0.9994969367980957
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994969367980957,
+        "positive": 0.0003018256393261254,
+        "negative": 0.00020119905821047723
+      }
+    },
+    {
+      "text": "Study records 10% weakening of AMOC in 2004–2026 — The Hill - UA.NEWS",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.001220265869051218,
+        "negative": 0.9977654218673706,
+        "neutral": 0.0010143364779651165
+      },
+      "raw_probabilities": {
+        "negative": 0.9977654218673706,
+        "positive": 0.001220265869051218,
+        "neutral": 0.0010143364779651165
+      }
+    },
+    {
+      "text": "The AMOC ocean current could collapse. If it does, it could change Chicago's weather for 1,000 years. - CBS News",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00016365379269700497,
+        "negative": 0.9970449805259705,
+        "neutral": 0.0027913805097341537
+      },
+      "raw_probabilities": {
+        "negative": 0.9970449805259705,
+        "neutral": 0.0027913805097341537,
+        "positive": 0.00016365379269700497
+      }
+    }
+  ]
+}

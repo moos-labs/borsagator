@@ -1,0 +1,476 @@
+{
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "job_shape": "sweep-lite AMOC.CA market=EGX",
+  "ticker": "AMOC.CA",
+  "digest_date": "2026-12-02",
+  "archived_at": "2026-12-02T19:45:21.962645+00:00",
+  "github_run_id": null,
+  "run_id": "fwd-amoc-2026-12-02T0620Z",
+  "target": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+  "tools": {
+    "yahooquery": "ok",
+    "openbb": "ok",
+    "egx-data": "ok",
+    "pandas-ta": "ok",
+    "talib": "ok",
+    "quantstats": "ok",
+    "vectorbt": "ok",
+    "financetoolkit": "ok",
+    "finbert": "ok",
+    "finbert-tone": "ok",
+    "financial-roberta": "ok",
+    "kronos": "ok",
+    "financedatabase": "ok",
+    "news-disclosure": "ok"
+  },
+  "files": [
+    {
+      "path": "digest.json",
+      "bytes": 13269,
+      "sha256": "d845e28210bb79438995cefb0ee815fbf0ede4a0b19582198522e95d9b929663"
+    },
+    {
+      "path": "ensemble.json",
+      "bytes": 3061,
+      "sha256": "3d2a2850837cf8e6310a778c74ac60fa1806dbf3df673fb58696dfc5118a9482"
+    },
+    {
+      "path": "digest.md",
+      "bytes": 4005,
+      "sha256": "ab873c0ace119ee0e8599366b902d578c4932245a7d1cada1a80efb25afd8691"
+    },
+    {
+      "path": "registry.json",
+      "bytes": 17710,
+      "sha256": "d11ee19de494ac9051234d37f7f6b564dedb00ff5c6599cb8ba631248907bb24"
+    },
+    {
+      "path": "benchmark/buy-and-hold.json",
+      "bytes": 1879,
+      "sha256": "d74661dadb906300207e40a29236f4a94d30218796f02793c35eeec2e8ad33dc"
+    },
+    {
+      "path": "benchmark/family-agent.json",
+      "bytes": 843,
+      "sha256": "cb36fe39bcda907d97cf0813e099597662167d70816aee53f1e4a43e9b3e3739"
+    },
+    {
+      "path": "benchmark/family-fundamentals.json",
+      "bytes": 1890,
+      "sha256": "65135767afad7583276b3b2b80ea7529447e6bf57510e8f2f3618c93f511808a"
+    },
+    {
+      "path": "benchmark/family-price-forecast.json",
+      "bytes": 964,
+      "sha256": "0669b456460adde9b0853edc8df382d76a120ccd84e25863ae3317545f9bee9d"
+    },
+    {
+      "path": "benchmark/family-sentiment.json",
+      "bytes": 1892,
+      "sha256": "99a38015be89bde1124ef60b4cd4b997dcebe2547283e1045a02e7e5a9a42ec0"
+    },
+    {
+      "path": "benchmark/family-technicals.json",
+      "bytes": 1885,
+      "sha256": "60905a082c52a1e7d4d5bb128c423be54e3896c39fc20aa4d785282b0eb0ea72"
+    },
+    {
+      "path": "benchmark/kronos-alone.json",
+      "bytes": 2366,
+      "sha256": "77163df61ed2346a8828717ea58973b437ca526484805e485afdfa3f50718507"
+    },
+    {
+      "path": "benchmark/raw-llm-cohere.json",
+      "bytes": 2223,
+      "sha256": "9e79a95b8c209170dbe682846c97d0145204d85ff164216083221398492a6fd7"
+    },
+    {
+      "path": "collected/egx-data/egxpy_amoc.csv",
+      "bytes": 147633,
+      "sha256": "7ffc1b4df29bad1f63d06d134596b0447c1ca580c448c9f1c2ad22f79b0aa7f0"
+    },
+    {
+      "path": "collected/egx-data/report.md",
+      "bytes": 661,
+      "sha256": "878ac564b4bb81634bcf1db57ed3d20dbc9663ccadd95be3128b341b9070246d"
+    },
+    {
+      "path": "collected/egx-data/run.log",
+      "bytes": 759,
+      "sha256": "776115c10e4af336cde70d5bfcadd574039d06b543370be831e3e1ce59d97df2"
+    },
+    {
+      "path": "collected/egx-data/summary.json",
+      "bytes": 384,
+      "sha256": "25004a034816de015e2de2ef0e3815276e2c9ebf601347fca829f92ef5f280f2"
+    },
+    {
+      "path": "collected/egx-data/verdict.json",
+      "bytes": 5038,
+      "sha256": "d32f858d090885e386246572b0237a2efdc632cd210280498ee974873ed604a1"
+    },
+    {
+      "path": "collected/financedatabase/country_options.json",
+      "bytes": 1921,
+      "sha256": "9bbffacb1671883d1c97f01e8180dc0504d04cdd64d9398365f1f0f20baa2afc"
+    },
+    {
+      "path": "collected/financedatabase/egypt_equities.csv",
+      "bytes": 15534,
+      "sha256": "f708872509576ec8f44194eac4d991768d74f3043410309c0167c241bb38cdff"
+    },
+    {
+      "path": "collected/financedatabase/run.log",
+      "bytes": 7060,
+      "sha256": "e173d53daff01282428fd8e4659fc7320a23a7a8b0a0054e5e0c1abc0f507464"
+    },
+    {
+      "path": "collected/financedatabase/sector_options.json",
+      "bytes": 331,
+      "sha256": "1d5498815f3dc08b9c66884a77a1ca5255c3b874c44c79d7932e8acd7dc8083e"
+    },
+    {
+      "path": "collected/financedatabase/summary-native.json",
+      "bytes": 7059,
+      "sha256": "71ac648a768858324525fa353e4b3102623d2bb4ca90a6acce95c4a63020f63f"
+    },
+    {
+      "path": "collected/financedatabase/summary.json",
+      "bytes": 431,
+      "sha256": "5bf399638f9353eb748e42ca0f92fc58ca1a918527dd7c2a2f702b0394b9388d"
+    },
+    {
+      "path": "collected/financedatabase/us_sector_equities.csv",
+      "bytes": 65579,
+      "sha256": "63bcf7d3fdaa810899b0edb454c2d10101a63b4aca182292d2ae7ac7fbee6b46"
+    },
+    {
+      "path": "collected/financetoolkit/ratios.json",
+      "bytes": 6794,
+      "sha256": "22cb4d794f44cf8cce424ce83ea3b1c3c1db3c97680e88a7af8f13ea1f13d27f"
+    },
+    {
+      "path": "collected/financetoolkit/report.md",
+      "bytes": 972,
+      "sha256": "4eed0a727e82e0d0fdb5e108d647f04dacd04dbbf7710647e2b08d6cf67a241a"
+    },
+    {
+      "path": "collected/financetoolkit/run.log",
+      "bytes": 141,
+      "sha256": "48621988b1613e8f81e123a1486efcb8039a6e8be396227c2112b2d738007a51"
+    },
+    {
+      "path": "collected/financetoolkit/statements.csv",
+      "bytes": 1565,
+      "sha256": "600d077015e3b6841bfdce100e3269605df761b7c20a5b446bf3adf1520f3f48"
+    },
+    {
+      "path": "collected/financetoolkit/summary.json",
+      "bytes": 252,
+      "sha256": "16907f11327e238e562618ca25898d9455d741101c3993b421fb6338f82508d8"
+    },
+    {
+      "path": "collected/financial-roberta/headlines.json",
+      "bytes": 1166,
+      "sha256": "319b15ef5169b7fec64178a8d0eb21828ccfd3af3f62dde90d8c13247a54efa2"
+    },
+    {
+      "path": "collected/financial-roberta/headlines_report.json",
+      "bytes": 3305,
+      "sha256": "bf46233e7e31aa5adebfa13e8ee39cd84ec0a40943874498906e644f6694f762"
+    },
+    {
+      "path": "collected/financial-roberta/report.md",
+      "bytes": 2229,
+      "sha256": "656f9973703fe14f40aa5349a63cc87dcd7501ce104460ed38102af5e58d8e52"
+    },
+    {
+      "path": "collected/financial-roberta/run.log",
+      "bytes": 506,
+      "sha256": "33d0781e785f43519e6e2c183c3cb00f59b8e61e525af2cdcdb5148567179f9c"
+    },
+    {
+      "path": "collected/financial-roberta/sentiment.json",
+      "bytes": 6570,
+      "sha256": "29a87ff5da46b543817c6980db6866ac96bbb2162d5d18a62062693ee347fc21"
+    },
+    {
+      "path": "collected/financial-roberta/summary.json",
+      "bytes": 494,
+      "sha256": "67bf41ca20a85fb8d5764e752d33c81afca827b2b650ec0246b88054bf95203b"
+    },
+    {
+      "path": "collected/finbert/headlines.json",
+      "bytes": 1166,
+      "sha256": "319b15ef5169b7fec64178a8d0eb21828ccfd3af3f62dde90d8c13247a54efa2"
+    },
+    {
+      "path": "collected/finbert/headlines_report.json",
+      "bytes": 3305,
+      "sha256": "bf46233e7e31aa5adebfa13e8ee39cd84ec0a40943874498906e644f6694f762"
+    },
+    {
+      "path": "collected/finbert/report.md",
+      "bytes": 1972,
+      "sha256": "200b929d608e53786d79bcd1aeb6d71b8fa874a489212cc47c60842ae15b40e8"
+    },
+    {
+      "path": "collected/finbert/run.log",
+      "bytes": 260,
+      "sha256": "09827b2189ebb64a5f0a2227fef4e7749942e3fc8e51528bb524924a705ff1f3"
+    },
+    {
+      "path": "collected/finbert/sentiment.json",
+      "bytes": 3977,
+      "sha256": "62a25d996d9b576299df0147bb2980b6e2bbe05321f145b3f7f4947656bafdb6"
+    },
+    {
+      "path": "collected/finbert/summary.json",
+      "bytes": 455,
+      "sha256": "f6e763547737908426196929b07e53d072aa327b9e6477e1d57ab0df98d47f32"
+    },
+    {
+      "path": "collected/finbert-tone/headlines.json",
+      "bytes": 1166,
+      "sha256": "319b15ef5169b7fec64178a8d0eb21828ccfd3af3f62dde90d8c13247a54efa2"
+    },
+    {
+      "path": "collected/finbert-tone/headlines_report.json",
+      "bytes": 3305,
+      "sha256": "bf46233e7e31aa5adebfa13e8ee39cd84ec0a40943874498906e644f6694f762"
+    },
+    {
+      "path": "collected/finbert-tone/report.md",
+      "bytes": 2186,
+      "sha256": "a28c28f4cb88ad8acefed8e7140086970df28ee733d6a72cfe7f738b3ce295a3"
+    },
+    {
+      "path": "collected/finbert-tone/run.log",
+      "bytes": 485,
+      "sha256": "82182b19eca882cbc3d94d680d3500bee04e1bfe1303299c1a7c4679ff556e82"
+    },
+    {
+      "path": "collected/finbert-tone/sentiment.json",
+      "bytes": 8659,
+      "sha256": "cf72394555cd6df4081b2d583ecff30d3054790c7188552d3b5f1ffc2b818656"
+    },
+    {
+      "path": "collected/finbert-tone/summary.json",
+      "bytes": 468,
+      "sha256": "14c404cb079e7003de610b4bbb35d9ccda3b09e714d2dfdc258b2c98b9eb2f54"
+    },
+    {
+      "path": "collected/kronos/forecast.csv",
+      "bytes": 1741,
+      "sha256": "405f7ced5199526d31c3430fa99c85d6f53e2fd08a08354f3145d428d1ec0b93"
+    },
+    {
+      "path": "collected/kronos/report.md",
+      "bytes": 2129,
+      "sha256": "df8943d5c6a61cb97363b674208e0ec19f0cd0aa034bfb068ef14e6efa20537c"
+    },
+    {
+      "path": "collected/kronos/run.log",
+      "bytes": 2547,
+      "sha256": "dfabf9608de2a41f01ce133c1f93678c28a0d9dc149ffb537472fe503f524eab"
+    },
+    {
+      "path": "collected/kronos/summary.json",
+      "bytes": 307,
+      "sha256": "460f99481a72a1e4b0edf254085a93d57710d87a45d8602a63cbf3b97531a78a"
+    },
+    {
+      "path": "collected/news-disclosure/disclosures.json",
+      "bytes": 7589,
+      "sha256": "483ab76f6e60b6d8954565fd11fc16f9e630e7f633638659514eea4758a7ab17"
+    },
+    {
+      "path": "collected/news-disclosure/feed_summary.json",
+      "bytes": 2202,
+      "sha256": "a3c81fd53674325460863d4615b22503a105fbc2ff421bf142fb04cf6835a415"
+    },
+    {
+      "path": "collected/news-disclosure/headlines.txt",
+      "bytes": 1335,
+      "sha256": "c5433fc16ac0ca424da66e61d3b09f35c05f301edb52d93c15b41a5a826c77cd"
+    },
+    {
+      "path": "collected/news-disclosure/news.json",
+      "bytes": 7521,
+      "sha256": "102de1b043502e1e8bf2fd15956ed5c0873314db458b0c92620b23851f3733a5"
+    },
+    {
+      "path": "collected/news-disclosure/run.log",
+      "bytes": 3072,
+      "sha256": "c6d4c9e2ed5f72fdb96395a529bcf8cdbafe00d735929a7facde5fdc3c680123"
+    },
+    {
+      "path": "collected/news-disclosure/summary.json",
+      "bytes": 1134,
+      "sha256": "ff8d4221dff5f9b5dcb5a0ac6b727a307d88ab862b1daf465040f924b11d5be4"
+    },
+    {
+      "path": "collected/openbb/AMOC_CA.csv",
+      "bytes": 44183,
+      "sha256": "cc7bb58b35bc64433825b27e0b31a7f01a633c1e7746f863de730d2b772c1360"
+    },
+    {
+      "path": "collected/openbb/run.log",
+      "bytes": 1612,
+      "sha256": "97b27b0adf6a27206920b3a5e0595378d30aab7c6b0b2249db58d7df7f56543b"
+    },
+    {
+      "path": "collected/openbb/summary-native.json",
+      "bytes": 1520,
+      "sha256": "058d8d38a2a0d6be6cc4ce2b82b275692214499c11fa033eba97f745a88a0ae1"
+    },
+    {
+      "path": "collected/openbb/summary.json",
+      "bytes": 318,
+      "sha256": "ef49566e128e29fc261788c5fd83ec152a943a022a0004a180305eedb2ad852b"
+    },
+    {
+      "path": "collected/pandas-ta/indicators.csv",
+      "bytes": 92875,
+      "sha256": "ba8cf768a2f70ffa88993188d449f9cf19b5af075893df130ad40cc5e6bc6669"
+    },
+    {
+      "path": "collected/pandas-ta/report.md",
+      "bytes": 1439,
+      "sha256": "61094f97b17304f0ed355634bfeb08a7f095abb9d86f872cfbaca6d28330d944"
+    },
+    {
+      "path": "collected/pandas-ta/run.log",
+      "bytes": 230,
+      "sha256": "f315714817a82a4fcf75be450cdec7e7c5cc2f6d2f9c66fcca7347b5f21b9026"
+    },
+    {
+      "path": "collected/pandas-ta/summary.json",
+      "bytes": 987,
+      "sha256": "de8e2bedf8fbab5b0cee386b3d5289f29aed1233d2f0123b4bdbfbd38600d478"
+    },
+    {
+      "path": "collected/pandas-ta/ta_snapshot.json",
+      "bytes": 600,
+      "sha256": "7ad83bf1fb47c44cb50fed2ec408872884c657f07855237f3339e9ffffda695b"
+    },
+    {
+      "path": "collected/quantstats/ohlc.csv",
+      "bytes": 228478,
+      "sha256": "bfcab9efd39a7da74b8ebe6428c31253c255de437dba26529ccc9321fe969db5"
+    },
+    {
+      "path": "collected/quantstats/report.md",
+      "bytes": 1628,
+      "sha256": "0a7be6c68452879d45bf96905afa78f5db288577a97fe45f575a7be9f070199e"
+    },
+    {
+      "path": "collected/quantstats/run.log",
+      "bytes": 5863,
+      "sha256": "ee6185fdb444141b47309a5989c39089f635b68d65865b6a38c13973a38dc17a"
+    },
+    {
+      "path": "collected/quantstats/stats.json",
+      "bytes": 2763,
+      "sha256": "940160bcbd4bc437cc5a6d0f0d7fc377e8a59116b972a08615e3e6e3b28bc88a"
+    },
+    {
+      "path": "collected/quantstats/summary.json",
+      "bytes": 441,
+      "sha256": "4c36b1f1175dc442fa0448a4c512cf36e50ecf8bc97c9df82a26159ffb419a80"
+    },
+    {
+      "path": "collected/quantstats/tearsheet.html",
+      "bytes": 351609,
+      "sha256": "660ef195d33ef263a81b7d005c8a518736dd57ccab6546bf15b75f5dd0b0f062"
+    },
+    {
+      "path": "collected/talib/indicators.csv",
+      "bytes": 58659,
+      "sha256": "4d1f68bfb8ea536e86b6e85c57ae5fb59930bfbc86b98d664dd2b4ed3dada560"
+    },
+    {
+      "path": "collected/talib/run.log",
+      "bytes": 809,
+      "sha256": "f0c36dfa461065e9143ac3d051c38cebf8227379a97ce3f387416544fd03ab3d"
+    },
+    {
+      "path": "collected/talib/summary.json",
+      "bytes": 507,
+      "sha256": "7cecba67c9fa4868101da1a1d46c98aae72a81af83bc45d0f90920f7988a6643"
+    },
+    {
+      "path": "collected/talib/ta_latest.json",
+      "bytes": 761,
+      "sha256": "e129a410fdcceedcc097aa791513b04f1e76d83e476d2e4cd82d346e283dff24"
+    },
+    {
+      "path": "collected/vectorbt/poul_ohlc.csv",
+      "bytes": 218273,
+      "sha256": "65100c067306f9f74f64ec52b238d2ef612fcad9a91a95c10953630640273f79"
+    },
+    {
+      "path": "collected/vectorbt/report.md",
+      "bytes": 2386,
+      "sha256": "ee6c61f47818f7db8c7f8f377653f16e3d338f909ced3e958a72285bce9a8388"
+    },
+    {
+      "path": "collected/vectorbt/run.log",
+      "bytes": 401,
+      "sha256": "11d04a2c869ce16e5ae1f5e595c9d989a110e5823b1e436978358be772ec0210"
+    },
+    {
+      "path": "collected/vectorbt/summary-native.json",
+      "bytes": 7339,
+      "sha256": "13c83a035df5bfcd4452da3485c75ebf2047979a999c1f1d1a1f4966e548b390"
+    },
+    {
+      "path": "collected/vectorbt/summary.json",
+      "bytes": 300,
+      "sha256": "56d0f4b87a25abc8dbef07d423bac88acc0c1640e6e414bffb5a3261220f8c70"
+    },
+    {
+      "path": "collected/yahooquery/AMOC.CA.csv",
+      "bytes": 144409,
+      "sha256": "fbfd59eed384e52676ad51f4b64b242c7e687182d2e3e6bde5b24294df4a281e"
+    },
+    {
+      "path": "collected/yahooquery/run.log",
+      "bytes": 1326,
+      "sha256": "143f923df2bcb460280bb18a65c4720e9596313c8201ce90fe6053fc11d4ec4c"
+    },
+    {
+      "path": "collected/yahooquery/summary-native.json",
+      "bytes": 1403,
+      "sha256": "c89ca4fe8074f8141844ed337f6ac68d3c2bf0af9f6029bd01e7601412c273f5"
+    },
+    {
+      "path": "collected/yahooquery/summary.json",
+      "bytes": 323,
+      "sha256": "62e0233c4d7370cbd6a0258e2f0c979100f24a62ee56f2f11159e725da08cada"
+    },
+    {
+      "path": "report.html",
+      "bytes": 127814,
+      "sha256": "4e72b877c9eac6ef77cc3064c670d961f073f6cd1075ecee9fa0631a09904b90"
+    },
+    {
+      "path": "report.md",
+      "bytes": 28407,
+      "sha256": "e00adfb0074e5cf2a41fefaced4845ae87d7d26944a2551303f126d87def2f2f"
+    }
+  ],
+  "skipped": [],
+  "merged_by": "worker",
+  "worker": "borsagator-worker-6",
+  "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+  "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+  "claim_id": "fwd-amoc-2026-12-02T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-02/fwd-amoc-2026-12-02T0620Z"
+  ],
+  "weights_file": "ledger/weights.json",
+  "weights_file_sha256": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+  "degraded": null,
+  "merge": "complete"
+}

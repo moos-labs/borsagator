@@ -1,0 +1,132 @@
+{
+ "tool": "forecast-ensemble",
+ "version": 2,
+ "ticker": "AMOC.CA",
+ "base_price": 12.25,
+ "base_source": "egx-data/egxpy_amoc.csv",
+ "base_date": "2026-12-02",
+ "price_crosscheck": {
+  "status": "agree",
+  "witnesses": {
+   "egx-data/egxpy_amoc.csv": 12.01,
+   "openbb/amoc_ca.csv": 12.010000228881836,
+   "pandas-ta/indicators.csv": 12.010000228881836,
+   "talib/indicators.csv": 12.010000228881836,
+   "yahooquery/amoc.ca.csv": 12.010000228881836
+  },
+  "outliers": {},
+  "spread_pct": 0.0,
+  "common_date": "2026-11-30",
+  "base_used": 12.25,
+  "base_source_used": "egx-data/egxpy_amoc.csv",
+  "base_date": "2026-12-02",
+  "latest_collected_date": "2026-12-02",
+  "base_stale": false
+ },
+ "corporate_actions": [],
+ "kronos_ex_rescale": null,
+ "sigma_daily": 0.0248,
+ "sigma60_daily": 0.0248,
+ "sigma_source": "egx-data/egxpy_amoc.csv (σ60=0.0248, σ10=0.0190)",
+ "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+ "formula": "v2-594",
+ "sessions_per_calendar_day": 0.666,
+ "date": "2026-12-02",
+ "risk": {
+  "level": "elevated",
+  "conf_cap": 0.45,
+  "price_mult": 0.8,
+  "flags": [
+   "1 disclosure(s) in the last 3 days"
+  ],
+  "events": [],
+  "move_z": {
+   "last": 0.66,
+   "max3": 0.66
+  }
+ },
+ "weights_source": "frozen-v2",
+ "applied_weights": {
+  "source": "frozen-v2",
+  "file": null,
+  "file_sha256": null,
+  "factors": {
+   "price-forecast": 1.0,
+   "technicals": 1.0,
+   "sentiment": 1.0,
+   "agent": 1.0,
+   "fundamentals": 1.0
+  },
+  "eligible": {}
+ },
+ "family_scores": {
+  "technicals": -0.3,
+  "sentiment": -0.281,
+  "agent": null,
+  "fundamentals": 0.15,
+  "price-forecast": 0.304
+ },
+ "horizons": {
+  "day": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -3.43,
+   "range_high_pct": 3.43,
+   "confidence": 0.45,
+   "net_score": -0.281,
+   "tilt_centre_pct": -0.13,
+   "families": {
+    "sentiment": -0.281
+   },
+   "horizon_short": false,
+   "trading_sessions": 1,
+   "kronos_move_pct": -1.8261,
+   "vol_h_pct": 2.4842,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "week": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -8.53,
+   "range_high_pct": 8.53,
+   "confidence": 0.45,
+   "net_score": -0.292,
+   "tilt_centre_pct": -0.73,
+   "families": {
+    "technicals": -0.3,
+    "sentiment": -0.281
+   },
+   "horizon_short": false,
+   "trading_sessions": 5,
+   "kronos_move_pct": -0.0824,
+   "vol_h_pct": 5.5549,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "month": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -16.39,
+   "range_high_pct": 16.39,
+   "confidence": 0.45,
+   "net_score": -0.073,
+   "tilt_centre_pct": -0.53,
+   "families": {
+    "technicals": -0.3,
+    "sentiment": -0.281,
+    "fundamentals": 0.15
+   },
+   "horizon_short": false,
+   "trading_sessions": 21,
+   "kronos_move_pct": 6.9282,
+   "vol_h_pct": 11.3842,
+   "band_calibration": {
+    "applied": false
+   }
+  }
+ },
+ "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)"
+}

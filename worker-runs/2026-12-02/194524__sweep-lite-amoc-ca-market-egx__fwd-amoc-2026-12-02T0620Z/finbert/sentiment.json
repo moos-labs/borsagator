@@ -1,0 +1,125 @@
+{
+  "label": "live",
+  "model": "ProsusAI/finbert",
+  "count": 12,
+  "label_counts": {
+    "positive": 0,
+    "negative": 2,
+    "neutral": 10
+  },
+  "mean_probabilities": {
+    "positive": 0.05036131494368116,
+    "negative": 0.24108628882095218,
+    "neutral": 0.7085523859908184
+  },
+  "items": [
+    {
+      "text": "What would an AMOC collapse mean for the US? Higher seas on the East Coast, and a different kind of cold - Nacionale",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.10923732817173004,
+        "negative": 0.08022916316986084,
+        "neutral": 0.8105335235595703
+      }
+    },
+    {
+      "text": "What did the AMOC collapse wargame find? A 2031 big freeze, and a warning about the 'imagination gap' - Nacionale",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.029145099222660065,
+        "negative": 0.17205671966075897,
+        "neutral": 0.7987982034683228
+      }
+    },
+    {
+      "text": "Climate Experts Simulate Security Risks From AMOC Collapse - SuaraGarut.ID",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.04254790022969246,
+        "negative": 0.024799847975373268,
+        "neutral": 0.9326522350311279
+      }
+    },
+    {
+      "text": "100 experts wargamed the collapse of a vital Atlantic current. This is what happened - The Guardian",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.05746336653828621,
+        "negative": 0.24912074208259583,
+        "neutral": 0.6934159398078918
+      }
+    },
+    {
+      "text": "Europe Wargames AMOC Collapse Scenarios - Wisevoter",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.03905341401696205,
+        "negative": 0.041152358055114746,
+        "neutral": 0.9197942018508911
+      }
+    },
+    {
+      "text": "Europe is wargaming ‘unimaginable’ climate disaster - POLITICO.eu",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.035355620086193085,
+        "negative": 0.14639882743358612,
+        "neutral": 0.818245530128479
+      }
+    },
+    {
+      "text": "AMOC Risks Running AMOK: Putting Europe Into Deep Freeze and Disrupting Monsoon Patterns in Africa and Asia - Health Policy Watch",
+      "predicted": "negative",
+      "probabilities": {
+        "positive": 0.020827842876315117,
+        "negative": 0.7354878187179565,
+        "neutral": 0.2436843365430832
+      }
+    },
+    {
+      "text": "AMOC collapse risk may reach 50%, scientist says — Health Policy Watch - UA.NEWS",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.1255260407924652,
+        "negative": 0.03796597197651863,
+        "neutral": 0.8365079760551453
+      }
+    },
+    {
+      "text": "Scientists Warn of Real-Life ‘Day After Tomorrow’ Disaster - SURFER Magazine",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.04175052419304848,
+        "negative": 0.07220030575990677,
+        "neutral": 0.8860490918159485
+      }
+    },
+    {
+      "text": "Atlantic Meridional Overturning Circulation (AMOC) | Thermohaline, Effects, Collapse, & Facts - Britannica",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.03794211149215698,
+        "negative": 0.03803959861397743,
+        "neutral": 0.9240183234214783
+      }
+    },
+    {
+      "text": "Study records 10% weakening of AMOC in 2004–2026 — The Hill - UA.NEWS",
+      "predicted": "negative",
+      "probabilities": {
+        "positive": 0.03903067484498024,
+        "negative": 0.9169602990150452,
+        "neutral": 0.04400899261236191
+      }
+    },
+    {
+      "text": "The AMOC ocean current could collapse. If it does, it could change Chicago's weather for 1,000 years. - CBS News",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.02645585685968399,
+        "negative": 0.3786238133907318,
+        "neutral": 0.59492027759552
+      }
+    }
+  ]
+}

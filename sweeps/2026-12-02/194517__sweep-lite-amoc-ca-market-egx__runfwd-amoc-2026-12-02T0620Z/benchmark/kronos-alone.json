@@ -1,0 +1,79 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 12.25,
+ "base_source": "egx-data/egxpy_amoc.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "kronos-alone-v1: kronos_at() row-index mirror (bar rows, clamped); expected from the row close vs the sweep base; range from the row's own high/low; confidence not defined for kronos-alone v1",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-02T19:45:18.030542+00:00",
+ "horizons": {
+  "day": {
+   "confidence": null,
+   "confidence_basis": "not defined for kronos-alone v1",
+   "direction": "down",
+   "expected_move_pct": -1.83,
+   "families": {
+    "price-forecast": -0.368
+   },
+   "horizon_short": false,
+   "net_score": -0.368,
+   "range_high_pct": -0.56,
+   "range_low_pct": -3.34,
+   "range_source": "kronos-row-high-low",
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": null,
+   "confidence_basis": "not defined for kronos-alone v1",
+   "direction": "up",
+   "expected_move_pct": 6.93,
+   "families": {
+    "price-forecast": 0.305
+   },
+   "horizon_short": false,
+   "net_score": 0.305,
+   "range_high_pct": 8.56,
+   "range_low_pct": 4.57,
+   "range_source": "kronos-row-high-low",
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": null,
+   "confidence_basis": "not defined for kronos-alone v1",
+   "direction": "flat",
+   "expected_move_pct": -0.08,
+   "families": {
+    "price-forecast": -0.007
+   },
+   "horizon_short": false,
+   "net_score": -0.007,
+   "range_high_pct": 1.65,
+   "range_low_pct": -1.59,
+   "range_source": "kronos-row-high-low",
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/kronos/forecast.csv": "405f7ced5199526d31c3430fa99c85d6f53e2fd08a08354f3145d428d1ec0b93",
+  "digest.json": "d845e28210bb79438995cefb0ee815fbf0ede4a0b19582198522e95d9b929663",
+  "ensemble.json": "3d2a2850837cf8e6310a778c74ac60fa1806dbf3df673fb58696dfc5118a9482"
+ },
+ "kronos_first_row_date": "2026-12-01",
+ "kronos_rescale": "unknown",
+ "kronos_row0_predates_asof": true,
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.666,
+ "sigma_daily": 0.0248,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+ "ticker": "AMOC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

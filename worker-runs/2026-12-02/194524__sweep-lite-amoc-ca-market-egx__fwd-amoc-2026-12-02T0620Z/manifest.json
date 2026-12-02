@@ -1,0 +1,93 @@
+{
+ "job": {
+  "id": "fwd-amoc-2026-12-02T0620Z",
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "added": "2026-12-02T06:46:30.604192+00:00"
+ },
+ "worker": "borsagator-worker-6",
+ "started": "2026-12-02T19:39:34.190926+00:00",
+ "tools": {
+  "yahooquery": "ok",
+  "openbb": "ok",
+  "egx-data": "ok",
+  "pandas-ta": "ok",
+  "talib": "ok",
+  "quantstats": "ok",
+  "vectorbt": "ok",
+  "financetoolkit": "ok",
+  "finbert": "ok",
+  "finbert-tone": "ok",
+  "financial-roberta": "ok",
+  "kronos": "ok",
+  "financedatabase": "ok",
+  "news-disclosure": "ok"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-amoc-2026-12-02T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-02T19:39:34.190926+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "AMOC"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['AMOC']",
+  "extraction": {}
+ },
+ "finished": "2026-12-02T19:45:17.668091+00:00",
+ "merge": {
+  "status": "complete",
+  "sweep_dir": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+  "model": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z/report-model.json",
+  "model_sha256": "60a19191f15447ddf5a2b7bbccf341e7ac666be2aabae41c7de4dada6e8dae51",
+  "degraded": null,
+  "flags": [
+   "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+   "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "recommendation-unavailable: no profiles/AMOC.CA.recommendation.json",
+   "reaction-profile-missing: no profiles/AMOC.CA.json",
+   "sharia-row-missing: AAOIFI AMOC.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 AMOC.CA",
+   "sharia-row-missing: FTSE AMOC.CA",
+   "sharia-row-missing: ISLAMICLY AMOC.CA",
+   "sharia-row-missing: MSCI AMOC.CA",
+   "sharia-row-missing: MSCI_M AMOC.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "96b99d6444c2fa941c087f63e1f2d35423693b41",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 127814,
+    "sha256": "4e72b877c9eac6ef77cc3064c670d961f073f6cd1075ecee9fa0631a09904b90"
+   },
+   {
+    "path": "report.md",
+    "bytes": 28407,
+    "sha256": "e00adfb0074e5cf2a41fefaced4845ae87d7d26944a2551303f126d87def2f2f"
+   }
+  ],
+  "files_appended": true,
+  "chart": "svg",
+  "sweep_dir_fallback": true,
+  "ticker": "AMOC.CA"
+ }
+}

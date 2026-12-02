@@ -1,0 +1,25 @@
+{
+  "tool": "finbert",
+  "ticker": "AMOC.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "AMOC.CA",
+    "window_days": 30,
+    "english": 12,
+    "translated": 0,
+    "arabic_skipped": 23,
+    "arabic_total": 23,
+    "label": "live",
+    "model": "ProsusAI/finbert",
+    "count": 12
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}
