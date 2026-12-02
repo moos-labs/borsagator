@@ -1,0 +1,1 @@
+{"worker": "gdelt-m02", "at": "2026-12-02T23:19:16.672765+00:00", "job": "ledger-watchdog", "archive": "ledger-watchdog", "id": "watch-2026-12-02T2100Z", "superseded": true, "superseded_by": "watch-2026-12-02T2300Z", "reason": "superseded by watch-2026-12-02T2300Z"}
