@@ -6158,12 +6158,6 @@
   "added": "2026-12-01T21:51:40.068146+00:00"
  },
  {
-  "id": "gdelt-seed-2020-s1",
-  "job": "gdelt-fetch --start 20200227150000 --end 20200514234500 --mode live --budget-seconds 6900 --workers 6",
-  "added": "2026-12-02T18:00:00+00:00",
-  "priority": true
- },
- {
   "id": "watch-2026-12-01T2230Z",
   "job": "ledger-watchdog",
   "added": "2026-12-01T22:33:15.402110+00:00"
