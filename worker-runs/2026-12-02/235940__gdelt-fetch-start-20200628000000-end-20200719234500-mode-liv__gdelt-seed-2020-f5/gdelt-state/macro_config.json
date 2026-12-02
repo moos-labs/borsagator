@@ -1,0 +1,7 @@
+{
+ "themes_sha256": "30386daaaf139f2d22c748761b679de4dbd405a2e368a7fc8d05e77e5504f826",
+ "start": "20200628000000",
+ "end": "20200719234500",
+ "out": "/opt/gator/out/gdelt-seed-2020-f5/gdelt-out",
+ "geo_evidence_version": 1
+}
