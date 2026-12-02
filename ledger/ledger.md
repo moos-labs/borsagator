@@ -1,17 +1,17 @@
 # 🐊 Borsagator — calibration ledger (v1)
 
-Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a). Sweeps archived: 130 (109 with an ensemble).
+Source: `moos-labs/borsagator` branch `archive` (tree 745dab18, commit 745dab18). Sweeps archived: 134 (113 with an ensemble).
 
-**Forecasts found: 321 · matured: 91 · pending: 215 · invalid: 15 · dividend-adjusted: 8 · excluded from skill: 12 gap-flagged row(s) (issue #79)**
+**Forecasts found: 333 · matured: 99 · pending: 219 · invalid: 15 · dividend-adjusted: 8 · excluded from skill: 12 gap-flagged row(s) (issue #79)**
 
 ## By ticker
 
 | Ticker | Found | Matured | Pending | Invalid | Series span |
 |---|---|---|---|---|---|
-| ACGC.CA | 6 | 1 | 5 | 0 | 2014-07-21 → 2026-11-26 |
-| ADIB.CA | 6 | 1 | 5 | 0 | 2014-07-15 → 2026-11-26 |
-| AMOC.CA | 6 | 1 | 5 | 0 | 2014-07-21 → 2026-11-26 |
-| ARCC.CA | 6 | 1 | 5 | 0 | 2014-07-13 → 2026-11-26 |
+| ACGC.CA | 9 | 3 | 6 | 0 | 2014-07-21 → 2026-12-02 |
+| ADIB.CA | 9 | 3 | 6 | 0 | 2014-07-15 → 2026-12-02 |
+| AMOC.CA | 9 | 3 | 6 | 0 | 2014-07-21 → 2026-12-02 |
+| ARCC.CA | 9 | 3 | 6 | 0 | 2014-07-13 → 2026-12-02 |
 | ATQA.CA | 6 | 1 | 5 | 0 | 2014-06-29 → 2026-11-26 |
 | CIRA.CA | 6 | 1 | 5 | 0 | 2018-10-01 → 2026-11-26 |
 | CLHO.CA | 6 | 1 | 5 | 0 | 2016-04-14 → 2026-11-26 |
@@ -51,8 +51,8 @@ Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a)
 
 | Horizon | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| day | 61 | 0.18 | 5.19 | 0.787 |
-| week | 18 | 0.056 | 16.88 | 1.0 |
+| day | 65 | 0.185 | 4.94 | 0.8 |
+| week | 22 | 0.045 | 14.28 | 1.0 |
 | month | 0 | — | — | — |
 
 ## Family skill (mean of family_score × sign(realized), matured only)
@@ -60,11 +60,11 @@ Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a)
 | Family | Mean skill | n |
 |---|---|---|
 | agent | +0.750 | 3 |
-| ensemble (net_score) | -0.141 | 78 |
+| ensemble (net_score) | -0.123 | 86 |
 | fundamentals | +0.100 | 1 |
-| price-forecast | -0.342 | 67 |
-| sentiment | +0.024 | 73 |
-| technicals | -0.169 | 70 |
+| price-forecast | -0.312 | 71 |
+| sentiment | +0.028 | 81 |
+| technicals | -0.178 | 74 |
 
 ## Forecasts
 
@@ -164,17 +164,17 @@ Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a)
 | POUL.CA | 2026-11-25 | week | up | +10.92 | +4.08 | ✅ | 6.84 | ✅ |  | matured 2026-11-30 |
 | POUL.CA | 2026-11-25 | month | up | +27.27 | — | — | — | — | | pending (5/14 sessions) |
 | ACGC.CA | 2026-11-25 | day | down | -1.01 | +2.10 | ❌ | 3.11 | ✅ |  | matured 2026-11-26 |
-| ACGC.CA | 2026-11-25 | week | flat | -0.14 | — | — | — | — | | pending (1/3 sessions) |
-| ACGC.CA | 2026-11-25 | month | down | -2.12 | — | — | — | — | | pending (1/14 sessions) |
+| ACGC.CA | 2026-11-25 | week | flat | -0.14 | -1.52 | ❌ | 1.38 | ✅ |  | matured 2026-11-30 |
+| ACGC.CA | 2026-11-25 | month | down | -2.12 | — | — | — | — | | pending (5/14 sessions) |
 | ADIB.CA | 2026-11-25 | day | flat | -0.45 | -0.71 | ✅ | 0.26 | ✅ |  | matured 2026-11-26 |
-| ADIB.CA | 2026-11-25 | week | flat | +0.43 | — | — | — | — | | pending (1/3 sessions) |
-| ADIB.CA | 2026-11-25 | month | up | +1.47 | — | — | — | — | | pending (1/14 sessions) |
+| ADIB.CA | 2026-11-25 | week | flat | +0.43 | +4.66 | ❌ | 4.23 | ✅ |  | matured 2026-11-30 |
+| ADIB.CA | 2026-11-25 | month | up | +1.47 | — | — | — | — | | pending (5/14 sessions) |
 | AMOC.CA | 2026-11-25 | day | up | +3.68 | +0.00 | ❌ | 3.68 | ✅ |  | matured 2026-11-26 |
-| AMOC.CA | 2026-11-25 | week | up | +3.37 | — | — | — | — | | pending (1/3 sessions) |
-| AMOC.CA | 2026-11-25 | month | up | +7.41 | — | — | — | — | | pending (1/14 sessions) |
+| AMOC.CA | 2026-11-25 | week | up | +3.37 | +0.08 | ❌ | 3.29 | ✅ |  | matured 2026-11-30 |
+| AMOC.CA | 2026-11-25 | month | up | +7.41 | — | — | — | — | | pending (5/14 sessions) |
 | ARCC.CA | 2026-11-25 | day | flat | -0.67 | -0.44 | ✅ | 0.23 | ✅ |  | matured 2026-11-26 |
-| ARCC.CA | 2026-11-25 | week | flat | -0.53 | — | — | — | — | | pending (1/3 sessions) |
-| ARCC.CA | 2026-11-25 | month | down | -0.97 | — | — | — | — | | pending (1/14 sessions) |
+| ARCC.CA | 2026-11-25 | week | flat | -0.53 | +0.93 | ❌ | 1.46 | ✅ |  | matured 2026-11-30 |
+| ARCC.CA | 2026-11-25 | month | down | -0.97 | — | — | — | — | | pending (5/14 sessions) |
 | ATQA.CA | 2026-11-25 | day | up | +2.69 | -3.05 | ❌ | 5.74 | ✅ |  | matured 2026-11-26 |
 | ATQA.CA | 2026-11-25 | week | up | +1.34 | — | — | — | — | | pending (1/3 sessions) |
 | ATQA.CA | 2026-11-25 | month | down | -3.28 | — | — | — | — | | pending (1/14 sessions) |
@@ -274,18 +274,18 @@ Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a)
 | POUL.CA | 2026-11-26 | day | flat | +0.00 | +4.01 | ❌ | 4.01 | ✅ |  | matured 2026-11-29 |
 | POUL.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (4/5 sessions) |
 | POUL.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (4/21 sessions) |
-| ACGC.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
-| ACGC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
-| ACGC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
-| ADIB.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
-| ADIB.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
-| ADIB.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
-| AMOC.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
-| AMOC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
-| AMOC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
-| ARCC.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
-| ARCC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
-| ARCC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| ACGC.CA | 2026-11-26 | day | flat | +0.00 | -1.42 | ❌ | 1.42 | ✅ |  | matured 2026-11-29 |
+| ACGC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (4/5 sessions) |
+| ACGC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (4/21 sessions) |
+| ADIB.CA | 2026-11-26 | day | flat | +0.00 | +0.94 | ❌ | 0.94 | ✅ |  | matured 2026-11-29 |
+| ADIB.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (4/5 sessions) |
+| ADIB.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (4/21 sessions) |
+| AMOC.CA | 2026-11-26 | day | flat | +0.00 | -0.42 | ✅ | 0.42 | ✅ |  | matured 2026-11-29 |
+| AMOC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (4/5 sessions) |
+| AMOC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (4/21 sessions) |
+| ARCC.CA | 2026-11-26 | day | flat | +0.00 | +1.60 | ❌ | 1.60 | ✅ |  | matured 2026-11-29 |
+| ARCC.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (4/5 sessions) |
+| ARCC.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (4/21 sessions) |
 | ATQA.CA | 2026-11-26 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
 | ATQA.CA | 2026-11-26 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
 | ATQA.CA | 2026-11-26 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
@@ -391,14 +391,26 @@ Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a)
 | POUL.CA | 2026-12-02 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
 | POUL.CA | 2026-12-02 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
 | POUL.CA | 2026-12-02 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| ACGC.CA | 2026-12-02 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
+| ACGC.CA | 2026-12-02 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
+| ACGC.CA | 2026-12-02 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| ADIB.CA | 2026-12-02 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
+| ADIB.CA | 2026-12-02 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
+| ADIB.CA | 2026-12-02 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| AMOC.CA | 2026-12-02 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
+| AMOC.CA | 2026-12-02 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
+| AMOC.CA | 2026-12-02 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
+| ARCC.CA | 2026-12-02 | day | flat | +0.00 | — | — | — | — | | pending (0/1 sessions) |
+| ARCC.CA | 2026-12-02 | week | flat | +0.00 | — | — | — | — | | pending (0/5 sessions) |
+| ARCC.CA | 2026-12-02 | month | flat | +0.00 | — | — | — | — | | pending (0/21 sessions) |
 
 ## Data gaps & notes
 
 - 21 sweep(s) carry no ensemble.json (category/single-tool runs): sweeps/2026-11-12/053914__backfill-issue-7__sweep-poul-ca; sweeps/2026-11-12/153612__backfill-issue-13__sweep-lite-poul-ca-market-egx; sweeps/2026-11-13/070542__run-news-disclosure-poul-ca__run43382934691; sweeps/2026-11-13/105352__category-agent-poul-ca__run43411434864; sweeps/2026-11-13/112806__category-agent-poul-ca__run43414990698; sweeps/2026-11-13/123153__category-news-poul-ca__run43425457246; sweeps/2026-11-13/141636__category-news-poul-ca__run43440228991; sweeps/2026-11-13/171214__category-news-poul-ca__run43469687667; sweeps/2026-11-13/175202__category-news-poul-ca__run43475305450; sweeps/2026-11-13/181309__run-financetoolkit-comi-ca__run43480301234; sweeps/2026-11-13/181720__run-financetoolkit-poul-ca__run43481004601; sweeps/2026-11-13/184846__category-agent-poul-ca__run43482153785; sweeps/2026-11-14/085808__run-egx-data-poul-ca__run43578206341; sweeps/2026-11-15/130920__run-kronos-nvda__run43717394637; sweeps/2026-11-15/131641__category-news-poul-ca__run43717400241; sweeps/2026-11-15/134248__category-agent-poul-ca__run43717405249; sweeps/2026-11-15/140746__sweep-nvda__run43717388468; sweeps/2026-11-16/040734__run-egx-data-comi-ca__run43801992894; sweeps/2026-11-16/041112__category-news-poul-ca__run43801982888; sweeps/2026-11-16/041429__run-talib-comi-ca__run43802798857; sweeps/2026-11-16/042354__category-news-poul-ca__run43802770319
-- ACGC.CA: actuals series has 3001 sessions, 2014-07-21 → 2026-11-26 (last source: sweeps/2026-11-26/231959__sweep-lite-acgc-ca-market-egx__runw6-sweeplite-acgc-002/collected/egx-data/egxpy_acgc.csv)
-- ADIB.CA: actuals series has 3001 sessions, 2014-07-15 → 2026-11-26 (last source: sweeps/2026-11-26/232510__sweep-lite-adib-ca-market-egx__runw6-sweeplite-adib-002/collected/egx-data/egxpy_adib.csv)
-- AMOC.CA: actuals series has 3001 sessions, 2014-07-21 → 2026-11-26 (last source: sweeps/2026-11-26/233106__sweep-lite-amoc-ca-market-egx__runw6-sweeplite-amoc-002/collected/egx-data/egxpy_amoc.csv)
-- ARCC.CA: actuals series has 3001 sessions, 2014-07-13 → 2026-11-26 (last source: sweeps/2026-11-26/233444__sweep-lite-arcc-ca-market-egx__runw6-sweeplite-arcc-002/collected/egx-data/egxpy_arcc.csv)
+- ACGC.CA: actuals series has 3005 sessions, 2014-07-21 → 2026-12-02 (last source: sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z/collected/egx-data/egxpy_acgc.csv)
+- ADIB.CA: actuals series has 3005 sessions, 2014-07-15 → 2026-12-02 (last source: sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z/collected/egx-data/egxpy_adib.csv)
+- AMOC.CA: actuals series has 3005 sessions, 2014-07-21 → 2026-12-02 (last source: sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z/collected/egx-data/egxpy_amoc.csv)
+- ARCC.CA: actuals series has 3005 sessions, 2014-07-13 → 2026-12-02 (last source: sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z/collected/egx-data/egxpy_arcc.csv)
 - ATQA.CA: actuals series has 3001 sessions, 2014-06-29 → 2026-11-26 (last source: sweeps/2026-11-26/233704__sweep-lite-atqa-ca-market-egx__runw6-sweeplite-atqa-002/collected/egx-data/egxpy_atqa.csv)
 - CIRA.CA: actuals series has 1979 sessions, 2018-10-01 → 2026-11-26 (last source: sweeps/2026-11-26/234006__sweep-lite-cira-ca-market-egx__runw6-sweeplite-cira-002/collected/egx-data/egxpy_cira.csv)
 - CLHO.CA: actuals series has 2576 sessions, 2016-04-14 → 2026-11-26 (last source: sweeps/2026-11-26/234528__sweep-lite-clho-ca-market-egx__runw6-sweeplite-clho-002/collected/egx-data/egxpy_clho.csv)
