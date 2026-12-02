@@ -1,0 +1,29 @@
+{
+  "ticker": "ADIB.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 6540,
+  "rows_used": 1936,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-12-01"
+  },
+  "last_date": "2026-12-01",
+  "last_close": 48.5,
+  "indicators": {
+    "RSI_14": 55.28077374890626,
+    "MACD": -0.17825563838859182,
+    "MACD_signal": -0.2939960489483345,
+    "MACD_hist": 0.11574041055974266,
+    "EMA_20": 47.31715569834918,
+    "EMA_50": 47.9960718201786,
+    "ADX_14": 25.338336146612612
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-12-01",
+    "CDLENGULFING": "2026-11-23",
+    "CDLHAMMER": "2026-11-22",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

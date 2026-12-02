@@ -1,0 +1,138 @@
+{
+ "tool": "forecast-ensemble",
+ "version": 2,
+ "ticker": "ADIB.CA",
+ "base_price": 47.8,
+ "base_source": "egx-data/egxpy_adib.csv",
+ "base_date": "2026-12-02",
+ "price_crosscheck": {
+  "status": "agree",
+  "witnesses": {
+   "egx-data/egxpy_adib.csv": 48.47,
+   "openbb/adib_ca.csv": 48.470001220703125,
+   "pandas-ta/indicators.csv": 48.470001220703125,
+   "talib/indicators.csv": 48.470001220703125,
+   "yahooquery/adib.ca.csv": 48.470001220703125
+  },
+  "outliers": {},
+  "spread_pct": 0.0,
+  "common_date": "2026-11-30",
+  "base_used": 47.8,
+  "base_source_used": "egx-data/egxpy_adib.csv",
+  "base_date": "2026-12-02",
+  "latest_collected_date": "2026-12-02",
+  "base_stale": false
+ },
+ "corporate_actions": [],
+ "kronos_ex_rescale": null,
+ "sigma_daily": 0.0226,
+ "sigma60_daily": 0.0226,
+ "sigma_source": "egx-data/egxpy_adib.csv (σ60=0.0226, σ10=0.0156)",
+ "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+ "formula": "v2-594",
+ "sessions_per_calendar_day": 0.664,
+ "date": "2026-12-02",
+ "risk": {
+  "level": "shock",
+  "conf_cap": 0.3,
+  "price_mult": 0.5,
+  "flags": [
+   "capital event: Adib Raises Dh1.75 Billion As Rights Issue Attracts Over Dh13 Billion In Subscriptions - M"
+  ],
+  "events": [
+   {
+    "type": "capital",
+    "severity": "high",
+    "title": "Adib Raises Dh1.75 Billion As Rights Issue Attracts Over Dh13 Billion In Subscriptions - M"
+   }
+  ],
+  "move_z": {
+   "last": 0.64,
+   "max3": 1.92
+  }
+ },
+ "weights_source": "frozen-v2",
+ "applied_weights": {
+  "source": "frozen-v2",
+  "file": null,
+  "file_sha256": null,
+  "factors": {
+   "price-forecast": 1.0,
+   "technicals": 1.0,
+   "sentiment": 1.0,
+   "agent": 1.0,
+   "fundamentals": 1.0
+  },
+  "eligible": {}
+ },
+ "family_scores": {
+  "technicals": 0.3,
+  "sentiment": 0.328,
+  "agent": null,
+  "fundamentals": 0.4,
+  "price-forecast": -0.139
+ },
+ "horizons": {
+  "day": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -3.9,
+   "range_high_pct": 3.9,
+   "confidence": 0.3,
+   "net_score": 0.328,
+   "tilt_centre_pct": 0.14,
+   "families": {
+    "sentiment": 0.328
+   },
+   "horizon_short": false,
+   "trading_sessions": 1,
+   "kronos_move_pct": 0.7872,
+   "vol_h_pct": 2.2605,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "week": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -9.71,
+   "range_high_pct": 9.71,
+   "confidence": 0.3,
+   "net_score": 0.312,
+   "tilt_centre_pct": 0.71,
+   "families": {
+    "technicals": 0.3,
+    "sentiment": 0.328
+   },
+   "horizon_short": false,
+   "trading_sessions": 5,
+   "kronos_move_pct": -0.0513,
+   "vol_h_pct": 5.0547,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "month": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -18.65,
+   "range_high_pct": 18.65,
+   "confidence": 0.3,
+   "net_score": 0.353,
+   "tilt_centre_pct": 2.34,
+   "families": {
+    "technicals": 0.3,
+    "sentiment": 0.328,
+    "fundamentals": 0.4
+   },
+   "horizon_short": false,
+   "trading_sessions": 21,
+   "kronos_move_pct": -2.89,
+   "vol_h_pct": 10.3591,
+   "band_calibration": {
+    "applied": false
+   }
+  }
+ },
+ "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)"
+}

@@ -1,0 +1,69 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 47.8,
+ "base_source": "egx-data/egxpy_adib.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "raw-llm-cohere-v1: frozen prompt v1, model command-r-08-2024, temperature 0, bounded retry (3 attempts, backoff) on transient failures; inputs ticker/as_of/base/sigma/corporate actions/last 10 closes only — no family scores, no news, no Kronos path",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-02T19:39:13.772738+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.78,
+   "direction": "up",
+   "expected_move_pct": 0.86,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 1.28,
+   "range_low_pct": 0.43,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.48,
+   "direction": "up",
+   "expected_move_pct": 3.22,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 4.03,
+   "range_low_pct": 2.42,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.62,
+   "direction": "up",
+   "expected_move_pct": 1.61,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 2.42,
+   "range_low_pct": 0.81,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/egx-data/egxpy_adib.csv": "049c6326e9823cd5faf3afb7b1efb0ab89f86820a031a1859e57f298b8a93fbf",
+  "digest.json": "7e3510e3fb8634b88b880f31c8439058220a79ade5315985251eefa269da1bf0",
+  "ensemble.json": "3c53c9d0c41b8277de38a2a0c328af83fd2fff81ae75b109e6de7436e211a226",
+  "scripts/benchmark_prompt_v1.txt": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d"
+ },
+ "llm_model": "command-r-08-2024",
+ "price_series_file": "collected/egx-data/egxpy_adib.csv",
+ "prompt_sha256": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d",
+ "prompt_version": "v1",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "sessions_per_calendar_day": 0.664,
+ "sigma_daily": 0.0226,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+ "ticker": "ADIB.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

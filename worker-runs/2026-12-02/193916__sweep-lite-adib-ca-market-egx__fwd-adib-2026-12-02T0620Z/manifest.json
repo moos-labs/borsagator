@@ -1,0 +1,93 @@
+{
+ "job": {
+  "id": "fwd-adib-2026-12-02T0620Z",
+  "job": "sweep-lite ADIB.CA market=EGX",
+  "added": "2026-12-02T06:46:28.280542+00:00"
+ },
+ "worker": "borsagator-worker-6",
+ "started": "2026-12-02T19:33:42.295673+00:00",
+ "tools": {
+  "yahooquery": "ok",
+  "openbb": "ok",
+  "egx-data": "ok",
+  "pandas-ta": "ok",
+  "talib": "ok",
+  "quantstats": "ok",
+  "vectorbt": "ok",
+  "financetoolkit": "ok",
+  "finbert": "ok",
+  "finbert-tone": "ok",
+  "financial-roberta": "ok",
+  "kronos": "ok",
+  "financedatabase": "ok",
+  "news-disclosure": "ok"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-adib-2026-12-02T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-02T19:33:42.295673+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "ADIB"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ADIB']",
+  "extraction": {}
+ },
+ "finished": "2026-12-02T19:39:08.626998+00:00",
+ "merge": {
+  "status": "complete",
+  "sweep_dir": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+  "model": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z/report-model.json",
+  "model_sha256": "b35f79d446045d186c0c31b5696028f577d6255851b84bfc7122c2803a080c85",
+  "degraded": null,
+  "flags": [
+   "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+   "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "recommendation-unavailable: no profiles/ADIB.CA.recommendation.json",
+   "reaction-profile-missing: no profiles/ADIB.CA.json",
+   "sharia-row-missing: AAOIFI ADIB.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 ADIB.CA",
+   "sharia-row-missing: FTSE ADIB.CA",
+   "sharia-row-missing: ISLAMICLY ADIB.CA",
+   "sharia-row-missing: MSCI ADIB.CA",
+   "sharia-row-missing: MSCI_M ADIB.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "40bcf66f3018c5186cb9754aaa62596a95cdf606",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 153779,
+    "sha256": "372177c092827156f425980eedb7830b3aaca4b370cbcabfbc2ceb370d8b357e"
+   },
+   {
+    "path": "report.md",
+    "bytes": 41642,
+    "sha256": "d02eccf9322cfcdaeed46a83db2f34d03fcfa34c8781e5d6d8f8cbf725b70b85"
+   }
+  ],
+  "files_appended": true,
+  "chart": "svg",
+  "sweep_dir_fallback": true,
+  "ticker": "ADIB.CA"
+ }
+}

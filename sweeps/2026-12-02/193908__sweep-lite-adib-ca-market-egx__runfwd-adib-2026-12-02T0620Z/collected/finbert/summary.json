@@ -1,0 +1,25 @@
+{
+  "tool": "finbert",
+  "ticker": "ADIB.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "ADIB.CA",
+    "window_days": 30,
+    "english": 40,
+    "translated": 0,
+    "arabic_skipped": 90,
+    "arabic_total": 99,
+    "label": "live",
+    "model": "ProsusAI/finbert",
+    "count": 40
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}

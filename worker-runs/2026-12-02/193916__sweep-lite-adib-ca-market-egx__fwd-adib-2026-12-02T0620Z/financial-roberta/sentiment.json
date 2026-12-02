@@ -1,0 +1,622 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 40,
+  "label_counts": {
+    "positive": 27,
+    "negative": 2,
+    "neutral": 11
+  },
+  "mean_probabilities": {
+    "positive": 0.6856934660976549,
+    "negative": 0.05057534365732863,
+    "neutral": 0.2637311728380155
+  },
+  "items": [
+    {
+      "text": "When he was 39 — Nahrizul Adib Kadri - Malay Mail",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.00034517739550210536,
+        "negative": 0.0006006793701089919,
+        "neutral": 0.9990541338920593
+      },
+      "raw_probabilities": {
+        "neutral": 0.9990541338920593,
+        "negative": 0.0006006793701089919,
+        "positive": 0.00034517739550210536
+      }
+    },
+    {
+      "text": "ADIB completes $476.5mln rights issue - Zawya",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9976994395256042,
+        "negative": 0.00048155192052945495,
+        "neutral": 0.0018190155969932675
+      },
+      "raw_probabilities": {
+        "positive": 0.9976994395256042,
+        "neutral": 0.0018190155969932675,
+        "negative": 0.00048155192052945495
+      }
+    },
+    {
+      "text": "ADIB completes AED1.75 billion rights issue with demand exceeding 7.5 times issue size - Big News Network.com",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9980583786964417,
+        "negative": 0.0006305414135567844,
+        "neutral": 0.0013110317522659898
+      },
+      "raw_probabilities": {
+        "positive": 0.9980583786964417,
+        "neutral": 0.0013110317522659898,
+        "negative": 0.0006305414135567844
+      }
+    },
+    {
+      "text": "ADIB Completes AED 1.75 Bln Rights Issue, Attracting Over AED 13 Bln In Funded Subscriptions - TradingView",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9981910586357117,
+        "negative": 0.0006219556089490652,
+        "neutral": 0.0011869744630530477
+      },
+      "raw_probabilities": {
+        "positive": 0.9981910586357117,
+        "neutral": 0.0011869744630530477,
+        "negative": 0.0006219556089490652
+      }
+    },
+    {
+      "text": "Adib Raises Dh1.75 Billion As Rights Issue Attracts Over Dh13 Billion In Subscriptions - MENAFN.com",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.998173713684082,
+        "negative": 0.0007005746592767537,
+        "neutral": 0.0011257182341068983
+      },
+      "raw_probabilities": {
+        "positive": 0.998173713684082,
+        "neutral": 0.0011257182341068983,
+        "negative": 0.0007005746592767537
+      }
+    },
+    {
+      "text": "UAE President directs waiver of over AED454 million in debts for 1,316 citizens - Big News Network.com",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9850249886512756,
+        "negative": 0.00035636048414744437,
+        "neutral": 0.014618619345128536
+      },
+      "raw_probabilities": {
+        "positive": 0.9850249886512756,
+        "neutral": 0.014618619345128536,
+        "negative": 0.00035636048414744437
+      }
+    },
+    {
+      "text": "Dukhan Bank Sets Initial Price Thoughts For $500M 5-Year Senior Sukuk - Forbes Middle East",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0012010621139779687,
+        "negative": 0.00017248562653549016,
+        "neutral": 0.9986264705657959
+      },
+      "raw_probabilities": {
+        "neutral": 0.9986264705657959,
+        "positive": 0.0012010621139779687,
+        "negative": 0.00017248562653549016
+      }
+    },
+    {
+      "text": "IFZA and ADIB Partner to Streamline Digital Banking for Dubai Free Zone Entrepreneurs - FF News",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9980143308639526,
+        "negative": 0.00050198077224195,
+        "neutral": 0.001483615254983306
+      },
+      "raw_probabilities": {
+        "positive": 0.9980143308639526,
+        "neutral": 0.001483615254983306,
+        "negative": 0.00050198077224195
+      }
+    },
+    {
+      "text": "Egyptian Pound Strengthens Against US Dollar, Euro - Sada Elbalad English",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9969857335090637,
+        "negative": 0.0009241073275916278,
+        "neutral": 0.0020901632960885763
+      },
+      "raw_probabilities": {
+        "positive": 0.9969857335090637,
+        "neutral": 0.0020901632960885763,
+        "negative": 0.0009241073275916278
+      }
+    },
+    {
+      "text": "Egypt’s Islamic banking market grows 28.4% to EGP 1.5trn in September 2026 - Dailynewsegypt",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982028007507324,
+        "negative": 0.000812167942058295,
+        "neutral": 0.0009849868947640061
+      },
+      "raw_probabilities": {
+        "positive": 0.9982028007507324,
+        "neutral": 0.0009849868947640061,
+        "negative": 0.000812167942058295
+      }
+    },
+    {
+      "text": "Abu Dhabi Islamic Bank Raises $500M In Perpetual Sukuk, Attracts Over $1.5B In Orders - Forbes Middle East",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982098340988159,
+        "negative": 0.0006473292596638203,
+        "neutral": 0.001142791472375393
+      },
+      "raw_probabilities": {
+        "positive": 0.9982098340988159,
+        "neutral": 0.001142791472375393,
+        "negative": 0.0006473292596638203
+      }
+    },
+    {
+      "text": "Lynn Adib: On Making Room for Indie Artists in the MENA Music Scene - SceneNoise",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.01431378535926342,
+        "negative": 0.000191444531083107,
+        "neutral": 0.9854947328567505
+      },
+      "raw_probabilities": {
+        "neutral": 0.9854947328567505,
+        "positive": 0.01431378535926342,
+        "negative": 0.000191444531083107
+      }
+    },
+    {
+      "text": "What Abu Dhabi Islamic Bank PJSC Holders Got Right - Yahoo Finance",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.006544895935803652,
+        "negative": 0.00032772059785202146,
+        "neutral": 0.9931273460388184
+      },
+      "raw_probabilities": {
+        "neutral": 0.9931273460388184,
+        "positive": 0.006544895935803652,
+        "negative": 0.00032772059785202146
+      }
+    },
+    {
+      "text": "ADIB raises $500m in perpetual sukuk to support growth strategy - The National",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982566237449646,
+        "negative": 0.0005902340053580701,
+        "neutral": 0.001153126242570579
+      },
+      "raw_probabilities": {
+        "positive": 0.9982566237449646,
+        "neutral": 0.001153126242570579,
+        "negative": 0.0005902340053580701
+      }
+    },
+    {
+      "text": "ADIB raises $500 million in US dollar-denominated tier-one perpetual sukuk; demand exceeds initial offer by over three times - www.wam.ae",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9981974959373474,
+        "negative": 0.0007724598399363458,
+        "neutral": 0.0010300795547664165
+      },
+      "raw_probabilities": {
+        "positive": 0.9981974959373474,
+        "neutral": 0.0010300795547664165,
+        "negative": 0.0007724598399363458
+      }
+    },
+    {
+      "text": "ADIB raises $500m in AT1 sukuk as investor demand tops $1.5 billion - Khaleej Times",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9981745481491089,
+        "negative": 0.0006673075258731842,
+        "neutral": 0.0011581516591832042
+      },
+      "raw_probabilities": {
+        "positive": 0.9981745481491089,
+        "neutral": 0.0011581516591832042,
+        "negative": 0.0006673075258731842
+      }
+    },
+    {
+      "text": "Dubai Islamic Bank shares surge 11% on potential acquisition deal - The National",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982233643531799,
+        "negative": 0.0007693390944041312,
+        "neutral": 0.0010072932345792651
+      },
+      "raw_probabilities": {
+        "positive": 0.9982233643531799,
+        "neutral": 0.0010072932345792651,
+        "negative": 0.0007693390944041312
+      }
+    },
+    {
+      "text": "What came home on Fridays — Nahrizul Adib Kadri - Malay Mail",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0004115594201721251,
+        "negative": 0.0005522981518879533,
+        "neutral": 0.9990361928939819
+      },
+      "raw_probabilities": {
+        "neutral": 0.9990361928939819,
+        "negative": 0.0005522981518879533,
+        "positive": 0.0004115594201721251
+      }
+    },
+    {
+      "text": "First Abu Dhabi plans $4bn share sale to fund lending - Arabian Gulf Business Insight | AGBI",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9979528188705444,
+        "negative": 0.00047784854541532695,
+        "neutral": 0.001569354091770947
+      },
+      "raw_probabilities": {
+        "positive": 0.9979528188705444,
+        "neutral": 0.001569354091770947,
+        "negative": 0.00047784854541532695
+      }
+    },
+    {
+      "text": "ADIB-Egypt named Global Finance’s best Islamic financial institution in Egypt for 9th year - Dailynewsegypt",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9979099631309509,
+        "negative": 0.0010383892804384232,
+        "neutral": 0.0010516518959775567
+      },
+      "raw_probabilities": {
+        "positive": 0.9979099631309509,
+        "neutral": 0.0010516518959775567,
+        "negative": 0.0010383892804384232
+      }
+    },
+    {
+      "text": "ADIB Ventures and DIFC Innovation Hub announce winner of ADIB SME innovation challenge - Zawya",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.998011589050293,
+        "negative": 0.0007067424594424665,
+        "neutral": 0.001281607779674232
+      },
+      "raw_probabilities": {
+        "positive": 0.998011589050293,
+        "neutral": 0.001281607779674232,
+        "negative": 0.0007067424594424665
+      }
+    },
+    {
+      "text": "Abu Dhabi Islamic Bank Egypt stock: 9-month profit rises 22.8% - ad-hoc-news.de",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982666969299316,
+        "negative": 0.0008098056423477829,
+        "neutral": 0.000923439918551594
+      },
+      "raw_probabilities": {
+        "positive": 0.9982666969299316,
+        "neutral": 0.000923439918551594,
+        "negative": 0.0008098056423477829
+      }
+    },
+    {
+      "text": "Al Wahda beat Khorfakkan 3–1 in ADIB Cup - Sharjah24",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9974933862686157,
+        "negative": 0.0008872146718204021,
+        "neutral": 0.0016194505151361227
+      },
+      "raw_probabilities": {
+        "positive": 0.9974933862686157,
+        "neutral": 0.0016194505151361227,
+        "negative": 0.0008872146718204021
+      }
+    },
+    {
+      "text": "Al Wasl beat Al Nasr 2–0 in ADIB Cup derby - Sharjah24",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9287745356559753,
+        "negative": 0.004575912840664387,
+        "neutral": 0.06664949655532837
+      },
+      "raw_probabilities": {
+        "positive": 0.9287745356559753,
+        "neutral": 0.06664949655532837,
+        "negative": 0.004575912840664387
+      }
+    },
+    {
+      "text": "United and Sharjah draw 1–1 in ADIB Cup - Sharjah24",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.06061392277479172,
+        "negative": 0.0018607884412631392,
+        "neutral": 0.93752521276474
+      },
+      "raw_probabilities": {
+        "neutral": 0.93752521276474,
+        "positive": 0.06061392277479172,
+        "negative": 0.0018607884412631392
+      }
+    },
+    {
+      "text": "Top Abu Dhabi Bank Seeks Up to $4.1 Billion From Rights Issue - Bloomberg.com",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9970628619194031,
+        "negative": 0.0003167314571328461,
+        "neutral": 0.0026203461457043886
+      },
+      "raw_probabilities": {
+        "positive": 0.9970628619194031,
+        "neutral": 0.0026203461457043886,
+        "negative": 0.0003167314571328461
+      }
+    },
+    {
+      "text": "FAB seeks AED 15 bn in rights issue - UAE - EnterpriseAM",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.004559868481010199,
+        "negative": 0.00012598661123774946,
+        "neutral": 0.9953141212463379
+      },
+      "raw_probabilities": {
+        "neutral": 0.9953141212463379,
+        "positive": 0.004559868481010199,
+        "negative": 0.00012598661123774946
+      }
+    },
+    {
+      "text": "Aldar and ADIB Launch Co-Branded Darna Covered Cards in Abu Dhabi - The Fintech Times",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9978832602500916,
+        "negative": 0.000524292467162013,
+        "neutral": 0.0015924639301374555
+      },
+      "raw_probabilities": {
+        "positive": 0.9978832602500916,
+        "neutral": 0.0015924639301374555,
+        "negative": 0.000524292467162013
+      }
+    },
+    {
+      "text": "Selangor defender Adib falls victim to concert ticket scam - NST Online",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00023533475177828223,
+        "negative": 0.9985935091972351,
+        "neutral": 0.0011710796970874071
+      },
+      "raw_probabilities": {
+        "negative": 0.9985935091972351,
+        "neutral": 0.0011710796970874071,
+        "positive": 0.00023533475177828223
+      }
+    },
+    {
+      "text": "UAE banks turn to shareholders for capital as deposit growth lags - EnterpriseAM",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0007640837575308979,
+        "negative": 0.00032908088178373873,
+        "neutral": 0.9989067316055298
+      },
+      "raw_probabilities": {
+        "neutral": 0.9989067316055298,
+        "positive": 0.0007640837575308979,
+        "negative": 0.00032908088178373873
+      }
+    },
+    {
+      "text": "How to build smart savings habits with ADIB for long-term financial security - Gulf News",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.47883471846580505,
+        "negative": 0.0002535775420255959,
+        "neutral": 0.5209116339683533
+      },
+      "raw_probabilities": {
+        "neutral": 0.5209116339683533,
+        "positive": 0.47883471846580505,
+        "negative": 0.0002535775420255959
+      }
+    },
+    {
+      "text": "ADIB launches ADIB Arrive proposition for new residents in the UAE - The Paypers",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9970945119857788,
+        "negative": 0.0003398590488359332,
+        "neutral": 0.0025656723883002996
+      },
+      "raw_probabilities": {
+        "positive": 0.9970945119857788,
+        "neutral": 0.0025656723883002996,
+        "negative": 0.0003398590488359332
+      }
+    },
+    {
+      "text": "ADIB opens $476 million rights issue, FAB acquires Yasira and Qatar eases SME lending rules - The Asian Banker",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9979623556137085,
+        "negative": 0.0006019423599354923,
+        "neutral": 0.001435696380212903
+      },
+      "raw_probabilities": {
+        "positive": 0.9979623556137085,
+        "neutral": 0.001435696380212903,
+        "negative": 0.0006019423599354923
+      }
+    },
+    {
+      "text": "ADIB Launches ‘ADIB Arrive’ to Streamline Banking for New UAE Residents - FF News",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9979946613311768,
+        "negative": 0.0005800699000246823,
+        "neutral": 0.0014253172557801008
+      },
+      "raw_probabilities": {
+        "positive": 0.9979946613311768,
+        "neutral": 0.0014253172557801008,
+        "negative": 0.0005800699000246823
+      }
+    },
+    {
+      "text": "THIS MORNING: Emaar Properties plans to take Emaar Development off DFM + Drone attack halts production at Khor Mor - EnterpriseAM",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0003047437930945307,
+        "negative": 0.9987483024597168,
+        "neutral": 0.0009469373035244644
+      },
+      "raw_probabilities": {
+        "negative": 0.9987483024597168,
+        "neutral": 0.0009469373035244644,
+        "positive": 0.0003047437930945307
+      }
+    },
+    {
+      "text": "ADIB launches ‘ADIB Arrive’, a new banking proposition for new UAE residents - Zawya",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9977739453315735,
+        "negative": 0.0005279169999994338,
+        "neutral": 0.0016981771914288402
+      },
+      "raw_probabilities": {
+        "positive": 0.9977739453315735,
+        "neutral": 0.0016981771914288402,
+        "negative": 0.0005279169999994338
+      }
+    },
+    {
+      "text": "Subscription to ADIB’s new shares as part of its AED1.75 billion rights issue to begin on 10 November - www.wam.ae",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0008934924262575805,
+        "negative": 0.00021864412701688707,
+        "neutral": 0.998887836933136
+      },
+      "raw_probabilities": {
+        "neutral": 0.998887836933136,
+        "positive": 0.0008934924262575805,
+        "negative": 0.00021864412701688707
+      }
+    },
+    {
+      "text": "ADIB’s Dh1.75 billion rights issue opens on Nov 10 - Gulf News",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0005621791933663189,
+        "negative": 0.00024397265224251896,
+        "neutral": 0.9991938471794128
+      },
+      "raw_probabilities": {
+        "neutral": 0.9991938471794128,
+        "positive": 0.0005621791933663189,
+        "negative": 0.00024397265224251896
+      }
+    },
+    {
+      "text": "ADIB adds real-time EGP transfers to Egypt via Visa Direct - The Paypers",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9947355389595032,
+        "negative": 0.0002791970910038799,
+        "neutral": 0.004985230974853039
+      },
+      "raw_probabilities": {
+        "positive": 0.9947355389595032,
+        "neutral": 0.004985230974853039,
+        "negative": 0.0002791970910038799
+      }
+    },
+    {
+      "text": "ADIB Launches UAE’s First 24/7 Real-Time EGP Transfers to Egypt via Visa Direct - FF News",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9978253841400146,
+        "negative": 0.0006534234853461385,
+        "neutral": 0.0015211645513772964
+      },
+      "raw_probabilities": {
+        "positive": 0.9978253841400146,
+        "neutral": 0.0015211645513772964,
+        "negative": 0.0006534234853461385
+      }
+    }
+  ]
+}

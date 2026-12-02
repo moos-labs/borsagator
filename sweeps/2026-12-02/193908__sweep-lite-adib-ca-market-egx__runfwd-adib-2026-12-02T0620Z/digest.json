@@ -1,0 +1,481 @@
+{
+  "job": "sweep-lite ADIB.CA market=EGX",
+  "ticker": "ADIB.CA",
+  "date": "2026-12-02",
+  "started": "2026-12-02T19:33:42.295673+00:00",
+  "finished": "2026-12-02T19:39:08.626998+00:00",
+  "results": [
+    {
+      "tool": "yahooquery",
+      "repo": "yahooquery-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "yahooquery",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_ADIB.CA.csv": 1210,
+          "ADIB.CA.csv_last_date": "2026-11-30",
+          "ADIB.CA.csv_last_close": "48.470001220703125"
+        },
+        "files": [
+          "ADIB.CA.csv",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "openbb",
+      "repo": "openbb-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "openbb",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_ADIB_CA.csv": 484,
+          "ADIB_CA.csv_last_date": "2026-12-01",
+          "ADIB_CA.csv_last_close": "48.5"
+        },
+        "files": [
+          "ADIB_CA.csv",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "egx-data",
+      "repo": "egx-data-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "egx-data",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "symbol": "ADIB",
+          "rows_egxpy_adib.csv": 3000,
+          "egxpy_adib.csv_last_date": "2026-12-02",
+          "egxpy_adib.csv_last_close": "47.8"
+        },
+        "files": [
+          "egxpy_adib.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "pandas-ta",
+      "repo": "pandas-ta-runner",
+      "category": "technicals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "pandas-ta",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "date": "2026-12-01",
+          "open": 48.47,
+          "high": 48.85,
+          "low": 47.7,
+          "close": 48.5,
+          "rsi_14": 55.2808,
+          "macd": -0.1783,
+          "macd_signal": -0.294,
+          "macd_hist": 0.1157,
+          "ema_20": 47.3172,
+          "ema_50": 47.9961,
+          "ema_200": 45.3949,
+          "adx_14": 25.3383,
+          "bb_upper": 50.6961,
+          "bb_mid": 47.784,
+          "bb_lower": 44.8719,
+          "bb_pctb": 0.6229,
+          "atr_14": 1.4486,
+          "stoch_k": 55.5955,
+          "stoch_d": 41.2929,
+          "rows_fetched": 6540,
+          "rows_used": 1936,
+          "first_date_used": "2019-01-01",
+          "last_date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "rows_indicators.csv": 250,
+          "indicators.csv_last_date": "2026-12-01",
+          "indicators.csv_last_close": "48.5"
+        },
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "talib",
+      "repo": "talib-runner",
+      "category": "technicals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "talib",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "drop_before": "2019-01-01",
+          "rows_fetched": 6540,
+          "rows_used": 1936,
+          "last_date": "2026-12-01",
+          "last_close": 48.5,
+          "rows_indicators.csv": 250,
+          "indicators.csv_last_date": "2026-12-01",
+          "indicators.csv_last_close": "48.5"
+        },
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "quantstats",
+      "repo": "quantstats-runner",
+      "category": "stats",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "quantstats",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "source": "Yahoo chart API (direct, via requests)",
+          "exchange_tz": "Africa/Cairo",
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "ohlc.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "vectorbt",
+      "repo": "vectorbt-runner",
+      "category": "backtest",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "vectorbt",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_poul_ohlc.csv": 2441,
+          "poul_ohlc.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "financetoolkit",
+      "repo": "financetoolkit-runner",
+      "category": "fundamentals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financetoolkit",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_statements.csv": 13
+        },
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log",
+          "statements.csv"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "finbert",
+      "repo": "finbert-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "window_days": 30,
+          "english": 40,
+          "translated": 0,
+          "arabic_skipped": 90,
+          "arabic_total": 99,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "count": 40
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "finbert-tone",
+      "repo": "finbert-tone-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert-tone",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "window_days": 30,
+          "english": 40,
+          "translated": 0,
+          "arabic_skipped": 90,
+          "arabic_total": 99,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "count": 40
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "financial-roberta",
+      "repo": "roberta-sentiment-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financial-roberta",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "window_days": 30,
+          "english": 40,
+          "translated": 0,
+          "arabic_skipped": 90,
+          "arabic_total": 99,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "count": 40
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "kronos",
+      "repo": "kronos-runner",
+      "category": "forecast",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "kronos",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_forecast.csv": 21,
+          "forecast.csv_last_date": "2026-12-29",
+          "forecast.csv_last_close": "46.4186"
+        },
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "financedatabase",
+      "repo": "financedatabase-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financedatabase",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    },
+    {
+      "tool": "news-disclosure",
+      "repo": "news-disclosure-runner",
+      "category": "news",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "news-disclosure",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "ADIB.CA",
+          "fetched_at": "2026-12-02T19:39:07Z",
+          "tool": "news-disclosure",
+          "news_count": 27,
+          "disclosure_count": 4,
+          "arabic_headlines": 4,
+          "latest_news_date": "Tue, 01 Dec 2026 16:18:33 GMT",
+          "latest_disclosure_date": "2026-11-17",
+          "top_headline": "بيان من مصرف أبو ظبي الأسلامي- مصر (ADIB.CA) بخصوص نموذج الإفصاح",
+          "llm_provider": "cohere",
+          "finbert_positive": 0.419,
+          "finbert_negative": 0.081,
+          "finbert_neutral": 0.5,
+          "finbert_scored": 27,
+          "multilingual_positive": 0.361,
+          "multilingual_negative": 0.006,
+          "multilingual_neutral": 0.633,
+          "multilingual_scored": 4,
+          "bodies_fetched": 7,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 4,
+          "egx_harvest_source": "local-file",
+          "translation_provider": "cohere",
+          "translated_positive": 0.028,
+          "translated_negative": 0.029,
+          "translated_neutral": 0.943,
+          "translated_scored": 4
+        },
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/fwd-adib-2026-12-02T0620Z",
+      "claim_id": "fwd-adib-2026-12-02T0620Z"
+    }
+  ]
+}

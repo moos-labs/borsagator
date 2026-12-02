@@ -1,0 +1,28 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 47.8,
+ "base_source": "egx-data/egxpy_adib.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "family-alone-v1: price-forecast score null in every horizon",
+ "entrant": "family-price-forecast",
+ "frozen_at": "2026-12-02T19:39:08.989993+00:00",
+ "inputs_sha256": {
+  "collected/kronos/forecast.csv": "646c0877d21ba98f2a1fee68e039ea7e567c276bd59685ad3e20acccfcb64b96",
+  "digest.json": "7e3510e3fb8634b88b880f31c8439058220a79ade5315985251eefa269da1bf0",
+  "ensemble.json": "3c53c9d0c41b8277de38a2a0c328af83fd2fff81ae75b109e6de7436e211a226"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+ "ticker": "ADIB.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
