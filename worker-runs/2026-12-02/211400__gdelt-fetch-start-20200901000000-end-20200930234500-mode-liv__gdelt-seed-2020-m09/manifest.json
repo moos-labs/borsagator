@@ -1,0 +1,32 @@
+{
+ "job": {
+  "id": "gdelt-seed-2020-m09",
+  "job": "gdelt-fetch --start 20200901000000 --end 20200930234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T18:58:00+00:00",
+  "priority": true
+ },
+ "worker": "gdelt-m09",
+ "started": "2026-12-02T19:10:15.126228+00:00",
+ "tools": {
+  "gdelt-fetch": "timeout"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "publication_id": "a25b6b1738cb4b4baf60985e4baccb5a",
+ "claim_attempt": "1412d16050e54e3abb16fd92049cc9ed",
+ "gdelt_fetch": {
+  "start": "20200901000000",
+  "end": "20200930234500",
+  "mode": "live",
+  "files_done": 2688,
+  "macro_files_done": 2688,
+  "absent_files": 0,
+  "transient_files": 0,
+  "matches": 44524,
+  "macro_matches": 224554,
+  "status": "timeout"
+ },
+ "finished": "2026-12-02T21:13:38.925718+00:00"
+}
