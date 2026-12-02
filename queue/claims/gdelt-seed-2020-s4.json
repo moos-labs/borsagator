@@ -1,0 +1,1 @@
+{"worker": "ip-10-0-137-134", "at": "2026-12-02T18:42:18.607446+00:00", "job": "gdelt-fetch --start 20201016000000 --end 20201231234500 --mode live --budget-seconds 6900 --workers 6", "attempt": "ae77358f5ea44fa5b7d1fb6a64f3709e"}
