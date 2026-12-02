@@ -1,5 +1,11 @@
 [
  {
+  "id": "gdelt-seed-2020-s2",
+  "job": "gdelt-fetch --start 20200515000000 --end 20200730234500 --mode live --budget-seconds 6900 --workers 6",
+  "added": "2026-12-02T17:06:30+00:00",
+  "priority": true
+ },
+ {
   "id": "w6-backtest-436-cell1-r3",
   "job": "run backtest 2023-12-29 COMI.CA",
   "added": "2026-11-27T02:11:34.053911+00:00"
@@ -6480,12 +6486,6 @@
   "id": "guard-2026-12-02T1547Z",
   "job": "ledger-guard",
   "added": "2026-12-02T15:47:47.507944+00:00"
- },
- {
-  "id": "gdelt-seed-2020-s2",
-  "job": "gdelt-fetch --start 20200515000000 --end 20200730234500 --mode live --budget-seconds 6900 --workers 6",
-  "added": "2026-12-02T17:06:30+00:00",
-  "priority": true
  },
  {
   "id": "guard-2026-12-02T1647Z",
