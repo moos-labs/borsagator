@@ -1,7 +1,7 @@
 {
  "kind": "publish-failed",
- "job_id": "manual-guard-2026-11-26-001",
- "at": "2026-12-02T21:00:47.387500+00:00",
- "worker": "runnervm3lb7s",
- "detail": "_adjusted': 8, 'excluded_flagged': 12}\n[ledger-publish] git push origin HEAD:refs/heads/publish/ledger-manual-guard-2026-11-26-001 failed (rc 1): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] FAILED: ledger publish failed: the staging branch already exists with different ledger content (the run id was reused): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] signal issue creation failed (HTTP 403)\n"
+ "job_id": "manual-guard-2026-11-26-002",
+ "at": "2026-12-02T23:58:05.036235+00:00",
+ "worker": "gdelt-m12",
+ "detail": "s/heads/publish/ledger-manual-guard-2026-11-26-002 failed (rc 1): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] FAILED: ledger publish failed: the staging branch already exists with different ledger content (the run id was reused): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] signal issue search failed (HTTP 422) \u2014 assuming none\n[ledger-publish] durable signal: ledger-failure issue #1178 filed\n"
 }
