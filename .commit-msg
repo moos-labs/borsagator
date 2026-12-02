@@ -1,1 +1,1 @@
-worker run gdelt-seed-2020-year: gdelt-fetch --start 20200101000000 --end 20201231235959 --mode live --budget-seconds 6900 --workers 6
+worker run gdelt-seed-2020-s1: gdelt-fetch --start 20200227150000 --end 20200514234500 --mode live --budget-seconds 6900 --workers 6

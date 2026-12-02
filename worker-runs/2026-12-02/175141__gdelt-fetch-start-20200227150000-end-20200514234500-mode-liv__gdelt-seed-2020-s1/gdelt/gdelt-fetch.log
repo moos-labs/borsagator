@@ -1,0 +1,47 @@
+start=20200227150000 end=20200514234500 files_done=2352 matches=34705 macro_matches=366182
+status=budget-exhausted
+--- filter output tail (max 4000 chars) ---
+0754 macro_rows=224856 malformed=1 mb=12130 rate=2.8MB/s elapsed=4310s
+progress 1440/14856 rows=20873 macro_rows=227587 malformed=1 mb=12326 rate=2.8MB/s elapsed=4378s
+progress 1464/14856 rows=20942 macro_rows=229973 malformed=1 mb=12488 rate=2.8MB/s elapsed=4432s
+progress 1488/14856 rows=21103 macro_rows=233427 malformed=1 mb=12686 rate=2.8MB/s elapsed=4501s
+progress 1512/14856 rows=21379 macro_rows=237996 malformed=1 mb=12933 rate=2.8MB/s elapsed=4590s
+progress 1536/14856 rows=21947 macro_rows=243361 malformed=1 mb=13209 rate=2.8MB/s elapsed=4689s
+progress 1560/14856 rows=22333 macro_rows=247960 malformed=1 mb=13483 rate=2.8MB/s elapsed=4790s
+progress 1584/14856 rows=22818 macro_rows=251824 malformed=1 mb=13723 rate=2.8MB/s elapsed=4880s
+progress 1608/14856 rows=23041 macro_rows=254690 malformed=1 mb=13913 rate=2.8MB/s elapsed=4951s
+progress 1632/14856 rows=23196 macro_rows=257117 malformed=1 mb=14070 rate=2.8MB/s elapsed=5007s
+progress 1656/14856 rows=23300 macro_rows=259227 malformed=1 mb=14198 rate=2.8MB/s elapsed=5053s
+progress 1680/14856 rows=23487 macro_rows=261567 malformed=1 mb=14335 rate=2.8MB/s elapsed=5103s
+progress 1704/14856 rows=23950 macro_rows=264730 malformed=1 mb=14488 rate=2.8MB/s elapsed=5157s
+progress 1728/14856 rows=24509 macro_rows=267941 malformed=1 mb=14640 rate=2.8MB/s elapsed=5214s
+progress 1752/14856 rows=24969 macro_rows=270934 malformed=1 mb=14787 rate=2.8MB/s elapsed=5269s
+progress 1776/14856 rows=25454 macro_rows=273975 malformed=1 mb=14923 rate=2.8MB/s elapsed=5320s
+progress 1800/14856 rows=25741 macro_rows=276492 malformed=1 mb=15033 rate=2.8MB/s elapsed=5363s
+progress 1824/14856 rows=25855 macro_rows=278608 malformed=1 mb=15138 rate=2.8MB/s elapsed=5403s
+progress 1848/14856 rows=25965 macro_rows=280350 malformed=1 mb=15242 rate=2.8MB/s elapsed=5441s
+progress 1872/14856 rows=26202 macro_rows=282309 malformed=1 mb=15360 rate=2.8MB/s elapsed=5484s
+progress 1896/14856 rows=26787 macro_rows=285350 malformed=1 mb=15508 rate=2.8MB/s elapsed=5539s
+progress 1920/14856 rows=27454 macro_rows=288658 malformed=1 mb=15666 rate=2.8MB/s elapsed=5597s
+progress 1944/14856 rows=28003 macro_rows=291659 malformed=1 mb=15817 rate=2.8MB/s elapsed=5654s
+progress 1968/14856 rows=28487 macro_rows=294483 malformed=1 mb=15954 rate=2.8MB/s elapsed=5706s
+progress 1992/14856 rows=28843 macro_rows=297012 malformed=1 mb=16078 rate=2.8MB/s elapsed=5752s
+progress 2016/14856 rows=28980 macro_rows=299477 malformed=1 mb=16207 rate=2.8MB/s elapsed=5795s
+progress 2040/14856 rows=29052 macro_rows=302300 malformed=1 mb=16349 rate=2.8MB/s elapsed=5842s
+progress 2064/14856 rows=29224 macro_rows=306690 malformed=1 mb=16529 rate=2.8MB/s elapsed=5904s
+progress 2088/14856 rows=29816 macro_rows=312560 malformed=1 mb=16767 rate=2.8MB/s elapsed=5990s
+progress 2112/14856 rows=30468 macro_rows=318690 malformed=1 mb=17033 rate=2.8MB/s elapsed=6086s
+progress 2136/14856 rows=31030 macro_rows=325307 malformed=1 mb=17310 rate=2.8MB/s elapsed=6184s
+progress 2160/14856 rows=31556 macro_rows=331245 malformed=1 mb=17563 rate=2.8MB/s elapsed=6275s
+progress 2184/14856 rows=31861 macro_rows=336003 malformed=1 mb=17772 rate=2.8MB/s elapsed=6351s
+progress 2208/14856 rows=31997 macro_rows=339627 malformed=1 mb=17951 rate=2.8MB/s elapsed=6411s
+progress 2232/14856 rows=32088 macro_rows=342553 malformed=1 mb=18116 rate=2.8MB/s elapsed=6466s
+progress 2256/14856 rows=32320 macro_rows=346119 malformed=1 mb=18307 rate=2.8MB/s elapsed=6531s
+progress 2280/14856 rows=32914 macro_rows=351064 malformed=1 mb=18559 rate=2.8MB/s elapsed=6618s
+progress 2304/14856 rows=33592 macro_rows=356824 malformed=1 mb=18848 rate=2.8MB/s elapsed=6722s
+progress 2328/14856 rows=34167 macro_rows=361927 malformed=1 mb=19136 rate=2.8MB/s elapsed=6827s
+progress 2352/14856 rows=34705 macro_rows=366182 malformed=1 mb=19400 rate=2.8MB/s elapsed=6921s
+budget exhausted; rerun to resume
+chunk done: processed=2352 remaining=12504 rows=34705 macro_rows=366182
+gkg-filter-status unfinished=0 absent=0
+
