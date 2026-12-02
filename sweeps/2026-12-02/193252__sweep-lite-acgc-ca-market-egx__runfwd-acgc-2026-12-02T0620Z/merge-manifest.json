@@ -1,0 +1,18 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite ACGC.CA market=EGX",
+  "job_shape": "sweep-lite ACGC.CA market=EGX",
+  "claim_id": "fwd-acgc-2026-12-02T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+  "finished": "2026-12-02T19:32:52.639054+00:00",
+  "merge": "complete",
+  "degraded": null,
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}

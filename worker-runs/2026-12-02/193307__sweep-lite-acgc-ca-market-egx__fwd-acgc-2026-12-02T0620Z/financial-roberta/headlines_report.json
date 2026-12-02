@@ -1,0 +1,46 @@
+{
+ "ticker": "ACGC.CA",
+ "window_days": 30,
+ "english": 6,
+ "translated": 0,
+ "arabic_skipped": 19,
+ "arabic_total": 19,
+ "items": [
+  {
+   "title": "Egypt Tracks Cotton From Collection to Finished Textile - Oz Arab Media",
+   "lang": "en",
+   "translated": false,
+   "text": "Egypt Tracks Cotton From Collection to Finished Textile - Oz Arab Media"
+  },
+  {
+   "title": "VM/ACGC/EU/SWValley - Teams - FloWrestling",
+   "lang": "en",
+   "translated": false,
+   "text": "VM/ACGC/EU/SWValley - Teams - FloWrestling"
+  },
+  {
+   "title": "ACGC 10-Q & SEC Filings - Yahoo Finance",
+   "lang": "en",
+   "translated": false,
+   "text": "ACGC 10-Q & SEC Filings - Yahoo Finance"
+  },
+  {
+   "title": "ACGC NT 10-Q & SEC Filings - Yahoo Finance",
+   "lang": "en",
+   "translated": false,
+   "text": "ACGC NT 10-Q & SEC Filings - Yahoo Finance"
+  },
+  {
+   "title": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan",
+   "lang": "en",
+   "translated": false,
+   "text": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan"
+  },
+  {
+   "title": "Arab Polvara stock faces lawsuit hearing delay to November 23 - ad-hoc-news.de",
+   "lang": "en",
+   "translated": false,
+   "text": "Arab Polvara stock faces lawsuit hearing delay to November 23 - ad-hoc-news.de"
+  }
+ ]
+}

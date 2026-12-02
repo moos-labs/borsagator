@@ -1,0 +1,1543 @@
+{
+  "archive_commit": "cd1bce5a53862d833d7ef9444eb96d3582b3fbda",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "a85d2537db60163f46fbe0cf1b2017907d4adfa4dc2ef692544d9ef26856e982",
+      "family-agent.json": "57ee2645c449f9978c2bd8a81ea7d7943bc3ab01b9b5ae8c3b98f4ce434b1423",
+      "family-fundamentals.json": "af0029bbdcf242e5d9997dd94613bace94d06245b685cba31aec8206b0d97475",
+      "family-price-forecast.json": "f154192c8542362bf76dcb6d6f7f619b2013c5c00ebecaf344bc5534849d135d",
+      "family-sentiment.json": "3d3856b2a9a5fd5a0e9aa386b26bc3c607889cd43b75f805669521c7cf050ff6",
+      "family-technicals.json": "0cdf6403fdd398be54e23a65b5e4ad9cf458c318a65f91271e42b56d351d440f",
+      "kronos-alone.json": "9dd33ee557c89cf974068f0116298b7a3c2b850400b4d08d1ab1fe7df0e6029e",
+      "raw-llm-cohere.json": "8a93669e07c77c537152bbaf907892a3876ace8c8e80c8ff146bdad38bb04788"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "present",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "present",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "present",
+      "family-technicals.json": "present",
+      "kronos-alone.json": "present",
+      "raw-llm-cohere.json": "present"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": [
+    {
+      "date_basis": null,
+      "dps": 4.5,
+      "entitlement_end": null,
+      "ex_date": null,
+      "mechanical_pct": -33.28,
+      "title": "\"العربية لحليج الأقطان\" تشتري 555 ألف سهم خزينة - جريدة البورصة",
+      "type": "dividend"
+    },
+    {
+      "date_basis": null,
+      "dps": 4.25,
+      "entitlement_end": null,
+      "ex_date": null,
+      "mechanical_pct": -31.43,
+      "title": "\"العربية للأسمنت\": الموافقة على مشروع الطاحونة الجديدة مبدئية والتكلفة تقديرية - جريدة الب",
+      "type": "dividend"
+    }
+  ],
+  "date": "2026-12-02",
+  "degraded": null,
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ACGC-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "base_date": "2026-12-02",
+    "base_price": 13.52,
+    "base_source": "egx-data/egxpy_acgc.csv",
+    "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "corporate_actions": [
+      {
+        "date_basis": null,
+        "dps": 4.5,
+        "entitlement_end": null,
+        "ex_date": null,
+        "mechanical_pct": -33.28,
+        "title": "\"العربية لحليج الأقطان\" تشتري 555 ألف سهم خزينة - جريدة البورصة",
+        "type": "dividend"
+      },
+      {
+        "date_basis": null,
+        "dps": 4.25,
+        "entitlement_end": null,
+        "ex_date": null,
+        "mechanical_pct": -31.43,
+        "title": "\"العربية للأسمنت\": الموافقة على مشروع الطاحونة الجديدة مبدئية والتكلفة تقديرية - جريدة الب",
+        "type": "dividend"
+      }
+    ],
+    "date": "2026-12-02",
+    "family_scores": {
+      "agent": null,
+      "fundamentals": 0.15,
+      "price-forecast": -0.041,
+      "sentiment": 0.015,
+      "technicals": 0.45
+    },
+    "formula": "v2-594",
+    "horizons": {
+      "day": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.45,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.015
+        },
+        "horizon_short": false,
+        "kronos_move_pct": 0.9046,
+        "net_score": 0.015,
+        "range_high_pct": 3.33,
+        "range_low_pct": -3.33,
+        "tilt_centre_pct": 0.01,
+        "trading_sessions": 1,
+        "vol_h_pct": 2.4098
+      },
+      "month": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.45,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "fundamentals": 0.15,
+          "sentiment": 0.015,
+          "technicals": 0.45
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -0.9127,
+        "net_score": 0.257,
+        "range_high_pct": 15.9,
+        "range_low_pct": -15.9,
+        "tilt_centre_pct": 1.81,
+        "trading_sessions": 21,
+        "vol_h_pct": 11.043
+      },
+      "week": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.45,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.015,
+          "technicals": 0.45
+        },
+        "horizon_short": false,
+        "kronos_move_pct": 1.7626,
+        "net_score": 0.264,
+        "range_high_pct": 8.28,
+        "range_low_pct": -8.28,
+        "tilt_centre_pct": 0.64,
+        "trading_sessions": 5,
+        "vol_h_pct": 5.3885
+      }
+    },
+    "kronos_ex_rescale": null,
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_acgc.csv",
+      "base_stale": false,
+      "base_used": 13.52,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.29,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_acgc.csv": 13.6,
+        "openbb/acgc_ca.csv": 13.640000343322754,
+        "pandas-ta/indicators.csv": 13.640000343322754,
+        "talib/indicators.csv": 13.640000343322754,
+        "yahooquery/acgc.ca.csv": 13.640000343322754
+      }
+    },
+    "risk": {
+      "conf_cap": 0.45,
+      "events": [
+        {
+          "severity": "medium",
+          "title": "العربية لحليج الأقطان تقرر توزيع أسهم مجانية على المساهمين - آراب فاينانس",
+          "type": "dividend"
+        }
+      ],
+      "flags": [
+        "dividend event: العربية لحليج الأقطان تقرر توزيع أسهم مجانية على المساهمين - آراب فاينانس",
+        "1 disclosure(s) in the last 3 days"
+      ],
+      "level": "elevated",
+      "move_z": {
+        "last": 0.28,
+        "max3": 0.91
+      },
+      "price_mult": 0.8
+    },
+    "sessions_per_calendar_day": 0.666,
+    "sigma60_daily": 0.0241,
+    "sigma_daily": 0.0241,
+    "sigma_source": "egx-data/egxpy_acgc.csv (σ60=0.0241, σ10=0.0121)",
+    "ticker": "ACGC.CA",
+    "tool": "forecast-ensemble",
+    "version": 2,
+    "weights_source": "frozen-v2"
+  },
+  "ensemble_absent": false,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": true,
+    "has_base_date": true,
+    "has_corporate_actions": true,
+    "has_kronos_ex_rescale": true,
+    "has_price_crosscheck": true,
+    "has_sessions_per_calendar_day": true,
+    "version": 2
+  },
+  "family_scores": {
+    "agent": null,
+    "fundamentals": 0.15,
+    "price-forecast": -0.041,
+    "sentiment": 0.015,
+    "technicals": 0.45
+  },
+  "finished": "2026-12-02T19:32:52.639054+00:00",
+  "flags": [
+    "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+    "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+    "undated-actions: 2",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "recommendation-unavailable: no profiles/ACGC.CA.recommendation.json",
+    "reaction-profile-missing: no profiles/ACGC.CA.json",
+    "sharia-row-missing: AAOIFI ACGC.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ACGC.CA",
+    "sharia-row-missing: FTSE ACGC.CA",
+    "sharia-row-missing: ISLAMICLY ACGC.CA",
+    "sharia-row-missing: MSCI ACGC.CA",
+    "sharia-row-missing: MSCI_M ACGC.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": {
+    "day": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.45,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.015
+      },
+      "horizon_short": false,
+      "kronos_move_pct": 0.9046,
+      "net_score": 0.015,
+      "range_high_pct": 3.33,
+      "range_low_pct": -3.33,
+      "tilt_centre_pct": 0.01,
+      "trading_sessions": 1,
+      "vol_h_pct": 2.4098
+    },
+    "month": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.45,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "fundamentals": 0.15,
+        "sentiment": 0.015,
+        "technicals": 0.45
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -0.9127,
+      "net_score": 0.257,
+      "range_high_pct": 15.9,
+      "range_low_pct": -15.9,
+      "tilt_centre_pct": 1.81,
+      "trading_sessions": 21,
+      "vol_h_pct": 11.043
+    },
+    "week": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.45,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.015,
+        "technicals": 0.45
+      },
+      "horizon_short": false,
+      "kronos_move_pct": 1.7626,
+      "net_score": 0.264,
+      "range_high_pct": 8.28,
+      "range_low_pct": -8.28,
+      "tilt_centre_pct": 0.64,
+      "trading_sessions": 5,
+      "vol_h_pct": 5.3885
+    }
+  },
+  "job": "sweep-lite ACGC.CA market=EGX",
+  "job_shape": "sweep-lite ACGC.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": {
+    "basis": "week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)",
+    "note": "model range: arithmetic on the forecast's own week range; not support/resistance levels and not a buy/sell instruction",
+    "resistance": 14.6395,
+    "support": 12.4005
+  },
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [
+      {
+        "fallback_from": null,
+        "model": "ProsusAI/finbert",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "yiyanghkust/finbert-tone",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert-tone",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "soleimanian/financial-roberta-large-sentiment",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "financial-roberta",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "llm",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "translation",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      }
+    ],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 10,
+    "disclosure_items": [
+      {
+        "date": "2026-11-29",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298718",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم الخزينة"
+      },
+      {
+        "date": "2026-11-26",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298640",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم خزينة"
+      },
+      {
+        "date": "2026-11-26",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298611",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية لحليج الأقطان (ACGC.CA) - قرار لجنة القيد"
+      },
+      {
+        "date": "2026-11-25",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298575",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم خزينة"
+      },
+      {
+        "date": "2026-11-24",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298430",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم خزينة"
+      },
+      {
+        "date": "2026-11-23",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298404",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم الخزينة"
+      },
+      {
+        "date": "2026-11-22",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298327",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم الخزينة"
+      },
+      {
+        "date": "2026-11-19",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298244",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم خزينة"
+      },
+      {
+        "date": "2026-11-18",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298158",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم خزينة"
+      },
+      {
+        "date": "2026-11-17",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298112",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم الخزينة"
+      }
+    ],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": "2026-11-29",
+    "latest_news_date": "2026-11-30T16:43:29Z",
+    "latest_news_date_raw": "Mon, 30 Nov 2026 16:43:29 GMT",
+    "news_count": 9,
+    "news_items": [
+      {
+        "date": "Mon, 30 Nov 2026 16:43:29 GMT",
+        "identity_key": "b6c4b0c5b6487520",
+        "key_type": "title-date-hash",
+        "source": "آراب فاينانس",
+        "title": "العربية لحليج الأقطان تقرر توزيع أسهم مجانية على المساهمين - آراب فاينانس"
+      },
+      {
+        "date": "Sun, 29 Nov 2026 09:37:25 GMT",
+        "identity_key": "https://alborsaanews.com/2026/11/29/2009767",
+        "key_type": "resolved_url",
+        "source": "جريدة البورصة",
+        "title": "\"العربية لحليج الأقطان\" تشتري 555 ألف سهم خزينة - جريدة البورصة"
+      },
+      {
+        "date": "Sun, 29 Nov 2026 08:00:00 GMT",
+        "identity_key": "822ab79cf9cf4bb7",
+        "key_type": "title-date-hash",
+        "source": "آراب فاينانس",
+        "title": "80 تراجعا بأرباح العربية لحليج الأقطان بنهاية 2022 - آراب فاينانس"
+      },
+      {
+        "date": "Wed, 25 Nov 2026 11:05:27 GMT",
+        "identity_key": "https://almalnews.com/2149588/%D8%A7%D9%84%D8%A8%D9%88%D8%B1%D8%B5%D8%A9-%D8%AA%D9%84%D8%B2%D9%85-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-%D9%84%D8%AD%D9%84%D9%8A%D8%AC-%D8%A7%D9%84%D8%A3%D9%82%D8%B7%D8%A7%D9%86-%D8%A8%D8%B3%D8%AF%D8%A7%D8%AF-40/",
+        "key_type": "resolved_url",
+        "source": "جريدة المال",
+        "title": "البورصة تلزم العربية لحليج الأقطان بسداد 40 ألف جنيه لمخالفة قواعد القيد - جريدة المال"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 09:53:43 GMT",
+        "identity_key": "https://alboslanews.com/%D8%A3%D8%B3%D9%88%D8%A7%D9%82-%D9%85%D8%A7%D9%84/%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-%D9%84%D8%AD%D9%84%D9%8A%D8%AC-%D8%A7%D9%84%D8%A3%D9%82%D8%B7%D8%A7%D9%86-%D8%AA%D8%B4%D8%AA%D8%B1%D9%8A-799-%D8%A3%D9%84%D9%81-%D8%B3%D9%87%D9%85-%D8%AE%D8%B2%D9%8A%D9%86%D8%A9-431123",
+        "key_type": "resolved_url",
+        "source": "مجلة البوصلة الاقتصادية",
+        "title": "العربية لحليج الأقطان تشتري 79.9 ألف سهم خزينة - مجلة البوصلة الاقتصادية"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 08:00:00 GMT",
+        "identity_key": "https://alborsaanews.com/2026/11/19/2007678",
+        "key_type": "resolved_url",
+        "source": "جريدة البورصة",
+        "title": "\"العربية لحليج الأقطان\" تشتري 80 ألف سهم خزينة - جريدة البورصة"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 08:00:00 GMT",
+        "identity_key": "https://alborsaanews.com/2026/11/19/2007674",
+        "key_type": "resolved_url",
+        "source": "جريدة البورصة",
+        "title": "\"العربية للأسمنت\": الموافقة على مشروع الطاحونة الجديدة مبدئية والتكلفة تقديرية - جريدة البورصة"
+      },
+      {
+        "date": "Mon, 16 Nov 2026 08:00:00 GMT",
+        "identity_key": "16f5b68fe8319014",
+        "key_type": "title-date-hash",
+        "source": "Stock Titan",
+        "title": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan"
+      },
+      {
+        "date": "Sun, 08 Nov 2026 23:05:56 GMT",
+        "identity_key": "fbbabcdb0908f815",
+        "key_type": "title-date-hash",
+        "source": "اخبارك نت",
+        "title": "«حليج الأقطان»: تطوير «البراندات» المحلية يفتح الباب أمام زيادة العائد من صادرات المنسوجات. | أموال الغد - اخبارك نت"
+      }
+    ]
+  },
+  "partial": false,
+  "price": {
+    "base_date": "2026-12-02",
+    "base_price": 13.52,
+    "base_source": "egx-data/egxpy_acgc.csv",
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_acgc.csv",
+      "base_stale": false,
+      "base_used": 13.52,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.29,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_acgc.csv": 13.6,
+        "openbb/acgc_ca.csv": 13.640000343322754,
+        "pandas-ta/indicators.csv": 13.640000343322754,
+        "talib/indicators.csv": 13.640000343322754,
+        "yahooquery/acgc.ca.csv": 13.640000343322754
+      }
+    },
+    "sessions_per_calendar_day": 0.666,
+    "sigma_daily": 0.0241,
+    "sigma_source": "egx-data/egxpy_acgc.csv (σ60=0.0241, σ10=0.0121)"
+  },
+  "price_series_excluded": [
+    "kronos/forecast.csv: forecast rows, not actuals"
+  ],
+  "price_series_last": [
+    {
+      "last_close": 13.52,
+      "last_date": "2026-12-02",
+      "last_high": 13.87,
+      "last_low": 13.41,
+      "last_open": 13.61,
+      "last_volume": 700402.0,
+      "note": null,
+      "rows": 3000,
+      "source": "egx-data/egxpy_acgc.csv",
+      "stale": false
+    },
+    {
+      "last_close": 13.609999656677246,
+      "last_date": "2026-12-01",
+      "last_high": 13.699999809265137,
+      "last_low": 13.149999618530273,
+      "last_open": 13.640000343322754,
+      "last_volume": 706197.0,
+      "note": null,
+      "rows": 484,
+      "source": "openbb/ACGC_CA.csv",
+      "stale": true
+    },
+    {
+      "last_close": 13.609999656677246,
+      "last_date": "2026-12-01",
+      "last_high": 13.699999809265137,
+      "last_low": 13.149999618530273,
+      "last_open": 13.640000343322754,
+      "last_volume": 706197.0,
+      "note": null,
+      "rows": 250,
+      "source": "pandas-ta/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 13.609999656677246,
+      "last_date": "2026-12-01",
+      "last_high": 13.699999809265137,
+      "last_low": 13.149999618530273,
+      "last_open": 13.640000343322754,
+      "last_volume": 706197.0,
+      "note": null,
+      "rows": 250,
+      "source": "talib/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 13.640000343322754,
+      "last_date": "2026-11-30",
+      "last_high": 13.899999618530273,
+      "last_low": 13.600000381469727,
+      "last_open": 13.850000381469727,
+      "last_volume": 284182.0,
+      "note": null,
+      "rows": 1208,
+      "source": "yahooquery/ACGC.CA.csv",
+      "stale": true
+    }
+  ],
+  "provenance": {
+    "claim_id": "fwd-acgc-2026-12-02T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-acgc-2026-12-02T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ACGC.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": {
+    "conf_cap": 0.45,
+    "events": [
+      {
+        "severity": "medium",
+        "title": "العربية لحليج الأقطان تقرر توزيع أسهم مجانية على المساهمين - آراب فاينانس",
+        "type": "dividend"
+      }
+    ],
+    "flags": [
+      "dividend event: العربية لحليج الأقطان تقرر توزيع أسهم مجانية على المساهمين - آراب فاينانس",
+      "1 disclosure(s) in the last 3 days"
+    ],
+    "level": "elevated",
+    "move_z": {
+      "last": 0.28,
+      "max3": 0.91
+    },
+    "price_mult": 0.8
+  },
+  "risk_events_truncated": true,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ACGC.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-02T19:27:09.019055+00:00",
+  "sweep_dir": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+  "ticker": "ACGC.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ACGC.CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ACGC.CA.csv_last_close": 13.640000343322754,
+          "ACGC.CA.csv_last_date": "2026-11-30",
+          "rows_ACGC.CA.csv": 1208
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "0ee999b7b4f41b60c7695cd0f35701017e989f95eabf17ac6bea34f07844d203",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ACGC_CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ACGC_CA.csv_last_close": 13.609999656677246,
+          "ACGC_CA.csv_last_date": "2026-12-01",
+          "rows_ACGC_CA.csv": 484
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "3e4fd3ac6cb4ce8aad434a85b969c2dd1da14b2920aa7af8191535698a3d8b19",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "egx-data-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "egxpy_acgc.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ],
+        "metrics": {
+          "egxpy_acgc.csv_last_close": 13.52,
+          "egxpy_acgc.csv_last_date": "2026-12-02",
+          "rows_egxpy_acgc.csv": 3000,
+          "symbol": "ACGC",
+          "ticker": "ACGC.CA"
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "d34d7c89c2f46833d61cf5b4a2dfb4166fc03d1ddb2cb6ea4010d2e9513a696d",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "pandas-ta-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ],
+        "metrics": {
+          "adx_14": 18.4683,
+          "atr_14": 0.4905,
+          "bb_lower": 12.935,
+          "bb_mid": 13.591,
+          "bb_pctb": 0.5145,
+          "bb_upper": 14.247,
+          "close": 13.61,
+          "date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "ema_20": 13.6002,
+          "ema_200": 11.4849,
+          "ema_50": 13.4197,
+          "first_date_used": "2019-01-01",
+          "high": 13.7,
+          "indicators.csv_last_close": 13.609999656677246,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_date": "2026-12-01",
+          "low": 13.15,
+          "macd": 0.1031,
+          "macd_hist": 0.0153,
+          "macd_signal": 0.0878,
+          "open": 13.64,
+          "rows_fetched": 5955,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "rsi_14": 50.8554,
+          "stoch_d": 75.5708,
+          "stoch_k": 65.7534,
+          "ticker": "ACGC.CA"
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "591e00b02b1c85649e64e5400b38ec00bbb8af52acb3d0ec0663153f73aafce1",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ],
+        "metrics": {
+          "drop_before": "2019-01-01",
+          "indicators.csv_last_close": 13.609999656677246,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_close": 13.609999656677246,
+          "last_date": "2026-12-01",
+          "rows_fetched": 5955,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "ticker": "ACGC.CA"
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "daf2e3f4dce4ed68560792d78997d58a1b4a82168e66e74e126dd82738ab673f",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "quantstats-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ],
+        "metrics": {
+          "exchange_tz": "Africa/Cairo",
+          "ohlc.csv_last_close": 7.070000171661377,
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "source": "Yahoo chart API (direct, via requests)",
+          "ticker": "POUL.CA"
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "be9e82cf747eeff2e93989069ad239b0df07696de3181427fb8576d9e7bfb757",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "vectorbt-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "poul_ohlc.csv_last_close": 7.070000171661377,
+          "rows_poul_ohlc.csv": 2441
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "aaa9362eda47bebad4c0e17f9bde5ca3c077ee9a5bf4ab05d1cde6395cec3103",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financetoolkit-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log",
+          "statements.csv"
+        ],
+        "metrics": {
+          "rows_statements.csv": 17
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "3c4c892dbb636539a8cd2f4f3f2dd84706c7177215b2d0e98515fd0a44653c67",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 19,
+          "arabic_total": 19,
+          "count": 6,
+          "english": 6,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "ticker": "ACGC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "58940fe4c7b771715653ac3b92b36377dab624ed01c39f5acc0e58e530a90616",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-tone-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 19,
+          "arabic_total": 19,
+          "count": 6,
+          "english": 6,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "ticker": "ACGC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "4b971508cc3c2daf86305bf5337478e0f32d8654e786478b8a00c76b1439d441",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 19,
+          "arabic_total": 19,
+          "count": 6,
+          "english": 6,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "ticker": "ACGC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "c110f6c5abff35ea6fd9cd7638332c4d9fcbb646fb2a4ac55fb5959e7f0f70c5",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "kronos-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ],
+        "metrics": {
+          "forecast.csv_last_close": 13.3966,
+          "forecast.csv_last_date": "2026-12-29",
+          "rows_forecast.csv": 21
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "e384b3df808b87e67a93390cfb514045a5291208ad515b20e93099ed05335114",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ],
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "f4d24fbf942dff177ba7a59cb5ae90246f30a8d8f6e2f53e14f81aaef210fd46",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-acgc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ],
+        "metrics": {
+          "arabic_headlines": 18,
+          "bodies_fetched": 5,
+          "disclosure_count": 10,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 10,
+          "egx_harvest_source": "local-file",
+          "fetched_at": "2026-12-02T19:32:51Z",
+          "finbert_negative": 0.012,
+          "finbert_neutral": 0.939,
+          "finbert_positive": 0.049,
+          "finbert_scored": 1,
+          "latest_disclosure_date": "2026-11-29",
+          "latest_news_date": "Mon, 30 Nov 2026 16:43:29 GMT",
+          "llm_provider": "cohere",
+          "multilingual_negative": 0.053,
+          "multilingual_neutral": 0.573,
+          "multilingual_positive": 0.374,
+          "multilingual_scored": 18,
+          "news_count": 9,
+          "ticker": "ACGC.CA",
+          "tool": "news-disclosure",
+          "top_headline": "بيان من العربية لحليج الأقطان (ACGC.CA) بشأن شراء أسهم الخزينة",
+          "translated_negative": 0.082,
+          "translated_neutral": 0.819,
+          "translated_positive": 0.1,
+          "translated_scored": 18,
+          "translation_provider": "cohere"
+        },
+        "status": "ok",
+        "ticker": "ACGC.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "058c3a111c2fedb26f3f7e8960a1ead715b82cf42cc794675f402522cb7b2d15",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-02/fwd-acgc-2026-12-02T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [],
+  "weights": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "weights_source": "frozen-v2"
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 6,
+  "label_counts": {
+    "positive": 1,
+    "negative": 1,
+    "neutral": 4
+  },
+  "mean_probabilities": {
+    "positive": 0.16299840046849567,
+    "negative": 0.16660201728761118,
+    "neutral": 0.6703995684705054
+  },
+  "items": [
+    {
+      "text": "Egypt Tracks Cotton From Collection to Finished Textile - Oz Arab Media",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0003535010328050703,
+        "negative": 0.0002109373890561983,
+        "neutral": 0.9994356036186218
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994356036186218,
+        "positive": 0.0003535010328050703,
+        "negative": 0.0002109373890561983
+      }
+    },
+    {
+      "text": "VM/ACGC/EU/SWValley - Teams - FloWrestling",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0005129073979333043,
+        "negative": 0.00024983874754980206,
+        "neutral": 0.9992372989654541
+      },
+      "raw_probabilities": {
+        "neutral": 0.9992372989654541,
+        "positive": 0.0005129073979333043,
+        "negative": 0.00024983874754980206
+      }
+    },
+    {
+      "text": "ACGC 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0005363331874832511,
+        "negative": 0.00017577664402779192,
+        "neutral": 0.9992879033088684
+      },
+      "raw_probabilities": {
+        "neutral": 0.9992879033088684,
+        "positive": 0.0005363331874832511,
+        "negative": 0.00017577664402779192
+      }
+    },
+    {
+      "text": "ACGC NT 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0005437330692075193,
+        "negative": 0.00018878458649851382,
+        "neutral": 0.9992673993110657
+      },
+      "raw_probabilities": {
+        "neutral": 0.9992673993110657,
+        "positive": 0.0005437330692075193,
+        "negative": 0.00018878458649851382
+      }
+    },
+    {
+      "text": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9757230281829834,
+        "negative": 0.00020583374134730548,
+        "neutral": 0.02407108247280121
+      },
+      "raw_probabilities": {
+        "positive": 0.9757230281829834,
+        "neutral": 0.02407108247280121,
+        "negative": 0.00020583374134730548
+      }
+    },
+    {
+      "text": "Arab Polvara stock faces lawsuit hearing delay to November 23 - ad-hoc-news.de",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00032089994056150317,
+        "negative": 0.9985809326171875,
+        "neutral": 0.0010981231462210417
+      },
+      "raw_probabilities": {
+        "negative": 0.9985809326171875,
+        "neutral": 0.0010981231462210417,
+        "positive": 0.00032089994056150317
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "ticker": "ACGC.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 5955,
+  "rows_used": 1934,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-12-01"
+  },
+  "last_date": "2026-12-01",
+  "last_close": 13.609999656677246,
+  "indicators": {
+    "RSI_14": 50.85535514283487,
+    "MACD": 0.10306703533622041,
+    "MACD_signal": 0.08778954264685743,
+    "MACD_hist": 0.015277492689362987,
+    "EMA_20": 13.600223570576818,
+    "EMA_50": 13.419676435939287,
+    "ADX_14": 18.468339492277437
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-12-01",
+    "CDLENGULFING": "2026-11-29",
+    "CDLHAMMER": "2026-09-21",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

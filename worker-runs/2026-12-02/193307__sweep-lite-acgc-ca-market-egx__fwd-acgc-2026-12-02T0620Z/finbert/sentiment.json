@@ -1,0 +1,71 @@
+{
+  "label": "live",
+  "model": "ProsusAI/finbert",
+  "count": 6,
+  "label_counts": {
+    "positive": 0,
+    "negative": 0,
+    "neutral": 6
+  },
+  "mean_probabilities": {
+    "positive": 0.035950684919953346,
+    "negative": 0.08351651423921187,
+    "neutral": 0.8805327614148458
+  },
+  "items": [
+    {
+      "text": "Egypt Tracks Cotton From Collection to Finished Textile - Oz Arab Media",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.03585567697882652,
+        "negative": 0.019182845950126648,
+        "neutral": 0.944961428642273
+      }
+    },
+    {
+      "text": "VM/ACGC/EU/SWValley - Teams - FloWrestling",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.06287170201539993,
+        "negative": 0.0164624135941267,
+        "neutral": 0.9206658005714417
+      }
+    },
+    {
+      "text": "ACGC 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.024762289598584175,
+        "negative": 0.06660574674606323,
+        "neutral": 0.9086319208145142
+      }
+    },
+    {
+      "text": "ACGC NT 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.023091038689017296,
+        "negative": 0.05730652064085007,
+        "neutral": 0.9196024537086487
+      }
+    },
+    {
+      "text": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.04928121343255043,
+        "negative": 0.012154549360275269,
+        "neutral": 0.9385641813278198
+      }
+    },
+    {
+      "text": "Arab Polvara stock faces lawsuit hearing delay to November 23 - ad-hoc-news.de",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.01984218880534172,
+        "negative": 0.32938700914382935,
+        "neutral": 0.6507707834243774
+      }
+    }
+  ]
+}

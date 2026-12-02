@@ -1,0 +1,175 @@
+{
+  "label": "live",
+  "model": "yiyanghkust/finbert-tone",
+  "id2label": {
+    "0": "Neutral",
+    "1": "Positive",
+    "2": "Negative"
+  },
+  "count": 6,
+  "label_counts": {
+    "positive": 0,
+    "negative": 0,
+    "neutral": 6
+  },
+  "label_counts_raw": {
+    "neutral": 6
+  },
+  "mean_probabilities": {
+    "positive": 0.00022212160741711764,
+    "negative": 0.013704125073748704,
+    "neutral": 0.9860737224419912
+  },
+  "items": [
+    {
+      "text": "Egypt Tracks Cotton From Collection to Finished Textile - Oz Arab Media",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.4631873429825646e-07,
+        "negative": 6.719260454701725e-07,
+        "neutral": 0.9999990463256836
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999990463256836
+        },
+        {
+          "label": "Negative",
+          "score": 6.719260454701725e-07
+        },
+        {
+          "label": "Positive",
+          "score": 2.4631873429825646e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "VM/ACGC/EU/SWValley - Teams - FloWrestling",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.00037112351856194437,
+        "negative": 0.0001353891275357455,
+        "neutral": 0.9994934797286987
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9994934797286987
+        },
+        {
+          "label": "Positive",
+          "score": 0.00037112351856194437
+        },
+        {
+          "label": "Negative",
+          "score": 0.0001353891275357455
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "ACGC 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.8581291442387737e-05,
+        "negative": 0.00024360710813198239,
+        "neutral": 0.9997377991676331
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9997377991676331
+        },
+        {
+          "label": "Negative",
+          "score": 0.00024360710813198239
+        },
+        {
+          "label": "Positive",
+          "score": 1.8581291442387737e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "ACGC NT 10-Q & SEC Filings - Yahoo Finance",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.191365208796924e-05,
+        "negative": 0.0002214147971244529,
+        "neutral": 0.9997666478157043
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9997666478157043
+        },
+        {
+          "label": "Negative",
+          "score": 0.0002214147971244529
+        },
+        {
+          "label": "Positive",
+          "score": 1.191365208796924e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "ACP Holdings: May Mobility targets 10,000 vehicles | ACGC SEC Filing - Form 425 - Stock Titan",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 4.998500571673503e-06,
+        "negative": 9.551695256959647e-07,
+        "neutral": 0.9999940395355225
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999940395355225
+        },
+        {
+          "label": "Positive",
+          "score": 4.998500571673503e-06
+        },
+        {
+          "label": "Negative",
+          "score": 9.551695256959647e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Arab Polvara stock faces lawsuit hearing delay to November 23 - ad-hoc-news.de",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.0009258663631044328,
+        "negative": 0.08162271231412888,
+        "neutral": 0.9174513220787048
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9174513220787048
+        },
+        {
+          "label": "Negative",
+          "score": 0.08162271231412888
+        },
+        {
+          "label": "Positive",
+          "score": 0.0009258663631044328
+        }
+      ],
+      "unmapped_labels": []
+    }
+  ]
+}

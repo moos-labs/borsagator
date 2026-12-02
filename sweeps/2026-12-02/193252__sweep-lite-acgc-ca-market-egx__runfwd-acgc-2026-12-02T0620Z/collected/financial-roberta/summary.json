@@ -1,0 +1,25 @@
+{
+  "tool": "financial-roberta",
+  "ticker": "ACGC.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "ACGC.CA",
+    "window_days": 30,
+    "english": 6,
+    "translated": 0,
+    "arabic_skipped": 19,
+    "arabic_total": 19,
+    "label": "live",
+    "model": "soleimanian/financial-roberta-large-sentiment",
+    "count": 6
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}

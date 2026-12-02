@@ -1,0 +1,88 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 13.52,
+ "base_source": "egx-data/egxpy_acgc.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": null,
+   "dps": 4.5,
+   "entitlement_end": null,
+   "ex_date": null,
+   "mechanical_pct": -33.28,
+   "title": "\"العربية لحليج الأقطان\" تشتري 555 ألف سهم خزينة - جريدة البورصة",
+   "type": "dividend"
+  },
+  {
+   "date_basis": null,
+   "dps": 4.25,
+   "entitlement_end": null,
+   "ex_date": null,
+   "mechanical_pct": -31.43,
+   "title": "\"العربية للأسمنت\": الموافقة على مشروع الطاحونة الجديدة مبدئية والتكلفة تقديرية - جريدة الب",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "family-alone-v1: combine re-run, weight 1 for fundamentals, 0 else; kmove zeroed (non-price family — the Kronos anchor belongs to price-forecast alone); risk mult + conf formula as ensemble.py; single voter, no disagreement widening",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-02T19:32:53.005771+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.45,
+   "direction": "flat",
+   "expected_move_pct": 0.19,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "horizon_short": false,
+   "net_score": 0.15,
+   "range_high_pct": 3.89,
+   "range_low_pct": -3.52,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.45,
+   "direction": "up",
+   "expected_move_pct": 0.85,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "horizon_short": false,
+   "net_score": 0.15,
+   "range_high_pct": 17.81,
+   "range_low_pct": -16.12,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.45,
+   "direction": "flat",
+   "expected_move_pct": 0.41,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "horizon_short": false,
+   "net_score": 0.15,
+   "range_high_pct": 8.69,
+   "range_low_pct": -7.86,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "digest.json": "5e7df99078c5f531f1e399bf5a72007aaa550d04f074b11b51b62c8b3866a09a",
+  "ensemble.json": "02123ce7bf87572c94c8f2a3a242dd11f7bc776d011af02f51131d1822456e9e"
+ },
+ "risk": {
+  "conf_cap": 0.45,
+  "level": "elevated",
+  "price_mult": 0.8
+ },
+ "sessions_per_calendar_day": 0.666,
+ "sigma_daily": 0.0241,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+ "ticker": "ACGC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

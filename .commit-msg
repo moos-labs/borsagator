@@ -1,1 +1,1 @@
-worker run gdelt-seed-2020-s2: gdelt-fetch --start 20200515000000 --end 20200730234500 --mode live --budget-seconds 6900 --workers 6
+worker run fwd-acgc-2026-12-02T0620Z: sweep-lite ACGC.CA market=EGX
