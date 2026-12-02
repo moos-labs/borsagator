@@ -1,7 +1,7 @@
 {
- "kind": "envelope-unconfirmed",
- "job_id": "guard-2026-12-02T1947Z",
- "at": "2026-12-02T20:37:20.363357+00:00",
- "worker": "borsagator-worker-6",
- "detail": "staged envelope on publish/ledger-guard-2026-12-02T1947Z not confirmed on main after 1500s; slot not marked done"
+ "kind": "publish-failed",
+ "job_id": "manual-guard-2026-11-26-001",
+ "at": "2026-12-02T21:00:47.387500+00:00",
+ "worker": "runnervm3lb7s",
+ "detail": "_adjusted': 8, 'excluded_flagged': 12}\n[ledger-publish] git push origin HEAD:refs/heads/publish/ledger-manual-guard-2026-11-26-001 failed (rc 1): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] FAILED: ledger publish failed: the staging branch already exists with different ledger content (the run id was reused): the staging branch already exists with different ledger content (run id reused)\n[ledger-publish] signal issue creation failed (HTTP 403)\n"
 }
