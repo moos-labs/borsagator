@@ -1,0 +1,7 @@
+{
+ "job_id": "guard-2026-12-02T1647Z",
+ "job": "ledger-guard",
+ "at": "2026-12-02T17:06:39.038354+00:00",
+ "worker": "runnervm5g69j",
+ "reason": "scheduled fire was late: caught up ONCE at the next poll and enqueued \u2014 this marker records the lateness, the job still runs (issue #66 extension)"
+}
