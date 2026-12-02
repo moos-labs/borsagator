@@ -8553,6 +8553,26 @@ def _write_synced(path, text):
     _write_receipt(Path(path), text)
 
 
+_INCOMPLETE_STATUS = {}
+
+
+def _incomplete(job, status):
+    """Record WHY an attempt ended incomplete, and return the outcome word.
+
+    The bus claim release that follows an incomplete run used to say only
+    "incomplete run", the same string for every cause, so a claim/release
+    bounce on the queue said nothing about what actually refused the job.
+    The status is kept per job id and consumed by that release (execute()).
+    """
+    try:
+        jid = job.get("id") if isinstance(job, dict) else None
+        if isinstance(jid, str):
+            _INCOMPLETE_STATUS[jid] = status if isinstance(status, str) else None
+    except Exception:
+        pass
+    return "incomplete"
+
+
 def execute(job):
     """Run a claimed job while a background thread keeps the claim's
     timestamp fresh (INS-R3-03): reclaim_stale_claims is age-only
@@ -8640,7 +8660,8 @@ def execute(job):
                         pass
                     # 959af-9: only the claim this run was admitted with is removed.
                     released = _release_claim(job["id"], only_own=True,
-                                              expect_attempt=admitted_attempt)
+                                              expect_attempt=admitted_attempt,
+                                              status=_INCOMPLETE_STATUS.pop(job["id"], None))
                 if released and marked:
                     try:
                         mp.unlink(missing_ok=True)
@@ -8751,7 +8772,7 @@ def _claim_still_owned_remote(job_id, want=None, allow_absent=False):
     return verdict == "owned"
 
 
-def _release_claim(job_id, only_own=False, expect_attempt=False):
+def _release_claim(job_id, only_own=False, expect_attempt=False, status=None):
     """Remove queue/claims/<id>.json from the bus and CONFIRM it is gone
     from origin/queue. Returns True only on confirmation; on failure the
     claim stays (the 6 h stale reclaim is the fallback) and it says so."""
@@ -8810,7 +8831,11 @@ def _release_claim(job_id, only_own=False, expect_attempt=False):
             if rr.returncode != 0:
                 raise RuntimeError("reset failed")
             claim.unlink(missing_ok=True)
-            if push_bus(f"release claim {job_id} (incomplete run)"):
+            _msg = f"release claim {job_id} (incomplete run"
+            if isinstance(status, str) and status:
+                _msg += ": %s" % status
+            _msg += ")"
+            if push_bus(_msg):
                 pushed = True
                 break
         # A fresh remote observation is required: a failed fetch would leave
@@ -11034,7 +11059,7 @@ def _execute_body(job):
         if text.split()[:1] == ["gdelt-fetch"]:
             _gdelt_note_incomplete(job["id"], 0)
             if _gdelt_release_intent(job["id"]):
-                return "incomplete"
+                return _incomplete(job, "setup-io-failed")
             return None
         # 959af-10: a non-GDELT job has no retryable recovery here. The intent
         # is already written, so re-raise and let the cycle logger report it.
@@ -11155,7 +11180,7 @@ def _execute_body(job):
         if _probe[0] == "unknown":
             _gdelt_note_incomplete(job["id"], 0)
             if _gdelt_release_intent(job["id"]):
-                return "incomplete"
+                return _incomplete(job, "probe-unknown")
             return None
         if _probe[0] == "landed" and _gdelt_probe_job_mismatch(job["id"], job.get("job")):
             # 959df R244-11: the retained publication was produced for a DIFFERENT command (the
@@ -11188,7 +11213,7 @@ def _execute_body(job):
                     return None
                 _gdelt_candidate_clear(job["id"])
                 _gdelt_prepub_clear(job["id"])
-                return "incomplete"
+                return _incomplete(job, "landed-" + str(_lstatus))
             # 959ai-16: clear the candidate only after a durable completion receipt.
             _ok = _mark_done(job, _ltip)
             # 959bc F-959-3: durable evidence only (the same bar as admission reconcile): a
@@ -11255,7 +11280,7 @@ def _execute_body(job):
                 # (_gdelt_drop_after_handoff). A crash before that keeps the
                 # record, which replays harmlessly (959u F4).
                 _GDELT_DROP_AFTER_HANDOFF.add(job["id"])
-                return "incomplete"
+                return _incomplete(job, manifest["tools"].get("gdelt-fetch"))
             return None
         # Load gdelt_fetch summary from sidecar written by runner
         if _gf_summary is not None:
@@ -11301,7 +11326,7 @@ def _execute_body(job):
                     _gdelt_note_incomplete(job["id"], 0)
                     if _gdelt_release_intent_with_obligation(job["id"]):   # 959az2 F11 sibling: obligation first
                         _GDELT_DROP_AFTER_HANDOFF.add(job["id"])
-                        return "incomplete"
+                        return _incomplete(job, "candidate-retain-failed")
                     return None
                 else:
                     # 959df R244-A1 (ACCEPTED TRADE-OFF, advisory): archive publication is not atomic with queue
@@ -11364,7 +11389,7 @@ def _execute_body(job):
                 # checkpoint (or finds the snapshot if it did land).
                 if _gdelt_release_intent_with_obligation(job["id"]):   # 959aq aq-17
                     _gdelt_note_incomplete(job["id"], 0)
-                    return "incomplete"
+                    return _incomplete(job, "push-unconfirmed")
                 return None
         elif not gdelt_is_finished_status(manifest["tools"].get("gdelt-fetch")):
             # Fetch progress is not queue completion: a budget-limited
@@ -11388,7 +11413,7 @@ def _execute_body(job):
                 return None
             # Tell execute() to release the bus claim once its refresh
             # thread is stopped (see execute()).
-            return "incomplete"
+            return _incomplete(job, manifest["tools"].get("gdelt-fetch"))
         else:
             # Issue #149: only a successful publish marks the job done.
             # 959ai-16: the candidate (the only reconcile record) is cleared
@@ -11457,7 +11482,7 @@ def _execute_body(job):
                   "leaving it for a worker that can run the route", flush=True)
             if not _gdelt_release_intent_with_obligation(job["id"]):
                 return None
-            return "incomplete"
+            return _incomplete(job, "unknown-job")
         manifest["tools"] = {"unknown-job": "unknown-job"}
         manifest["unknown_job_cause"] = classify_empty_plan(text)
         manifest["finished"] = now()

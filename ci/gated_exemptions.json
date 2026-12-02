@@ -48,6 +48,12 @@
    "pr": 1162,
    "review": "round 2 fixes: bounded checkpoint lock + full restore state",
    "blob": "1284d7e1b109505cb90eb0509f0c34b5f9cc5079"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1166,
+   "review": "ins delivery: incomplete status in the claim release (diagnosability)",
+   "blob": "144b0f846e30c58b89f9554f251aee384f941723"
   }
  ]
 }
