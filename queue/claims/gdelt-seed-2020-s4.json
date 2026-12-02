@@ -1,1 +1,0 @@
-{"worker": "runnervm3lb7s", "at": "2026-12-02T18:53:29.792980+00:00", "job": "gdelt-fetch --start 20201016000000 --end 20201231234500 --mode live --budget-seconds 6900 --workers 6", "attempt": "74ea74c408a743fa84b9083711e1d9d7"}
