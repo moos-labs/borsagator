@@ -5506,7 +5506,8 @@ def _gdelt_pick_published_ranked(arch, src_id, mode, strict=False, window=None, 
                     # out rebind (no extra keys, exact digest/start/end, no coercion), so a higher-progress
                     # checkpoint with an extra key is excluded here and the compatible lower-progress run wins.
                     _exp_cfg = {_dkey: _dwant, "start": str(window[0]), "end": str(window[1])}
-                    if {k: v for k, v in _c.items() if k != "out"} != _exp_cfg:
+                    if _gdelt_config_base(_cfg, _c) != _exp_cfg \
+                            or not _gdelt_geo_version_ok(_cfg, _c):   # 1141
                         _stale = (_cfg, "config")
                         break
             if _stale is None and window is not None and _cfgs_seen == 0:
@@ -5679,6 +5680,43 @@ def _gdelt_input_digests():
             "macro_config.json": ("themes_sha256", t_sha)}
 
 
+# 1141: the filter writes macro_config.json with geo_evidence_version and has
+# its own resume rule for it (scripts/gdelt_gkg_filter.py:1269-1273 writes it,
+# :1296-1310 compares modulo it and regenerates when the saved version is
+# older). The worker's comparisons mirror that rule exactly.
+GDELT_GEO_EVIDENCE_VERSION = 1   # scripts/gdelt_gkg_filter.GEO_EVIDENCE_VERSION
+
+
+def _gdelt_config_base(name, c, keep_out=False):
+    """1141: the part of a state config compared for compatibility. `out` is
+    set aside unless keep_out (the callers check it by realpath or rebind it
+    before the exact match), and the macro channel's geo_evidence_version is
+    set aside too — its own rule is _gdelt_geo_version_ok. Any OTHER extra
+    key still refuses, so 959ac-10's exactness is preserved."""
+    skip = set() if keep_out else {"out"}
+    if name == "macro_config.json":
+        skip.add("geo_evidence_version")
+    return {k: v for k, v in c.items() if k not in skip}
+
+
+def _gdelt_geo_version_ok(name, c):
+    """1141: mirror scripts/gdelt_gkg_filter.py:1296-1310 — a saved macro
+    config whose geo_evidence_version is at or below the filter's current
+    version is acceptable (an older or absent one takes the filter's own
+    regeneration path: it clears macro_done.txt and replays); a NEWER one is
+    refused by the filter and is incompatible here. The english channel
+    carries no such field."""
+    if name != "macro_config.json":
+        return True
+    v = c.get("geo_evidence_version", 0)
+    # the filter compares the raw JSON value against its own int (a string or
+    # float version never equals it and is refused as a config mismatch), so
+    # only a real int is accepted here.
+    if isinstance(v, bool) or not isinstance(v, int):
+        return False
+    return v <= GDELT_GEO_EVIDENCE_VERSION
+
+
 def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None, mode=None):
     """959x F8: True when every config present in the local checkpoint
     carries the job window and the current input digest. Unreadable or
@@ -5735,8 +5773,10 @@ def _gdelt_local_state_compatible(state_dir, window, digests, out_dir=None, mode
             # digest) once the permitted `out` normalisation is set aside
             # (out is checked below, by realpath and the _rebind_out rule), so
             # an extra key cannot pass here and then be refused by the filter.
-            if {k: v for k, v in c.items() if k != "out"} != \
+            if _gdelt_config_base(name, c) != \
                     {dkey: dwant, "start": str(window[0]), "end": str(window[1])}:
+                return False
+            if not _gdelt_geo_version_ok(name, c):   # 1141
                 return False
             if out_dir is not None:
                 co = c.get("out")
@@ -5949,7 +5989,9 @@ def _gdelt_restore_candidate(arch, state_dir, out_dir, picked, mode=None,
                     dkey, dwant = digests[cfg_name]
                     exp = {dkey: dwant, "start": str(window[0]),
                            "end": str(window[1]), "out": out_abs}
-                    if c != exp:   # 959ac-10: exact, no coercion
+                    if _gdelt_config_base(cfg_name, c, keep_out=True) != exp \
+                            or not _gdelt_geo_version_ok(cfg_name, c):   # 1141
+                        # 959ac-10: exact, no coercion
                         raise GdeltRestoreMismatch(
                             "restored %s differs from the config the filter "
                             "expects for this job" % cfg_name)
@@ -6166,6 +6208,9 @@ GDELT_NO_PUBLISH = ("archive-check-failed", "restore-rollback-failed",
                     # lag); a mode mismatch needs the operator, and the stall
                     # limit defers it instead of publishing or marking done.
                     "resume-predecessor-missing", "resume-mode-mismatch",
+                    # 1141 part C: free space below the restore + day footprint
+                    # before anything is written. Retryable with stall deferral.
+                    "disk-preflight-failed",
                     # 959cc F14: the filter group survived SIGTERM/SIGKILL on timeout, so a
                     # member could still write a checkpoint after a staging read: nothing is
                     # staged or published and no resume point is recorded; the job is retried.
@@ -6448,6 +6493,135 @@ def _gdelt_eff_url(url):
     return url
 
 
+# 1141 part B: the pre-download outcomes that mean the LOCAL pair itself is
+# unusable (stale for this job, or half-swapped by a failed restore), where a
+# clean re-initialisation is the truthful recovery. The refusals that encode a
+# deliberate safety decision about a PUBLISHED run stay refusals: a mode/window
+# mismatch on the job's own run or an operator's --resume-from predecessor, an
+# unreadable archive (continuing could publish a stale checkpoint over a newer
+# one) and a missing predecessor (the archive may still catch up).
+GDELT_SELF_HEAL_STATUSES = ("local-state-mismatch", "restore-rollback-failed")
+# 1141 part C: preflight footprint. A max day is 192 slots x 10 MB (cycle-1
+# sample max 8.9 MB); the two master listings measured ~270 MB.
+GDELT_DAY_FOOTPRINT_BYTES = 192 * 10 * 1024 * 1024
+GDELT_MASTER_LIST_BYTES = 300 * 1024 * 1024
+
+
+def _gdelt_picked_id(picked):
+    return picked[0] if picked else None
+
+
+def _gdelt_self_heal(job_id, state_dir, out_dir, status, picked_id):
+    """1141 part B: quarantine the local state/output pair aside (evidence is
+    kept, never silently deleted), re-initialise both empty, reset the
+    progress baseline, and let the run continue as a truthful fresh start
+    (done.txt begins empty and lists only what the re-run re-processes).
+    Loop guard: ONE heal per (status, picked) signature, recorded in a marker
+    beside the state dir; a repeat of the same signature returns None so the
+    caller takes the classic fast-fail — a deterministically unrestorable
+    checkpoint must not re-download its whole listing every cycle."""
+    if status not in GDELT_SELF_HEAL_STATUSES:
+        return None
+    state_dir, out_dir = Path(state_dir), Path(out_dir)
+    marker = state_dir.parent / ".gdelt-selfheal.json"
+    try:
+        prev = json.loads(marker.read_text()) if marker.exists() else None
+    except (OSError, ValueError):
+        prev = None
+    if isinstance(prev, dict) and prev.get("job") == job_id \
+            and prev.get("status") == status and prev.get("picked") == picked_id:
+        return None
+    ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    try:
+        for d in (state_dir, out_dir):
+            if d.exists():
+                d.rename(d.parent / (d.name + ".quarantine-" + ts))
+        _makedirs_durable(state_dir)
+        _makedirs_durable(out_dir)
+        marker.write_text(json.dumps({"job": job_id, "status": status,
+                                      "picked": picked_id, "at": ts}))
+        # the re-run starts from nothing: reset the progress baseline so its
+        # catch-up counts as progress instead of a fourth no-progress strike.
+        _pp = _gdelt_progress_path(job_id)
+        _pp.parent.mkdir(parents=True, exist_ok=True)
+        _write_receipt(_pp, json.dumps({"total": 0, "stalls": 0,
+                                        "deferred_until": 0}))
+    except OSError:
+        return None
+    print("gdelt-fetch: self-heal after %s: state/output quarantined "
+          "(gdelt-state.quarantine-%s, gdelt-out.quarantine-%s), "
+          "re-initialised clean" % (status, ts, ts), flush=True)
+    return True
+
+
+def _gdelt_artifact_bytes(arch, picked):
+    """1141 part C: best-effort byte size of a picked candidate's published
+    artifact (the restore stages a copy of it). Any read failure is 0 — the
+    preflight then measures against the day footprint alone."""
+    if not picked:
+        return 0
+    try:
+        run_path, names = picked
+        out = _git_out(arch, "ls-tree", "-r", "--long", GDELT_RESTORE_REF,
+                       "--", run_path)
+        want = set(names)
+        total = 0
+        for line in out.decode("utf-8", "replace").splitlines():
+            fld = line.split(None, 4)
+            if len(fld) == 5 and fld[4] in want and fld[3].isdigit():
+                total += int(fld[3])
+        return total
+    except Exception:   # noqa: BLE001 - a sizing failure must not block a run
+        return 0
+
+
+def _gdelt_disk_preflight(state_dir, master_dir, arch=None, picked=None):
+    """1141 part C: before any restore or download, clear stale scratch from
+    crashed/prior runs (staged restores beside the state dir, master-list
+    tempdirs except THIS run's) and require free space for the candidate's
+    staging copy plus one max day's downloads plus the two master listings.
+    Returns the distinct status "disk-preflight-failed" on genuine shortage,
+    None otherwise."""
+    parent = Path(state_dir).parent
+    for stage in parent.glob(".gdelt-restore-*"):
+        if not stage.is_dir():
+            continue
+        # 1143: a stage holding a failed restore's previous checkpoint is
+        # EVIDENCE, not scratch (the rollback kept prev-state/prev-out there and
+        # _gdelt_self_heal quarantined only the canonical pair). Move it out of
+        # the .gdelt-restore-* namespace — the same idiom as the self-heal
+        # quarantine — so no later preflight deletes it. Ordinary stale stages
+        # stay on the removal path.
+        if (stage / "prev-state").exists() or (stage / "prev-out").exists():
+            try:
+                stage.rename(parent / (".gdelt-kept" + stage.name[len(".gdelt"):]))
+                continue
+            except OSError:
+                pass
+        shutil.rmtree(stage, ignore_errors=True)
+    try:
+        import tempfile as _tf
+        tmp = Path(_tf.gettempdir())
+        current = os.path.realpath(str(master_dir)) if master_dir is not None else None
+        for d in tmp.glob("gdelt-master-*"):
+            if not d.is_dir():
+                continue
+            if current is not None and os.path.realpath(str(d)) == current:
+                continue
+            shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+    required = (_gdelt_artifact_bytes(arch, picked)
+                + GDELT_DAY_FOOTPRINT_BYTES + GDELT_MASTER_LIST_BYTES)
+    try:
+        free = shutil.disk_usage(str(parent)).free
+    except OSError:
+        return None   # an unreadable mount takes the existing setup-io path
+    if free < required:
+        return "disk-preflight-failed"
+    return None
+
+
 def _run_gdelt_fetch(job, workdir, master_dir):
     # Issue #381: job_text() — never feed raw untrusted job text.
     plan = parse_gdelt_fetch_job(job_text(job))
@@ -6489,6 +6663,7 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     # (restored-from.json) to the published run it represents; the fast
     # path is kept only when that is still the latest compatible run.
     mismatch = None
+    picked = None   # 1141: the self-heal signature names the candidate it healed past
     missing_pred = False
     rollback_failed = False
     lookup_failed = False
@@ -6600,6 +6775,19 @@ def _run_gdelt_fetch(job, workdir, master_dir):
                         out_dir, mode=mode):
                     local = False
                 if not (local and _gdelt_binding(state_dir) == picked[0]):
+                    # 1141 part C: stale scratch is cleared and room for the
+                    # staging copy + one max day + the master listings is
+                    # required BEFORE any restore write.
+                    _pf = _gdelt_disk_preflight(state_dir, master_dir,
+                                                arch=arch, picked=picked)
+                    if _pf:
+                        try:
+                            (run_dir / "gdelt-fetch.log").write_text(
+                                "%s: free space below the restore + day "
+                                "footprint, nothing published\n" % _pf)
+                        except OSError:
+                            pass
+                        return {"gdelt-fetch": _pf}
                     _gdelt_restore_remote(arch, src, state_dir, out_dir,
                                           mode=mode, picked=picked,
                                           window=(start, end),
@@ -6620,12 +6808,20 @@ def _run_gdelt_fetch(job, workdir, master_dir):
     if rollback_failed or lookup_failed:
         status = ("restore-rollback-failed" if rollback_failed
                   else "archive-check-failed")
-        try:   # 959p F3: diagnostics are best-effort, the status always returns
-            (run_dir / "gdelt-fetch.log").write_text(
-                "%s: not continuing, nothing published\n" % status)
-        except OSError:
+        # 1141: a rollback failure means the local pair could not be replaced;
+        # quarantine it and continue as a clean fresh start instead of burning
+        # a stall strike. An unreadable ARCHIVE (lookup_failed) is not healed:
+        # continuing could publish a stale checkpoint over a newer one.
+        if rollback_failed and _gdelt_self_heal(
+                job["id"], state_dir, out_dir, status, _gdelt_picked_id(picked)):
             pass
-        return {"gdelt-fetch": status}
+        else:
+            try:   # 959p F3: diagnostics are best-effort, the status always returns
+                (run_dir / "gdelt-fetch.log").write_text(
+                    "%s: not continuing, nothing published\n" % status)
+            except OSError:
+                pass
+            return {"gdelt-fetch": status}
     if mismatch or missing_pred:
         status = ("resume-mode-mismatch" if mismatch
                   else "resume-predecessor-missing")
@@ -6667,13 +6863,36 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         _local_ok = False   # 959ar-6: no published pair was restored over the unbound rows
     if not _local_ok:
         status = "setup-io-failed" if _local_err else "local-state-mismatch"
+        # 1141: a stale local checkpoint (window/digest/config mismatch) is
+        # quarantined and the run restarts from clean state; an I/O error
+        # reading it is not healed (the mount is the problem).
+        if not _local_err and _gdelt_self_heal(
+                job["id"], state_dir, out_dir, status, _gdelt_picked_id(picked)):
+            # the fresh pair carries no mode record: bind it to THIS run's mode
+            try:
+                _write_receipt(Path(state_dir) / GDELT_STATE_MODE,
+                               json.dumps({"mode": mode}))
+            except OSError:
+                return {"gdelt-fetch": "setup-io-failed"}
+        else:
+            try:
+                (run_dir / "gdelt-fetch.log").write_text(
+                    "%s: local checkpoint does not match the job window or the "
+                    "current inputs, nothing published\n" % status)
+            except OSError:
+                pass
+            return {"gdelt-fetch": status}
+
+    # 1141 part C: the same preflight on the no-restore path (fresh start or
+    # a kept local checkpoint) before any download.
+    _pf = _gdelt_disk_preflight(state_dir, master_dir)
+    if _pf:
         try:
             (run_dir / "gdelt-fetch.log").write_text(
-                "%s: local checkpoint does not match the job window or the "
-                "current inputs, nothing published\n" % status)
+                "%s: free space below the day footprint, nothing published\n" % _pf)
         except OSError:
             pass
-        return {"gdelt-fetch": status}
+        return {"gdelt-fetch": _pf}
 
     # (a) Download master lists (live mode only)
     master_path = None
@@ -9174,8 +9393,12 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None, landed_out=N
         # The stored total never goes DOWN: a run that reports fewer
         # files (for example a failure path) must not lower the bar and
         # make the next unchanged run look like progress.
+        # 1126: written_at and sha stamp the admission base and the checkout
+        # that earned this record, so _gdelt_reset_stale_progress can reset
+        # stall state a re-queue or a promotion has superseded.
         rec = {"total": max(int(prev_total or 0), int(total)),
-               "stalls": stalls, "deferred_until": 0}
+               "stalls": stalls, "deferred_until": 0,
+               "written_at": now_ts, "sha": update_checkout_sha()}
         _lp = pub_id or prev.get("last_pub")
         if _lp:
             rec["last_pub"] = _lp
@@ -9239,6 +9462,80 @@ def _gdelt_deferred(job_id, now_ts=None):
     if not math.isfinite(until):
         return False  # an infinite deadline would defer the job forever
     return until > now_ts
+
+
+def _gdelt_entry_added_ts(job):
+    """1126: the queue entry's admission instant as epoch seconds, or None
+    when the entry carries no parseable `added`. A naive stamp has no defined
+    comparison base, so it is no re-admission evidence either."""
+    a = job.get("added") if isinstance(job, dict) else None
+    if not isinstance(a, str) or not a.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(a.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    try:
+        return dt.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _gdelt_reset_stale_progress(job, now_ts=None):
+    """1126: reset stall state earned under a superseded admission or checkout.
+
+    A deferral binds the queue admission and the code that earned it: the
+    2020-06-15 probe earned a 6 h deferral under pre-#1124 code, and neither
+    the pull-and-re-queue nor the promotion cleared it, so the fixed worker
+    never claimed the job. Reset `stalls` and `deferred_until` when either
+    holds:
+
+    - re-admission: the entry's `added` is strictly newer than the last
+      progress write (a pull + re-queue replaced the entry), or
+    - promotion: update_checkout_sha() differs from the sha that wrote the
+      record.
+
+    `total` and `last_pub` are kept: the done high-water and the idempotency
+    key are facts about published work, not about staleness. A pre-1126 record
+    (no written_at/sha) with stall state gets one migration reset. A record
+    with nothing stale is left untouched. A missing or unparseable `added` and
+    an empty update_checkout_sha() never trigger a reset. The comparison is
+    strict: added == written_at does not reset."""
+    now_ts = time.time() if now_ts is None else now_ts
+    job_id = job.get("id") if isinstance(job, dict) else None
+    if not isinstance(job_id, str):
+        return False
+    rec = _gdelt_progress_read(job_id)
+    if not rec:
+        return False
+    try:
+        _st = float(rec.get("stalls", 0) or 0)
+        _du = float(rec.get("deferred_until", 0) or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not math.isfinite(_st) or not math.isfinite(_du):
+        return False
+    if _st <= 0 and _du <= 0:
+        return False  # nothing stale; a legacy clean record stays untouched
+    try:
+        _wa = float(rec.get("written_at"))
+        if not math.isfinite(_wa) or _wa < 0:
+            _wa = 0.0
+    except (TypeError, ValueError, OverflowError):
+        _wa = 0.0  # a pre-1126 record has no write stamp
+    _added = _gdelt_entry_added_ts(job)
+    _cur = update_checkout_sha()
+    if not ((_added is not None and _added > _wa) or (_cur and rec.get("sha") != _cur)):
+        return False
+    new = dict(rec)
+    new["stalls"] = 0
+    new["deferred_until"] = 0
+    new["written_at"] = now_ts
+    new["sha"] = _cur
+    _write_receipt(_gdelt_progress_path(job_id), json.dumps(new))
+    return True
 
 
 def _gdelt_move_dir(src, dst):
@@ -11369,9 +11666,18 @@ def _lane_sorted(jobs):
     """Issue #610: priority lane — slot-bound ledger guard and
     watchdog jobs claim before bulk FIFO work (sweeps, backtests),
     which otherwise delays a :47 guard slot behind hours of queue.
-    Stable sort: FIFO order is preserved inside each lane."""
+    Stable sort: FIFO order is preserved inside each lane.
+
+    Issue #1139: an entry carrying ``"priority": true`` sorts into a
+    lane AHEAD of lane 0, so a bulk job (e.g. the gdelt year seed)
+    can jump a saturated guard/watch lane without cancelling a
+    single guard. The check is strict ``is True``: a pre-promotion
+    worker ignores the unknown field entirely and fails safe to the
+    #610 behavior, and a non-``true`` value never boosts."""
     def lane(job):
         if isinstance(job, dict):
+            if job.get("priority") is True:
+                return -1
             cmd = str(job.get("job") or "").split()
             if cmd and cmd[0] in ("ledger-guard", "ledger-watchdog"):
                 return 0
@@ -11463,6 +11769,9 @@ def main():
                 # _gdelt_deferred) so it cannot block later jobs. This
                 # sits AFTER the supersede handling above, which is
                 # unchanged, and before claiming.
+                # 1126: stall state binds the admission and the checkout that
+                # earned it; a re-queued entry or a promoted worker starts clean.
+                _gdelt_reset_stale_progress(job)
                 if _gdelt_deferred(job_id):
                     # 959cc F16: a deferred job with a RETAINED candidate still
                     # reconciles it here, without claiming or starting acquisition:
