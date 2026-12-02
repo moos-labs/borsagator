@@ -6545,5 +6545,10 @@
   "job": "gdelt-fetch --start 20201201000000 --end 20201231234500 --mode live --budget-seconds 21600 --workers 6",
   "added": "2026-12-02T18:58:00+00:00",
   "priority": true
+ },
+ {
+  "id": "watch-2026-12-02T1900Z",
+  "job": "ledger-watchdog",
+  "added": "2026-12-02T19:01:29.177994+00:00"
  }
 ]
