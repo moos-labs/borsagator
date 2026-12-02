@@ -11369,9 +11369,18 @@ def _lane_sorted(jobs):
     """Issue #610: priority lane — slot-bound ledger guard and
     watchdog jobs claim before bulk FIFO work (sweeps, backtests),
     which otherwise delays a :47 guard slot behind hours of queue.
-    Stable sort: FIFO order is preserved inside each lane."""
+    Stable sort: FIFO order is preserved inside each lane.
+
+    Issue #1139: an entry carrying ``"priority": true`` sorts into a
+    lane AHEAD of lane 0, so a bulk job (e.g. the gdelt year seed)
+    can jump a saturated guard/watch lane without cancelling a
+    single guard. The check is strict ``is True``: a pre-promotion
+    worker ignores the unknown field entirely and fails safe to the
+    #610 behavior, and a non-``true`` value never boosts."""
     def lane(job):
         if isinstance(job, dict):
+            if job.get("priority") is True:
+                return -1
             cmd = str(job.get("job") or "").split()
             if cmd and cmd[0] in ("ledger-guard", "ledger-watchdog"):
                 return 0
