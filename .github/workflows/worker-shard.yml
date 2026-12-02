@@ -1,0 +1,223 @@
+name: worker-shard
+
+# Dispatch route for a queue worker on a free GitHub-hosted runner.
+#
+# Why this exists: the queue worker only ever ran on the one OCI host
+# (worker-6), and it claims one job per cycle. A queued job therefore
+# waits for that single process, which is why the GDELT 2020 split
+# could not run its shards in parallel: there was no way to start a
+# second worker anywhere. This repo is public, so Actions minutes for
+# a standard runner are free, and the runner needs only git + python3.
+#
+# It does three things and nothing else:
+#   1. enqueues one gdelt-fetch shard on the queue branch (idempotent,
+#      retried against concurrent pushes, in the priority lane so the
+#      new worker claims the shard instead of old FIFO work),
+#   2. runs worker/worker.py from the worker-release branch, the same
+#      code worker-6 runs,
+#   3. stops the worker once that shard's done record is on origin/queue.
+# It never merges and never touches main. The only branches it writes
+# are queue and archive, which the worker already owns.
+#
+# Inputs arrive through env and are validated in the step, never
+# interpolated into shell text.
+
+on:
+  push:
+    branches: ["dispatch/worker-*"]
+  workflow_dispatch:
+    inputs:
+      shard_id:
+        description: "queue job id to enqueue and run"
+        required: false
+        default: "gdelt-seed-2020-s2"
+      start:
+        description: "gdelt --start, 14 digits UTC"
+        required: false
+        default: "20200515000000"
+      end:
+        description: "gdelt --end, 14 digits UTC"
+        required: false
+        default: "20200730234500"
+      budget_seconds:
+        description: "--budget-seconds"
+        required: false
+        default: "6900"
+      workers:
+        description: "--workers"
+        required: false
+        default: "6"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: worker-shard-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env:
+      SHARD_ID: ${{ inputs.shard_id || 'gdelt-seed-2020-s2' }}
+      SHARD_START: ${{ inputs.start || '20200515000000' }}
+      SHARD_END: ${{ inputs.end || '20200730234500' }}
+      SHARD_BUDGET: ${{ inputs.budget_seconds || '6900' }}
+      SHARD_WORKERS: ${{ inputs.workers || '6' }}
+      GATOR_POLL: "30"
+      GATOR_BUS_URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Tooling and disk before
+        run: |
+          git --version
+          python3 -V
+          df -h / | tail -1
+          nproc
+          free -m | head -2
+
+      - name: Enqueue the shard on the queue branch
+        run: |
+          python3 - <<'PY'
+          import json, os, random, re, subprocess, sys, time
+          from pathlib import Path
+
+          sid = os.environ["SHARD_ID"]
+          start = os.environ["SHARD_START"]
+          end = os.environ["SHARD_END"]
+          budget = os.environ["SHARD_BUDGET"]
+          workers = os.environ["SHARD_WORKERS"]
+          url = os.environ["GATOR_BUS_URL"]
+
+          checks = (
+              ("SHARD_ID", sid, r"[A-Za-z0-9][A-Za-z0-9-]{0,39}"),
+              ("SHARD_START", start, r"[0-9]{14}"),
+              ("SHARD_END", end, r"[0-9]{14}"),
+              ("SHARD_BUDGET", budget, r"[0-9]{1,6}"),
+              ("SHARD_WORKERS", workers, r"[0-9]{1,2}"),
+          )
+          for name, value, pattern in checks:
+              if not re.fullmatch(pattern, value or ""):
+                  sys.exit("refusing: %s=%r does not match %s" % (name, value, pattern))
+          if start > end:
+              sys.exit("refusing: start %s is after end %s" % (start, end))
+
+          job = ("gdelt-fetch --start %s --end %s --mode live "
+                 "--budget-seconds %s --workers %s" % (start, end, budget, workers))
+          q = Path("/tmp/q")
+
+          def git(*args, **kw):
+              return subprocess.run(["git", "-C", str(q), *args], **kw)
+
+          subprocess.run(["git", "clone", "--quiet", "--branch", "queue",
+                          "--single-branch", url, str(q)], check=True)
+          git("config", "user.email", "worker-shard@borsagator.local", check=True)
+          git("config", "user.name", "borsagator-worker-shard", check=True)
+
+          for attempt in range(1, 9):
+              git("fetch", "--quiet", "origin", "queue", check=True)
+              git("reset", "--hard", "--quiet", "origin/queue", check=True)
+              if (q / "queue" / "done" / ("%s.json" % sid)).exists():
+                  print("%s: done record already on origin/queue, nothing to enqueue" % sid)
+                  sys.exit(0)
+              qf = q / "queue" / "queue.json"
+              entries = json.loads(qf.read_text())
+              if any(isinstance(e, dict) and e.get("id") == sid for e in entries):
+                  print("%s: already queued, nothing to enqueue" % sid)
+                  sys.exit(0)
+              entries.append({
+                  "id": sid,
+                  "job": job,
+                  "added": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
+                  "priority": True,
+              })
+              qf.write_text(json.dumps(entries, indent=1) + "\n")
+              git("add", "queue/queue.json", check=True)
+              git("commit", "--quiet", "-m", json.dumps({"enqueue": sid, "job": job}))
+              push = git("push", "--quiet", "origin", "HEAD:queue")
+              if push.returncode == 0:
+                  print("%s: enqueued in the priority lane on origin/queue" % sid)
+                  print(job)
+                  sys.exit(0)
+              print("push race on attempt %d, retrying" % attempt)
+              time.sleep(5 * attempt + random.random() * 3)
+          sys.exit("enqueue failed after 8 attempts (queue branch push race)")
+          PY
+
+      - name: Run the worker until this shard is done
+        env:
+          # runner.* is only in scope inside a step, not at job level.
+          GATOR_ROOT: ${{ runner.temp }}/gator
+        run: |
+          set -u
+          cd "$GITHUB_WORKSPACE"
+          # worker-release is the only code channel the worker adopts; start
+          # from the same bytes a fresh host would run.
+          git fetch --depth 1 --quiet origin worker-release
+          git checkout FETCH_HEAD -- worker/worker.py
+          mkdir -p "$GATOR_ROOT"
+          setsid python3 worker/worker.py > "$RUNNER_TEMP/worker.log" 2>&1 &
+          WPID=$!
+          echo "worker started, pid $WPID"
+
+          # Guard: this runner must claim THIS shard. A worker claims the
+          # first claimable entry in the priority lane, so if anything else
+          # is ahead of it we stop here instead of spending two hours on the
+          # wrong job (and a multi-GB archive clone).
+          claimed_by=""
+          for _ in $(seq 1 30); do
+            sleep 6
+            claimed_by=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/queue/claims/$SHARD_ID.json?ref=queue" \
+              | python3 -c 'import base64,json,sys; print(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["worker"])' \
+              2>/dev/null || true)
+            [ -n "$claimed_by" ] && break
+          done
+          if [ "$claimed_by" != "$HOSTNAME" ]; then
+            echo "guard: this runner did not claim $SHARD_ID (claim holder: ${claimed_by:-none})"
+            echo "guard: stopping before the long work"
+            kill -TERM -"$WPID" 2>/dev/null || true
+            sleep 5
+            kill -KILL -"$WPID" 2>/dev/null || true
+            wait "$WPID" 2>/dev/null || true
+            tail -n 60 "$RUNNER_TEMP/worker.log" || true
+            exit 1
+          fi
+          echo "guard: $SHARD_ID claimed by $HOSTNAME"
+
+          deadline=$(( $(date +%s) + SHARD_BUDGET + 1800 ))
+          while kill -0 "$WPID" 2>/dev/null; do
+            if curl -fsS -o /dev/null -H "Authorization: Bearer $GH_TOKEN" \
+                 "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/queue/done/$SHARD_ID.json?ref=queue"; then
+              echo "done record for $SHARD_ID is on origin/queue"
+              break
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "deadline reached before $SHARD_ID completed"
+              break
+            fi
+            sleep 30
+          done
+          kill -TERM -"$WPID" 2>/dev/null || true
+          sleep 15
+          kill -KILL -"$WPID" 2>/dev/null || true
+          wait "$WPID" 2>/dev/null || true
+          echo "----- worker log (tail) -----"
+          tail -n 150 "$RUNNER_TEMP/worker.log" || true
+          df -h / | tail -1
+
+      - name: Evidence from the queue branch
+        if: always()
+        run: |
+          set -u
+          for f in "queue/claims/$SHARD_ID.json" "queue/done/$SHARD_ID.json"; do
+            echo "----- $f"
+            curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/queue/$f" || echo "(absent)"
+            echo
+          done
