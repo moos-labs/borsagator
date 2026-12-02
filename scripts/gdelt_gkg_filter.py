@@ -2014,6 +2014,24 @@ def _precheck_finalize_macro(path):
             pass
 
 
+def _joined_lines(dirs, name):
+    """Yield every line of `name` across the shard out dirs, one file at a
+    time (INS-GDELT-SPLIT-001).
+
+    A sharded run publishes one out dir per shard; --finalize merges them by
+    feeding each shard's file through the same dedupe, so the union is what
+    the export sees and a row present in two shards is written once. A shard
+    without the file contributes nothing.
+    """
+    for d in dirs:
+        j = _JoinedJsonl(os.path.join(d, name))
+        if not j.exists():
+            continue
+        with j as f:
+            for line in f:
+                yield line
+
+
 def _finalize_db(out, sweep=True):
     """Temp SQLite db for streaming finalize: dedupe, sort and aggregates
     live here so RSS stays bounded on multi-GiB shards (INS-FIX-1049).
@@ -2238,7 +2256,24 @@ def _run_finalize_locked(a, locked=True):
     # 959ay F5 / 959bb F-959-2 (ported onto main's streaming finalize): the
     # macro input (layout and streamed bytes) is verified before any artifact
     # is written or replaced.
-    _precheck_finalize_macro(os.path.join(a.out, "macro_matches.jsonl"))
+    # INS-GDELT-SPLIT-001: the primary out dir plus any shard dirs given with
+    # --extra-out. Every input below is read across this list, so a sharded
+    # run finalizes into ONE export with the same dedupe as a single-dir run.
+    src_dirs = [a.out] + [d for d in (getattr(a, "extra_out", None) or []) if d]
+    # Round 2: refuse BEFORE the first write. A finalize whose PRIMARY dir has
+    # no matches.jsonl (nor parts) would write an empty export over a good one,
+    # and a shard the caller named explicitly but which is not there is a
+    # caller error, not an empty contribution - a silent skip there publishes a
+    # partial export that looks complete.
+    if not _JoinedJsonl(os.path.join(a.out, "matches.jsonl")).exists():
+        sys.exit("finalize: the primary out dir %s has no matches.jsonl (or parts); "
+                 "refusing to write an empty export" % a.out)
+    for _d in src_dirs[1:]:
+        if not os.path.isdir(_d):
+            sys.exit("finalize: --extra-out %s is not a directory; refusing to "
+                     "finalize over a missing shard" % _d)
+    for _d in src_dirs:
+        _precheck_finalize_macro(os.path.join(_d, "macro_matches.jsonl"))
     db, dbpath = _finalize_db(a.out, sweep=locked)
     try:
         db.execute("BEGIN")
@@ -2249,8 +2284,7 @@ def _run_finalize_locked(a, locked=True):
                    "d TEXT NOT NULL)")
         n_rows = n_corrupt = eg_only = 0
         alias_batch = []
-        with _JoinedJsonl(os.path.join(a.out, "matches.jsonl")) as f:
-            for raw_line in f:
+        for raw_line in _joined_lines(src_dirs, "matches.jsonl"):
                 try:
                     # decode per line: a split multi-byte char in an
                     # interrupted append must not stop the whole export
@@ -2301,8 +2335,8 @@ def _run_finalize_locked(a, locked=True):
         # NOT the (ticker, entry) pair's own count (INS-FIX-1049b).
         db.execute("CREATE TABLE alias_ticker AS "
                    "SELECT t, COUNT(DISTINCT d) AS nd FROM alias GROUP BY t")
-        mpath = os.path.join(a.out, "macro_matches.jsonl")
-        have_macro = _JoinedJsonl(mpath).exists()
+        have_macro = any(_JoinedJsonl(os.path.join(_d, "macro_matches.jsonl")).exists()
+                         for _d in src_dirs)
         n_mrows = m_corrupt = 0
         mcols = ["gkg_record_id", "date", "stream", "source", "url", "themes",
                  "families", "features", "geo", "geo_core", "tone", "positive",
@@ -2315,8 +2349,8 @@ def _run_finalize_locked(a, locked=True):
             db.execute("CREATE TABLE mtheme (t TEXT NOT NULL, fam TEXT NOT NULL, "
                        "d TEXT NOT NULL)")
             mbatch = []
-            with _JoinedJsonl(mpath) as f:
-                for raw_line in f:
+            if True:   # one merged stream across the shard dirs
+                for raw_line in _joined_lines(src_dirs, "macro_matches.jsonl"):
                     try:
                         line = raw_line.decode("utf-8")
                         r = json.loads(line)
@@ -2333,20 +2367,24 @@ def _run_finalize_locked(a, locked=True):
                         # replaces a stale first copy captured before geo_core
                         # existed. The theme summary is built from the final
                         # rows below, so a replaced row is counted once.
-                        if "geo_core" in r:
-                            db.execute("UPDATE mrows SET payload = ?, date = ? "
-                                       "WHERE rid = ? AND url = ? "
-                                       "AND payload NOT LIKE '%\"geo_core\"%'",
-                                       (line, r["date"], r["gkg_record_id"], r["url"]))
+                        # Round 2: the winner is order-INDEPENDENT for every
+                        # pair, geo_core included. Two rows that both carry
+                        # geo_core used to leave the first-arriving one in place
+                        # (the UPDATE's WHERE excluded the stored row), so the
+                        # export depended on shard order.
+                        old = db.execute("SELECT payload FROM mrows WHERE rid = ? "
+                                         "AND url = ?", (r["gkg_record_id"], r["url"])).fetchone()[0]
+                        oldr = json.loads(old)
+                        if "geo_core" in r and "geo_core" not in oldr:
+                            replace = True
+                        elif ("geo_core" in r) == ("geo_core" in oldr):
+                            replace = _dup_rank(r) < _dup_rank(oldr)
                         else:
-                            # 959ar ar-1: order-independent duplicate winner
-                            old = db.execute("SELECT payload FROM mrows WHERE rid = ? "
-                                             "AND url = ?", (r["gkg_record_id"], r["url"])).fetchone()[0]
-                            if (("geo_core" in r) == ("geo_core" in json.loads(old))
-                                    and _dup_rank(r) < _dup_rank(json.loads(old))):
-                                db.execute("UPDATE mrows SET payload = ?, date = ? "
-                                           "WHERE rid = ? AND url = ?",
-                                           (line, r["date"], r["gkg_record_id"], r["url"]))
+                            replace = False
+                        if replace:
+                            db.execute("UPDATE mrows SET payload = ?, date = ? "
+                                       "WHERE rid = ? AND url = ?",
+                                       (line, r["date"], r["gkg_record_id"], r["url"]))
                         continue
                     n_mrows += 1
             for (mline,) in db.execute("SELECT payload FROM mrows"):
@@ -2459,6 +2497,10 @@ def main():
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--budget-seconds", type=float, default=0)
     p.add_argument("--finalize", action="store_true")
+    p.add_argument("--extra-out", action="append", default=[], metavar="DIR",
+                   help="another shard's out dir for the same job window; "
+                        "--finalize merges every shard dir with --out and "
+                        "dedupes on (gkg_record_id, url)")
     p.add_argument("--offline", action="store_true",
                    help="never download: refuse when any listed file is still to do")
     a = p.parse_args()
