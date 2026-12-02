@@ -1,0 +1,7 @@
+{
+ "job_id": "watch-2026-12-02T2230Z",
+ "job": "ledger-watchdog",
+ "at": "2026-12-02T23:19:02.110769+00:00",
+ "worker": "gdelt-m01",
+ "reason": "scheduled fire missed: slot superseded without running (worker down or busy past the catch-up window); only the latest slot catches up \u2014 never silently dropped (issue #66 extension)"
+}
