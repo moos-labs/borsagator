@@ -45,6 +45,12 @@
   },
   {
    "file": "worker/worker.py",
+   "pr": 1163,
+   "review": "round 5: the recovery marker is never the candidate; checked marker push; reachability verify",
+   "blob": "ab4ed95dc251724eec345df22ce01523134f925e"
+  },
+  {
+   "file": "worker/worker.py",
    "pr": 1162,
    "review": "round 2 fixes: bounded checkpoint lock + full restore state",
    "blob": "1284d7e1b109505cb90eb0509f0c34b5f9cc5079"

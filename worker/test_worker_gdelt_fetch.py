@@ -9042,6 +9042,209 @@ def test_1158_f9c_checkpoint_status():
     assert "_gdelt_checkpoint_guard(manifest)" in src, src[:400]
 
 
+def test_1158_f9c_push_timeout_and_parts():
+    """Issue #1158 F9-C follow-up: a push killed by its timeout is
+    UNCONFIRMED, not failed - the remote decides - and the recovery is recorded
+    so a recurring timeout stays countable. Plus the part size that bounds what
+    a push has to transfer."""
+    # (1) The budget: a real archive push takes minutes, a stuck one must not
+    # hold the worker for an hour, and a timeout is a failed ATTEMPT (retried),
+    # not an escape from push_archive.
+    assert worker.GDELT_PUSH_TIMEOUT_SECONDS == 1800
+    assert worker.GDELT_PUSH_RETRY_TIMEOUT_SECONDS == 600
+    psrc = inspect.getsource(worker.push_archive)
+    assert "GDELT_PUSH_TIMEOUT_SECONDS" in psrc and "GDELT_PUSH_RETRY_TIMEOUT_SECONDS" in psrc
+    assert "except subprocess.TimeoutExpired" in psrc, "a timeout is a failed attempt"
+
+    calls = {"push": 0}
+
+    class _R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_sh(cmd, **kw):
+        if "push origin archive" in cmd:
+            calls["push"] += 1
+            raise worker.subprocess.TimeoutExpired(cmd, kw.get("timeout") or 0)
+        return _R()
+
+    orig_sh, orig_own = worker.sh, worker._archive_is_own_worktree
+    try:
+        worker.sh = fake_sh
+        worker._archive_is_own_worktree = lambda arch: True
+        assert worker.push_archive("/nonexistent-arch", attempts=2) is False
+    finally:
+        worker.sh, worker._archive_is_own_worktree = orig_sh, orig_own
+    # Two attempts: the timeout did not skip the retry (it used to raise out).
+    assert calls["push"] == 2, calls
+
+    # (2) Verification decides a failed push from the remote, and the recovery
+    # is recorded DURABLY: the manifest commit is already pushed, so an
+    # in-memory field alone would never reach the archive (round 2).
+    arch = Path(_TMP) / "f9c-arch"
+    (arch / "worker-runs" / "d" / "r").mkdir(parents=True, exist_ok=True)
+    orig_cand = worker._archive_candidate_on_remote
+    orig_push = worker.push_archive
+    try:
+        worker.push_archive = lambda *a, **k: True
+        worker._archive_candidate_on_remote = lambda *a, **k: True
+        m = {}
+        assert worker._publish_push_unconfirmed(arch, m, run_rel="worker-runs/d/r") is True
+        assert isinstance(m.get("push_timeout_recovered"), str) and m["push_timeout_recovered"], m
+        marker = arch / "worker-runs" / "d" / "r" / "push_timeout_recovered.json"
+        assert marker.exists(), "the recovery must be durable in the run dir"
+        # Not landed: a publication failure, and nothing recorded.
+        worker._archive_candidate_on_remote = lambda *a, **k: False
+        m2 = {}
+        assert worker._publish_push_unconfirmed(arch, m2, run_rel="worker-runs/d/r") is False
+        assert "push_timeout_recovered" not in m2, m2
+        # A non-dict manifest must not raise.
+        worker._archive_candidate_on_remote = lambda *a, **k: True
+        assert worker._publish_push_unconfirmed(arch, None, run_rel="worker-runs/d/r") is True
+    finally:
+        worker._archive_candidate_on_remote = orig_cand
+        worker.push_archive = orig_push
+
+    # (3) _archive_candidate_on_remote: REACHABILITY, not tip equality (round
+    # 2) - the tip may move past our commit and the publication still landed -
+    # and the read retries over a bounded window.
+    def _stub(ancestor_rc=0, rev="abc123", raise_on=None, counts=None):
+        def fake(cmd, **kw):
+            if counts is not None and "merge-base" in cmd:
+                counts.append(1)
+            if raise_on and raise_on in cmd:
+                raise worker.subprocess.TimeoutExpired(cmd, 1)
+            r = _R()
+            r.returncode = ancestor_rc if "merge-base" in cmd else 0
+            r.stdout = rev if "rev-parse" in cmd else ""
+            return r
+        return fake
+    orig_sh = worker.sh
+    try:
+        worker.sh = _stub(ancestor_rc=0)
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is True
+        # tip moved on, our commit is NOT an ancestor: not landed
+        worker.sh = _stub(ancestor_rc=1)
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # a timing-out read is not proof: retried, then False
+        worker.sh = _stub(ancestor_rc=1, raise_on="fetch")
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # no local HEAD at all: nothing to confirm
+        worker.sh = _stub(rev="")
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # the window really retries: more than one read inside it
+        counts = []
+        worker.sh = _stub(ancestor_rc=1, counts=counts)
+        worker._archive_candidate_on_remote("/x", window=0.05, interval=0.01)
+        assert len(counts) >= 2, counts
+    finally:
+        worker.sh = orig_sh
+
+    # (3b) A TimeoutExpired from the retry fetch must not escape push_archive.
+    def _fetch_timeout(cmd, **kw):
+        if "fetch origin archive" in cmd:
+            raise worker.subprocess.TimeoutExpired(cmd, 1)
+        r = _R()
+        r.returncode = 1
+        return r
+    orig_sh, orig_own = worker.sh, worker._archive_is_own_worktree
+    try:
+        worker.sh = _fetch_timeout
+        worker._archive_is_own_worktree = lambda a: True
+        assert worker.push_archive("/x", attempts=2) is False
+    finally:
+        worker.sh, worker._archive_is_own_worktree = orig_sh, orig_own
+
+    # (3c) The claim-lost branch is not "unconfirmed": the verifier is only
+    # reached after a still_owned re-check (round 2).
+    psrc = inspect.getsource(worker._publish_run)
+    i_check = psrc.index("_claim_still_owned_remote(job[\"id\"])")
+    i_verify = psrc.index("_publish_push_unconfirmed(")
+    assert i_check < i_verify, "still_owned must be re-checked before verifying"
+
+    # (4) The push-failure path asks the verifier before reporting failure.
+    src = inspect.getsource(worker._publish_run)
+    assert "_publish_push_unconfirmed(" in src, "a failed push is verified first"
+
+    # (5) Part size: 32 MiB bounds what each push transfers, and splitting is
+    # still line-aligned with the whole file absent (parts reassemble).
+    assert worker.GDELT_MATCH_PART_BYTES == 32 * 1024 * 1024
+    d = Path(_TMP) / "f9c-parts"
+    d.mkdir(parents=True, exist_ok=True)
+    srcf = d / "in.jsonl"
+    rows = ['{"file": "a.gkg.csv.zip", "n": %d}' % i for i in range(40)]
+    srcf.write_text("\n".join(rows) + "\n")
+    dst = d / "out" / "matches.jsonl"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    worker._gdelt_copy_matches(srcf, dst, limit=200)
+    parts = sorted(p for p in dst.parent.iterdir() if ".part" in p.name and not p.name.endswith(".json"))
+    assert len(parts) > 1, [p.name for p in dst.parent.iterdir()]
+    assert not dst.exists(), "the whole file is absent when it is split"
+    assert all(p.stat().st_size <= 200 for p in parts), [p.stat().st_size for p in parts]
+    joined = b"".join(p.read_bytes() for p in parts).decode()
+    assert joined == srcf.read_text(), "parts reassemble to the source, line-aligned"
+
+    # (6) Round 5: the recovery marker is a RECORD, never the candidate. Its own
+    # push is checked, and when it does not land HEAD goes back to the run
+    # commit, so the caller verifies (and the done record names) the commit that
+    # actually carries the run.
+    calls = []
+
+    class _R2:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_sh5(cmd, **kw):
+        calls.append(cmd)
+        return _R2()
+
+    arch5 = Path(_TMP) / "f9c-arch5"
+    (arch5 / "worker-runs" / "d" / "r").mkdir(parents=True, exist_ok=True)
+    o_sh5, o_push5, o_cand5 = worker.sh, worker.push_archive, worker._archive_candidate_on_remote
+    seen_sha = {}
+    try:
+        worker.sh = fake_sh5
+        worker._archive_candidate_on_remote = lambda a, **k: seen_sha.update(k) or True
+        worker.push_archive = lambda *a, **k: False          # the marker push fails
+        m5 = {}
+        assert worker._publish_push_unconfirmed(
+            arch5, m5, run_rel="worker-runs/d/r", run_sha="RUNSHA") is True
+        assert seen_sha.get("sha") == "RUNSHA", "the run commit is what gets confirmed"
+        assert m5.get("push_timeout_recovered_marker") == "unpushed", m5
+        assert any("reset --hard RUNSHA" in c for c in calls), calls
+        # the marker push landing keeps the marker commit and records it
+        calls.clear()
+        m6 = {}
+        worker.push_archive = lambda *a, **k: True
+        assert worker._publish_push_unconfirmed(
+            arch5, m6, run_rel="worker-runs/d/r", run_sha="RUNSHA") is True
+        assert m6.get("push_timeout_recovered_marker") == "pushed", m6
+        assert not any("reset --hard" in c for c in calls), calls
+    finally:
+        worker.sh, worker.push_archive, worker._archive_candidate_on_remote = o_sh5, o_push5, o_cand5
+
+    # (7) _publish_run resolves the candidate BEFORE the recovery and verifies
+    # that commit's reachability, not HEAD (the marker commit moved HEAD).
+    psrc5 = inspect.getsource(worker._publish_run)
+    assert "run_sha=candidate" in psrc5, "the recovery is given the run commit"
+    assert psrc5.index("candidate = sh(") < psrc5.index("_publish_push_unconfirmed("), \
+        "the candidate is resolved before the recovery"
+    assert "_archive_reaches(" in psrc5, "reachability, not tip equality"
+
+    # (8) _archive_reaches is an ancestor check against the remote tip.
+    calls.clear()
+    try:
+        worker.sh = fake_sh5
+        assert worker._archive_reaches("/x", "RUNSHA", "TIP") is True
+        assert any("merge-base --is-ancestor RUNSHA TIP" in c for c in calls), calls
+        worker.sh = lambda cmd, **kw: type("R", (), {"returncode": 1, "stdout": "", "stderr": ""})()
+        assert worker._archive_reaches("/x", "RUNSHA", "TIP") is False
+    finally:
+        worker.sh = o_sh5
+
+
 def test_1158_f9c_checkpoint_publisher():
     """Issue #1158 F9-C part 2: the periodic checkpoint publisher.
 
@@ -9275,6 +9478,7 @@ def _main_body():
 
 def _main_tests():
     test_1158_f9c_checkpoint_status()
+    test_1158_f9c_push_timeout_and_parts()
     test_1158_f9c_checkpoint_publisher()
     test_parse_ok()
     test_parse_rejects()
