@@ -6419,5 +6419,10 @@
   "id": "fwd-tmgh-2026-12-02T0620Z",
   "job": "sweep-lite TMGH.CA market=EGX",
   "added": "2026-12-02T06:47:50.265451+00:00"
+ },
+ {
+  "id": "guard-2026-12-02T0647Z",
+  "job": "ledger-guard",
+  "added": "2026-12-02T06:50:06.871296+00:00"
  }
 ]
