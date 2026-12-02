@@ -1,0 +1,79 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 67.88,
+ "base_source": "egx-data/egxpy_arcc.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": null,
+   "dps": 4.25,
+   "entitlement_end": null,
+   "ex_date": null,
+   "mechanical_pct": -6.26,
+   "title": "\"العربية للأسمنت\" تقترح توزيع 4.25 جنيه للسهم - جريدة البورصة",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "raw-llm-cohere-v1: frozen prompt v1, model command-r-08-2024, temperature 0, bounded retry (3 attempts, backoff) on transient failures; inputs ticker/as_of/base/sigma/corporate actions/last 10 closes only — no family scores, no news, no Kronos path",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-02T19:53:40.472714+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.6,
+   "direction": "flat",
+   "expected_move_pct": -0.01,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 0.01,
+   "range_low_pct": -0.03,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.8,
+   "direction": "up",
+   "expected_move_pct": 1.5,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 2.8,
+   "range_low_pct": 0.2,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.7,
+   "direction": "up",
+   "expected_move_pct": 0.5,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 1.2,
+   "range_low_pct": -0.2,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/egx-data/egxpy_arcc.csv": "2fa3bd0f678acc6f21edf537b0b7be1aa8dfb4bd27d63011f51a48cde41aa474",
+  "digest.json": "b783526ef19bf6cd7c0ff0eab55ddcbf7aad8066ee6f02356fcb18d04a498008",
+  "ensemble.json": "7c5f6acacce63a0839bed082f08c80b36543e7227af77552c1a56e6f21d47944",
+  "scripts/benchmark_prompt_v1.txt": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d"
+ },
+ "llm_model": "command-r-08-2024",
+ "price_series_file": "collected/egx-data/egxpy_arcc.csv",
+ "prompt_sha256": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d",
+ "prompt_version": "v1",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "sessions_per_calendar_day": 0.664,
+ "sigma_daily": 0.0284,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+ "ticker": "ARCC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

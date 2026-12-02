@@ -1,0 +1,26 @@
+WARN body http 404: https://uk.finance.yahoo.com/quote/ARCC290119C00020000/
+WARN body extract short (0 chars): https://megaproject.com/news/cement/heidelberg-materials-uks-agecroft-recycling-plant-secu
+WARN body extract short (0 chars): https://megaproject.com/news/cement/cimpor-and-oyak-cimento-launch-calcined-clay-alliance-
+WARN body extract short (0 chars): https://megaproject.com/news/cement/unacem-appoints-new-independent-director
+WARN body http 403: https://www.cemnet.com/News/story/182522/mena-cement-demand-holds-up-as-gulf-clinker-expor
+WARN body extract short (0 chars): https://megaproject.com/news/cement/calix-targets-2027-decision-on-sanghi-carbon-capture-p
+WARN body extract short (0 chars): https://megaproject.com/news/cement/green-light-for-golden-bay-cement
+bodies: 5/12 fetched; failures by stage: {'decode': 0, 'http': 2, 'extract': 5}
+egx-harvest: attached 0 official bodies, added 7 harvested disclosures
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5709.36it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 14452.21it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+Loading weights:   0%|          | 0/512 [00:00<?, ?it/s]Loading weights: 100%|██████████| 512/512 [00:00<00:00, 14394.77it/s]
+WARN cohere translate attempt 1: HTTPSConnectionPool(host='api.cohere.ai', port=443): Read timed out. (read timeout=30)
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5440.47it/s]
+{"tool": "news-disclosure", "ticker": "ARCC.CA", "news_count": 37, "disclosure_count": 7, "arabic_headlines": 15, "latest_news_date": "Wed, 02 Dec 2026 12:37:12 GMT", "latest_disclosure_date": "2026-11-19", "top_headline": "بيان من العربية للاسمنت (ARCC.CA) بخصوص قرارات مجلس إدارة الشركة", "llm_provider": "cohere", "finbert_positive": 0.252, "finbert_negative": 0.153, "finbert_neutral": 0.595, "finbert_scored": 29, "multilingual_positive": 0.446, "multilingual_negative": 0.005, "multilingual_neutral": 0.549, "multilingual_scored": 15, "bodies_fetched": 5, "egx_bodies_attached": 0, "egx_disclosures_added": 7, "egx_harvest_source": "local-file", "translation_provider": "nllb+cohere", "translated_positive": 0.264, "translated_negative": 0.021, "translated_neutral": 0.715, "translated_scored": 15}
+BRIEF:
+- The cement industry is experiencing mixed trends globally, with demand contracting in China but resilient growth in emerging markets, including the Middle East.
+- Arabian Cement, an Egyptian cement producer, reported a 20.2% increase in nine-month net profit, indicating strong performance.
+- Saudi Arabia's Vision 2030 spending is reshaping investment opportunities, and three Saudi non-oil diversification stocks tied to this vision are highlighted.
+- Heidelberg Materials UK's Agecroft recycling plant achieved BS EN 12620 certification for recycled sand, a notable development in sustainable practices.
+- CIMPOR and OYAK Çimento formed an alliance at COP31, focusing on calcined clay, which could impact the cement industry's sustainability efforts.
+- MENA (Middle East and North Africa) cement demand remains steady, while Gulf clinker exports are on the decline, suggesting a shift in regional dynamics.
+- Ares Capital (ARCC) has seen a 2.3% increase in its stock price since its last earnings report, outperforming the S&P 500.
+- Calix aims to make a decision on its Sanghi carbon capture project by 2027, which could have implications for the cement industry's environmental initiatives.

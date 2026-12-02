@@ -1,0 +1,5 @@
+headlines: 28 scored-input (28 English + 0 translated from Arabic), 22 Arabic skipped, window 30d, ticker ARCC.CA
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 4293.87it/s]
+Scored 28 texts | counts={'neutral': 17, 'positive': 5, 'negative': 6} | means=positive=0.1973, negative=0.2239, neutral=0.5788

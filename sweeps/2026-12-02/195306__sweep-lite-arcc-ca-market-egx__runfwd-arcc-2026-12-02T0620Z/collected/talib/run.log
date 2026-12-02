@@ -1,0 +1,30 @@
+[data] after drop-before 2019-01-01: 1934 rows
+{
+  "ticker": "ARCC.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 3093,
+  "rows_used": 1934,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-12-01"
+  },
+  "last_date": "2026-12-01",
+  "last_close": 68.5999984741211,
+  "indicators": {
+    "RSI_14": 55.13790908078455,
+    "MACD": 0.09023217623423818,
+    "MACD_signal": 0.030901366089797294,
+    "MACD_hist": 0.05933081014444089,
+    "EMA_20": 67.11166390820821,
+    "EMA_50": 67.1326205949735,
+    "ADX_14": 11.482835409100579
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-11-30",
+    "CDLENGULFING": "2026-12-01",
+    "CDLHAMMER": "2026-09-10",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

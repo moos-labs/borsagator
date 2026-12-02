@@ -1,0 +1,38 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 67.88,
+ "base_source": "egx-data/egxpy_arcc.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [
+  {
+   "date_basis": null,
+   "dps": 4.25,
+   "entitlement_end": null,
+   "ex_date": null,
+   "mechanical_pct": -6.26,
+   "title": "\"العربية للأسمنت\" تقترح توزيع 4.25 جنيه للسهم - جريدة البورصة",
+   "type": "dividend"
+  }
+ ],
+ "derivation": "family-alone-v1: price-forecast score null in every horizon",
+ "entrant": "family-price-forecast",
+ "frozen_at": "2026-12-02T19:53:06.575960+00:00",
+ "inputs_sha256": {
+  "collected/kronos/forecast.csv": "08245025f66016f5bc0e199d192bb98a89a148559601a24da3c6f47f637eefd8",
+  "digest.json": "b783526ef19bf6cd7c0ff0eab55ddcbf7aad8066ee6f02356fcb18d04a498008",
+  "ensemble.json": "7c5f6acacce63a0839bed082f08c80b36543e7227af77552c1a56e6f21d47944"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+ "ticker": "ARCC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

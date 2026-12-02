@@ -1,0 +1,1698 @@
+{
+  "archive_commit": "5a2cfe6dbd46514cf12818f275fb642d3a59867a",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "8fef72c7445d4089bf7d57b2ee18109b6dbd6ab7391d824f28857587f74dcae5",
+      "family-agent.json": "5bf0dc9bd0d8bafb826bd53b122728e703cd57a8486c1fce60367ff8a537fdd4",
+      "family-fundamentals.json": "a5cb5297c4966091d606a653693494b810c764e72d8535ed2e8a15ea09ef3993",
+      "family-price-forecast.json": "80dd4d8660242c20730134ad74f8b620f6e83bfbae4f809c2946805a9be51ef8",
+      "family-sentiment.json": "7ad2aef2966b62154660de965227c98128c342b7284972a58f802b6a11ff8e2c",
+      "family-technicals.json": "c2534c7083b1f0d1c9497bb35eeb8838f71364ecc91ce360611ed0b467538a52",
+      "kronos-alone.json": "ab2a487071298d7c86a7c06c0050704a8eee8efbc9185770667052d902b793ac",
+      "raw-llm-cohere.json": "34427ee0296085ac5a35098577c149a50d7150100608db75180fdfd76468833f"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "present",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "present",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "present",
+      "family-technicals.json": "present",
+      "kronos-alone.json": "present",
+      "raw-llm-cohere.json": "present"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": [
+    {
+      "date_basis": null,
+      "dps": 4.25,
+      "entitlement_end": null,
+      "ex_date": null,
+      "mechanical_pct": -6.26,
+      "title": "\"العربية للأسمنت\" تقترح توزيع 4.25 جنيه للسهم - جريدة البورصة",
+      "type": "dividend"
+    }
+  ],
+  "date": "2026-12-02",
+  "degraded": null,
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ARCC-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "base_date": "2026-12-02",
+    "base_price": 67.88,
+    "base_source": "egx-data/egxpy_arcc.csv",
+    "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "corporate_actions": [
+      {
+        "date_basis": null,
+        "dps": 4.25,
+        "entitlement_end": null,
+        "ex_date": null,
+        "mechanical_pct": -6.26,
+        "title": "\"العربية للأسمنت\" تقترح توزيع 4.25 جنيه للسهم - جريدة البورصة",
+        "type": "dividend"
+      }
+    ],
+    "date": "2026-12-02",
+    "family_scores": {
+      "agent": null,
+      "fundamentals": 0.4,
+      "price-forecast": -0.227,
+      "sentiment": 0.148,
+      "technicals": 0.3
+    },
+    "formula": "v2-594",
+    "horizons": {
+      "day": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.148
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -1.3353,
+        "net_score": 0.148,
+        "range_high_pct": 4.9,
+        "range_low_pct": -4.9,
+        "tilt_centre_pct": 0.08,
+        "trading_sessions": 1,
+        "vol_h_pct": 2.838
+      },
+      "month": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "fundamentals": 0.4,
+          "sentiment": 0.148,
+          "technicals": 0.3
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -5.8975,
+        "net_score": 0.335,
+        "range_high_pct": 23.41,
+        "range_low_pct": -23.41,
+        "tilt_centre_pct": 2.79,
+        "trading_sessions": 21,
+        "vol_h_pct": 13.0053
+      },
+      "week": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.148,
+          "technicals": 0.3
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -1.7871,
+        "net_score": 0.235,
+        "range_high_pct": 12.18,
+        "range_low_pct": -12.18,
+        "tilt_centre_pct": 0.67,
+        "trading_sessions": 5,
+        "vol_h_pct": 6.3459
+      }
+    },
+    "kronos_ex_rescale": null,
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_arcc.csv",
+      "base_stale": false,
+      "base_used": 67.88,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_arcc.csv": 67.15,
+        "openbb/arcc_ca.csv": 67.1500015258789,
+        "pandas-ta/indicators.csv": 67.1500015258789,
+        "talib/indicators.csv": 67.1500015258789,
+        "yahooquery/arcc.ca.csv": 67.1500015258789
+      }
+    },
+    "risk": {
+      "conf_cap": 0.3,
+      "events": [
+        {
+          "severity": "high",
+          "title": "Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de",
+          "type": "earnings"
+        }
+      ],
+      "flags": [
+        "earnings event: Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de"
+      ],
+      "level": "shock",
+      "move_z": {
+        "last": 0.37,
+        "max3": 0.75
+      },
+      "price_mult": 0.5
+    },
+    "sessions_per_calendar_day": 0.664,
+    "sigma60_daily": 0.0284,
+    "sigma_daily": 0.0284,
+    "sigma_source": "egx-data/egxpy_arcc.csv (σ60=0.0284, σ10=0.0190)",
+    "ticker": "ARCC.CA",
+    "tool": "forecast-ensemble",
+    "version": 2,
+    "weights_source": "frozen-v2"
+  },
+  "ensemble_absent": false,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": true,
+    "has_base_date": true,
+    "has_corporate_actions": true,
+    "has_kronos_ex_rescale": true,
+    "has_price_crosscheck": true,
+    "has_sessions_per_calendar_day": true,
+    "version": 2
+  },
+  "family_scores": {
+    "agent": null,
+    "fundamentals": 0.4,
+    "price-forecast": -0.227,
+    "sentiment": 0.148,
+    "technicals": 0.3
+  },
+  "finished": "2026-12-02T19:53:06.212002+00:00",
+  "flags": [
+    "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+    "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+    "undated-actions: 1",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "recommendation-unavailable: no profiles/ARCC.CA.recommendation.json",
+    "reaction-profile-missing: no profiles/ARCC.CA.json",
+    "sharia-row-missing: AAOIFI ARCC.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ARCC.CA",
+    "sharia-row-missing: FTSE ARCC.CA",
+    "sharia-row-missing: ISLAMICLY ARCC.CA",
+    "sharia-row-missing: MSCI ARCC.CA",
+    "sharia-row-missing: MSCI_M ARCC.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": {
+    "day": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.148
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -1.3353,
+      "net_score": 0.148,
+      "range_high_pct": 4.9,
+      "range_low_pct": -4.9,
+      "tilt_centre_pct": 0.08,
+      "trading_sessions": 1,
+      "vol_h_pct": 2.838
+    },
+    "month": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "fundamentals": 0.4,
+        "sentiment": 0.148,
+        "technicals": 0.3
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -5.8975,
+      "net_score": 0.335,
+      "range_high_pct": 23.41,
+      "range_low_pct": -23.41,
+      "tilt_centre_pct": 2.79,
+      "trading_sessions": 21,
+      "vol_h_pct": 13.0053
+    },
+    "week": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.148,
+        "technicals": 0.3
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -1.7871,
+      "net_score": 0.235,
+      "range_high_pct": 12.18,
+      "range_low_pct": -12.18,
+      "tilt_centre_pct": 0.67,
+      "trading_sessions": 5,
+      "vol_h_pct": 6.3459
+    }
+  },
+  "job": "sweep-lite ARCC.CA market=EGX",
+  "job_shape": "sweep-lite ARCC.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": {
+    "basis": "week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)",
+    "note": "model range: arithmetic on the forecast's own week range; not support/resistance levels and not a buy/sell instruction",
+    "resistance": 76.1478,
+    "support": 59.6122
+  },
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [
+      {
+        "fallback_from": null,
+        "model": "ProsusAI/finbert",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "yiyanghkust/finbert-tone",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert-tone",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "soleimanian/financial-roberta-large-sentiment",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "financial-roberta",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "llm",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "nllb+cohere",
+        "role": "translation",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      }
+    ],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 7,
+    "disclosure_items": [
+      {
+        "date": "2026-11-19",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298240",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من العربية للاسمنت (ARCC.CA) بخصوص قرارات مجلس إدارة الشركة"
+      },
+      {
+        "date": "2026-11-18",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298155",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) - قرارات مجلس إدارة الشركة"
+      },
+      {
+        "date": "2026-11-12",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297535",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) تعلن نتائج أعمالها المستقلة عن الفترة: من 01/01/2026 إلى 30/09/2026"
+      },
+      {
+        "date": "2026-11-12",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297526",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) تعلن نتائج أعمالها المجمعة عن الفترة: من 01/01/2026 إلى 30/09/2026"
+      },
+      {
+        "date": "2026-11-12",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297476",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) - قرارات مجلس إدارة الشركة"
+      },
+      {
+        "date": "2026-11-04",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297010",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) - دعوة الجمعية العامة العادية"
+      },
+      {
+        "date": "2026-11-04",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297009",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "العربية للاسمنت (ARCC.CA) - قرارات مجلس إدارة الشركة"
+      }
+    ],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": "2026-11-19",
+    "latest_news_date": "2026-12-02T12:37:12Z",
+    "latest_news_date_raw": "Wed, 02 Dec 2026 12:37:12 GMT",
+    "news_count": 37,
+    "news_items": [
+      {
+        "date": "Wed, 02 Dec 2026 12:37:12 GMT",
+        "identity_key": "https://english.aawsat.com/business/5348040-saudi-cement-companies-%E2%80%A6-sales-pressures-and-challenge-operational-efficiency",
+        "key_type": "resolved_url",
+        "source": "ASHARQ AL-AWSAT English",
+        "title": "Saudi Cement Companies … Sales Pressures and the Challenge of Operational Efficiency - ASHARQ AL-AWSAT English"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 08:35:08 GMT",
+        "identity_key": "6db069564db7dfe8",
+        "key_type": "title-date-hash",
+        "source": "Yahoo Finance UK",
+        "title": "ARCC Jan 2029 20.000 call (ARCC290119C00020000) stock price, news, quote and history - Yahoo Finance UK"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 00:31:06 GMT",
+        "identity_key": "https://www.ad-hoc-news.de/boerse/news/nebenwerte/arabian-cement-stock-nine-month-net-profit-rises-20-2/70567779",
+        "key_type": "resolved_url",
+        "source": "ad-hoc-news.de",
+        "title": "Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de"
+      },
+      {
+        "date": "Sat, 28 Nov 2026 11:09:07 GMT",
+        "identity_key": "https://finance.yahoo.com/markets/stocks/articles/3-saudi-stocks-tied-vision-110907081.html",
+        "key_type": "resolved_url",
+        "source": "Yahoo Finance",
+        "title": "3 Saudi Stocks Tied To Vision 2030 Spending That Retail Investors May Miss - Yahoo Finance"
+      },
+      {
+        "date": "Fri, 27 Nov 2026 22:17:22 GMT",
+        "identity_key": "e600e560ea5902e7",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "Heidelberg Materials UK’s Agecroft recycling plant secures BS EN 12620 certification for recycled sand - https://megaproject.com/"
+      },
+      {
+        "date": "Fri, 27 Nov 2026 17:14:03 GMT",
+        "identity_key": "7605d34376f65e56",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "CIMPOR and OYAK Çimento launch calcined clay alliance at COP31 - https://megaproject.com/"
+      },
+      {
+        "date": "Thu, 26 Nov 2026 22:05:01 GMT",
+        "identity_key": "f679d6c4830e32e6",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "UNACEM appoints new independent director - https://megaproject.com/"
+      },
+      {
+        "date": "Thu, 26 Nov 2026 17:13:08 GMT",
+        "identity_key": "ee1254ec0999fe6f",
+        "key_type": "title-date-hash",
+        "source": "CemNet.com",
+        "title": "MENA cement demand holds up as Gulf clinker exports fall - CemNet.com"
+      },
+      {
+        "date": "Thu, 26 Nov 2026 15:30:06 GMT",
+        "identity_key": "https://finance.yahoo.com/markets/stocks/articles/why-ares-capital-arcc-2-153006407.html",
+        "key_type": "resolved_url",
+        "source": "Yahoo Finance",
+        "title": "Why Is Ares Capital (ARCC) Up 2.3% Since Last Earnings Report? - Yahoo Finance"
+      },
+      {
+        "date": "Mon, 23 Nov 2026 20:15:51 GMT",
+        "identity_key": "14cc92c5389bdd11",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "Calix targets 2027 decision on Sanghi carbon capture project - https://megaproject.com/"
+      },
+      {
+        "date": "Mon, 23 Nov 2026 00:24:37 GMT",
+        "identity_key": "https://www.ad-hoc-news.de/boerse/news/nebenwerte/arabian-cement-stock-eur22m-mill-plan-gains-preliminary-approval/70544954",
+        "key_type": "resolved_url",
+        "source": "ad-hoc-news.de",
+        "title": "Arabian Cement stock: EUR22m mill plan gains preliminary approval - ad-hoc-news.de"
+      },
+      {
+        "date": "Fri, 20 Nov 2026 12:50:17 GMT",
+        "identity_key": "e6efe24153208be4",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "Green light for Golden Bay Cement - https://megaproject.com/"
+      },
+      {
+        "date": "Fri, 20 Nov 2026 08:00:00 GMT",
+        "identity_key": "ab6b36efbd467551",
+        "key_type": "title-date-hash",
+        "source": "CemNet.com",
+        "title": "Arabian Cement plans EUR22m grinding expansion | CemNet - CemNet.com"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 08:00:00 GMT",
+        "identity_key": "d7f3b6f9ebf95676",
+        "key_type": "title-date-hash",
+        "source": "آراب فاينانس",
+        "title": "العربية للأسمنت تفصح عن ضوابط التكلفة النهائية لمشروع الطاحونة العمودية - آراب فاينانس"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 08:00:00 GMT",
+        "identity_key": "afd361593b5139f9",
+        "key_type": "title-date-hash",
+        "source": "24/7 Wall St.",
+        "title": "How a 68-Year-Old Collects $5,225 a Month From Just Three Tickers: VYM, DIVO, and ARCC - 24/7 Wall St."
+      },
+      {
+        "date": "Wed, 18 Nov 2026 08:00:00 GMT",
+        "identity_key": "24b0695c6799aea2",
+        "key_type": "title-date-hash",
+        "source": "Mubasher",
+        "title": "\"العربية للأسمنت\" تقر إنشاء طاحونة عمودية بـ22 مليون يورو لزيادة الإنتاج - Mubasher"
+      },
+      {
+        "date": "Wed, 18 Nov 2026 08:00:00 GMT",
+        "identity_key": "03fd3fe576bf7e4c",
+        "key_type": "title-date-hash",
+        "source": "24/7 Wall St.",
+        "title": "A December Rate Hike Looks Likely: Buy These 3 Dividend Stocks That Earn More When Rates Rise - 24/7 Wall St."
+      },
+      {
+        "date": "Tue, 17 Nov 2026 20:15:03 GMT",
+        "identity_key": "a589a888959f5d97",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "SESCO Cement appoints Tim Kuebler as CEO - https://megaproject.com/"
+      },
+      {
+        "date": "Mon, 16 Nov 2026 08:00:00 GMT",
+        "identity_key": "8c3a366a80b0a7fe",
+        "key_type": "title-date-hash",
+        "source": "TWZ",
+        "title": "U.S. Army Now Wants Concrete Bunkers For Troops In Israel, Saudi Arabia And Lebanon - TWZ"
+      },
+      {
+        "date": "Mon, 16 Nov 2026 08:00:00 GMT",
+        "identity_key": "f280b70ac80bf82d",
+        "key_type": "title-date-hash",
+        "source": "Yahoo Finance",
+        "title": "Here is What to Know Beyond Why Ares Capital Corporation (ARCC) is a Trending Stock - Yahoo Finance"
+      },
+      {
+        "date": "Sun, 15 Nov 2026 08:00:00 GMT",
+        "identity_key": "27a07cac8cfa7147",
+        "key_type": "title-date-hash",
+        "source": "Argaam",
+        "title": "Saudi cement’s growing inventories carry an untested cost - Argaam"
+      },
+      {
+        "date": "Sun, 15 Nov 2026 08:00:00 GMT",
+        "identity_key": "1951dc23017b190a",
+        "key_type": "title-date-hash",
+        "source": "SaudiGulf Projects",
+        "title": "JADCO Awards $96M Al-Jouf Power Network Contract to ALTEC - SaudiGulf Projects"
+      },
+      {
+        "date": "Fri, 13 Nov 2026 08:00:00 GMT",
+        "identity_key": "1c5bc346f9171ca2",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "Infinis partners with Breedon to deliver reliable renewable electricity to the UK industry group - https://megaproject.com/"
+      },
+      {
+        "date": "Thu, 12 Nov 2026 08:00:00 GMT",
+        "identity_key": "2cf19113c223d72e",
+        "key_type": "title-date-hash",
+        "source": "Pioneers Misr",
+        "title": "أرباح «العربية للأسمنت» ترتفع 20.3% إلى 3.03 مليار جنيه بنهاية سبتمبر - Pioneers Misr"
+      },
+      {
+        "date": "Thu, 12 Nov 2026 08:00:00 GMT",
+        "identity_key": "2fbe62b2e3be2dcb",
+        "key_type": "title-date-hash",
+        "source": "جريدة المال",
+        "title": "ارتفاع أرباح العربية للأسمنت 20.3% إلى 3.03 مليار جنيه خلال 9 أشهر - جريدة المال"
+      },
+      {
+        "date": "Thu, 12 Nov 2026 08:00:00 GMT",
+        "identity_key": "c3a0662cd90f7479",
+        "key_type": "title-date-hash",
+        "source": "Argaam",
+        "title": "MSCI updates Saudi firms in periodic index review - Argaam"
+      },
+      {
+        "date": "Tue, 10 Nov 2026 01:20:40 GMT",
+        "identity_key": "cf3f3ef66b7c3f6f",
+        "key_type": "title-date-hash",
+        "source": "Yahoo Finance UK",
+        "title": "ARCC Nov 2026 18.000 call (ARCC261120C00018000) stock price, news, quote and history - Yahoo Finance UK"
+      },
+      {
+        "date": "Mon, 09 Nov 2026 08:00:00 GMT",
+        "identity_key": "095b33071ea1d4cd",
+        "key_type": "title-date-hash",
+        "source": "https://megaproject.com/",
+        "title": "Cemex invests £16 million to secure the future of Dove Holes Quarry - https://megaproject.com/"
+      },
+      {
+        "date": "Sat, 07 Nov 2026 01:27:32 GMT",
+        "identity_key": "06f2a39119074b5f",
+        "key_type": "title-date-hash",
+        "source": "Yahoo! Finance Canada",
+        "title": "Ares Capital Corporation (ARCC) Seasonal Returns Chart - Yahoo Finance - Yahoo! Finance Canada"
+      },
+      {
+        "date": "Thu, 05 Nov 2026 08:00:00 GMT",
+        "identity_key": "aae6b8dc17401bdd",
+        "key_type": "title-date-hash",
+        "source": "TradingView",
+        "title": "MFIC: Portfolio losses cut NAV 3.8% as ARCC agreed to a $10.88-per-share acquisition - TradingView"
+      },
+      {
+        "date": "Thu, 05 Nov 2026 08:00:00 GMT",
+        "identity_key": "72d96937ed76775b",
+        "key_type": "title-date-hash",
+        "source": "kalkine.com",
+        "title": "MidCap Financial Q3 2026: NAV Falls to $12.86 Amid ARCC Deal - kalkine.com"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "34827a8aaf9a5350",
+        "key_type": "title-date-hash",
+        "source": "Mubasher",
+        "title": "مباشر | العربية للأسمنت تقترح توزيع كوبون نقدي للمساهمين - Mubasher"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "0948bfe098b559b2",
+        "key_type": "title-date-hash",
+        "source": "جريدة البورصة",
+        "title": "\"العربية للأسمنت\" تقترح توزيع 4.25 جنيه للسهم - جريدة البورصة"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "959ccef7263dce8a",
+        "key_type": "title-date-hash",
+        "source": "جريدة المال",
+        "title": "العربية للأسمنت تقترح توزيع كوبون نقدي للمساهمين - جريدة المال"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "cd13b44d1e9f14bd",
+        "key_type": "title-date-hash",
+        "source": "جريدة البورصة",
+        "title": "2 ديسمبر.. عمومية \"العربية للأسمنت\" تبحث توزيعات الأرباح - جريدة البورصة"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "fa7edfb93f909628",
+        "key_type": "title-date-hash",
+        "source": "Seeking Alpha",
+        "title": "Ares Capital: The Dividend Squeeze Is On - Seeking Alpha"
+      },
+      {
+        "date": "Tue, 03 Nov 2026 08:00:00 GMT",
+        "identity_key": "a48a515feb258c86",
+        "key_type": "title-date-hash",
+        "source": "Yahoo Finance",
+        "title": "Is Trending Stock Ares Capital Corporation (ARCC) a Buy Now? - Yahoo Finance"
+      }
+    ]
+  },
+  "partial": false,
+  "price": {
+    "base_date": "2026-12-02",
+    "base_price": 67.88,
+    "base_source": "egx-data/egxpy_arcc.csv",
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_arcc.csv",
+      "base_stale": false,
+      "base_used": 67.88,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_arcc.csv": 67.15,
+        "openbb/arcc_ca.csv": 67.1500015258789,
+        "pandas-ta/indicators.csv": 67.1500015258789,
+        "talib/indicators.csv": 67.1500015258789,
+        "yahooquery/arcc.ca.csv": 67.1500015258789
+      }
+    },
+    "sessions_per_calendar_day": 0.664,
+    "sigma_daily": 0.0284,
+    "sigma_source": "egx-data/egxpy_arcc.csv (σ60=0.0284, σ10=0.0190)"
+  },
+  "price_series_excluded": [
+    "kronos/forecast.csv: forecast rows, not actuals"
+  ],
+  "price_series_last": [
+    {
+      "last_close": 67.88,
+      "last_date": "2026-12-02",
+      "last_high": 69.5,
+      "last_low": 67.8,
+      "last_open": 68.6,
+      "last_volume": 402262.0,
+      "note": null,
+      "rows": 3000,
+      "source": "egx-data/egxpy_arcc.csv",
+      "stale": false
+    },
+    {
+      "last_close": 68.5999984741211,
+      "last_date": "2026-12-01",
+      "last_high": 68.79000091552734,
+      "last_low": 67.20999908447266,
+      "last_open": 67.1500015258789,
+      "last_volume": 270802.0,
+      "note": null,
+      "rows": 484,
+      "source": "openbb/ARCC_CA.csv",
+      "stale": true
+    },
+    {
+      "last_close": 68.5999984741211,
+      "last_date": "2026-12-01",
+      "last_high": 68.79000091552734,
+      "last_low": 67.20999908447266,
+      "last_open": 67.1500015258789,
+      "last_volume": 270802.0,
+      "note": null,
+      "rows": 250,
+      "source": "pandas-ta/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 68.5999984741211,
+      "last_date": "2026-12-01",
+      "last_high": 68.79000091552734,
+      "last_low": 67.20999908447266,
+      "last_open": 67.1500015258789,
+      "last_volume": 270802.0,
+      "note": null,
+      "rows": 250,
+      "source": "talib/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 67.1500015258789,
+      "last_date": "2026-11-30",
+      "last_high": 67.83999633789062,
+      "last_low": 66.52999877929688,
+      "last_open": 67.30000305175781,
+      "last_volume": 260728.0,
+      "note": null,
+      "rows": 1208,
+      "source": "yahooquery/ARCC.CA.csv",
+      "stale": true
+    }
+  ],
+  "provenance": {
+    "claim_id": "fwd-arcc-2026-12-02T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-arcc-2026-12-02T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ARCC.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": {
+    "conf_cap": 0.3,
+    "events": [
+      {
+        "severity": "high",
+        "title": "Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de",
+        "type": "earnings"
+      }
+    ],
+    "flags": [
+      "earnings event: Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de"
+    ],
+    "level": "shock",
+    "move_z": {
+      "last": 0.37,
+      "max3": 0.75
+    },
+    "price_mult": 0.5
+  },
+  "risk_events_truncated": true,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-02T19:45:42.299220+00:00",
+  "sweep_dir": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+  "ticker": "ARCC.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ARCC.CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ARCC.CA.csv_last_close": 67.1500015258789,
+          "ARCC.CA.csv_last_date": "2026-11-30",
+          "rows_ARCC.CA.csv": 1208
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "8163e4d15ae7bd70469c65fcd43d77b60c5f8b1170f41e0c0cd4d30cfb75bd67",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ARCC_CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ARCC_CA.csv_last_close": 68.5999984741211,
+          "ARCC_CA.csv_last_date": "2026-12-01",
+          "rows_ARCC_CA.csv": 484
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "2b7a376f1ad6245aaee22f2349cf76ce73e1dddd1560153e50e40d84c4ffb514",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "egx-data-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "egxpy_arcc.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ],
+        "metrics": {
+          "egxpy_arcc.csv_last_close": 67.88,
+          "egxpy_arcc.csv_last_date": "2026-12-02",
+          "rows_egxpy_arcc.csv": 3000,
+          "symbol": "ARCC",
+          "ticker": "ARCC.CA"
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "2755664a003af4523259b9f73e2f9e2c578da0da5208a71e8fc5f26b5e804860",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "pandas-ta-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ],
+        "metrics": {
+          "adx_14": 11.4828,
+          "atr_14": 2.3759,
+          "bb_lower": 63.9452,
+          "bb_mid": 67.5185,
+          "bb_pctb": 0.6513,
+          "bb_upper": 71.0918,
+          "close": 68.6,
+          "date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "ema_20": 67.1117,
+          "ema_200": 60.4814,
+          "ema_50": 67.1326,
+          "first_date_used": "2019-01-01",
+          "high": 68.79,
+          "indicators.csv_last_close": 68.5999984741211,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_date": "2026-12-01",
+          "low": 67.21,
+          "macd": 0.0902,
+          "macd_hist": 0.0593,
+          "macd_signal": 0.0309,
+          "open": 67.15,
+          "rows_fetched": 3093,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "rsi_14": 55.1379,
+          "stoch_d": 26.5765,
+          "stoch_k": 33.841,
+          "ticker": "ARCC.CA"
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "361f783f3ea14aed03e981edf7f7beecb241615b7adaabd7f43a7c1d9517cfe5",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ],
+        "metrics": {
+          "drop_before": "2019-01-01",
+          "indicators.csv_last_close": 68.5999984741211,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_close": 68.5999984741211,
+          "last_date": "2026-12-01",
+          "rows_fetched": 3093,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "ticker": "ARCC.CA"
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "a98df80d40b1d2d07654a9ec407a06710b72083cdab6efa28c202486921252fd",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "quantstats-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ],
+        "metrics": {
+          "exchange_tz": "Africa/Cairo",
+          "ohlc.csv_last_close": 7.070000171661377,
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "source": "Yahoo chart API (direct, via requests)",
+          "ticker": "POUL.CA"
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "035de98b2d8a00ff9eaead6f2f1a4962841a04bf38fbfe334cbc42cdafeb7ad5",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "vectorbt-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "poul_ohlc.csv_last_close": 7.070000171661377,
+          "rows_poul_ohlc.csv": 2441
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "76ff1188b38b2e7b55711c4bfd2d85936d7aebfc270308acc92881287864cd3c",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financetoolkit-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log",
+          "statements.csv"
+        ],
+        "metrics": {
+          "rows_statements.csv": 17
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "0150b13063a271a51e1880a8be6af4d016ce362218c1b9980c1042f5d3da2d3e",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 22,
+          "arabic_total": 22,
+          "count": 28,
+          "english": 28,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "ticker": "ARCC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "1355898d393fac659886e60255b6b20c1429f06c50e884f500b39650b8274dbd",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-tone-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 22,
+          "arabic_total": 22,
+          "count": 28,
+          "english": 28,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "ticker": "ARCC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "43852040441c55e0d9ee07db1a66119a4f93c292d22b442e54ff0b4fa5044ed3",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 22,
+          "arabic_total": 22,
+          "count": 28,
+          "english": 28,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "ticker": "ARCC.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "5088a2a856d81fbe3898fe2de697538cbb0d9372996b11a2415e653def1a2241",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "kronos-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ],
+        "metrics": {
+          "forecast.csv_last_close": 63.8768,
+          "forecast.csv_last_date": "2026-12-29",
+          "rows_forecast.csv": 21
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "21cacf064fff7d84a05c13ea76c79a9c5fd36c8150de88ec54079eea075f009b",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ],
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "5c3047aecb17536d7048e4b0b2950668aa88948d34ddf9c5911f4bcd51110afb",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-arcc-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ],
+        "metrics": {
+          "arabic_headlines": 15,
+          "bodies_fetched": 5,
+          "disclosure_count": 7,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 7,
+          "egx_harvest_source": "local-file",
+          "fetched_at": "2026-12-02T19:53:04Z",
+          "finbert_negative": 0.153,
+          "finbert_neutral": 0.595,
+          "finbert_positive": 0.252,
+          "finbert_scored": 29,
+          "latest_disclosure_date": "2026-11-19",
+          "latest_news_date": "Wed, 02 Dec 2026 12:37:12 GMT",
+          "llm_provider": "cohere",
+          "multilingual_negative": 0.005,
+          "multilingual_neutral": 0.549,
+          "multilingual_positive": 0.446,
+          "multilingual_scored": 15,
+          "news_count": 37,
+          "ticker": "ARCC.CA",
+          "tool": "news-disclosure",
+          "top_headline": "بيان من العربية للاسمنت (ARCC.CA) بخصوص قرارات مجلس إدارة الشركة",
+          "translated_negative": 0.021,
+          "translated_neutral": 0.715,
+          "translated_positive": 0.264,
+          "translated_scored": 15,
+          "translation_provider": "nllb+cohere"
+        },
+        "status": "ok",
+        "ticker": "ARCC.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "afa452e90abe3f1403de485e39a936e447169049749c9de1adaf0861ced324fc",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-02/fwd-arcc-2026-12-02T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [],
+  "weights": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "weights_source": "frozen-v2"
+  }
+}

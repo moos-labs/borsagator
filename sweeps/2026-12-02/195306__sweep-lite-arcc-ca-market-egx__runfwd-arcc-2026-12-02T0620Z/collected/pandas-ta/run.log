@@ -1,0 +1,3 @@
+[data] ARCC.CA: 3093 rows, 2014-05-18 -> 2026-12-01, last close 68.5999984741211
+[data] after drop-before 2019-01-01: 1934 rows
+[done] snapshot for ARCC.CA on 2026-12-01: close 68.6, RSI 55.1379, MACD 0.0902 vs signal 0.0309

@@ -1,0 +1,442 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 28,
+  "label_counts": {
+    "positive": 10,
+    "negative": 4,
+    "neutral": 14
+  },
+  "mean_probabilities": {
+    "positive": 0.3656655470991349,
+    "negative": 0.14302529826038932,
+    "neutral": 0.49130916241015904
+  },
+  "items": [
+    {
+      "text": "Saudi Cement Companies … Sales Pressures and the Challenge of Operational Efficiency - ASHARQ AL-AWSAT English",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00021946693595964462,
+        "negative": 0.9970554113388062,
+        "neutral": 0.0027252219151705503
+      },
+      "raw_probabilities": {
+        "negative": 0.9970554113388062,
+        "neutral": 0.0027252219151705503,
+        "positive": 0.00021946693595964462
+      }
+    },
+    {
+      "text": "Raysut Cement rights issue draws RO 29.88 million in subscriptions - The Arabian Stories News - Howl.Link",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9819677472114563,
+        "negative": 0.00020514345669653267,
+        "neutral": 0.017827091738581657
+      },
+      "raw_probabilities": {
+        "positive": 0.9819677472114563,
+        "neutral": 0.017827091738581657,
+        "negative": 0.00020514345669653267
+      }
+    },
+    {
+      "text": "ARCC Jan 2029 20.000 call (ARCC290119C00020000) stock price, news, quote and history - Yahoo Finance UK",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0003108342061750591,
+        "negative": 0.00019911458366550505,
+        "neutral": 0.9994900226593018
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994900226593018,
+        "positive": 0.0003108342061750591,
+        "negative": 0.00019911458366550505
+      }
+    },
+    {
+      "text": "Arabian Cement stock: Nine-month net profit rises 20.2% - ad-hoc-news.de",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9982851147651672,
+        "negative": 0.0008020011591725051,
+        "neutral": 0.0009128954843617976
+      },
+      "raw_probabilities": {
+        "positive": 0.9982851147651672,
+        "neutral": 0.0009128954843617976,
+        "negative": 0.0008020011591725051
+      }
+    },
+    {
+      "text": "UNACEM appoints new independent director - https://megaproject.com/",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0019090678542852402,
+        "negative": 0.00022326809994410723,
+        "neutral": 0.9978675842285156
+      },
+      "raw_probabilities": {
+        "neutral": 0.9978675842285156,
+        "positive": 0.0019090678542852402,
+        "negative": 0.00022326809994410723
+      }
+    },
+    {
+      "text": "Why Is Ares Capital (ARCC) Up 2.3% Since Last Earnings Report? - Yahoo Finance",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.99754399061203,
+        "negative": 0.0005582146695815027,
+        "neutral": 0.0018978085136041045
+      },
+      "raw_probabilities": {
+        "positive": 0.99754399061203,
+        "neutral": 0.0018978085136041045,
+        "negative": 0.0005582146695815027
+      }
+    },
+    {
+      "text": "Arabian Cement stock: EUR22m mill plan gains preliminary approval - ad-hoc-news.de",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9981946349143982,
+        "negative": 0.0007518574129790068,
+        "neutral": 0.0010534652974456549
+      },
+      "raw_probabilities": {
+        "positive": 0.9981946349143982,
+        "neutral": 0.0010534652974456549,
+        "negative": 0.0007518574129790068
+      }
+    },
+    {
+      "text": "Green light for Golden Bay Cement - https://megaproject.com/",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9978073239326477,
+        "negative": 0.0005958289839327335,
+        "neutral": 0.001596882939338684
+      },
+      "raw_probabilities": {
+        "positive": 0.9978073239326477,
+        "neutral": 0.001596882939338684,
+        "negative": 0.0005958289839327335
+      }
+    },
+    {
+      "text": "Arabian Cement plans EUR22m grinding expansion | CemNet - CemNet.com",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9981572031974792,
+        "negative": 0.0006030002259649336,
+        "neutral": 0.001239778590388596
+      },
+      "raw_probabilities": {
+        "positive": 0.9981572031974792,
+        "neutral": 0.001239778590388596,
+        "negative": 0.0006030002259649336
+      }
+    },
+    {
+      "text": "TASI: 5 stocks fall to 52-week lows - Argaam",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00032019332866184413,
+        "negative": 0.9986995458602905,
+        "neutral": 0.0009803201537579298
+      },
+      "raw_probabilities": {
+        "negative": 0.9986995458602905,
+        "neutral": 0.0009803201537579298,
+        "positive": 0.00032019332866184413
+      }
+    },
+    {
+      "text": "How a 68-Year-Old Collects $5,225 a Month From Just Three Tickers: VYM, DIVO, and ARCC - 24/7 Wall St.",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0010416792938485742,
+        "negative": 0.00046994275180622935,
+        "neutral": 0.9984884262084961
+      },
+      "raw_probabilities": {
+        "neutral": 0.9984884262084961,
+        "positive": 0.0010416792938485742,
+        "negative": 0.00046994275180622935
+      }
+    },
+    {
+      "text": "A December Rate Hike Looks Likely: Buy These 3 Dividend Stocks That Earn More When Rates Rise - 24/7 Wall St.",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.003650844795629382,
+        "negative": 0.0006741003599017859,
+        "neutral": 0.9956750273704529
+      },
+      "raw_probabilities": {
+        "neutral": 0.9956750273704529,
+        "positive": 0.003650844795629382,
+        "negative": 0.0006741003599017859
+      }
+    },
+    {
+      "text": "SESCO Cement appoints Tim Kuebler as CEO - https://megaproject.com/",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.00048666505608707666,
+        "negative": 0.00017409297288395464,
+        "neutral": 0.9993392825126648
+      },
+      "raw_probabilities": {
+        "neutral": 0.9993392825126648,
+        "positive": 0.00048666505608707666,
+        "negative": 0.00017409297288395464
+      }
+    },
+    {
+      "text": "U.S. Army Now Wants Concrete Bunkers For Troops In Israel, Saudi Arabia And Lebanon - TWZ",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0024062576703727245,
+        "negative": 0.00022432635887525976,
+        "neutral": 0.9973694086074829
+      },
+      "raw_probabilities": {
+        "neutral": 0.9973694086074829,
+        "positive": 0.0024062576703727245,
+        "negative": 0.00022432635887525976
+      }
+    },
+    {
+      "text": "Here is What to Know Beyond Why Ares Capital Corporation (ARCC) is a Trending Stock - Yahoo Finance",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0003088204830419272,
+        "negative": 0.00020134772057645023,
+        "neutral": 0.9994897842407227
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994897842407227,
+        "positive": 0.0003088204830419272,
+        "negative": 0.00020134772057645023
+      }
+    },
+    {
+      "text": "Infinis partners with Breedon to deliver reliable renewable electricity to the UK industry group - https://megaproject.com/",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9980864524841309,
+        "negative": 0.0006517936708405614,
+        "neutral": 0.0012617276515811682
+      },
+      "raw_probabilities": {
+        "positive": 0.9980864524841309,
+        "neutral": 0.0012617276515811682,
+        "negative": 0.0006517936708405614
+      }
+    },
+    {
+      "text": "MSCI updates Saudi firms in periodic index review - Argaam",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0003807821776717901,
+        "negative": 0.0001581530086696148,
+        "neutral": 0.9994611144065857
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994611144065857,
+        "positive": 0.0003807821776717901,
+        "negative": 0.0001581530086696148
+      }
+    },
+    {
+      "text": "Saudi-led coalition says it shot down Houthi missiles aimed at Riyadh - Reuters",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.99718177318573,
+        "negative": 0.0008705585496500134,
+        "neutral": 0.001947730197571218
+      },
+      "raw_probabilities": {
+        "positive": 0.99718177318573,
+        "neutral": 0.001947730197571218,
+        "negative": 0.0008705585496500134
+      }
+    },
+    {
+      "text": "ARCC Nov 2026 18.000 call (ARCC261120C00018000) stock price, news, quote and history - Yahoo Finance UK",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0002956552489195019,
+        "negative": 0.00023585969756823033,
+        "neutral": 0.9994685053825378
+      },
+      "raw_probabilities": {
+        "neutral": 0.9994685053825378,
+        "positive": 0.0002956552489195019,
+        "negative": 0.00023585969756823033
+      }
+    },
+    {
+      "text": "Ares Capital: Performance Back On Track - Seeking Alpha",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9980962872505188,
+        "negative": 0.000774095649830997,
+        "neutral": 0.0011295753065496683
+      },
+      "raw_probabilities": {
+        "positive": 0.9980962872505188,
+        "neutral": 0.0011295753065496683,
+        "negative": 0.000774095649830997
+      }
+    },
+    {
+      "text": "Piccalio Introduces Arcc Kids Table and Chair Set - The Toy Book",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.31235942244529724,
+        "negative": 0.0004356950812507421,
+        "neutral": 0.6872049570083618
+      },
+      "raw_probabilities": {
+        "neutral": 0.6872049570083618,
+        "positive": 0.31235942244529724,
+        "negative": 0.0004356950812507421
+      }
+    },
+    {
+      "text": "Ares Capital Corporation (ARCC) Seasonal Returns Chart - Yahoo Finance - Yahoo! Finance Canada",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0013148976722732186,
+        "negative": 0.00015981285832822323,
+        "neutral": 0.9985253214836121
+      },
+      "raw_probabilities": {
+        "neutral": 0.9985253214836121,
+        "positive": 0.0013148976722732186,
+        "negative": 0.00015981285832822323
+      }
+    },
+    {
+      "text": "MFIC: Portfolio losses cut NAV 3.8% as ARCC agreed to a $10.88-per-share acquisition - TradingView",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0003340554831083864,
+        "negative": 0.9988327622413635,
+        "neutral": 0.0008331142016686499
+      },
+      "raw_probabilities": {
+        "negative": 0.9988327622413635,
+        "neutral": 0.0008331142016686499,
+        "positive": 0.0003340554831083864
+      }
+    },
+    {
+      "text": "MidCap Financial Q3 2026: NAV Falls to $12.86 Amid ARCC Deal - kalkine.com",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.0002562303561717272,
+        "negative": 0.9988517761230469,
+        "neutral": 0.0008920158143155277
+      },
+      "raw_probabilities": {
+        "negative": 0.9988517761230469,
+        "neutral": 0.0008920158143155277,
+        "positive": 0.0002562303561717272
+      }
+    },
+    {
+      "text": "Ares Capital: The Dividend Squeeze Is On - Seeking Alpha",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9423218965530396,
+        "negative": 0.00025618087965995073,
+        "neutral": 0.05742190033197403
+      },
+      "raw_probabilities": {
+        "positive": 0.9423218965530396,
+        "neutral": 0.05742190033197403,
+        "negative": 0.00025618087965995073
+      }
+    },
+    {
+      "text": "ARCC Students Staging 'Pride and Prejudice' - City of Coon Rapids, MN (.gov)",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0007904224330559373,
+        "negative": 0.00046871035010553896,
+        "neutral": 0.9987408518791199
+      },
+      "raw_probabilities": {
+        "neutral": 0.9987408518791199,
+        "positive": 0.0007904224330559373,
+        "negative": 0.00046871035010553896
+      }
+    },
+    {
+      "text": "Iran's foreign minister says talks with Saudi Arabia are ongoing; Yemen fighting intensifies - Business Recorder",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0018334193155169487,
+        "negative": 0.0011650299420580268,
+        "neutral": 0.997001588344574
+      },
+      "raw_probabilities": {
+        "neutral": 0.997001588344574,
+        "positive": 0.0018334193155169487,
+        "negative": 0.0011650299420580268
+      }
+    },
+    {
+      "text": "Is Trending Stock Ares Capital Corporation (ARCC) a Buy Now? - Yahoo Finance",
+      "predicted": "neutral",
+      "raw_predicted_label": "neutral",
+      "probabilities": {
+        "positive": 0.0027741799131035805,
+        "negative": 0.00041072728345170617,
+        "neutral": 0.9968151450157166
+      },
+      "raw_probabilities": {
+        "neutral": 0.9968151450157166,
+        "positive": 0.0027741799131035805,
+        "negative": 0.00041072728345170617
+      }
+    }
+  ]
+}

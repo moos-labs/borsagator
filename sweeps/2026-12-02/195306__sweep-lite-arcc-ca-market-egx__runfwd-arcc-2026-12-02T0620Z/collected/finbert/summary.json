@@ -1,0 +1,25 @@
+{
+  "tool": "finbert",
+  "ticker": "ARCC.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "ARCC.CA",
+    "window_days": 30,
+    "english": 28,
+    "translated": 0,
+    "arabic_skipped": 22,
+    "arabic_total": 22,
+    "label": "live",
+    "model": "ProsusAI/finbert",
+    "count": 28
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}
