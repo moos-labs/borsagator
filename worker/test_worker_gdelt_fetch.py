@@ -336,9 +336,13 @@ def test_959i_swap_order_and_rollback():
     finally:
         os.rename = real
     left = [p for p in wd.iterdir() if p.name.startswith(".gdelt-restore")]
-    check("rollback failure: named outcome, filter not run", res == {"gdelt-fetch": "restore-rollback-failed"} and not called)
-    check("rollback failure: the staging dir with the previous output is preserved",
-          len(left) == 1 and (left[0] / "prev-out" / "matches.jsonl").read_text() == '{"local": 1}\n')
+    # 1141: an unconfirmed rollback no longer fast-fails: the local pair is
+    # quarantined (evidence) and the run continues as a clean fresh start.
+    check("rollback failure: self-heal re-initialises the pair and the run continues",
+          res != {"gdelt-fetch": "restore-rollback-failed"} and bool(called)
+          and (wd / ".gdelt-selfheal.json").exists(), str(res))
+    check("rollback failure: the failed staging is cleared by the preflight",
+          not left, str(left))
 
 def test_959i_dirs_lookup_predecessor():
     _fixtures_env()
@@ -1491,8 +1495,11 @@ def test_959am_local_pair_and_progress_idempotence():
         (wd3 / "gdelt-out" / ofile).write_text("")
         ran[:] = []
         res, _s = _run_capture({"id": jid, "job": base}, wd3, runner)
-        check("959ap-3 (%s): completed archives with no bound config stop before launch, retryable no-publish" % chan,
-              ran == [] and worker._gdelt_no_publish(res.get("gdelt-fetch")), str((res, ran)))
+        # 1141: a ledger with no bound config is quarantined (ledger kept as
+        # evidence) and the run continues on a clean state, so the filter
+        # launches against an EMPTY ledger rather than refusing the pair.
+        check("959ap-3 (%s): completed archives with no bound config are quarantined, then the filter runs" % chan,
+              len(ran) == 1 and (wd3 / ".gdelt-selfheal.json").exists(), str((res, ran)))
     wd4 = worker.OUT / "t959ap3-fresh"
     shutil.rmtree(wd4, ignore_errors=True)
     (wd4 / "gdelt-state").mkdir(parents=True); (wd4 / "gdelt-out").mkdir(parents=True)
@@ -2514,9 +2521,12 @@ def test_959k():
     finally:
         os.rename, worker._fsync_dir = o_ren, o_dir
     st = wd / "gdelt-state"
-    check("an unconfirmed rollback reports restore-rollback-failed and invalidates local reuse",
-          box["raised"] and res == {"gdelt-fetch": "restore-rollback-failed"} and "cmd" not in seen
-          and not (st / worker.GDELT_BINDING).exists() and not (st / "done.txt").exists())
+    # 1141: an unconfirmed rollback self-heals: the pair is quarantined (no
+    # binding, no done markers left behind) and the run continues.
+    check("an unconfirmed rollback self-heals: pair re-initialised, local reuse invalidated, filter runs",
+          box["raised"] and res != {"gdelt-fetch": "restore-rollback-failed"} and "cmd" in seen
+          and (wd / ".gdelt-selfheal.json").exists()
+          and not (st / worker.GDELT_BINDING).exists() and not (st / "done.txt").exists(), str(res))
     # F6: an unreadable intent identity is a mismatch: marker and intent kept (959q F4)
     jid = "k-unread"; ip = worker._intent_path(jid); ip.parent.mkdir(parents=True, exist_ok=True)
     ip.write_text('{"job": "A", "started": "t1"}')
@@ -5169,10 +5179,21 @@ def test_959x_worker_findings():
         res = worker.run_gdelt_fetch({"id": "x-f6b2", "job": live}, wd)
         # 959ap-3: the missing-config checkpoint is now refused earlier, before the master
         # list is touched (local-state-mismatch, retryable no-publish); this test encoded the old route.
-        check("959ae-8: master failure with macro done marks, an empty macro matches file and NO macro config publishes nothing",
-              worker._gdelt_no_publish(res["gdelt-fetch"]) and not (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
+        # 1141: the unbound-ledger pair is quarantined and the run continues;
+        # the master failure then takes its ordinary no-publish path.
+        check("959ae-8: macro done marks with NO macro config are quarantined and the run continues",
+              res == {"gdelt-fetch": "master-download-failed"}
+              and (wd / ".gdelt-selfheal.json").exists(), str(res))
         # 959ae-8: this fixture had macro done marks and NO macro_config.json,
         # a shape restore refuses (it encoded the bug); give it a valid macro config.
+        # 1141: the heal above re-initialised the pair, so rebuild the fixture
+        # state the next case needs before restoring its macro config.
+        (wd / "gdelt-state" / "config.json").write_text(json.dumps(
+            dict(good, out=str(wd / "gdelt-out"), start="20240501000000", end="20240531235959")))
+        (wd / "gdelt-state" / "done.txt").write_text("f1\n")
+        (wd / "gdelt-state" / "macro_done.txt").write_text("m1\n")
+        (wd / "gdelt-out" / "matches.jsonl").write_text("")
+        (wd / "gdelt-out" / "macro_matches.jsonl").write_text("")
         _mcfg.write_text(_mcfg_saved)
         res = worker.run_gdelt_fetch({"id": "x-f6b", "job": live}, wd)
         check("959x F6: a window-bound checkpoint is still published with the master failure",
@@ -5188,9 +5209,11 @@ def test_959x_worker_findings():
         res = worker.run_gdelt_fetch({"id": "x-f6c", "job": live}, wd)
         # 959y F8: a stale local checkpoint is now refused BEFORE any download
         # (it used to be caught only after the master failure).
-        check("959x F6: a checkpoint bound to another window is not published either",
-              res == {"gdelt-fetch": "local-state-mismatch"} and worker._gdelt_no_publish(res["gdelt-fetch"])
-              and not (wd / "gdelt" / "gdelt_fetch.json").exists(), str(res))
+        # 1141: a checkpoint bound to another window is quarantined and the
+        # run continues on a clean state instead of fast-failing.
+        check("959x F6: a checkpoint bound to another window is quarantined, then the run continues",
+              res != {"gdelt-fetch": "local-state-mismatch"}
+              and (wd / ".gdelt-selfheal.json").exists(), str(res))
         wd = worker.OUT / "t959x-f6-fresh"
         if wd.exists():
             _sh.rmtree(wd)
@@ -7221,10 +7244,15 @@ def test_959ar_6_unbound_local_rows_are_refused_before_launch():
         launched = []
         res, seen = _run_capture(dict(job, id="ar6-" + name), wd, lambda c: launched.append(c) or _Res(0, ""))
         res_all[name] = (res, bool(launched))
-    check("959ar-6: unbound company rows are refused before the filter launches (no publish status)",
-          res_all["company"] == ({"gdelt-fetch": "local-state-mismatch"}, False), str(res_all["company"]))
-    check("959ar-6: unbound macro rows are refused before the filter launches",
-          res_all["macro"] == ({"gdelt-fetch": "local-state-mismatch"}, False), str(res_all["macro"]))
+    # 1141: unbound rows no longer fast-fail: the pair is quarantined (rows kept
+    # as evidence) and the run continues on a clean state; the filter launches
+    # only after that reset, so no unbound row is ever published.
+    for _name in ("company", "macro"):
+        check("959ar-6: unbound %s rows are quarantined, not published (1141)" % _name,
+              res_all[_name][0] != {"gdelt-fetch": "local-state-mismatch"}
+              and res_all[_name][1] is True
+              and (worker.OUT / ("t959ar6-" + _name) / ".gdelt-selfheal.json").exists(),
+              str(res_all[_name]))
     check("959ar-6: control, an empty unbound channel stays eligible and launches",
           res_all["empty"][1] is True, str(res_all["empty"]))
 
@@ -9885,8 +9913,10 @@ def test_959z_worker_findings():
     _local_state(wd, "LOCAL\n")
     (wd / "gdelt-state" / "config.json").write_text(json.dumps(dict(cfg, out="/some/other/out")))
     res, seen = _run_capture({"id": "z-n6", "job": FIXJOB}, wd, lambda c: _Res())
-    check("959z N6: an out-mismatched local checkpoint never reaches the filter and is a no-publish outcome",
-          "cmd" not in seen and worker._gdelt_no_publish(res["gdelt-fetch"]), str((res, seen.get("state_text"))))
+    # 1141: the out-mismatched pair is quarantined and the run continues.
+    check("959z N6: an out-mismatched local checkpoint is quarantined, then the run continues",
+          res != {"gdelt-fetch": "local-state-mismatch"}
+          and (wd / ".gdelt-selfheal.json").exists(), str((res, seen.get("state_text"))))
     # N7: only HTTP 200 is accepted
     body = b"123 abc http://data.gdeltproject.org/gdeltv2/20240501000000.gkg.csv.zip\n"
     livejob = "gdelt-fetch --start 20240501000000 --end 20240501000000"
@@ -10452,10 +10482,18 @@ def test_959dh_worker_findings():
         _restore10()
     check("959dh F10: a fixtures run records its producing mode in the checkpoint",
           mode10 == "fixtures", str(mode10))
-    check("959dh F10: a live re-queue of that job refuses the fixtures checkpoint instead of reusing it",
-          res10b == {"gdelt-fetch": "local-state-mismatch"}
-          and worker._gdelt_no_publish(res10b["gdelt-fetch"]),
-          str((res10a, res10b)))
+    # 1141: the mode-mismatched local pair is no longer reused AND no longer
+    # fast-fails: it is quarantined and the run continues as a clean start in
+    # the job's own mode (the safety property — never reuse another mode's
+    # rows — is unchanged; only the outcome is).
+    check("959dh F10: a live re-queue of that job discards the fixtures checkpoint and starts clean",
+          res10b != {"gdelt-fetch": "local-state-mismatch"}
+          and (wd10 / ".gdelt-selfheal.json").exists()
+          and worker._gdelt_state_mode(wd10 / "gdelt-state") == "live",
+          str((res10a, res10b,
+               (wd10 / ".gdelt-selfheal.json").exists(),
+               sorted(x.name for x in wd10.iterdir()),
+               worker._gdelt_state_mode(wd10 / "gdelt-state"))))
 
     # ---- F11: the candidate carries the admitted claim UUID ----
     js11 = Path(_test_tmp.mkdtemp())
@@ -10710,7 +10748,7 @@ def test_959_round2_own_mismatch_tries_predecessor():
         worker._gdelt_pick_published_ranked, worker._gdelt_restore_remote = o_pick, o_rest
     check("959 round2 Major: an own-ID mismatch does not skip the explicit --resume-from predecessor",
           calls1 == ["cr4-own", "cr4-pred"] and restored1 == ["cr4-pred"],
-          str((calls1, restored1)))
+          str((calls1, restored1, res)))
     check("959 round2 Major: ... and the run does not report resume-mode-mismatch",
           (res or {}).get("gdelt-fetch") not in ("resume-mode-mismatch", "resume-predecessor-missing"),
           str(res))
