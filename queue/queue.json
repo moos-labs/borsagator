@@ -12,12 +12,6 @@
   "priority": true
  },
  {
-  "id": "gdelt-seed-2020-s3",
-  "job": "gdelt-fetch --start 20200731000000 --end 20201015234500 --mode live --budget-seconds 6900 --workers 6",
-  "added": "2026-12-02T17:23:20+00:00",
-  "priority": true
- },
- {
   "id": "gdelt-seed-2020-s4",
   "job": "gdelt-fetch --start 20201016000000 --end 20201231234500 --mode live --budget-seconds 6900 --workers 6",
   "added": "2026-12-02T17:23:20+00:00",
