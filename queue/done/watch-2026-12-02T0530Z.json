@@ -1,0 +1,1 @@
+{"worker": "borsagator-worker-6", "at": "2026-12-02T06:49:23.682122+00:00", "job": "ledger-watchdog", "archive": "ledger-watchdog", "id": "watch-2026-12-02T0530Z", "superseded": true, "superseded_by": "watch-2026-12-02T0630Z", "reason": "superseded by watch-2026-12-02T0630Z"}
