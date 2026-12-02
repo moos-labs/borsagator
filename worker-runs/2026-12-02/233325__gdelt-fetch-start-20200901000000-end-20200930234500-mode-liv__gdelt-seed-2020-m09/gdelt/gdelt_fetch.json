@@ -1,0 +1,12 @@
+{
+ "start": "20200901000000",
+ "end": "20200930234500",
+ "mode": "live",
+ "files_done": 5468,
+ "macro_files_done": 5468,
+ "absent_files": 0,
+ "transient_files": 0,
+ "matches": 93926,
+ "macro_matches": 463798,
+ "status": "ok"
+}
