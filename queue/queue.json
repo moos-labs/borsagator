@@ -6142,7 +6142,8 @@
  {
   "id": "gdelt-seed-2020-year",
   "job": "gdelt-fetch --start 20200101000000 --end 20201231235959 --mode live --budget-seconds 6900 --workers 6",
-  "added": "2026-12-01T22:28:53+00:00"
+  "added": "2026-12-01T22:28:53+00:00",
+  "priority": true
  },
  {
   "id": "watch-2026-12-01T2230Z",
