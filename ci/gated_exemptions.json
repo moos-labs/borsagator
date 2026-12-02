@@ -36,6 +36,12 @@
    "pr": 1143,
    "review": "drive-80 (round 3: main merged)",
    "blob": "3295bae2f098286318141fb12192c43a130782c7"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1163,
+   "review": "ins delivery: push timeout unconfirmed + part size",
+   "blob": "8bf652764c05115c8ff2e296c61f7a85e9648c37"
   }
  ]
 }
