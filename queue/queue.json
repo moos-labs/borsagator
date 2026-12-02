@@ -6239,5 +6239,10 @@
   "id": "watch-2026-12-02T0630Z",
   "job": "ledger-watchdog",
   "added": "2026-12-02T06:46:22.712807+00:00"
+ },
+ {
+  "id": "fwd-acgc-2026-12-02T0620Z",
+  "job": "sweep-lite ACGC.CA market=EGX",
+  "added": "2026-12-02T06:46:25.277830+00:00"
  }
 ]
