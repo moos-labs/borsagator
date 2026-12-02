@@ -3412,6 +3412,15 @@ def run_tool(tool, ticker, template, ref=None, repo_name=None):
     return status, (r.stdout + r.stderr)[-4000:]
 
 
+# Issue #1158 F9-C follow-up: a push of a multi-GB archive run takes minutes,
+# not seconds. 300 s killed pushes that the server then completed anyway (the
+# 15:45:57Z failure: the commit landed about nine minutes after the client gave
+# up). The first attempt gets a budget that covers a real push; the retries stay
+# short so a genuinely stuck push cannot hold the worker for an hour.
+GDELT_PUSH_TIMEOUT_SECONDS = 1800
+GDELT_PUSH_RETRY_TIMEOUT_SECONDS = 600
+
+
 def push_archive(arch, attempts=3, still_owned=None):
     """Push the archive clone with bounded fetch+rebase retry
     (issue #67, R5: a dropped merge push is a sweep with no digest
@@ -3429,9 +3438,18 @@ def push_archive(arch, attempts=3, still_owned=None):
             print("push_archive: claim lost or unverifiable before the retry push; "
                   "the rebased commit stays local", flush=True)
             return False
-        if sh(f"git -C {arch} push origin archive",
-              timeout=300).returncode == 0:
-            return True
+        _push_timeout = (GDELT_PUSH_TIMEOUT_SECONDS if attempt == 1
+                         else GDELT_PUSH_RETRY_TIMEOUT_SECONDS)
+        # Issue #1158 F9-C follow-up: a TIMEOUT is a failed attempt, not an
+        # escape. It used to raise out of here, skipping the retry and the
+        # still_owned re-checks entirely.
+        try:
+            if sh(f"git -C {arch} push origin archive",
+                  timeout=_push_timeout).returncode == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            print(f"push_archive: push timed out after {_push_timeout}s "
+                  f"(attempt {attempt})", flush=True)
         if attempt == attempts:
             break
         print(f"push_archive: push failed (attempt {attempt}); "
@@ -3481,6 +3499,43 @@ def _archive_head_attached(arch):
     """959v F6: True when HEAD is attached to the local archive branch."""
     r = sh(f"git -C {arch} symbolic-ref -q HEAD", timeout=60)
     return r.returncode == 0 and (r.stdout or "").strip() == "refs/heads/archive"
+
+
+def _publish_push_unconfirmed(arch, manifest):
+    """A failed push is UNCONFIRMED, not failed: decide it from the remote.
+
+    Returns True when the candidate commit is the remote archive tip. The
+    recovery is RECORDED in the run manifest (push_timeout_recovered) rather
+    than normalised away: a push that keeps timing out is a capacity signal
+    that has to be countable from the archive, not a silent success."""
+    if not _archive_candidate_on_remote(arch):
+        return False
+    if isinstance(manifest, dict):
+        manifest["push_timeout_recovered"] = now()
+    print("publish: the push reported failure but the candidate is the remote "
+          "archive tip; recording push_timeout_recovered and treating the "
+          "publication as landed", flush=True)
+    return True
+
+
+def _archive_candidate_on_remote(arch, fetch_timeout=180):
+    """True only when the archive checkout's HEAD is the remote archive tip.
+
+    Issue #1158 F9-C follow-up: the remote, not the push exit status, decides
+    whether a publication landed. A failed fetch, an unreadable remote or a
+    timeout is NOT proof either way and returns False, so the caller keeps its
+    unconfirmed-publication recovery."""
+    try:
+        sh(f"git -C {arch} fetch origin archive", timeout=fetch_timeout)
+        rev = sh(f"git -C {arch} rev-parse HEAD", timeout=30)
+        remote = sh(f"git -C {arch} ls-remote origin archive", timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
+    if rev.returncode != 0 or remote.returncode != 0:
+        return False
+    local = (rev.stdout or "").strip()
+    parts = (remote.stdout or "").split()
+    return bool(local) and bool(parts) and local == parts[0]
 
 
 def _archive_tree_has(arch, sha, expected):
@@ -4122,7 +4177,14 @@ def _publish_run(job, results_dir, manifest):
               "push (superseded or unverifiable); the commit stays local", flush=True)
         return False
     if not push_archive(arch, still_owned=lambda: _claim_still_owned_remote(job["id"])):   # 959dd F14
-        return False
+        # Issue #1158 F9-C follow-up: a failed push is UNCONFIRMED, not failed.
+        # git push can be killed by its own timeout while the server finishes
+        # the pack and moves the ref, so ask the remote once whether this
+        # commit is there before reporting a publication failure (that is what
+        # happened at 15:45:57Z: a "publish failed" marker for a commit that
+        # was on origin/archive minutes later).
+        if not _publish_push_unconfirmed(arch, manifest):
+            return False
     # Issue #257: resolve the candidate SHA AFTER the push (a rebase
     # retry replays the commit under a new SHA), confirm it reached
     # the remote archive branch, and verify the expected run/sweep
@@ -5036,7 +5098,13 @@ GDELT_STATE_MODE = "mode.json"
 # so this cap and the filter's aggregate member budget (scripts/gdelt_gkg_filter.py) are the two
 # bounds on total memory; 8 concurrent operations is well inside the budget.
 GDELT_MAX_WORKERS = 8
-GDELT_MATCH_PART_BYTES = 90 * 1024 * 1024
+# Issue #1158 F9-C follow-up: parts are split deterministically from the start
+# of the file, so unchanged earlier parts are identical blobs that git does
+# not transfer; the part whose tail grew is what every run re-sends. At 90 MiB
+# that tail dominated the archive push (about nine minutes at the observed
+# uplink). 32 MiB bounds a push to roughly one new part plus one tail part
+# while staying far inside GitHub's 100 MiB per-file limit.
+GDELT_MATCH_PART_BYTES = 32 * 1024 * 1024
 _GDELT_PART_RE = re.compile(r"^(matches\.jsonl|macro_matches\.jsonl)\.part(\d{4})$")
 # 959az F11: the split records its expected part count and per-part SHA-256 in
 # <name>.parts.json next to the parts, so a lost trailing part (still a consecutive

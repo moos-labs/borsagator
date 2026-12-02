@@ -8936,6 +8936,112 @@ def test_959bc_worker_findings():
           str(worker.GDELT_MAX_WORKERS))
 
 
+def test_1158_f9c_push_timeout_and_parts():
+    """Issue #1158 F9-C follow-up: a push killed by its timeout is
+    UNCONFIRMED, not failed - the remote decides - and the recovery is recorded
+    so a recurring timeout stays countable. Plus the part size that bounds what
+    a push has to transfer."""
+    # (1) The budget: a real archive push takes minutes, a stuck one must not
+    # hold the worker for an hour, and a timeout is a failed ATTEMPT (retried),
+    # not an escape from push_archive.
+    assert worker.GDELT_PUSH_TIMEOUT_SECONDS == 1800
+    assert worker.GDELT_PUSH_RETRY_TIMEOUT_SECONDS == 600
+    psrc = inspect.getsource(worker.push_archive)
+    assert "GDELT_PUSH_TIMEOUT_SECONDS" in psrc and "GDELT_PUSH_RETRY_TIMEOUT_SECONDS" in psrc
+    assert "except subprocess.TimeoutExpired" in psrc, "a timeout is a failed attempt"
+
+    calls = {"push": 0}
+
+    class _R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_sh(cmd, **kw):
+        if "push origin archive" in cmd:
+            calls["push"] += 1
+            raise worker.subprocess.TimeoutExpired(cmd, kw.get("timeout") or 0)
+        return _R()
+
+    orig_sh, orig_own = worker.sh, worker._archive_is_own_worktree
+    try:
+        worker.sh = fake_sh
+        worker._archive_is_own_worktree = lambda arch: True
+        assert worker.push_archive("/nonexistent-arch", attempts=2) is False
+    finally:
+        worker.sh, worker._archive_is_own_worktree = orig_sh, orig_own
+    # Two attempts: the timeout did not skip the retry (it used to raise out).
+    assert calls["push"] == 2, calls
+
+    # (2) Verification decides a failed push from the remote.
+    def _set_cand(value):
+        worker._archive_candidate_on_remote = lambda arch, **kw: value
+    orig_cand = worker._archive_candidate_on_remote
+    try:
+        # Landed: the publication is treated as published AND recorded.
+        _set_cand(True)
+        m = {}
+        assert worker._publish_push_unconfirmed("/nonexistent-arch", m) is True
+        assert isinstance(m.get("push_timeout_recovered"), str) and m["push_timeout_recovered"], m
+        # Not landed: a publication failure, and nothing recorded.
+        _set_cand(False)
+        m2 = {}
+        assert worker._publish_push_unconfirmed("/nonexistent-arch", m2) is False
+        assert "push_timeout_recovered" not in m2, m2
+        # A non-dict manifest must not raise.
+        _set_cand(True)
+        assert worker._publish_push_unconfirmed("/nonexistent-arch", None) is True
+    finally:
+        worker._archive_candidate_on_remote = orig_cand
+
+    # (3) _archive_candidate_on_remote itself: local HEAD must EQUAL the remote
+    # tip; a failed read is not proof either way.
+    def _stub(rev, remote, rc=0, raise_on=None):
+        def fake(cmd, **kw):
+            if raise_on and raise_on in cmd:
+                raise worker.subprocess.TimeoutExpired(cmd, 1)
+            r = _R()
+            r.returncode = rc
+            r.stdout = remote if "ls-remote" in cmd else rev
+            return r
+        return fake
+    orig_sh = worker.sh
+    try:
+        worker.sh = _stub("abc123", "abc123\trefs/heads/archive\n")
+        assert worker._archive_candidate_on_remote("/x") is True
+        worker.sh = _stub("abc123", "def456\trefs/heads/archive\n")
+        assert worker._archive_candidate_on_remote("/x") is False
+        worker.sh = _stub("abc123", "", rc=1)
+        assert worker._archive_candidate_on_remote("/x") is False
+        worker.sh = _stub("abc123", "", raise_on="ls-remote")
+        assert worker._archive_candidate_on_remote("/x") is False
+    finally:
+        worker.sh = orig_sh
+
+    # (4) The push-failure path asks the verifier before reporting failure.
+    src = inspect.getsource(worker._publish_run)
+    assert "_publish_push_unconfirmed(" in src, "a failed push is verified first"
+
+    # (5) Part size: 32 MiB bounds what each push transfers, and splitting is
+    # still line-aligned with the whole file absent (parts reassemble).
+    assert worker.GDELT_MATCH_PART_BYTES == 32 * 1024 * 1024
+    d = Path(_TMP) / "f9c-parts"
+    d.mkdir(parents=True, exist_ok=True)
+    srcf = d / "in.jsonl"
+    rows = ['{"file": "a.gkg.csv.zip", "n": %d}' % i for i in range(40)]
+    srcf.write_text("\n".join(rows) + "\n")
+    dst = d / "out" / "matches.jsonl"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    worker._gdelt_copy_matches(srcf, dst, limit=200)
+    parts = sorted(p for p in dst.parent.iterdir() if ".part" in p.name and not p.name.endswith(".json"))
+    assert len(parts) > 1, [p.name for p in dst.parent.iterdir()]
+    assert not dst.exists(), "the whole file is absent when it is split"
+    assert all(p.stat().st_size <= 200 for p in parts), [p.stat().st_size for p in parts]
+    joined = b"".join(p.read_bytes() for p in parts).decode()
+    assert joined == srcf.read_text(), "parts reassemble to the source, line-aligned"
+
+
+
 def _main_body():
     test_959at_worker()
     test_959at_9_byte_limit_crossed_over_several_reads()
@@ -8965,6 +9071,7 @@ def _main_body():
 
 
 def _main_tests():
+    test_1158_f9c_push_timeout_and_parts()
     test_parse_ok()
     test_parse_rejects()
     test_959i_restore_tail_and_records()
