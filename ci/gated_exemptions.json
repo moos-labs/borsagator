@@ -39,6 +39,12 @@
   },
   {
    "file": "worker/worker.py",
+   "pr": 1160,
+   "review": "ins delivery: checkpoint status + publish guard (F9-C part 1)",
+   "blob": "1689aed976903b0d8a55d8cfc6dd721c3db86133"
+  },
+  {
+   "file": "worker/worker.py",
    "pr": 1162,
    "review": "ins delivery: periodic checkpoint publisher (F9-C part 2)",
    "blob": "12658955cba77cb26ecfbb386f3fc5e38402d219"
