@@ -14,19 +14,19 @@
    "n": 67
   },
   "technicals": {
-   "factor": 0.822,
-   "skill": -0.178,
-   "n": 69
-  },
-  "sentiment": {
-   "factor": 1.025,
-   "skill": 0.025,
+   "factor": 0.831,
+   "skill": -0.169,
    "n": 70
   },
+  "sentiment": {
+   "factor": 1.024,
+   "skill": 0.024,
+   "n": 73
+  },
   "agent": {
-   "factor": 1.0,
+   "factor": 1.5,
    "skill": 0.75,
-   "n": 2
+   "n": 3
   },
   "fundamentals": {
    "factor": 1.0,
