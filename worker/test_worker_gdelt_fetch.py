@@ -436,7 +436,7 @@ def test_959i_deferred_and_stall_and_intent():
     check("failed intent cleanup is reported and recorded with the verified publication", released is False and marker and ip.exists())
     rc_calls = []
     o_rc = worker._release_claim
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: rc_calls.append((jid, only_own, expect_attempt)) or True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: rc_calls.append((jid, only_own, expect_attempt)) or True
     try:
         pending = worker._done_or_pending(j3)
     finally:
@@ -454,7 +454,7 @@ def test_959i_deferred_and_stall_and_intent():
             mk["claim_attempt"] = _att
         mpb = worker._gdelt_cleanup_marker(jb); mpb.parent.mkdir(parents=True, exist_ok=True); mpb.write_text(json.dumps(mk))
         calls = []
-        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append((jid, expect_attempt)) or True
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls.append((jid, expect_attempt)) or True
         try:
             worker._done_or_pending(jb)
         finally:
@@ -1368,6 +1368,62 @@ def test_execute_releases_bus_claim_for_incomplete_run():
     check("incomplete run's own refresh thread was captured and stopped right after it returned", inc_stopped)
     check("the refresh thread was running while the job executed", seen["refresh_threads_running"] >= 1)
 
+@_git_isolated
+def test_1158_incomplete_release_names_the_status():
+    """Issue #1158 F9-C follow-up: an incomplete run's bus claim release names
+    WHY the attempt ended. The message used to be the same bare
+    "incomplete run" for every cause, so a claim/release bounce on the queue
+    said nothing about what refused the job."""
+    # (1) the helper records the status and returns the outcome word.
+    check("1158: _incomplete records the status and returns the outcome word",
+          worker._incomplete({"id": "st-1"}, "disk-preflight-failed") == "incomplete"
+          and worker._INCOMPLETE_STATUS.get("st-1") == "disk-preflight-failed",
+          str(worker._INCOMPLETE_STATUS))
+    worker._INCOMPLETE_STATUS.pop("st-1", None)
+    check("1158: a non-dict job or a non-string status records nothing and still returns the outcome",
+          worker._incomplete(None, "x") == "incomplete"
+          and worker._incomplete({"id": "st-2"}, 17) == "incomplete"
+          and worker._INCOMPLETE_STATUS.get("st-2") is None,
+          str(worker._INCOMPLETE_STATUS))
+    worker._INCOMPLETE_STATUS.pop("st-2", None)
+    # (2) execute() carries it into the release commit on the bus.
+    base = Path(_test_tmp.mkdtemp(prefix="gdelt-bus-"))
+    bare, seed = base / "bare.git", base / "seed"
+    _git("init", "--bare", "-b", "queue", str(bare))
+    _git("init", "-b", "queue", str(seed))
+    (seed / "queue" / "claims").mkdir(parents=True)
+    for jid in ("inc-2", "inc-3"):
+        (seed / "queue" / "claims" / (jid + ".json")).write_text(
+            json.dumps({"worker": os.uname().nodename, "attempt": "A-" + jid}))
+    _git("add", "-A", cwd=seed); _git("commit", "-m", "seed", cwd=seed)
+    _git("push", str(bare), "queue:queue", cwd=seed)
+    bus = base / "bus"
+    _git("clone", "--branch", "queue", str(bare), str(bus))
+    _git("config", "user.name", "t", cwd=bus); _git("config", "user.email", "t@example.invalid", cwd=bus)
+    o_bus, o_exec, o_sec = worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS
+    worker.BUS, worker.CLAIM_REFRESH_SECONDS = bus, 3600
+
+    def fake_exec(job):
+        if job["id"] == "inc-2":
+            return worker._incomplete(job, "disk-preflight-failed")
+        return "incomplete"          # no recorded status: the old message stays
+    worker._execute = fake_exec
+    try:
+        worker.execute({"id": "inc-2", "job": "gdelt-fetch"})
+        # read the release commit now: the second execution adds a newer one
+        s2 = _git("log", "-1", "--format=%s", "queue", cwd=bare).strip()
+        worker.execute({"id": "inc-3", "job": "gdelt-fetch"})
+    finally:
+        worker.BUS, worker._execute, worker.CLAIM_REFRESH_SECONDS = o_bus, o_exec, o_sec
+    check("1158: the release commit names the status",
+          s2 == "release claim inc-2 (incomplete run: disk-preflight-failed)", s2)
+    subjects = _git("log", "--format=%s", "-3", "queue", cwd=bare).splitlines()
+    check("1158: an attempt with no recorded status keeps the old message",
+          "release claim inc-3 (incomplete run)" in subjects, str(subjects))
+    check("1158: the status entry is consumed by the release, not left behind",
+          "inc-2" not in worker._INCOMPLETE_STATUS, str(worker._INCOMPLETE_STATUS))
+
+
 def test_959v_timeout_publishable_only_when_window_bound():
     _fixtures_env()
     _ensure_remote()   # 959w F2: the archive lookup must not reach a developer's archive
@@ -1812,7 +1868,7 @@ def test_959aw_recovery_claim_total_and_durable_progress():
             worker._gdelt_prepub_mark_unsafe(jid)
         worker._local_claim_attempt = o_lca
     o_rc, o_lca = worker._release_claim, worker._local_claim_attempt
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: True
     try:
         # aw-3: the quarantine record carries the PRODUCING claim, not the one held at recovery time
         for jid, claim, want in (("aw3a", "claimA", "claimA"), ("aw3b", None, None)):
@@ -2398,7 +2454,7 @@ def test_959j_durability_and_failures():
     finally:
         Path.unlink = real_unlink
     o_rc = worker._release_claim
-    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True     # claim release has its own tests
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: True     # claim release has its own tests
     try:
         worker._gdelt_retry_cleanup(jid)
     finally:
@@ -2542,7 +2598,7 @@ def test_959k():
     ip.unlink()
     mk.write_text(json.dumps({"archive_sha": "x", "intent": "deadbeef"}))
     o_rc = worker._release_claim
-    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: True
     try:
         worker._gdelt_retry_cleanup(jid)
     finally:
@@ -3891,7 +3947,7 @@ def test_959s_worker_findings():
     m7.write_text(json.dumps({"claim_pending": True, "claim_attempt": "att-7"}))
     o_rc = worker._release_claim
     calls = []
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append(expect_attempt) or False
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls.append(expect_attempt) or False
     os.fsync = bad_fsync
     try:
         worker._gdelt_retry_cleanup(j7)
@@ -3908,7 +3964,7 @@ def test_959s_worker_findings():
     m3.write_text(orig3)
     calls3 = []
     o_rc3, o_ws3 = worker._release_claim, worker._write_synced
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls3.append(expect_attempt) or False
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls3.append(expect_attempt) or False
     def bad_ws(path, text):
         raise OSError("marker rewrite failed")
     worker._write_synced = bad_ws
@@ -3918,7 +3974,7 @@ def test_959s_worker_findings():
         worker._gdelt_retry_cleanup(j3)
         check("959t F3: after claim-release failure and marker-rewrite failure the ORIGINAL marker is still readable and unchanged",
               calls3 == ["att-3"] and m3.exists() and m3.read_text() == orig3 and not ip3.exists(), str((calls3, m3.exists())))
-        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls3.append(expect_attempt) or True
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls3.append(expect_attempt) or True
         worker._write_synced = o_ws3
         worker._gdelt_retry_cleanup(j3)
     finally:
@@ -4302,7 +4358,7 @@ def test_959aq_17_claim_obligation_before_the_intent_goes():
     # 2: the replay releases only the producing attempt's claim, and only once the intent is gone
     calls = []
     o_rel = worker._release_claim
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append((jid, only_own, expect_attempt)) or True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls.append((jid, only_own, expect_attempt)) or True
     try:
         claim("aq17-a", "ATT-REPLACEMENT")        # a peer or a later attempt now holds the claim
         worker._gdelt_retry_cleanup("aq17-a")
@@ -4547,7 +4603,7 @@ def test_959v_quarantine_record_identity():
         worker._gdelt_cleanup_marker(jid).unlink(missing_ok=True)
     released = []
     o_rc, o_lc = worker._release_claim, worker._local_claim_attempt
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, only_own, expect_attempt)) or True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: released.append((jid, only_own, expect_attempt)) or True
     worker._local_claim_attempt = lambda jid: "att-NOW"
     try:
         # F5: no intent at admission -> nothing recorded, nothing moved
@@ -4597,12 +4653,12 @@ def test_959v_quarantine_record_identity():
         # F4: a stale-record claim release that fails is handed to the claim cleanup marker with the RECORDED attempt
         clean(j); ipb = intent(j, "B2"); wd = mk(j, "f8b2")
         rec.write_text(json.dumps({"qdir": str(qa), "workdir": str(wd), "intent": "identity-of-A", "claim_attempt": "att-A"}))
-        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: False
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: False
         r = worker._gdelt_replay_quarantine(j)
         mk_data = json.loads(worker._gdelt_cleanup_marker(j).read_text())
         check("959v F4: a failed release is handed off durably with the recorded attempt (claim_pending), not the current one",
               r is True and mk_data == {"claim_pending": True, "claim_attempt": "att-A"} and not rec.exists(), str((r, mk_data)))
-        worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, only_own, expect_attempt)) or True
+        worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: released.append((jid, only_own, expect_attempt)) or True
         clean(j)
         # F4: matching replay (same intent) releases the recorded attempt even when a later claim exists
         j = "v-f4"; wd = mk(j, "f4"); clean(j); ip = intent(j, "A")
@@ -5031,7 +5087,7 @@ def test_959w_f4_to_f8():
               not (wd / "gdelt-state").exists() and not (wd / "gdelt-out").exists() and len(parked) == 2, str(parked))
         check("959w F7: no pending record exists yet", not (root / (jid + ".pending.json")).exists())
         check("959w F7: a held attempt cannot be admitted over it (intent still blocks)", worker._intent_path(jid).exists())
-        worker._release_claim = (lambda j, only_own=False, expect_attempt=False: True)
+        worker._release_claim = (lambda j, only_own=False, expect_attempt=False, status=None: True)
         try:
             r2 = worker._gdelt_replay_quarantine(jid)   # admission after space is back
         finally:
@@ -5077,7 +5133,7 @@ def test_959w_f4_to_f8():
     rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": "a" * 64, "claim_attempt": "att-X"}))
     rel = []
     o_rc8 = worker._release_claim
-    worker._release_claim = lambda j, only_own=False, expect_attempt=False: rel.append(j) or True
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: rel.append(j) or True
     try:
         r8 = worker._gdelt_replay_quarantine(jid)
     finally:
@@ -5090,7 +5146,7 @@ def test_959w_f4_to_f8():
     # F8 control: a readable intent of a different attempt still retires the stale record
     ip.write_text('{"job": "x", "attempt": "B"}')
     rec.write_text(json.dumps({"qdir": str(q), "workdir": str(wd), "intent": "b" * 64, "claim_attempt": "att-X"}))
-    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: True
     try:
         r8b = worker._gdelt_replay_quarantine(jid)
     finally:
@@ -6546,7 +6602,7 @@ def test_959ai_worker_findings():
     cand("ai17", intent=worker._gdelt_intent_identity("ai17"), claim_attempt="att-1", publication_id="pid-none")
     o_rc = worker._release_claim
     calls = []
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: calls.append((jid, expect_attempt)) or True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: calls.append((jid, expect_attempt)) or True
     try:
         r17 = worker._gdelt_reconcile_at_admission("ai17")
     finally:
@@ -6573,7 +6629,7 @@ def test_959ai_worker_findings():
     check("959ap-5: the same absent attempt, two admissions with the marker write failing, counts ONE stall",
           ra1 == ("unknown",) and ra2 == ("unknown",) and st_same == 1, str((ra1, ra2, st_same)))
     check("959ap-5: a distinct failed attempt still adds a stall", st_distinct == 2, str(st_distinct))
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: True
     try:
         ra3 = worker._gdelt_reconcile_at_admission("ap5")
     finally:
@@ -6643,7 +6699,7 @@ def test_959ai_worker_findings():
         seen9.append(worker._gdelt_candidate_path(jid).exists())
         return o_ri(jid, *a, **k)
     worker._gdelt_release_intent = rel9
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: True
     try:
         r9 = worker._gdelt_reconcile_at_admission("aj9")
     finally:
@@ -7542,7 +7598,7 @@ def test_959ap_10_prepublication_stop_is_recoverable():
         os.utime(f, (t, t)); os.utime(d, (t, t))
     released = []
     o_rc = worker._release_claim
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: released.append((jid, expect_attempt)) or True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: released.append((jid, expect_attempt)) or True
     try:
         # stop after the filter began, before the candidate: recovered once the checkpoint is quiet
         intent("ap10a"); worker._gdelt_candidate_clear("ap10a"); state("ap10a", 3600)
@@ -7697,7 +7753,7 @@ def test_959as_13_15_recovery_needs_a_dead_writer_and_finished_quarantine():
         t = time.time() - 3600
         os.utime(f_, (t, t)); os.utime(d, (t, t))
     o_rc, o_qc = worker._release_claim, worker._gdelt_quarantine_checkpoint
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: True
     procs = []
     jobs = ("as13a", "as13b", "as13c", "as15a", "as15b", "as15c")
     try:
@@ -7794,7 +7850,7 @@ def test_959as_14_earlier_attempts_candidate_does_not_block_prepub_recovery():
         p = worker._gdelt_candidate_path(jid); p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body)
     o_rc = worker._release_claim
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: True
     jobs = ("as14a", "as14b", "as14c", "as14d")
     try:
         setup("as14a")
@@ -9289,6 +9345,7 @@ def _main_tests():
     test_master_download_failed_publishes_restored_matches()
     test_unfinished_status_from_filter_output()
     test_execute_releases_bus_claim_for_incomplete_run()
+    test_1158_incomplete_release_names_the_status()
     test_959af_9_release_uses_admitted_attempt()
     test_959af_6_7_8_10()
     test_959v_timeout_publishable_only_when_window_bound()
@@ -9514,7 +9571,7 @@ def test_959r_worker_findings():
     mpr.write_text(json.dumps({"intent": worker._gdelt_intent_identity(jr), "claim_attempt": "att-1"}))
     seen_marker = []
     o_rc2 = worker._release_claim
-    worker._release_claim = lambda jid, only_own=False, expect_attempt=False: seen_marker.append(mpr.exists()) or False
+    worker._release_claim = lambda jid, only_own=False, expect_attempt=False, status=None: seen_marker.append(mpr.exists()) or False
     try:
         worker._gdelt_retry_cleanup(jr)
     finally:
@@ -9926,7 +9983,7 @@ def test_959at_worker():
         calls = []
         o_bus, o_relc = worker.BUS, worker._release_claim
         worker.BUS = bus
-        worker._release_claim = lambda j, only_own=False, expect_attempt=False: calls.append(expect_attempt) or True
+        worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: calls.append(expect_attempt) or True
         try:
             done = worker._gdelt_recover_parked(jid)
         finally:
@@ -10396,7 +10453,7 @@ def test_959az_worker_findings():
     os.utime(_f, (_t, _t)); os.utime(_d, (_t, _t)); os.utime(_od, (_t, _t))
     worker._gdelt_candidate_clear(jid); worker._gdelt_progress_clear(jid)
     o_rc, o_lca, o_po = worker._release_claim, worker._local_claim_attempt, worker._gdelt_persist_claim_obligation
-    worker._release_claim = lambda j, only_own=False, expect_attempt=False: True
+    worker._release_claim = lambda j, only_own=False, expect_attempt=False, status=None: True
     worker._local_claim_attempt = lambda j: "cF13"
     worker._gdelt_prepub_mark(jid)
     try:
