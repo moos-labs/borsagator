@@ -2260,6 +2260,18 @@ def _run_finalize_locked(a, locked=True):
     # --extra-out. Every input below is read across this list, so a sharded
     # run finalizes into ONE export with the same dedupe as a single-dir run.
     src_dirs = [a.out] + [d for d in (getattr(a, "extra_out", None) or []) if d]
+    # Round 2: refuse BEFORE the first write. A finalize whose PRIMARY dir has
+    # no matches.jsonl (nor parts) would write an empty export over a good one,
+    # and a shard the caller named explicitly but which is not there is a
+    # caller error, not an empty contribution - a silent skip there publishes a
+    # partial export that looks complete.
+    if not _JoinedJsonl(os.path.join(a.out, "matches.jsonl")).exists():
+        sys.exit("finalize: the primary out dir %s has no matches.jsonl (or parts); "
+                 "refusing to write an empty export" % a.out)
+    for _d in src_dirs[1:]:
+        if not os.path.isdir(_d):
+            sys.exit("finalize: --extra-out %s is not a directory; refusing to "
+                     "finalize over a missing shard" % _d)
     for _d in src_dirs:
         _precheck_finalize_macro(os.path.join(_d, "macro_matches.jsonl"))
     db, dbpath = _finalize_db(a.out, sweep=locked)
@@ -2355,20 +2367,24 @@ def _run_finalize_locked(a, locked=True):
                         # replaces a stale first copy captured before geo_core
                         # existed. The theme summary is built from the final
                         # rows below, so a replaced row is counted once.
-                        if "geo_core" in r:
-                            db.execute("UPDATE mrows SET payload = ?, date = ? "
-                                       "WHERE rid = ? AND url = ? "
-                                       "AND payload NOT LIKE '%\"geo_core\"%'",
-                                       (line, r["date"], r["gkg_record_id"], r["url"]))
+                        # Round 2: the winner is order-INDEPENDENT for every
+                        # pair, geo_core included. Two rows that both carry
+                        # geo_core used to leave the first-arriving one in place
+                        # (the UPDATE's WHERE excluded the stored row), so the
+                        # export depended on shard order.
+                        old = db.execute("SELECT payload FROM mrows WHERE rid = ? "
+                                         "AND url = ?", (r["gkg_record_id"], r["url"])).fetchone()[0]
+                        oldr = json.loads(old)
+                        if "geo_core" in r and "geo_core" not in oldr:
+                            replace = True
+                        elif ("geo_core" in r) == ("geo_core" in oldr):
+                            replace = _dup_rank(r) < _dup_rank(oldr)
                         else:
-                            # 959ar ar-1: order-independent duplicate winner
-                            old = db.execute("SELECT payload FROM mrows WHERE rid = ? "
-                                             "AND url = ?", (r["gkg_record_id"], r["url"])).fetchone()[0]
-                            if (("geo_core" in r) == ("geo_core" in json.loads(old))
-                                    and _dup_rank(r) < _dup_rank(json.loads(old))):
-                                db.execute("UPDATE mrows SET payload = ?, date = ? "
-                                           "WHERE rid = ? AND url = ?",
-                                           (line, r["date"], r["gkg_record_id"], r["url"]))
+                            replace = False
+                        if replace:
+                            db.execute("UPDATE mrows SET payload = ?, date = ? "
+                                       "WHERE rid = ? AND url = ?",
+                                       (line, r["date"], r["gkg_record_id"], r["url"]))
                         continue
                     n_mrows += 1
             for (mline,) in db.execute("SELECT payload FROM mrows"):

@@ -6114,6 +6114,37 @@ def test_no_acl_path_in_the_finalize():
               os.path.islink(os.path.join(out, "published")))
 
 
+def _exported_ids(pub):
+    """The gkg_record_id set of a published company export (CSV, or parquet
+    when pyarrow is installed)."""
+    import csv as _csv
+    p = os.path.join(pub, "matches.csv")
+    if os.path.exists(p):
+        with open(p, newline="") as f:
+            return {r["gkg_record_id"] for r in _csv.DictReader(f)}
+    p = os.path.join(pub, "matches.parquet")
+    if os.path.exists(p):
+        import pyarrow.parquet as _pq
+        return set(_pq.read_table(p).column("gkg_record_id").to_pylist())
+    return set()
+
+
+def _macro_export(pub):
+    """The (gkg_record_id, tone) rows of a published macro export."""
+    import csv as _csv
+    p = os.path.join(pub, "macro_matches.csv")
+    if os.path.exists(p):
+        with open(p, newline="") as f:
+            return sorted((r["gkg_record_id"], r["tone"]) for r in _csv.DictReader(f))
+    p = os.path.join(pub, "macro_matches.parquet")
+    if os.path.exists(p):
+        import pyarrow.parquet as _pq
+        tbl = _pq.read_table(p)
+        return sorted(zip(tbl.column("gkg_record_id").to_pylist(),
+                          tbl.column("tone").to_pylist()))
+    return []
+
+
 def test_1160_multi_dir_finalize():
     """INS-GDELT-SPLIT-001: --finalize merges shard out dirs (--extra-out) into
     one export with the same (gkg_record_id, url) dedupe as a single-dir run,
@@ -6168,6 +6199,61 @@ def test_1160_multi_dir_finalize():
         out3 = finalize(plain)
         check("1160: a single out dir with no shard dirs is unchanged",
               "rows=1" in out3, out3[-200:])
+
+        # Round 2 (a): the EXPORT CONTENTS are asserted, not just the stdout.
+        ids = _exported_ids(os.path.join(one, "published"))
+        check("1160: the merged export holds exactly the deduped rows",
+              ids == {"R1", "R2", "R3"}, str(ids))
+
+        # Round 2 (b): a primary dir with no matches.jsonl refuses BEFORE any write.
+        blank = os.path.join(d, "blank"); os.makedirs(blank)
+        try:
+            finalize(blank)
+            check("1160: a primary dir with no matches.jsonl refuses", False, "no refusal")
+        except SystemExit as exc:
+            check("1160: a primary dir with no matches.jsonl refuses",
+                  "no matches.jsonl" in str(exc), str(exc))
+        check("1160: ... and it wrote nothing",
+              not os.path.exists(os.path.join(blank, "published")))
+
+        # Round 2 (c): an explicitly supplied shard that is not there is refused.
+        try:
+            finalize(one, [os.path.join(d, "not-there")])
+            check("1160: a missing --extra-out shard is refused", False, "no refusal")
+        except SystemExit as exc:
+            check("1160: a missing --extra-out shard is refused",
+                  "not a directory" in str(exc), str(exc))
+
+        # Round 2 (d): the macro duplicate winner is order-independent, including
+        # two rows that both carry geo_core (the old code kept whichever arrived
+        # first, because its UPDATE excluded the stored row).
+        def mrec(tone, geo_core=True):
+            r = {"gkg_record_id": "M1", "url": "https://e.com/m",
+                 "date": "20240515000000", "stream": "english", "source": "e.com",
+                 "themes": ["T"], "families": ["F"], "features": [], "geo": [],
+                 "theme_families": {"T": "F"}, "tone": tone, "positive": "1",
+                 "negative": "1", "word_count": "5"}
+            if geo_core:
+                r["geo_core"] = "1"
+            return r
+
+        def macro_dir(name, row):
+            dd = os.path.join(d, name); os.makedirs(dd, exist_ok=True)
+            open(os.path.join(dd, "matches.jsonl"), "wb").write(lines([rec(9)]))
+            open(os.path.join(dd, "macro_matches.jsonl"), "wb").write(
+                (json.dumps(row) + "\n").encode())
+            return dd
+
+        m_a = macro_dir("ma", mrec("1"))
+        m_b = macro_dir("mb", mrec("9"))
+        got = []
+        for order in ([m_a, m_b], [m_b, m_a]):
+            primary, extras = order[0], order[1:]
+            finalize(primary, extras)
+            got.append(_macro_export(os.path.join(primary, "published")))
+        # _dup_rank is the canonical JSON text, so the same row wins either way.
+        check("1160: the macro duplicate winner is order-independent",
+              got[0] == got[1] and got[0] == [("M1", "1")], str(got))
 
 
 def main():
