@@ -9019,6 +9019,15 @@ def test_1158_f9c_checkpoint_publisher():
     out.mkdir(parents=True, exist_ok=True)
     (state / "done.txt").write_text("a.gkg.csv.zip\nb.gkg.csv.zip\n")
     (state / "config.json").write_text("{}")
+    # Round 2: every piece of restore state must ride in the snapshot, including
+    # the ones whose ABSENCE changes meaning (done_streams.txt and the
+    # .unreconciled sidecars make reconciliation "unknown", not "reconciled").
+    (state / "done_streams.txt").write_text("a.gkg.csv.zip\n")
+    (state / "absent_urls.txt").write_text("")
+    (state / "macro_done.txt.unreconciled").write_text("")
+    (state / "restored-from.json").write_text("{}")
+    (workdir / "gdelt").mkdir(parents=True, exist_ok=True)
+    (workdir / "gdelt" / "gdelt_fetch.json").write_text('{"mode": "live"}')
     # One row with a marker, one orphan (no completion marker), and an
     # unterminated tail: only the first may be published.
     (out / "matches.jsonl").write_text(
@@ -9037,6 +9046,8 @@ def test_1158_f9c_checkpoint_publisher():
         # Read inside the call: gdelt_checkpoint_publish removes the stage after.
         seen["staged"] = (Path(results_dir) / "gdelt" / "matches.jsonl").read_text()
         seen["done"] = (Path(results_dir) / "gdelt-state" / "done.txt").read_text()
+        seen["state_files"] = sorted(p.name for p in (Path(results_dir) / "gdelt-state").iterdir())
+        seen["gdelt_files"] = sorted(p.name for p in (Path(results_dir) / "gdelt").iterdir())
         return "deadbeefcafe"
 
     sha = worker.gdelt_checkpoint_publish(
@@ -9052,6 +9063,11 @@ def test_1158_f9c_checkpoint_publisher():
     # A plain copy would keep the unterminated tail and the orphan row: the
     # assertion above is the mutation check for both trimming steps.
     assert seen["done"] == "a.gkg.csv.zip\nb.gkg.csv.zip\n", repr(seen["done"])
+    # Round 2: each of the restore-state files is IN the staged snapshot.
+    for name in ("done_streams.txt", "absent_urls.txt",
+                 "macro_done.txt.unreconciled", "restored-from.json"):
+        assert name in seen["state_files"], (name, seen["state_files"])
+    assert "gdelt_fetch.json" in seen["gdelt_files"], seen["gdelt_files"]
     assert not seen["dir"].exists(), "the staged snapshot is removed after publishing"
 
     # (4) Nothing to snapshot yet: no publish call at all.
@@ -9133,6 +9149,43 @@ def test_1158_f9c_checkpoint_publisher():
     finally:
         for n, f in orig.items():
             setattr(worker, n, f)
+
+    # (8) Round 2: a checkpoint can never hold the archive against the final
+    # publication. Bounded acquisition: with the lock held elsewhere the
+    # checkpoint is SKIPPED instead of waiting, and publishes nothing.
+    orig_to = worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS
+    assert worker._GDELT_PUBLISH_LOCK.acquire(blocking=False)
+    try:
+        worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS = 0.05
+        called2 = []
+        t0 = time.time()
+        assert worker.gdelt_checkpoint_publish(
+            {"id": "busy"}, workdir, state, out,
+            publish_fn=lambda *a: called2.append(a) or "x") is None
+        assert time.time() - t0 < 5, "it gave up instead of waiting"
+        assert called2 == [], "a busy archive publishes nothing"
+    finally:
+        worker._GDELT_PUBLISH_LOCK.release()
+        worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS = orig_to
+
+    # (9) Once the run has stopped, no checkpoint publication is started.
+    stop2 = threading.Event()
+    stop2.set()
+    hits2 = []
+    worker._gdelt_checkpoint_loop({"id": "stopped"}, workdir, state, out, stop2,
+                                  interval=0.01,
+                                  publish_fn=lambda *a: hits2.append(a) or "x")
+    assert hits2 == [], hits2
+
+    # (10) The fetch path joins the checkpoint thread with NO timeout and the
+    # thread is not a daemon, so the final publication waits for it; the final
+    # publication keeps the unbounded acquisition because it must win.
+    esrc = inspect.getsource(worker._run_gdelt_fetch)
+    assert "_cp_thread.join()" in esrc, "joined without a timeout"
+    assert "join(timeout=" not in esrc, "no bounded join"
+    assert "daemon=False" in esrc, "not a daemon"
+    assert "with _GDELT_PUBLISH_LOCK:" in inspect.getsource(worker._execute_body), \
+        "the final publish still takes the lock"
 
 
 

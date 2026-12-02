@@ -6320,6 +6320,10 @@ def _gdelt_checkpoint_guard(manifest):
 #   - checkpoint publication and the final publication share _GDELT_PUBLISH_LOCK,
 #     because both drive the one archive-push checkout.
 GDELT_CHECKPOINT_INTERVAL_SECONDS = 20 * 60
+# A checkpoint must never hold the archive against the FINAL publication: it
+# acquires the shared lock with a bound and skips that checkpoint loudly when
+# the lock is busy. The final publication acquires unbounded - it must win.
+GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS = 60
 _GDELT_PUBLISH_LOCK = _threading.Lock()
 
 
@@ -6368,14 +6372,27 @@ def _gdelt_checkpoint_stage(workdir, state_dir, out_dir):
                                       dir=str(Path(workdir).parent)))
         state_copy = stage / "gdelt-state"
         state_copy.mkdir(parents=True, exist_ok=True)
+        # Round 2: the full restore state, not a subset. done_streams.txt and the
+        # .unreconciled sidecars decide whether the filter may skip completed
+        # archives at all (a missing sidecar is "unknown", not "reconciled"), so a
+        # checkpoint without them is not a faithful resume point. absent_urls.txt
+        # and the restored-from binding are part of the same state.
         for name in ("config.json", "macro_config.json", "mode.json",
                      "done.txt", "macro_done.txt", "absent.txt",
-                     "transient.txt", "restored-from.json"):
+                     "transient.txt", GDELT_BINDING, "done_streams.txt",
+                     "absent_urls.txt", "done.txt.unreconciled",
+                     "macro_done.txt.unreconciled"):
             src = state_dir / name
             if src.exists():
                 shutil.copyfile(src, state_copy / name)
         gdir = stage / "gdelt"
         gdir.mkdir(parents=True, exist_ok=True)
+        # The run's own sidecar (mode/window record) rides next to the match
+        # files in a published run, so a checkpoint carries it too: without it a
+        # restore cannot tell which window the snapshot belongs to.
+        sidecar = Path(workdir) / "gdelt" / "gdelt_fetch.json"
+        if sidecar.exists():
+            shutil.copyfile(sidecar, gdir / "gdelt_fetch.json")
         counts = {"files_done": done, "macro_files_done": macro_done,
                   "status": GDELT_CHECKPOINT_STATUS}
         rows = 0
@@ -6414,8 +6431,18 @@ def gdelt_checkpoint_publish(job, workdir, state_dir, out_dir, publish_fn=None):
     if stage is None:
         return None
     try:
-        with _GDELT_PUBLISH_LOCK:
+        # Bounded acquisition: when the final publication (or another checkpoint)
+        # holds the archive, this checkpoint is SKIPPED, loudly, and the run keeps
+        # fetching. Waiting here would let a checkpoint hold up the run's own end.
+        if not _GDELT_PUBLISH_LOCK.acquire(timeout=GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS):
+            print(f"gdelt-checkpoint {job.get('id')}: archive busy for "
+                  f"{GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS}s; this checkpoint is "
+                  "skipped, the next interval retries", flush=True)
+            return None
+        try:
             return (publish_fn or publish)(job, stage, manifest)
+        finally:
+            _GDELT_PUBLISH_LOCK.release()
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -6427,6 +6454,8 @@ def _gdelt_checkpoint_loop(job, workdir, state_dir, out_dir, stop_event,
     is still in flight and the next interval may succeed."""
     interval = GDELT_CHECKPOINT_INTERVAL_SECONDS if interval is None else interval
     while not stop_event.wait(interval):
+        if stop_event.is_set():   # the run finished while we waited
+            return
         try:
             sha = gdelt_checkpoint_publish(job, workdir, state_dir, out_dir,
                                            publish_fn=publish_fn)
@@ -7374,14 +7403,19 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         _cp_thread = _threading.Thread(
             target=_gdelt_checkpoint_loop,
             args=(job, workdir, state_dir, out_dir, _cp_stop),
-            name="gdelt-checkpoint", daemon=True)
+            name="gdelt-checkpoint", daemon=False)
         _cp_thread.start()
         try:
             r = sh_group(" ".join(shlex.quote(c) for c in cmd), cwd=str(CODE),
                          env=filter_env, timeout=7200)
         finally:
+            # Joined with NO timeout: the final publication must wait for a
+            # checkpoint publication to finish rather than race it for the
+            # archive. That wait is bounded by the checkpoint's own bounded lock
+            # acquisition plus push_archive's timeouts, not by an arbitrary join
+            # deadline that could leave the thread running against the archive.
             _cp_stop.set()
-            _cp_thread.join(timeout=600)
+            _cp_thread.join()
             _GROUP_RECORD.path = None
         rc = r.returncode
         stdout_text = r.stdout or ""
