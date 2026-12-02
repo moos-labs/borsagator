@@ -6114,6 +6114,62 @@ def test_no_acl_path_in_the_finalize():
               os.path.islink(os.path.join(out, "published")))
 
 
+def test_1160_multi_dir_finalize():
+    """INS-GDELT-SPLIT-001: --finalize merges shard out dirs (--extra-out) into
+    one export with the same (gkg_record_id, url) dedupe as a single-dir run,
+    and a dir without the file contributes nothing."""
+    def rec(i, tone="1"):
+        return {"gkg_record_id": "R%d" % i, "url": "https://e.com/%d" % i,
+                "date": "20240515000000", "stream": "english", "source": "e.com",
+                "tickers": ["T"], "matched_org_entries": ["x"], "reason": "alias",
+                "tone": tone, "positive": "1", "negative": "1", "word_count": "5",
+                "themes": ""}
+
+    class A:
+        pass
+
+    def finalize(primary, extra=None):
+        a = A(); a.out = primary
+        if extra is not None:
+            a.extra_out = extra
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            G.run_finalize(a)
+        return buf.getvalue()
+
+    def lines(rs):
+        return b"".join((json.dumps(r) + "\n").encode() for r in rs)
+
+    with tempfile.TemporaryDirectory() as d:
+        one = os.path.join(d, "s1"); os.makedirs(one)
+        two = os.path.join(d, "s2"); os.makedirs(two)
+        empty = os.path.join(d, "s3"); os.makedirs(empty)
+        # R1 is in both shards (a re-run overlap), R2 only in the first, R3 only in the second.
+        open(os.path.join(one, "matches.jsonl"), "wb").write(lines([rec(1), rec(2)]))
+        open(os.path.join(two, "matches.jsonl"), "wb").write(lines([rec(1), rec(3)]))
+        out = finalize(one, [two, empty])
+        check("1160: two shard dirs merge into one export with the shared row deduped",
+              "rows=3" in out, out[-300:])
+        check("1160: the merged export is published under the primary out dir",
+              "published/matches" in out, out[-200:])
+        # rows=3 above is the dedupe proof: the shared row is counted once
+        # (4 records across the two dirs, 3 after dedupe).
+        check("1160: the shard dir itself is not turned into a second export",
+              not os.path.exists(os.path.join(two, "published")), out[-200:])
+        # A shard dir with no matches.jsonl contributes nothing and does not fail.
+        solo = os.path.join(d, "solo"); os.makedirs(solo)
+        open(os.path.join(solo, "matches.jsonl"), "wb").write(lines([rec(4)]))
+        out2 = finalize(solo, [empty])
+        check("1160: a shard dir without the file is skipped, not an error",
+              "rows=1" in out2, out2[-200:])
+        # Single-dir finalize (no --extra-out at all) is unchanged.
+        plain = os.path.join(d, "plain"); os.makedirs(plain)
+        open(os.path.join(plain, "matches.jsonl"), "wb").write(lines([rec(5)]))
+        out3 = finalize(plain)
+        check("1160: a single out dir with no shard dirs is unchanged",
+              "rows=1" in out3, out3[-200:])
+
+
 def main():
     try:
         _main_tests()
@@ -6124,7 +6180,7 @@ def main():
 
 
 def _main_tests():
-    for fn in (test_959de_filter_findings, test_959ba_f1_f2_f3, test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
+    for fn in (test_1160_multi_dir_finalize, test_959de_filter_findings, test_959ba_f1_f2_f3, test_959az2_f1_f2_manifest_resume_and_read, test_959ay_f1_docstring_rebind, test_959ay_f2_stream_label, test_959ao_1_ledger_has_marks_terminated_only, test_959ai_filter, test_959aj_filter, test_959am_stream_binding, test_959ap_1_binding_follows_the_committing_stream, test_959aq_2_macro_ledger_guards_the_stream_without_themes, test_959am_finalize_rejoins_parts, test_959aq_finalize_parts_and_records, test_959as_2_stream_binding_precedes_absence_hint, test_959aw_5_company_line_anchor, test_959aw_1_invalid_utf8_resume_policy, test_959ar_1_duplicate_winner_is_order_independent, test_959at_filter, test_959au_1_late_404_is_retryable, test_959au_3_fetch_refuses_part_files_without_whole, test_959au_2_legacy_stream_from_committed_rows, test_crash_recovery_tail, test_alias_table_loads, test_match_orgs_real,
                test_match_orgs_blocks_and_noise, test_pilot_six_fixes,
                test_process_blob, test_macro_filter, test_list_files_and_range,
                test_fetch_guards, test_config_binding,
