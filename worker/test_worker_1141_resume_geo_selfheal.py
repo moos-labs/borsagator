@@ -277,6 +277,31 @@ def test_disk_preflight():
     finally:
         shutil.rmtree(current, ignore_errors=True)
         shutil.rmtree(stale_master, ignore_errors=True)
+    # 1143: a failed-rollback stage holds the PREVIOUS checkpoint (prev-state/
+    # prev-out) and must survive the preflight as evidence, moved out of the
+    # .gdelt-restore-* namespace; an ordinary stale stage is still removed.
+    kept = work / ".gdelt-restore-kept01"
+    (kept / "prev-state").mkdir(parents=True)
+    (kept / "prev-state" / "done.txt").write_text("PREV\n")
+    (kept / "prev-out").mkdir()
+    (kept / "prev-out" / "matches.jsonl").write_text('{"prev": 1}\n')
+    ordinary = work / ".gdelt-restore-plain02"
+    ordinary.mkdir()
+    cur3 = Path(tempfile.mkdtemp(prefix="gdelt-master-"))
+    try:
+        check("1143: the preflight still passes with evidence stages present",
+              worker._gdelt_disk_preflight(state, cur3) is None)
+    finally:
+        shutil.rmtree(cur3, ignore_errors=True)
+    kept_now = sorted(work.glob(".gdelt-kept-restore-*"))
+    check("1143: a failed-rollback stage is moved aside, not deleted",
+          len(kept_now) == 1
+          and (kept_now[0] / "prev-state" / "done.txt").read_text() == "PREV\n"
+          and (kept_now[0] / "prev-out" / "matches.jsonl").read_text() == '{"prev": 1}\n')
+    check("1143: an ordinary stale stage is still removed", not ordinary.exists())
+    check("1143: a second preflight never deletes the kept stage",
+          worker._gdelt_disk_preflight(state, Path(tempfile.mkdtemp(prefix="gdelt-master-"))) is None
+          and sorted(work.glob(".gdelt-kept-restore-*")) == kept_now)
     orig = worker.shutil.disk_usage
     import collections
     _U = collections.namedtuple("usage", "total used free")

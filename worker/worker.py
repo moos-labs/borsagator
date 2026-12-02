@@ -6584,8 +6584,21 @@ def _gdelt_disk_preflight(state_dir, master_dir, arch=None, picked=None):
     None otherwise."""
     parent = Path(state_dir).parent
     for stage in parent.glob(".gdelt-restore-*"):
-        if stage.is_dir():
-            shutil.rmtree(stage, ignore_errors=True)
+        if not stage.is_dir():
+            continue
+        # 1143: a stage holding a failed restore's previous checkpoint is
+        # EVIDENCE, not scratch (the rollback kept prev-state/prev-out there and
+        # _gdelt_self_heal quarantined only the canonical pair). Move it out of
+        # the .gdelt-restore-* namespace — the same idiom as the self-heal
+        # quarantine — so no later preflight deletes it. Ordinary stale stages
+        # stay on the removal path.
+        if (stage / "prev-state").exists() or (stage / "prev-out").exists():
+            try:
+                stage.rename(parent / (".gdelt-kept" + stage.name[len(".gdelt"):]))
+                continue
+            except OSError:
+                pass
+        shutil.rmtree(stage, ignore_errors=True)
     try:
         import tempfile as _tf
         tmp = Path(_tf.gettempdir())

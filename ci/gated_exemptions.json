@@ -28,8 +28,8 @@
   {
    "file": "worker/worker.py",
    "pr": 1143,
-   "review": "drive-80",
-   "blob": "6d1af8fbf7e1b582ae73325d3a42d59e51915c17"
+   "review": "drive-80 (round 2: Major fixed)",
+   "blob": "1afd976ba097a78dea6b62eb0b383751ba7afd1e"
   }
  ]
 }
