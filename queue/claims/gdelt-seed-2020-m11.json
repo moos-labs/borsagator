@@ -1,0 +1,1 @@
+{"worker": "borsagator-worker-6", "at": "2026-12-02T19:02:55.562987+00:00", "job": "gdelt-fetch --start 20201101000000 --end 20201130234500 --mode live --budget-seconds 21600 --workers 6", "attempt": "dd155639c7f646b6bb0dbfd0620bb051"}
