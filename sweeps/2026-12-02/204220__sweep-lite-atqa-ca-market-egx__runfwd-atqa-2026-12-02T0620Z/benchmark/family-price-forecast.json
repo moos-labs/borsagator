@@ -1,0 +1,28 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 9.72,
+ "base_source": "egx-data/egxpy_atqa.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "family-alone-v1: price-forecast score null in every horizon",
+ "entrant": "family-price-forecast",
+ "frozen_at": "2026-12-02T20:42:20.929513+00:00",
+ "inputs_sha256": {
+  "collected/kronos/forecast.csv": "a28289a561d298821bc634f027ca76b655489b80cfd743f3499ce302157be183",
+  "digest.json": "84e682f85535b11eda6825dbb2334ca8afe49da7e24aa45df72bcac2dd771e43",
+  "ensemble.json": "1869e7d34522648f0ecc73d5da1ae4e556b32ab9ba5afa83240fc10c643d597b"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-02/204220__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-02T0620Z",
+ "ticker": "ATQA.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

@@ -1,0 +1,17 @@
+{
+  "tool": "yahooquery",
+  "ticker": "ATQA.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "rows_ATQA.CA.csv": 1208,
+    "ATQA.CA.csv_last_date": "2026-11-30",
+    "ATQA.CA.csv_last_close": "9.579999923706055"
+  },
+  "files": [
+    "ATQA.CA.csv",
+    "run.log",
+    "summary.json"
+  ]
+}

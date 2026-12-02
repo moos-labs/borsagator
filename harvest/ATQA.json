@@ -1,0 +1,86 @@
+{
+ "ticker": "ATQA.CA",
+ "company_ar": "مصر الوطنية للصلب - عتاقة",
+ "isin": "EGS3D0C1C018",
+ "harvested_at": "2026-12-02T20:41:26Z",
+ "count": 3,
+ "items": [
+  {
+   "id": "298331",
+   "kind": "disclosure",
+   "source": "egx.com.eg",
+   "date": "2026-11-22",
+   "title": "بيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)",
+   "url": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298331",
+   "row_text": "بيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)",
+   "body": "تفاصيل الأخبار\n\n\n\nبيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)\n22/11/2026\nاسم الشركة: مصر الوطنية للصلب - عتاقة\nكود الترقيم الدولي: EGS3D0C1C018\nكود رويترز: ATQA.CA\nمضمون الاعلان :\nبيان من الشركة بخصوص خروج الشركة من المنافسة على إحدى رخص إنتاج مربعات الصب المستمر البليت بطاقة 200 ألف طن سنوياً.\n بيان من الشركة (238 KB)",
+   "body_chars": 320,
+   "detail_status": "captured",
+   "detail_error": null,
+   "attachments": [
+    {
+     "status": "captured",
+     "path": "attachments/298331.pdf",
+     "sha256": "aae1ef186fcb1a231928df1704bab3302200ee30459661952f8b32e325dbae6a",
+     "size_bytes": 243246,
+     "source_url": "https://www.egx.com.eg/downloads/Bulletins/347800_1.pdf",
+     "reason": null
+    }
+   ]
+  },
+  {
+   "id": "297770",
+   "kind": "disclosure",
+   "source": "egx.com.eg",
+   "date": "2026-11-15",
+   "title": "مصر الوطنية للصلب - عتاقة (ATQA.CA) تعلن نتائج أعمالها عن الفترة: من 01/01/2026 إلى 30/09/2026",
+   "url": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297770",
+   "row_text": "مصر الوطنية للصلب - عتاقة (ATQA.CA) تعلن نتائج أعمالها عن الفترة: من 01/01/2026 إلى 30/09/2026",
+   "body": "تفاصيل الأخبار\n\n\n\nمصر الوطنية للصلب - عتاقة (ATQA.CA) تعلن نتائج أعمالها عن الفترة: من 01/01/2026 إلى 30/09/2026\n15/11/2026\nاسم الشركة: مصر الوطنية للصلب - عتاقة\nكود الترقيم الدولي: EGS3D0C1C018\nالعملة: جنيه مصرى\nالقوائم المالية عن الفترة: من 01/01/2026 إلى 30/09/2026\nصافي الربح: 175,645,884\nأرقام المقارنة عن الفترة: من 01/01/2025 إلى 30/09/2025\nصافي الربح لفترة المقارنة: 141,306,570\nتقرير فحص محدود: مرفق\nالمصدر: مصر الوطنية للصلب - عتاقة",
+   "body_chars": 442,
+   "detail_status": "captured",
+   "detail_error": null,
+   "attachments": [
+    {
+     "status": "no_attachment",
+     "path": null,
+     "sha256": null,
+     "size_bytes": null,
+     "source_url": null,
+     "reason": "no attachment link on the detail page"
+    }
+   ]
+  },
+  {
+   "id": "297768",
+   "kind": "disclosure",
+   "source": "egx.com.eg",
+   "date": "2026-11-15",
+   "title": "مصر الوطنية للصلب - عتاقة (ATQA.CA) - محضر اجتماع مجلس إدارة الشركة",
+   "url": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297768",
+   "row_text": "مصر الوطنية للصلب - عتاقة (ATQA.CA) - محضر اجتماع مجلس إدارة الشركة",
+   "body": "تفاصيل الأخبار\n\n\n\nمصر الوطنية للصلب - عتاقة (ATQA.CA) - محضر اجتماع مجلس إدارة الشركة\n15/11/2026\nاسم الشركة: مصر الوطنية للصلب - عتاقة\nكود الترقيم الدولي: EGS3D0C1C018\nكود رويترز: ATQA.CA\nمضمون الإعلان :\nمحضر اجتماع مجلس إدارة الشركة بجلسته المنعقدة بتاريخ 12/11/2026.\n\n محضر اجتماع مجلس إدارة الشركة باللغة الإنجليزية (829 KB)\n محضر اجتماع مجلس إدارة الشركة باللغة العربية (681 KB)",
+   "body_chars": 382,
+   "detail_status": "captured",
+   "detail_error": null,
+   "attachments": [
+    {
+     "status": "captured",
+     "path": "attachments/297768.pdf",
+     "sha256": "3c1c845f509ecccc1c67b148d87d29876ab1595a16115ae9c5f9b05bafc5dc72",
+     "size_bytes": 849130,
+     "source_url": "https://www.egx.com.eg/downloads/Bulletins/347248_1.pdf",
+     "reason": null
+    },
+    {
+     "status": "captured",
+     "path": "attachments/297768_2.pdf",
+     "sha256": "cf537bfd8d5ee384c91eab27965c5a590015e1b4b6b051fef6298c7a859ef95a",
+     "size_bytes": 696938,
+     "source_url": "https://www.egx.com.eg/downloads/Bulletins/347248_2.pdf",
+     "reason": null
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+WARN body extract short (156 chars): https://www.arabfinance.com/ar/news/4248
+WARN body http 403: https://www.steelradar.com/en/haber/misr-national-steel-continues-rebar-production-at-its-
+bodies: 4/6 fetched; failures by stage: {'decode': 0, 'http': 1, 'extract': 1}
+egx-harvest: attached 0 official bodies, added 3 harvested disclosures
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5675.46it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 15361.79it/s]
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5494.61it/s]
+{"tool": "news-disclosure", "ticker": "ATQA.CA", "news_count": 6, "disclosure_count": 3, "arabic_headlines": 8, "latest_news_date": "Tue, 01 Dec 2026 20:25:50 GMT", "latest_disclosure_date": "2026-11-22", "top_headline": "بيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)", "llm_provider": "cohere", "finbert_positive": 0.141, "finbert_negative": 0.011, "finbert_neutral": 0.848, "finbert_scored": 1, "multilingual_positive": 0.44, "multilingual_negative": 0.037, "multilingual_neutral": 0.523, "multilingual_scored": 8, "bodies_fetched": 4, "egx_bodies_attached": 0, "egx_disclosures_added": 3, "egx_harvest_source": "local-file", "translation_provider": "cohere", "translated_positive": 0.542, "translated_negative": 0.022, "translated_neutral": 0.436, "translated_scored": 8}
+BRIEF:
+- **89.5% increase in profits for Ataka over 3 months**: This significant rise in profits indicates strong performance and growth for the company.
+- **Misr National Steel continues rebar production**: The company's ongoing production highlights its operational stability and ability to maintain output.
+- **500,000 tons annually**: Ataka enters the billet production race in Egypt with a new license, aiming for a substantial production capacity.
+- **Ataka applies for a 500,000-ton billet license**: The company's move to expand its production capacity shows its ambition and potential for growth in the iron and steel market.
+- **Ataka withdraws from the 200,000-ton billet license competition**: The company's decision to focus on a larger license suggests a strategic shift and a preference for a more significant market presence.
+- **Ataka's profits rise by 24.3% in 9 months**: Despite a slight decline in sales, the company's ability to increase profits demonstrates efficient cost management and a resilient business model.
+- **Ataka's profits reach EGP 175 million in 9 months**: The specific figure highlights a notable increase in earnings, indicating a positive performance and potential for further growth.
+- **Ataka's Board of Directors meeting minutes**: The release of meeting minutes provides transparency and updates on the company's strategic decisions and operations.

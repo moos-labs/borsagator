@@ -1,0 +1,1432 @@
+{
+  "archive_commit": "745dab18c6120bd1757ed0de2776ddd54fd99307",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "890abbc28c091df423954e9a1d0b3afb8c9d6b938b1a300e7876971c45a44443",
+      "family-agent.json": "76d2a0a223800ee4d6e942739e075e29328dc745e28179d4e7fb22b9f2ed195a",
+      "family-fundamentals.json": "efc4013b01e9442a51eea15fdbe15771e1d54f86fb254198916fda295badd0d1",
+      "family-price-forecast.json": "e66805d71613f77dbcb9deddd25688ffae780e95e9de4f99d6512045a3366050",
+      "family-sentiment.json": "dbdbcf64075ee423756acd3026c6096910bc49263053b841363d1bcb2cc195bd",
+      "family-technicals.json": "7720623937cc7bc103f6d02cefc45639ef22b70bddf06a4e7c4fd03519771473",
+      "kronos-alone.json": "8223dd792a71c0de750f5e56fc628cdca9774f008c5e5c3d7e1f60f9f89db732",
+      "raw-llm-cohere.json": "51591bb6a7944797cd89976810146ceeb6b5f856898335252841bae1131f1ac2"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "present",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "present",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "present",
+      "family-technicals.json": "present",
+      "kronos-alone.json": "present",
+      "raw-llm-cohere.json": "present"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": [],
+  "date": "2026-12-02",
+  "degraded": null,
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ATQA-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "base_date": "2026-12-02",
+    "base_price": 9.72,
+    "base_source": "egx-data/egxpy_atqa.csv",
+    "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "corporate_actions": [],
+    "date": "2026-12-02",
+    "family_scores": {
+      "agent": null,
+      "fundamentals": -0.35,
+      "price-forecast": -0.068,
+      "sentiment": 0.353,
+      "technicals": 0.4
+    },
+    "formula": "v2-594",
+    "horizons": {
+      "day": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.353
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -3.5648,
+        "net_score": 0.353,
+        "range_high_pct": 5.96,
+        "range_low_pct": -5.96,
+        "tilt_centre_pct": 0.23,
+        "trading_sessions": 1,
+        "vol_h_pct": 3.4574
+      },
+      "month": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "fundamentals": -0.35,
+          "sentiment": 0.353,
+          "technicals": 0.4
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -2.1574,
+        "net_score": 0.02,
+        "range_high_pct": 28.52,
+        "range_low_pct": -28.52,
+        "tilt_centre_pct": 0.21,
+        "trading_sessions": 21,
+        "vol_h_pct": 15.8438
+      },
+      "week": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": 0.353,
+          "technicals": 0.4
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -1.3889,
+        "net_score": 0.38,
+        "range_high_pct": 14.84,
+        "range_low_pct": -14.84,
+        "tilt_centre_pct": 1.32,
+        "trading_sessions": 5,
+        "vol_h_pct": 7.731
+      }
+    },
+    "kronos_ex_rescale": null,
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_atqa.csv",
+      "base_stale": false,
+      "base_used": 9.72,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_atqa.csv": 9.58,
+        "openbb/atqa_ca.csv": 9.579999923706055,
+        "pandas-ta/indicators.csv": 9.579999923706055,
+        "talib/indicators.csv": 9.579999923706055,
+        "yahooquery/atqa.ca.csv": 9.579999923706055
+      }
+    },
+    "risk": {
+      "conf_cap": 0.3,
+      "events": [
+        {
+          "severity": "high",
+          "title": "89.5% ارتفاعًا في أرباح عتاقة خلال 3 أشهر - آراب فاينانس",
+          "type": "earnings"
+        }
+      ],
+      "flags": [
+        "earnings event: 89.5% ارتفاعًا في أرباح عتاقة خلال 3 أشهر - آراب فاينانس"
+      ],
+      "level": "shock",
+      "move_z": {
+        "last": 0.0,
+        "max3": 0.42
+      },
+      "price_mult": 0.5
+    },
+    "sessions_per_calendar_day": 0.662,
+    "sigma60_daily": 0.0346,
+    "sigma_daily": 0.0346,
+    "sigma_source": "egx-data/egxpy_atqa.csv (σ60=0.0346, σ10=0.0123)",
+    "ticker": "ATQA.CA",
+    "tool": "forecast-ensemble",
+    "version": 2,
+    "weights_source": "frozen-v2"
+  },
+  "ensemble_absent": false,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": true,
+    "has_base_date": true,
+    "has_corporate_actions": true,
+    "has_kronos_ex_rescale": true,
+    "has_price_crosscheck": true,
+    "has_sessions_per_calendar_day": true,
+    "version": 2
+  },
+  "family_scores": {
+    "agent": null,
+    "fundamentals": -0.35,
+    "price-forecast": -0.068,
+    "sentiment": 0.353,
+    "technicals": 0.4
+  },
+  "finished": "2026-12-02T20:42:20.568877+00:00",
+  "flags": [
+    "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+    "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "recommendation-unavailable: no profiles/ATQA.CA.recommendation.json",
+    "reaction-profile-missing: no profiles/ATQA.CA.json",
+    "sharia-row-missing: AAOIFI ATQA.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ATQA.CA",
+    "sharia-row-missing: FTSE ATQA.CA",
+    "sharia-row-missing: ISLAMICLY ATQA.CA",
+    "sharia-row-missing: MSCI ATQA.CA",
+    "sharia-row-missing: MSCI_M ATQA.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": {
+    "day": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.353
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -3.5648,
+      "net_score": 0.353,
+      "range_high_pct": 5.96,
+      "range_low_pct": -5.96,
+      "tilt_centre_pct": 0.23,
+      "trading_sessions": 1,
+      "vol_h_pct": 3.4574
+    },
+    "month": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "fundamentals": -0.35,
+        "sentiment": 0.353,
+        "technicals": 0.4
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -2.1574,
+      "net_score": 0.02,
+      "range_high_pct": 28.52,
+      "range_low_pct": -28.52,
+      "tilt_centre_pct": 0.21,
+      "trading_sessions": 21,
+      "vol_h_pct": 15.8438
+    },
+    "week": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": 0.353,
+        "technicals": 0.4
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -1.3889,
+      "net_score": 0.38,
+      "range_high_pct": 14.84,
+      "range_low_pct": -14.84,
+      "tilt_centre_pct": 1.32,
+      "trading_sessions": 5,
+      "vol_h_pct": 7.731
+    }
+  },
+  "job": "sweep-lite ATQA.CA market=EGX",
+  "job_shape": "sweep-lite ATQA.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": {
+    "basis": "week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)",
+    "note": "model range: arithmetic on the forecast's own week range; not support/resistance levels and not a buy/sell instruction",
+    "resistance": 11.1624,
+    "support": 8.2776
+  },
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [
+      {
+        "fallback_from": null,
+        "model": "ProsusAI/finbert",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "yiyanghkust/finbert-tone",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert-tone",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "soleimanian/financial-roberta-large-sentiment",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "financial-roberta",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "llm",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "translation",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      }
+    ],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 3,
+    "disclosure_items": [
+      {
+        "date": "2026-11-22",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298331",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)"
+      },
+      {
+        "date": "2026-11-15",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297770",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "مصر الوطنية للصلب - عتاقة (ATQA.CA) تعلن نتائج أعمالها عن الفترة: من 01/01/2026 إلى 30/09/2026"
+      },
+      {
+        "date": "2026-11-15",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=297768",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "مصر الوطنية للصلب - عتاقة (ATQA.CA) - محضر اجتماع مجلس إدارة الشركة"
+      }
+    ],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": "2026-11-22",
+    "latest_news_date": "2026-12-01T20:25:50Z",
+    "latest_news_date_raw": "Tue, 01 Dec 2026 20:25:50 GMT",
+    "news_count": 6,
+    "news_items": [
+      {
+        "date": "Tue, 01 Dec 2026 20:25:50 GMT",
+        "identity_key": "e6ae2a60679a41a9",
+        "key_type": "title-date-hash",
+        "source": "آراب فاينانس",
+        "title": "89.5% ارتفاعًا في أرباح عتاقة خلال 3 أشهر - آراب فاينانس"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 03:56:31 GMT",
+        "identity_key": "535502f28074b313",
+        "key_type": "title-date-hash",
+        "source": "SteelRadar",
+        "title": "Misr National Steel continues rebar production at its Ataqa plant - SteelRadar"
+      },
+      {
+        "date": "Tue, 24 Nov 2026 06:01:08 GMT",
+        "identity_key": "https://twaslnews1.twaslnews.com/8207912/",
+        "key_type": "resolved_url",
+        "source": "شبكة تواصل الإخبارية",
+        "title": "500 ألف طن سنويًا.. «عتاقة» تدخل سباق إنتاج البليت في مصر برخصة جديدة - شبكة تواصل الإخبارية"
+      },
+      {
+        "date": "Sun, 22 Nov 2026 12:59:41 GMT",
+        "identity_key": "https://mwq3masr.com/%D8%A7%D9%84%D8%AC%D8%A7%D8%B1%D8%AD%D9%8A-%D8%B9%D8%AA%D8%A7%D9%82%D8%A9-%D8%AA%D9%82%D8%AF%D9%85%D8%AA-%D9%84%D8%B1%D8%AE%D8%B5%D8%A9-%D8%A8%D9%84%D9%8A%D8%AA-%D8%A8%D8%B7%D8%A7%D9%82/",
+        "key_type": "resolved_url",
+        "source": "موقع مصر الإخباري",
+        "title": "الجارحي: «عتاقة» تقدمت لرخصة بليت بطاقة 500 ألف طن وحصلت على الموافقة الفنية.. ولم تتقدم لرخصة الـ200 ألف طن - موقع مصر الإخباري"
+      },
+      {
+        "date": "Sun, 15 Nov 2026 13:20:58 GMT",
+        "identity_key": "https://almalnews.com/2147429/%D8%A3%D8%B1%D8%A8%D8%A7%D8%AD-%C2%AB%D8%B9%D8%AA%D8%A7%D9%82%D8%A9%C2%BB-%D8%AA%D8%B1%D8%AA%D9%81%D8%B9-24-3-%D8%AE%D9%84%D8%A7%D9%84-9/",
+        "key_type": "resolved_url",
+        "source": "جريدة المال",
+        "title": "أرباح «عتاقة» ترتفع 24.3% خلال 9 أشهر رغم تراجع المبيعات - جريدة المال"
+      },
+      {
+        "date": "Sun, 15 Nov 2026 08:00:00 GMT",
+        "identity_key": "https://alborsaanews.com/2026/11/15/2006502",
+        "key_type": "resolved_url",
+        "source": "جريدة البورصة",
+        "title": "أرباح \"عتاقة\" ترتفع إلى 175 مليون جنيه خلال 9 أشهر - جريدة البورصة"
+      }
+    ]
+  },
+  "partial": false,
+  "price": {
+    "base_date": "2026-12-02",
+    "base_price": 9.72,
+    "base_source": "egx-data/egxpy_atqa.csv",
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_atqa.csv",
+      "base_stale": false,
+      "base_used": 9.72,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_atqa.csv": 9.58,
+        "openbb/atqa_ca.csv": 9.579999923706055,
+        "pandas-ta/indicators.csv": 9.579999923706055,
+        "talib/indicators.csv": 9.579999923706055,
+        "yahooquery/atqa.ca.csv": 9.579999923706055
+      }
+    },
+    "sessions_per_calendar_day": 0.662,
+    "sigma_daily": 0.0346,
+    "sigma_source": "egx-data/egxpy_atqa.csv (σ60=0.0346, σ10=0.0123)"
+  },
+  "price_series_excluded": [
+    "kronos/forecast.csv: forecast rows, not actuals"
+  ],
+  "price_series_last": [
+    {
+      "last_close": 9.72,
+      "last_date": "2026-12-02",
+      "last_high": 9.93,
+      "last_low": 9.7,
+      "last_open": 9.72,
+      "last_volume": 5420686.0,
+      "note": null,
+      "rows": 3000,
+      "source": "egx-data/egxpy_atqa.csv",
+      "stale": false
+    },
+    {
+      "last_close": 9.720000267028809,
+      "last_date": "2026-12-01",
+      "last_high": 9.75,
+      "last_low": 9.5,
+      "last_open": 9.579999923706055,
+      "last_volume": 5216588.0,
+      "note": null,
+      "rows": 484,
+      "source": "openbb/ATQA_CA.csv",
+      "stale": true
+    },
+    {
+      "last_close": 9.720000267028809,
+      "last_date": "2026-12-01",
+      "last_high": 9.75,
+      "last_low": 9.5,
+      "last_open": 9.579999923706055,
+      "last_volume": 5216588.0,
+      "note": null,
+      "rows": 250,
+      "source": "pandas-ta/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 9.720000267028809,
+      "last_date": "2026-12-01",
+      "last_high": 9.75,
+      "last_low": 9.5,
+      "last_open": 9.579999923706055,
+      "last_volume": 5216588.0,
+      "note": null,
+      "rows": 250,
+      "source": "talib/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 9.579999923706055,
+      "last_date": "2026-11-30",
+      "last_high": 9.699999809265137,
+      "last_low": 9.5,
+      "last_open": 9.569999694824219,
+      "last_volume": 7488404.0,
+      "note": null,
+      "rows": 1208,
+      "source": "yahooquery/ATQA.CA.csv",
+      "stale": true
+    }
+  ],
+  "provenance": {
+    "claim_id": "fwd-atqa-2026-12-02T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-atqa-2026-12-02T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ATQA.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": {
+    "conf_cap": 0.3,
+    "events": [
+      {
+        "severity": "high",
+        "title": "89.5% ارتفاعًا في أرباح عتاقة خلال 3 أشهر - آراب فاينانس",
+        "type": "earnings"
+      }
+    ],
+    "flags": [
+      "earnings event: 89.5% ارتفاعًا في أرباح عتاقة خلال 3 أشهر - آراب فاينانس"
+    ],
+    "level": "shock",
+    "move_z": {
+      "last": 0.0,
+      "max3": 0.42
+    },
+    "price_mult": 0.5
+  },
+  "risk_events_truncated": true,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ATQA.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-02T20:37:50.744634+00:00",
+  "sweep_dir": "sweeps/2026-12-02/204220__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-02T0620Z",
+  "ticker": "ATQA.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ATQA.CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ATQA.CA.csv_last_close": 9.579999923706055,
+          "ATQA.CA.csv_last_date": "2026-11-30",
+          "rows_ATQA.CA.csv": 1208
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "8b5e23a511796f8a8045726dd152abcef92b01424e3987f5f84d6e6977a02a2b",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ATQA_CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "ATQA_CA.csv_last_close": 9.720000267028809,
+          "ATQA_CA.csv_last_date": "2026-12-01",
+          "rows_ATQA_CA.csv": 484
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "0994f85e9cb5f21d08d19163c83fe50f44bf7c99ea02aa105eb6b2bef199260b",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "egx-data-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "egxpy_atqa.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ],
+        "metrics": {
+          "egxpy_atqa.csv_last_close": 9.72,
+          "egxpy_atqa.csv_last_date": "2026-12-02",
+          "rows_egxpy_atqa.csv": 3000,
+          "symbol": "ATQA",
+          "ticker": "ATQA.CA"
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "208f48de353fb979d28a9e55cb7e2a0497e176aa0ae912853c6e8c6650bc9f81",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "pandas-ta-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ],
+        "metrics": {
+          "adx_14": 28.9455,
+          "atr_14": 0.443,
+          "bb_lower": 9.2253,
+          "bb_mid": 9.8995,
+          "bb_pctb": 0.3669,
+          "bb_upper": 10.5737,
+          "close": 9.72,
+          "date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "ema_20": 9.9124,
+          "ema_200": 10.2612,
+          "ema_50": 10.3386,
+          "first_date_used": "2019-01-01",
+          "high": 9.75,
+          "indicators.csv_last_close": 9.720000267028809,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_date": "2026-12-01",
+          "low": 9.5,
+          "macd": -0.1954,
+          "macd_hist": 0.0077,
+          "macd_signal": -0.2031,
+          "open": 9.58,
+          "rows_fetched": 2990,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "rsi_14": 43.931,
+          "stoch_d": 13.4736,
+          "stoch_k": 15.9596,
+          "ticker": "ATQA.CA"
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "8a8cf6f880b13c9722a94754f72a3a3ab914645325aa08563fd2e82c6d89bbc3",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ],
+        "metrics": {
+          "drop_before": "2019-01-01",
+          "indicators.csv_last_close": 9.720000267028809,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_close": 9.720000267028809,
+          "last_date": "2026-12-01",
+          "rows_fetched": 2990,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "ticker": "ATQA.CA"
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "4ef1f75d10f85fd80872c18c8e7787b73afb69af29faebcd49e50d72c8298afa",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "quantstats-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ],
+        "metrics": {
+          "exchange_tz": "Africa/Cairo",
+          "ohlc.csv_last_close": 7.070000171661377,
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "source": "Yahoo chart API (direct, via requests)",
+          "ticker": "POUL.CA"
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "cd5d5d65c283b8693820dfca9f9f66e86aa27076fb363ba1042723792dd26fd8",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "vectorbt-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "poul_ohlc.csv_last_close": 7.070000171661377,
+          "rows_poul_ohlc.csv": 2441
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "719bba233b5536f8c0612c449397669ebfe257e72261b565b19df5fa55239da7",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financetoolkit-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log",
+          "statements.csv"
+        ],
+        "metrics": {
+          "rows_statements.csv": 16
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "8a5b839976ad9e78a4b6717e893af24ce0b8da54582293145cda5a1b29009ea2",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 20,
+          "arabic_total": 20,
+          "count": 1,
+          "english": 1,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "ticker": "ATQA.CA",
+          "translated": 0,
+          "window_days": 90
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "ea766edee9da7cf82468b317a62273c7cfa290b38aea772a810b0277e8c185b7",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-tone-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 20,
+          "arabic_total": 20,
+          "count": 1,
+          "english": 1,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "ticker": "ATQA.CA",
+          "translated": 0,
+          "window_days": 90
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "6667a711d5c106a02514740b153fb9bcb8efc396cb74f97c13a30d9aefd43363",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 20,
+          "arabic_total": 20,
+          "count": 1,
+          "english": 1,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "ticker": "ATQA.CA",
+          "translated": 0,
+          "window_days": 90
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "c35d47eeb8094291e1cdae71160cd101007866560cbc68f323f350fb1bd180a3",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "kronos-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ],
+        "metrics": {
+          "forecast.csv_last_close": 9.5103,
+          "forecast.csv_last_date": "2026-12-29",
+          "rows_forecast.csv": 21
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "da9818399272113f404c288c2c6c534866b47e7b9c2ecb8fa99360e1f7160ec7",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ],
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "56eb89be73d88a1e5b26587be7c84a692770d4f8cfa92c69a811f4762fa7255d",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-atqa-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ],
+        "metrics": {
+          "arabic_headlines": 8,
+          "bodies_fetched": 4,
+          "disclosure_count": 3,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 3,
+          "egx_harvest_source": "local-file",
+          "fetched_at": "2026-12-02T20:42:19Z",
+          "finbert_negative": 0.011,
+          "finbert_neutral": 0.848,
+          "finbert_positive": 0.141,
+          "finbert_scored": 1,
+          "latest_disclosure_date": "2026-11-22",
+          "latest_news_date": "Tue, 01 Dec 2026 20:25:50 GMT",
+          "llm_provider": "cohere",
+          "multilingual_negative": 0.037,
+          "multilingual_neutral": 0.523,
+          "multilingual_positive": 0.44,
+          "multilingual_scored": 8,
+          "news_count": 6,
+          "ticker": "ATQA.CA",
+          "tool": "news-disclosure",
+          "top_headline": "بيان من مصر الوطنية للصلب - عتاقة (ATQA.CA)",
+          "translated_negative": 0.022,
+          "translated_neutral": 0.436,
+          "translated_positive": 0.542,
+          "translated_scored": 8,
+          "translation_provider": "cohere"
+        },
+        "status": "ok",
+        "ticker": "ATQA.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "db2f6e4a183750702a61008ae626f52b72a3b23a87e748be9a3b303bc45317a6",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-02/fwd-atqa-2026-12-02T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [],
+  "weights": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "weights_source": "frozen-v2"
+  }
+}

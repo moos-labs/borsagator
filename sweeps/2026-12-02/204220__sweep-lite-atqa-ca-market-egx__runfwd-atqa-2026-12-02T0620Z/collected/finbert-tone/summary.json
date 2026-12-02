@@ -1,0 +1,25 @@
+{
+  "tool": "finbert-tone",
+  "ticker": "ATQA.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "ATQA.CA",
+    "window_days": 90,
+    "english": 1,
+    "translated": 0,
+    "arabic_skipped": 20,
+    "arabic_total": 20,
+    "label": "live",
+    "model": "yiyanghkust/finbert-tone",
+    "count": 1
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}

@@ -1,0 +1,44 @@
+/opt/gator/runners/kronos/scripts/kronos_forecast.py:216: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+  d += pd.Timedelta(days=1)
+[data] source=yahooquery raw_rows=2989
+[data] cleaned_rows=1933 range=2019-01-01..2026-11-30
+[context] preferred_sessions=44 using=44 fallback=False
+[context] supplied=44 used=44 max_context=512
+[samples] draws=32 aggregation=per-step median (close_p10/close_p90 across draws)
+  0%|          | 0/21 [00:00<?, ?it/s] 10%|▉         | 2/21 [00:00<00:01, 18.30it/s] 19%|█▉        | 4/21 [00:00<00:00, 18.28it/s] 29%|██▊       | 6/21 [00:00<00:00, 18.15it/s] 38%|███▊      | 8/21 [00:00<00:00, 17.61it/s] 48%|████▊     | 10/21 [00:00<00:00, 17.23it/s] 57%|█████▋    | 12/21 [00:00<00:00, 16.97it/s] 67%|██████▋   | 14/21 [00:00<00:00, 16.63it/s] 76%|███████▌  | 16/21 [00:00<00:00, 16.24it/s] 86%|████████▌ | 18/21 [00:01<00:00, 15.83it/s] 95%|█████████▌| 20/21 [00:01<00:00, 15.83it/s]100%|██████████| 21/21 [00:01<00:00, 16.52it/s]
+[samples] draw 1/32 in 1.3s
+[samples] draw 2/32 in 1.3s
+[samples] draw 3/32 in 1.2s
+[samples] draw 4/32 in 1.3s
+[samples] draw 5/32 in 1.3s
+[samples] draw 6/32 in 1.3s
+[samples] draw 7/32 in 1.3s
+[samples] draw 8/32 in 1.3s
+[samples] draw 9/32 in 1.3s
+[samples] draw 10/32 in 1.3s
+[samples] draw 11/32 in 1.3s
+[samples] draw 12/32 in 1.3s
+[samples] draw 13/32 in 1.3s
+[samples] draw 14/32 in 1.3s
+[samples] draw 15/32 in 1.3s
+[samples] draw 16/32 in 1.3s
+[samples] draw 17/32 in 1.4s
+[samples] draw 18/32 in 1.2s
+[samples] draw 19/32 in 1.3s
+[samples] draw 20/32 in 1.3s
+[samples] draw 21/32 in 1.3s
+[samples] draw 22/32 in 1.2s
+[samples] draw 23/32 in 1.3s
+[samples] draw 24/32 in 1.3s
+[samples] draw 25/32 in 1.3s
+[samples] draw 26/32 in 1.2s
+[samples] draw 27/32 in 1.2s
+[samples] draw 28/32 in 1.2s
+[samples] draw 29/32 in 1.2s
+[samples] draw 30/32 in 1.2s
+[samples] draw 31/32 in 1.2s
+[samples] draw 32/32 in 1.2s
+[out] wrote results/forecast.csv
+[out] wrote results/report.md
+[result] last_actual_close=9.579999923706055 date=2026-11-30 pct_change=-0.73%
+[result] forecasted_closes=[9.3735, 9.5989, 9.7182, 9.7846, 9.585, 9.6263, 9.7321, 9.8166, 9.6719, 9.6087, 9.5773, 9.5779, 9.5399, 9.4736, 9.435, 9.436, 9.5284, 9.4339, 9.5317, 9.5967, 9.5103]

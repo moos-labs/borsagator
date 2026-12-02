@@ -1,0 +1,37 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 1,
+  "label_counts": {
+    "positive": 1,
+    "negative": 0,
+    "neutral": 0
+  },
+  "mean_probabilities": {
+    "positive": 0.9324603080749512,
+    "negative": 0.00024273245071526617,
+    "neutral": 0.06729695200920105
+  },
+  "items": [
+    {
+      "text": "Misr National Steel continues rebar production at its Ataqa plant - SteelRadar",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9324603080749512,
+        "negative": 0.00024273245071526617,
+        "neutral": 0.06729695200920105
+      },
+      "raw_probabilities": {
+        "positive": 0.9324603080749512,
+        "neutral": 0.06729695200920105,
+        "negative": 0.00024273245071526617
+      }
+    }
+  ]
+}

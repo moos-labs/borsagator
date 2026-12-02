@@ -1,0 +1,50 @@
+{
+  "label": "live",
+  "model": "yiyanghkust/finbert-tone",
+  "id2label": {
+    "0": "Neutral",
+    "1": "Positive",
+    "2": "Negative"
+  },
+  "count": 1,
+  "label_counts": {
+    "positive": 0,
+    "negative": 0,
+    "neutral": 1
+  },
+  "label_counts_raw": {
+    "neutral": 1
+  },
+  "mean_probabilities": {
+    "positive": 6.053980996512109e-07,
+    "negative": 4.794213509740075e-06,
+    "neutral": 0.9999946355819702
+  },
+  "items": [
+    {
+      "text": "Misr National Steel continues rebar production at its Ataqa plant - SteelRadar",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 6.053980996512109e-07,
+        "negative": 4.794213509740075e-06,
+        "neutral": 0.9999946355819702
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999946355819702
+        },
+        {
+          "label": "Negative",
+          "score": 4.794213509740075e-06
+        },
+        {
+          "label": "Positive",
+          "score": 6.053980996512109e-07
+        }
+      ],
+      "unmapped_labels": []
+    }
+  ]
+}
