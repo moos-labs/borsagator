@@ -9380,8 +9380,12 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None, landed_out=N
         # The stored total never goes DOWN: a run that reports fewer
         # files (for example a failure path) must not lower the bar and
         # make the next unchanged run look like progress.
+        # 1126: written_at and sha stamp the admission base and the checkout
+        # that earned this record, so _gdelt_reset_stale_progress can reset
+        # stall state a re-queue or a promotion has superseded.
         rec = {"total": max(int(prev_total or 0), int(total)),
-               "stalls": stalls, "deferred_until": 0}
+               "stalls": stalls, "deferred_until": 0,
+               "written_at": now_ts, "sha": update_checkout_sha()}
         _lp = pub_id or prev.get("last_pub")
         if _lp:
             rec["last_pub"] = _lp
@@ -9445,6 +9449,80 @@ def _gdelt_deferred(job_id, now_ts=None):
     if not math.isfinite(until):
         return False  # an infinite deadline would defer the job forever
     return until > now_ts
+
+
+def _gdelt_entry_added_ts(job):
+    """1126: the queue entry's admission instant as epoch seconds, or None
+    when the entry carries no parseable `added`. A naive stamp has no defined
+    comparison base, so it is no re-admission evidence either."""
+    a = job.get("added") if isinstance(job, dict) else None
+    if not isinstance(a, str) or not a.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(a.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    try:
+        return dt.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _gdelt_reset_stale_progress(job, now_ts=None):
+    """1126: reset stall state earned under a superseded admission or checkout.
+
+    A deferral binds the queue admission and the code that earned it: the
+    2020-06-15 probe earned a 6 h deferral under pre-#1124 code, and neither
+    the pull-and-re-queue nor the promotion cleared it, so the fixed worker
+    never claimed the job. Reset `stalls` and `deferred_until` when either
+    holds:
+
+    - re-admission: the entry's `added` is strictly newer than the last
+      progress write (a pull + re-queue replaced the entry), or
+    - promotion: update_checkout_sha() differs from the sha that wrote the
+      record.
+
+    `total` and `last_pub` are kept: the done high-water and the idempotency
+    key are facts about published work, not about staleness. A pre-1126 record
+    (no written_at/sha) with stall state gets one migration reset. A record
+    with nothing stale is left untouched. A missing or unparseable `added` and
+    an empty update_checkout_sha() never trigger a reset. The comparison is
+    strict: added == written_at does not reset."""
+    now_ts = time.time() if now_ts is None else now_ts
+    job_id = job.get("id") if isinstance(job, dict) else None
+    if not isinstance(job_id, str):
+        return False
+    rec = _gdelt_progress_read(job_id)
+    if not rec:
+        return False
+    try:
+        _st = float(rec.get("stalls", 0) or 0)
+        _du = float(rec.get("deferred_until", 0) or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not math.isfinite(_st) or not math.isfinite(_du):
+        return False
+    if _st <= 0 and _du <= 0:
+        return False  # nothing stale; a legacy clean record stays untouched
+    try:
+        _wa = float(rec.get("written_at"))
+        if not math.isfinite(_wa) or _wa < 0:
+            _wa = 0.0
+    except (TypeError, ValueError, OverflowError):
+        _wa = 0.0  # a pre-1126 record has no write stamp
+    _added = _gdelt_entry_added_ts(job)
+    _cur = update_checkout_sha()
+    if not ((_added is not None and _added > _wa) or (_cur and rec.get("sha") != _cur)):
+        return False
+    new = dict(rec)
+    new["stalls"] = 0
+    new["deferred_until"] = 0
+    new["written_at"] = now_ts
+    new["sha"] = _cur
+    _write_receipt(_gdelt_progress_path(job_id), json.dumps(new))
+    return True
 
 
 def _gdelt_move_dir(src, dst):
@@ -11669,6 +11747,9 @@ def main():
                 # _gdelt_deferred) so it cannot block later jobs. This
                 # sits AFTER the supersede handling above, which is
                 # unchanged, and before claiming.
+                # 1126: stall state binds the admission and the checkout that
+                # earned it; a re-queued entry or a promoted worker starts clean.
+                _gdelt_reset_stale_progress(job)
                 if _gdelt_deferred(job_id):
                     # 959cc F16: a deferred job with a RETAINED candidate still
                     # reconciles it here, without claiming or starting acquisition:

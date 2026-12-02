@@ -1635,7 +1635,10 @@ def test_progress_total_never_decreases():
     jid = "mono-1"
     worker._gdelt_progress_clear(jid)
     worker._gdelt_note_incomplete(jid, 100)
-    check("first 100-file run recorded as progress", worker._gdelt_progress_read(jid) == {"total": 100, "stalls": 0, "deferred_until": 0})
+    _r100 = worker._gdelt_progress_read(jid)
+    check("first 100-file run recorded as progress",
+          _r100["total"] == 100 and _r100["stalls"] == 0 and _r100["deferred_until"] == 0
+          and _r100["written_at"] > 0 and "sha" in _r100, str(_r100))
     r = worker._gdelt_note_incomplete(jid, 0)          # e.g. a failure path reporting 0
     check("a lower total does not lower the stored total", r["total"] == 100)
     check("a lower total counts as a stall", r["stalls"] == 1)
@@ -9071,6 +9074,7 @@ def _main_tests():
     test_959ak_job_runs_skip_history_scan()
     test_959akb_worker_findings()
     test_1124_master_listing_malformed_lines()
+    test_1131_stale_stall_reset()
     print("\n%d passed" % PASSED)
     return 0
 
@@ -10789,6 +10793,82 @@ def test_1124_master_listing_malformed_lines():
     r = vf(good + H + "\n")
     check("1124e: the skipped record is not counted (n counts valid records only)",
           r == 1, str(r))
+
+
+def test_1131_stale_stall_reset():
+    """#1131: stall state binds the admission and the checkout that earned it.
+    A deferral earned under a pulled queue entry or older code must not hold a
+    fresh attempt: _gdelt_reset_stale_progress clears stalls and deferred_until
+    when the entry's `added` is strictly newer than the last progress write or
+    the checkout sha changed. total and last_pub are published-work facts and
+    survive the reset."""
+    jid = "1131-stall"
+    from datetime import datetime, timezone
+    def seed(rec):
+        worker._gdelt_progress_clear(jid)
+        pth = worker._gdelt_progress_path(jid)
+        pth.parent.mkdir(parents=True, exist_ok=True)
+        worker._write_receipt(pth, json.dumps(rec))
+    def iso(ts):
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+    fut = time.time() + 3600
+    o_sha = worker.update_checkout_sha
+    try:
+        # (a) a legacy deferred record (no written_at/sha) plus a fresh admission resets
+        seed({"total": 5, "stalls": 3, "deferred_until": fut, "last_pub": "p1"})
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(time.time())})
+        rec = worker._gdelt_progress_read(jid)
+        check("1131a: a legacy deferral is reset on re-admission",
+              r is True and rec["stalls"] == 0 and rec["deferred_until"] == 0, str((r, rec)))
+        check("1131a: total and last_pub survive the reset",
+              rec["total"] == 5 and rec["last_pub"] == "p1", str(rec))
+        check("1131a: the job is no longer deferred", worker._gdelt_deferred(jid) is False)
+        # (b) an admission older than the last write does not reset
+        seed({"total": 5, "stalls": 3, "deferred_until": fut, "written_at": 2000.0, "sha": "s1"})
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(1000.0)})
+        rec = worker._gdelt_progress_read(jid)
+        check("1131b: an older admission does not reset",
+              r is False and rec["stalls"] == 3 and rec["deferred_until"] == fut, str((r, rec)))
+        check("1131b: ... and the job stays deferred", worker._gdelt_deferred(jid) is True)
+        # (c) boundary mutant: added == written_at does not reset (strictly newer only)
+        seed({"total": 5, "stalls": 3, "deferred_until": fut, "written_at": 1000.0, "sha": "s1"})
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(1000.0)})
+        check("1131c: boundary: added == written_at does not reset", r is False, str(r))
+        # (d) checkout change resets; same checkout and unknown checkout stand
+        seed({"total": 5, "stalls": 3, "deferred_until": fut, "written_at": 4000.0, "sha": "old"})
+        worker.update_checkout_sha = lambda: "new"
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(1000.0)})
+        check("1131d: a checkout change resets even without re-admission", r is True, str(r))
+        seed({"total": 5, "stalls": 3, "deferred_until": fut, "written_at": 4000.0, "sha": "same"})
+        worker.update_checkout_sha = lambda: "same"
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(1000.0)})
+        check("1131d: the same checkout leaves the deferral standing",
+              r is False and worker._gdelt_deferred(jid) is True, str(r))
+        worker.update_checkout_sha = lambda: ""
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(1000.0)})
+        check("1131d: an unknown current checkout never resets", r is False, str(r))
+        # (e) a record with nothing stale is not rewritten (no field migration)
+        seed({"total": 7, "stalls": 0, "deferred_until": 0})
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x", "added": iso(time.time())})
+        rec = worker._gdelt_progress_read(jid)
+        check("1131e: a record with nothing stale is not rewritten",
+              r is False and rec == {"total": 7, "stalls": 0, "deferred_until": 0}, str((r, rec)))
+        # (f) a progress write stamps written_at and sha
+        worker.update_checkout_sha = o_sha
+        worker._gdelt_progress_clear(jid)
+        worker._gdelt_note_incomplete(jid, 7)
+        rec = worker._gdelt_progress_read(jid)
+        check("1131f: a progress write stamps written_at and sha",
+              rec.get("written_at", 0) > 0 and "sha" in rec, str(rec))
+        # (g) no admission stamp and an unknowable checkout leave the deferral standing
+        seed({"total": 5, "stalls": 3, "deferred_until": fut})
+        worker.update_checkout_sha = lambda: ""
+        r = worker._gdelt_reset_stale_progress({"id": jid, "job": "x"})
+        check("1131g: no admission and no checkout evidence leaves the deferral standing",
+              r is False and worker._gdelt_deferred(jid) is True, str(r))
+    finally:
+        worker.update_checkout_sha = o_sha
+        worker._gdelt_progress_clear(jid)
 
 
 def main():
