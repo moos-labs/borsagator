@@ -4,31 +4,31 @@
  "source": {
   "repo": "moos-labs/borsagator",
   "branch": "archive",
-  "tree_sha": "cd1bce5a53862d833d7ef9444eb96d3582b3fbda",
-  "commit_sha": "cd1bce5a53862d833d7ef9444eb96d3582b3fbda",
+  "tree_sha": "745dab18c6120bd1757ed0de2776ddd54fd99307",
+  "commit_sha": "745dab18c6120bd1757ed0de2776ddd54fd99307",
   "tree_via": "api-token"
  },
  "counts": {
-  "sweeps": 130,
-  "sweeps_with_freeze": 86,
-  "entrant_rows": 1500,
-  "matured": 328,
-  "pending": 1118,
+  "sweeps": 134,
+  "sweeps_with_freeze": 90,
+  "entrant_rows": 1572,
+  "matured": 376,
+  "pending": 1142,
   "invalid": 54,
   "excluded_flagged": 0
  },
  "by_entrant": {
   "ensemble": {
    "day": {
-    "n": 61,
-    "hit_rate": 0.18,
-    "mean_abs_error_pp": 5.19,
-    "range_coverage": 0.787
+    "n": 65,
+    "hit_rate": 0.185,
+    "mean_abs_error_pp": 4.94,
+    "range_coverage": 0.8
    },
    "week": {
-    "n": 18,
-    "hit_rate": 0.056,
-    "mean_abs_error_pp": 16.88,
+    "n": 22,
+    "hit_rate": 0.045,
+    "mean_abs_error_pp": 14.28,
     "range_coverage": 1.0
    },
    "month": {
@@ -40,15 +40,15 @@
   },
   "buy-and-hold": {
    "day": {
-    "n": 47,
-    "hit_rate": 0.404,
-    "mean_abs_error_pp": 1.73,
-    "range_coverage": 0.894
+    "n": 51,
+    "hit_rate": 0.392,
+    "mean_abs_error_pp": 1.68,
+    "range_coverage": 0.902
    },
    "week": {
-    "n": 9,
-    "hit_rate": 0.0,
-    "mean_abs_error_pp": 7.04,
+    "n": 13,
+    "hit_rate": 0.077,
+    "mean_abs_error_pp": 5.43,
     "range_coverage": 1.0
    },
    "month": {
@@ -80,15 +80,15 @@
   },
   "family-fundamentals": {
    "day": {
-    "n": 46,
-    "hit_rate": 0.435,
-    "mean_abs_error_pp": 1.88,
+    "n": 50,
+    "hit_rate": 0.42,
+    "mean_abs_error_pp": 1.8,
     "range_coverage": 1.0
    },
    "week": {
-    "n": 9,
-    "hit_rate": 0.222,
-    "mean_abs_error_pp": 8.32,
+    "n": 13,
+    "hit_rate": 0.385,
+    "mean_abs_error_pp": 6.23,
     "range_coverage": 1.0
    },
    "month": {
@@ -106,10 +106,10 @@
     "range_coverage": 0.811
    },
    "week": {
-    "n": 8,
-    "hit_rate": 0.125,
-    "mean_abs_error_pp": 23.14,
-    "range_coverage": 0.125
+    "n": 12,
+    "hit_rate": 0.167,
+    "mean_abs_error_pp": 16.27,
+    "range_coverage": 0.417
    },
    "month": {
     "n": 0,
@@ -120,15 +120,15 @@
   },
   "family-sentiment": {
    "day": {
-    "n": 41,
-    "hit_rate": 0.366,
-    "mean_abs_error_pp": 1.83,
+    "n": 45,
+    "hit_rate": 0.356,
+    "mean_abs_error_pp": 1.75,
     "range_coverage": 1.0
    },
    "week": {
-    "n": 9,
-    "hit_rate": 0.0,
-    "mean_abs_error_pp": 6.83,
+    "n": 13,
+    "hit_rate": 0.077,
+    "mean_abs_error_pp": 5.31,
     "range_coverage": 1.0
    },
    "month": {
@@ -140,15 +140,15 @@
   },
   "family-technicals": {
    "day": {
-    "n": 46,
-    "hit_rate": 0.457,
-    "mean_abs_error_pp": 1.98,
+    "n": 50,
+    "hit_rate": 0.44,
+    "mean_abs_error_pp": 1.93,
     "range_coverage": 1.0
    },
    "week": {
-    "n": 9,
-    "hit_rate": 0.222,
-    "mean_abs_error_pp": 8.23,
+    "n": 13,
+    "hit_rate": 0.231,
+    "mean_abs_error_pp": 6.5,
     "range_coverage": 1.0
    },
    "month": {
@@ -160,16 +160,16 @@
   },
   "kronos-alone": {
    "day": {
-    "n": 46,
-    "hit_rate": 0.217,
-    "mean_abs_error_pp": 4.59,
-    "range_coverage": 0.391
+    "n": 50,
+    "hit_rate": 0.24,
+    "mean_abs_error_pp": 4.36,
+    "range_coverage": 0.4
    },
    "week": {
-    "n": 9,
-    "hit_rate": 0.222,
-    "mean_abs_error_pp": 24.45,
-    "range_coverage": 0.0
+    "n": 13,
+    "hit_rate": 0.231,
+    "mean_abs_error_pp": 17.75,
+    "range_coverage": 0.154
    },
    "month": {
     "n": 0,
@@ -180,10 +180,10 @@
   },
   "raw-llm-cohere": {
    "day": {
-    "n": 9,
-    "hit_rate": 0.222,
-    "mean_abs_error_pp": 2.47,
-    "range_coverage": 0.444
+    "n": 13,
+    "hit_rate": 0.231,
+    "mean_abs_error_pp": 2.21,
+    "range_coverage": 0.385
    },
    "week": {
     "n": 1,
@@ -6605,7 +6605,7 @@
    "in_range": true,
    "family_skill": {},
    "net_skill": null,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6624,8 +6624,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:00:09.710349+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.52,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6645,7 +6656,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:00:09.710349+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6680,7 +6691,7 @@
     "fundamentals": 0.15
    },
    "net_skill": 0.15,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6701,8 +6712,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:00:09.698923+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.87,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": -0.15
+   },
+   "net_skill": -0.15,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6724,7 +6748,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:00:09.698923+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6759,7 +6783,7 @@
     "price-forecast": -0.335
    },
    "net_skill": -0.335,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6780,8 +6804,21 @@
    "corporate_actions": [],
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:00:09.697893+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.05,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.06
+   },
+   "net_skill": 0.06,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6803,7 +6840,7 @@
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:00:09.697893+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6838,7 +6875,7 @@
     "sentiment": -0.092
    },
    "net_skill": -0.092,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6859,8 +6896,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:00:09.698553+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.31,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.092
+   },
+   "net_skill": 0.092,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6882,7 +6932,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:00:09.698553+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6917,7 +6967,7 @@
     "technicals": 0.45
    },
    "net_skill": 0.45,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6938,8 +6988,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:00:09.698283+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 2.56,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.45
+   },
+   "net_skill": -0.45,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6961,7 +7024,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:00:09.698283+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -6996,7 +7059,7 @@
     "price-forecast": -0.336
    },
    "net_skill": -0.336,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -7017,8 +7080,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:00:09.699328+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 13.6,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.52,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 0.98,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.06
+   },
+   "net_skill": 0.06,
+   "sessions_available": 5
   },
   {
    "ticker": "ACGC.CA",
@@ -7040,7 +7116,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:00:09.699328+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7071,7 +7147,7 @@
    "in_range": true,
    "family_skill": {},
    "net_skill": null,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7090,8 +7166,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:10:22.300620+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 4.66,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7111,7 +7198,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:10:22.300620+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7146,7 +7233,7 @@
     "fundamentals": -0.4
    },
    "net_skill": -0.4,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7167,8 +7254,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:10:22.289065+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 3.88,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": 0.4
+   },
+   "net_skill": 0.4,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7190,7 +7290,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:10:22.289065+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7225,7 +7325,7 @@
     "price-forecast": 0.115
    },
    "net_skill": 0.115,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7246,8 +7346,21 @@
    "corporate_actions": [],
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:10:22.287991+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 3.91,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.115
+   },
+   "net_skill": 0.115,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7269,7 +7382,7 @@
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:10:22.287991+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7304,7 +7417,7 @@
     "sentiment": -0.065
    },
    "net_skill": -0.065,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7325,8 +7438,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:10:22.288686+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 4.53,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.065
+   },
+   "net_skill": 0.065,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7348,7 +7474,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:10:22.288686+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7383,7 +7509,7 @@
     "technicals": 0.3
    },
    "net_skill": 0.3,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7404,8 +7530,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:10:22.288386+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 5.25,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.3
+   },
+   "net_skill": -0.3,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7427,7 +7566,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:10:22.288386+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7462,7 +7601,7 @@
     "price-forecast": 0.115
    },
    "net_skill": 0.115,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7483,8 +7622,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:10:22.289530+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 48.47,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 4.66,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 3.78,
+   "in_range": false,
+   "family_skill": {
+    "price-forecast": 0.115
+   },
+   "net_skill": 0.115,
+   "sessions_available": 5
   },
   {
    "ticker": "ADIB.CA",
@@ -7506,7 +7658,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:10:22.289530+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7537,7 +7689,7 @@
    "in_range": true,
    "family_skill": {},
    "net_skill": null,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7556,8 +7708,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:21:15.812678+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.08,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7577,7 +7740,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:21:15.812678+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7612,7 +7775,7 @@
     "fundamentals": 0.0
    },
    "net_skill": 0.0,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7633,8 +7796,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:21:15.801328+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.26,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": 0.15
+   },
+   "net_skill": 0.15,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7656,7 +7832,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:21:15.801328+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7691,7 +7867,7 @@
     "price-forecast": 0.0
    },
    "net_skill": 0.0,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7712,8 +7888,21 @@
    "corporate_actions": [],
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:21:15.800280+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": false,
+   "move_error_pp": 4.35,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.584
+   },
+   "net_skill": 0.584,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7735,7 +7924,7 @@
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:21:15.800280+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7770,7 +7959,7 @@
     "sentiment": -0.0
    },
    "net_skill": -0.0,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7791,8 +7980,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:21:15.800941+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.28,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": -0.088
+   },
+   "net_skill": -0.088,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7814,7 +8016,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:21:15.800941+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7849,7 +8051,7 @@
     "technicals": -0.0
    },
    "net_skill": -0.0,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7870,8 +8072,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:21:15.800699+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.53,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.2
+   },
+   "net_skill": -0.2,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7893,7 +8108,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:21:15.800699+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7928,7 +8143,7 @@
     "price-forecast": 0.0
    },
    "net_skill": 0.0,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7949,8 +8164,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:21:15.801761+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 12.01,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.08,
+   "realized_direction": "flat",
+   "direction_hit": false,
+   "move_error_pp": 5.1,
+   "in_range": false,
+   "family_skill": {
+    "price-forecast": 0.584
+   },
+   "net_skill": 0.584,
+   "sessions_available": 5
   },
   {
    "ticker": "AMOC.CA",
@@ -7972,7 +8200,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:21:15.801761+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8003,7 +8231,7 @@
    "in_range": true,
    "family_skill": {},
    "net_skill": null,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8022,8 +8250,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:29:26.492464+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.93,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8043,7 +8282,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-25T11:29:26.492464+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8078,7 +8317,7 @@
     "fundamentals": -0.4
    },
    "net_skill": -0.4,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8099,8 +8338,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:29:26.481341+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 0.1,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": 0.4
+   },
+   "net_skill": 0.4,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8122,7 +8374,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-25T11:29:26.481341+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8157,7 +8409,7 @@
     "price-forecast": 0.075
    },
    "net_skill": 0.075,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8178,8 +8430,21 @@
    "corporate_actions": [],
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:29:26.480241+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.84,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.01
+   },
+   "net_skill": 0.01,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8201,7 +8466,7 @@
    "entrant": "family-price-forecast",
    "frozen_at": "2026-11-25T11:29:26.480241+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8236,7 +8501,7 @@
     "sentiment": 0.195
    },
    "net_skill": 0.195,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8257,8 +8522,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:29:26.480922+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.43,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": -0.195
+   },
+   "net_skill": -0.195,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8280,7 +8558,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-25T11:29:26.480922+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8315,7 +8593,7 @@
     "technicals": 0.45
    },
    "net_skill": 0.45,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8336,8 +8614,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:29:26.480679+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 2.09,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.45
+   },
+   "net_skill": -0.45,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8359,7 +8650,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-25T11:29:26.480679+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8394,7 +8685,7 @@
     "price-forecast": 0.075
    },
    "net_skill": 0.075,
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8415,8 +8706,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:29:26.481780+00:00",
-   "status": "pending",
-   "sessions_available": 1
+   "status": "matured",
+   "maturity_date": "2026-11-30",
+   "close_at_maturity": 67.15,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.93,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.83,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.01
+   },
+   "net_skill": 0.01,
+   "sessions_available": 5
   },
   {
    "ticker": "ARCC.CA",
@@ -8438,7 +8742,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-25T11:29:26.481780+00:00",
    "status": "pending",
-   "sessions_available": 1
+   "sessions_available": 5
   },
   {
    "ticker": "ATQA.CA",
@@ -23378,8 +23682,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:20:03.886255+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.42,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23399,7 +23714,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:20:03.886255+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23419,7 +23734,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:20:03.886255+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23440,8 +23755,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:20:00.300284+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.62,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": -0.15
+   },
+   "net_skill": -0.15,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23463,7 +23791,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:20:00.300284+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23485,7 +23813,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:20:00.300284+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23506,8 +23834,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:20:00.299899+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.35,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.054
+   },
+   "net_skill": 0.054,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23529,7 +23870,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:20:00.299899+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23551,7 +23892,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:20:00.299899+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23572,8 +23913,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:20:00.299609+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 1.82,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.3
+   },
+   "net_skill": -0.3,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23595,7 +23949,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:20:00.299609+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23617,7 +23971,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:20:00.299609+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23638,8 +23992,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:20:00.300671+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": true,
+   "move_error_pp": 2.66,
+   "in_range": false,
+   "family_skill": {
+    "price-forecast": 0.791
+   },
+   "net_skill": 0.791,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23661,7 +24028,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:20:00.300671+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23683,7 +24050,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:20:00.300671+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23703,8 +24070,19 @@
    "entrant": "raw-llm-cohere",
    "frozen_at": "2026-11-26T23:20:03.885812+00:00",
    "prompt_version": "v1",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 13.9,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -1.42,
+   "realized_direction": "down",
+   "direction_hit": false,
+   "move_error_pp": 2.83,
+   "in_range": false,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23725,7 +24103,7 @@
    "frozen_at": "2026-11-26T23:20:03.885812+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ACGC.CA",
@@ -23746,7 +24124,7 @@
    "frozen_at": "2026-11-26T23:20:03.885812+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23765,8 +24143,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:25:16.320038+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.94,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23786,7 +24175,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:25:16.320038+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23806,7 +24195,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:25:16.320038+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23827,8 +24216,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:25:11.008547+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.49,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": 0.4
+   },
+   "net_skill": 0.4,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23850,7 +24252,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:25:11.008547+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23872,7 +24274,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:25:11.008547+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23893,8 +24295,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:25:11.008024+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.66,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.253
+   },
+   "net_skill": 0.253,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23916,7 +24331,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:25:11.008024+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23938,7 +24353,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:25:11.008024+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23959,8 +24374,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:25:11.007708+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.28,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.3
+   },
+   "net_skill": -0.3,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -23982,7 +24410,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:25:11.007708+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24004,7 +24432,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:25:11.007708+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24025,8 +24453,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:25:11.008775+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 0.79,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.033
+   },
+   "net_skill": 0.033,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24048,7 +24489,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:25:11.008775+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24070,7 +24511,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:25:11.008775+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24090,8 +24531,19 @@
    "entrant": "raw-llm-cohere",
    "frozen_at": "2026-11-26T23:25:16.319608+00:00",
    "prompt_version": "v1",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 46.41,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 0.94,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.76,
+   "in_range": false,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24112,7 +24564,7 @@
    "frozen_at": "2026-11-26T23:25:16.319608+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ADIB.CA",
@@ -24133,7 +24585,7 @@
    "frozen_at": "2026-11-26T23:25:16.319608+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24152,8 +24604,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:31:18.975223+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.42,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24173,7 +24636,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:31:18.975223+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24193,7 +24656,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:31:18.975223+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24214,8 +24677,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:31:06.993415+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.62,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": -0.15
+   },
+   "net_skill": -0.15,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24237,7 +24713,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:31:06.993415+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24259,7 +24735,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:31:06.993415+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24280,8 +24756,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:31:06.993002+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.11,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.234
+   },
+   "net_skill": 0.234,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24303,7 +24792,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:31:06.993002+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24325,7 +24814,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:31:06.993002+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24346,8 +24835,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:31:06.992688+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": true,
+   "move_error_pp": 0.16,
+   "in_range": true,
+   "family_skill": {
+    "technicals": 0.2
+   },
+   "net_skill": 0.2,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24369,7 +24871,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:31:06.992688+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24391,7 +24893,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:31:06.992688+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24412,8 +24914,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:31:06.993800+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": false,
+   "move_error_pp": 3.34,
+   "in_range": false,
+   "family_skill": {
+    "price-forecast": -0.57
+   },
+   "net_skill": -0.57,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24435,7 +24950,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:31:06.993800+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24457,7 +24972,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:31:06.993800+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24477,8 +24992,19 @@
    "entrant": "raw-llm-cohere",
    "frozen_at": "2026-11-26T23:31:18.974790+00:00",
    "prompt_version": "v1",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 11.95,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": -0.42,
+   "realized_direction": "flat",
+   "direction_hit": false,
+   "move_error_pp": 1.25,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24499,7 +25025,7 @@
    "frozen_at": "2026-11-26T23:31:18.974790+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "AMOC.CA",
@@ -24520,7 +25046,7 @@
    "frozen_at": "2026-11-26T23:31:18.974790+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24539,8 +25065,19 @@
    "corporate_actions": [],
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:34:54.893370+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.6,
+   "in_range": true,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24560,7 +25097,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:34:54.893370+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24580,7 +25117,7 @@
    "entrant": "buy-and-hold",
    "frozen_at": "2026-11-26T23:34:54.893370+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24601,8 +25138,21 @@
    "corporate_actions": [],
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:34:44.580120+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.02,
+   "in_range": true,
+   "family_skill": {
+    "fundamentals": 0.4
+   },
+   "net_skill": 0.4,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24624,7 +25174,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:34:44.580120+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24646,7 +25196,7 @@
    "entrant": "family-fundamentals",
    "frozen_at": "2026-11-26T23:34:44.580120+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24667,8 +25217,21 @@
    "corporate_actions": [],
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:34:44.579482+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 1.5,
+   "in_range": true,
+   "family_skill": {
+    "sentiment": 0.072
+   },
+   "net_skill": 0.072,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24690,7 +25253,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:34:44.579482+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24712,7 +25275,7 @@
    "entrant": "family-sentiment",
    "frozen_at": "2026-11-26T23:34:44.579482+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24733,8 +25296,21 @@
    "corporate_actions": [],
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:34:44.579238+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": false,
+   "move_error_pp": 2.25,
+   "in_range": true,
+   "family_skill": {
+    "technicals": -0.45
+   },
+   "net_skill": -0.45,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24756,7 +25332,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:34:44.579238+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24778,7 +25354,7 @@
    "entrant": "family-technicals",
    "frozen_at": "2026-11-26T23:34:44.579238+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24799,8 +25375,21 @@
    "corporate_actions": [],
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:34:44.580380+00:00",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 0.32,
+   "in_range": true,
+   "family_skill": {
+    "price-forecast": 0.225
+   },
+   "net_skill": 0.225,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24822,7 +25411,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:34:44.580380+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24844,7 +25433,7 @@
    "entrant": "kronos-alone",
    "frozen_at": "2026-11-26T23:34:44.580380+00:00",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24864,8 +25453,19 @@
    "entrant": "raw-llm-cohere",
    "frozen_at": "2026-11-26T23:34:54.892610+00:00",
    "prompt_version": "v1",
-   "status": "pending",
-   "sessions_available": 0
+   "status": "matured",
+   "maturity_date": "2026-11-29",
+   "close_at_maturity": 67.3,
+   "dividend_adjusted": false,
+   "dividend_gap": null,
+   "realized_move_pct": 1.6,
+   "realized_direction": "up",
+   "direction_hit": true,
+   "move_error_pp": 0.68,
+   "in_range": false,
+   "family_skill": {},
+   "net_skill": null,
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24886,7 +25486,7 @@
    "frozen_at": "2026-11-26T23:34:54.892610+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ARCC.CA",
@@ -24907,7 +25507,7 @@
    "frozen_at": "2026-11-26T23:34:54.892610+00:00",
    "prompt_version": "v1",
    "status": "pending",
-   "sessions_available": 0
+   "sessions_available": 4
   },
   {
    "ticker": "ATQA.CA",
@@ -38951,6 +39551,1914 @@
    "prompt_version": "v1",
    "status": "pending",
    "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -3.08,
+   "range_high_pct": 3.08,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:32:57.207462+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -6.9,
+   "range_high_pct": 6.9,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:32:57.207462+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -14.14,
+   "range_high_pct": 14.14,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:32:57.207462+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.19,
+   "range_low_pct": -3.52,
+   "range_high_pct": 3.89,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 13.52,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:32:53.005771+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.41,
+   "range_low_pct": -7.86,
+   "range_high_pct": 8.69,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 13.52,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:32:53.005771+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 0.85,
+   "range_low_pct": -16.12,
+   "range_high_pct": 17.81,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 13.52,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:32:53.005771+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.02,
+   "range_low_pct": -3.68,
+   "range_high_pct": 3.72,
+   "confidence": 0.45,
+   "net_score": 0.015,
+   "base_price": 13.52,
+   "families": {
+    "sentiment": 0.015
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:32:53.005066+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.04,
+   "range_low_pct": -8.24,
+   "range_high_pct": 8.32,
+   "confidence": 0.45,
+   "net_score": 0.015,
+   "base_price": 13.52,
+   "families": {
+    "sentiment": 0.015
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:32:53.005066+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.08,
+   "range_low_pct": -16.88,
+   "range_high_pct": 17.05,
+   "confidence": 0.45,
+   "net_score": 0.015,
+   "base_price": 13.52,
+   "families": {
+    "sentiment": 0.015
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:32:53.005066+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.56,
+   "range_low_pct": -3.15,
+   "range_high_pct": 4.26,
+   "confidence": 0.45,
+   "net_score": 0.45,
+   "base_price": 13.52,
+   "families": {
+    "technicals": 0.45
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:32:53.004785+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 1.24,
+   "range_low_pct": -7.04,
+   "range_high_pct": 9.52,
+   "confidence": 0.45,
+   "net_score": 0.45,
+   "base_price": 13.52,
+   "families": {
+    "technicals": 0.45
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:32:53.004785+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 2.54,
+   "range_low_pct": -14.42,
+   "range_high_pct": 19.51,
+   "confidence": 0.45,
+   "net_score": 0.45,
+   "base_price": 13.52,
+   "families": {
+    "technicals": 0.45
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:32:53.004785+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "up",
+   "expected_move_pct": 0.9,
+   "range_low_pct": -0.73,
+   "range_high_pct": 2.01,
+   "confidence": null,
+   "net_score": 0.188,
+   "base_price": 13.52,
+   "families": {
+    "price-forecast": 0.188
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:32:53.006038+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 1.76,
+   "range_low_pct": -0.21,
+   "range_high_pct": 3.21,
+   "confidence": null,
+   "net_score": 0.164,
+   "base_price": 13.52,
+   "families": {
+    "price-forecast": 0.164
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:32:53.006038+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "down",
+   "expected_move_pct": -0.91,
+   "range_low_pct": -4.91,
+   "range_high_pct": -0.45,
+   "confidence": null,
+   "net_score": -0.041,
+   "base_price": 13.52,
+   "families": {
+    "price-forecast": -0.041
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:32:53.006038+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "up",
+   "expected_move_pct": 1.36,
+   "range_low_pct": 0.97,
+   "range_high_pct": 1.75,
+   "confidence": 0.75,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:32:57.207027+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 2.99,
+   "range_low_pct": 1.98,
+   "range_high_pct": 4.0,
+   "confidence": 0.67,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:32:57.207027+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ACGC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 5.98,
+   "range_low_pct": 4.97,
+   "range_high_pct": 6.99,
+   "confidence": 0.55,
+   "net_score": null,
+   "base_price": 13.52,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.5,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -33.28
+    },
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -31.43
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:32:57.207027+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -2.89,
+   "range_high_pct": 2.89,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:39:13.773099+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -6.47,
+   "range_high_pct": 6.47,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:39:13.773099+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -13.26,
+   "range_high_pct": 13.26,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:39:13.773099+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.46,
+   "range_low_pct": -3.88,
+   "range_high_pct": 4.8,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 47.8,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:39:08.991249+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 1.03,
+   "range_low_pct": -8.67,
+   "range_high_pct": 10.74,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 47.8,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:39:08.991249+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 2.12,
+   "range_low_pct": -17.76,
+   "range_high_pct": 22.01,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 47.8,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:39:08.991249+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.38,
+   "range_low_pct": -3.96,
+   "range_high_pct": 4.72,
+   "confidence": 0.3,
+   "net_score": 0.328,
+   "base_price": 47.8,
+   "families": {
+    "sentiment": 0.328
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:39:08.990627+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 0.85,
+   "range_low_pct": -8.85,
+   "range_high_pct": 10.55,
+   "confidence": 0.3,
+   "net_score": 0.328,
+   "base_price": 47.8,
+   "families": {
+    "sentiment": 0.328
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:39:08.990627+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 1.74,
+   "range_low_pct": -18.15,
+   "range_high_pct": 21.62,
+   "confidence": 0.3,
+   "net_score": 0.328,
+   "base_price": 47.8,
+   "families": {
+    "sentiment": 0.328
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:39:08.990627+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.35,
+   "range_low_pct": -3.99,
+   "range_high_pct": 4.69,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 47.8,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:39:08.990327+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 0.78,
+   "range_low_pct": -8.93,
+   "range_high_pct": 10.48,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 47.8,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:39:08.990327+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 1.59,
+   "range_low_pct": -18.29,
+   "range_high_pct": 21.48,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 47.8,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:39:08.990327+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "up",
+   "expected_move_pct": 0.79,
+   "range_low_pct": -1.64,
+   "range_high_pct": 2.1,
+   "confidence": null,
+   "net_score": 0.174,
+   "base_price": 47.8,
+   "families": {
+    "price-forecast": 0.174
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:39:08.991554+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": -0.05,
+   "range_low_pct": -1.59,
+   "range_high_pct": 1.18,
+   "confidence": null,
+   "net_score": -0.005,
+   "base_price": 47.8,
+   "families": {
+    "price-forecast": -0.005
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:39:08.991554+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "down",
+   "expected_move_pct": -2.89,
+   "range_low_pct": -4.98,
+   "range_high_pct": -1.05,
+   "confidence": null,
+   "net_score": -0.14,
+   "base_price": 47.8,
+   "families": {
+    "price-forecast": -0.14
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:39:08.991554+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "up",
+   "expected_move_pct": 0.86,
+   "range_low_pct": 0.43,
+   "range_high_pct": 1.28,
+   "confidence": 0.78,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:39:13.772738+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 1.61,
+   "range_low_pct": 0.81,
+   "range_high_pct": 2.42,
+   "confidence": 0.62,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:39:13.772738+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ADIB.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 3.22,
+   "range_low_pct": 2.42,
+   "range_high_pct": 4.03,
+   "confidence": 0.48,
+   "net_score": null,
+   "base_price": 47.8,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:39:13.772738+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -3.17,
+   "range_high_pct": 3.17,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:45:21.929769+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -7.1,
+   "range_high_pct": 7.1,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:45:21.929769+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -14.55,
+   "range_high_pct": 14.55,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:45:21.929769+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.19,
+   "range_low_pct": -3.62,
+   "range_high_pct": 4.0,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 12.25,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:45:18.030114+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.43,
+   "range_low_pct": -8.09,
+   "range_high_pct": 8.94,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 12.25,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:45:18.030114+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 0.87,
+   "range_low_pct": -16.58,
+   "range_high_pct": 18.33,
+   "confidence": 0.45,
+   "net_score": 0.15,
+   "base_price": 12.25,
+   "families": {
+    "fundamentals": 0.15
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:45:18.030114+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": -0.36,
+   "range_low_pct": -4.17,
+   "range_high_pct": 3.45,
+   "confidence": 0.45,
+   "net_score": -0.281,
+   "base_price": 12.25,
+   "families": {
+    "sentiment": -0.281
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:45:18.029743+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "down",
+   "expected_move_pct": -0.8,
+   "range_low_pct": -9.32,
+   "range_high_pct": 7.72,
+   "confidence": 0.45,
+   "net_score": -0.281,
+   "base_price": 12.25,
+   "families": {
+    "sentiment": -0.281
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:45:18.029743+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "down",
+   "expected_move_pct": -1.64,
+   "range_low_pct": -19.09,
+   "range_high_pct": 15.82,
+   "confidence": 0.45,
+   "net_score": -0.281,
+   "base_price": 12.25,
+   "families": {
+    "sentiment": -0.281
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:45:18.029743+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": -0.38,
+   "range_low_pct": -4.19,
+   "range_high_pct": 3.43,
+   "confidence": 0.45,
+   "net_score": -0.3,
+   "base_price": 12.25,
+   "families": {
+    "technicals": -0.3
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:45:18.029486+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "down",
+   "expected_move_pct": -0.85,
+   "range_low_pct": -9.37,
+   "range_high_pct": 7.67,
+   "confidence": 0.45,
+   "net_score": -0.3,
+   "base_price": 12.25,
+   "families": {
+    "technicals": -0.3
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:45:18.029486+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "down",
+   "expected_move_pct": -1.75,
+   "range_low_pct": -19.2,
+   "range_high_pct": 15.71,
+   "confidence": 0.45,
+   "net_score": -0.3,
+   "base_price": 12.25,
+   "families": {
+    "technicals": -0.3
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:45:18.029486+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "down",
+   "expected_move_pct": -1.83,
+   "range_low_pct": -3.34,
+   "range_high_pct": -0.56,
+   "confidence": null,
+   "net_score": -0.368,
+   "base_price": 12.25,
+   "families": {
+    "price-forecast": -0.368
+   },
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:45:18.030542+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": -0.08,
+   "range_low_pct": -1.59,
+   "range_high_pct": 1.65,
+   "confidence": null,
+   "net_score": -0.007,
+   "base_price": 12.25,
+   "families": {
+    "price-forecast": -0.007
+   },
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:45:18.030542+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 6.93,
+   "range_low_pct": 4.57,
+   "range_high_pct": 8.56,
+   "confidence": null,
+   "net_score": 0.305,
+   "base_price": 12.25,
+   "families": {
+    "price-forecast": 0.305
+   },
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:45:18.030542+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "up",
+   "expected_move_pct": 1.04,
+   "range_low_pct": 0.52,
+   "range_high_pct": 1.56,
+   "confidence": 0.72,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:45:21.929350+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 2.16,
+   "range_low_pct": 0.86,
+   "range_high_pct": 3.46,
+   "confidence": 0.68,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:45:21.929350+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "AMOC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 4.32,
+   "range_low_pct": 2.16,
+   "range_high_pct": 6.48,
+   "confidence": 0.62,
+   "net_score": null,
+   "base_price": 12.25,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:45:21.929350+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -3.64,
+   "range_high_pct": 3.64,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:53:40.473102+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -8.13,
+   "range_high_pct": 8.13,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:53:40.473102+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -16.66,
+   "range_high_pct": 16.66,
+   "confidence": null,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "buy-and-hold",
+   "frozen_at": "2026-12-02T19:53:40.473102+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.58,
+   "range_low_pct": -4.87,
+   "range_high_pct": 6.03,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 67.88,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:53:06.577224+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 1.3,
+   "range_low_pct": -10.89,
+   "range_high_pct": 13.49,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 67.88,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:53:06.577224+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 2.67,
+   "range_low_pct": -22.32,
+   "range_high_pct": 27.65,
+   "confidence": 0.3,
+   "net_score": 0.4,
+   "base_price": 67.88,
+   "families": {
+    "fundamentals": 0.4
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-fundamentals",
+   "frozen_at": "2026-12-02T19:53:06.577224+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.22,
+   "range_low_pct": -5.24,
+   "range_high_pct": 5.67,
+   "confidence": 0.3,
+   "net_score": 0.148,
+   "base_price": 67.88,
+   "families": {
+    "sentiment": 0.148
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:53:06.576645+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "flat",
+   "expected_move_pct": 0.48,
+   "range_low_pct": -11.71,
+   "range_high_pct": 12.67,
+   "confidence": 0.3,
+   "net_score": 0.148,
+   "base_price": 67.88,
+   "families": {
+    "sentiment": 0.148
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:53:06.576645+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 0.99,
+   "range_low_pct": -24.0,
+   "range_high_pct": 25.97,
+   "confidence": 0.3,
+   "net_score": 0.148,
+   "base_price": 67.88,
+   "families": {
+    "sentiment": 0.148
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-sentiment",
+   "frozen_at": "2026-12-02T19:53:06.576645+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": 0.44,
+   "range_low_pct": -5.02,
+   "range_high_pct": 5.89,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 67.88,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:53:06.576312+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 0.98,
+   "range_low_pct": -11.22,
+   "range_high_pct": 13.17,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 67.88,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:53:06.576312+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 2.0,
+   "range_low_pct": -22.99,
+   "range_high_pct": 26.99,
+   "confidence": 0.3,
+   "net_score": 0.3,
+   "base_price": 67.88,
+   "families": {
+    "technicals": 0.3
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "family-technicals",
+   "frozen_at": "2026-12-02T19:53:06.576312+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "down",
+   "expected_move_pct": -1.34,
+   "range_low_pct": -2.33,
+   "range_high_pct": -0.05,
+   "confidence": null,
+   "net_score": -0.235,
+   "base_price": 67.88,
+   "families": {
+    "price-forecast": -0.235
+   },
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:53:06.577553+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "down",
+   "expected_move_pct": -1.79,
+   "range_low_pct": -2.71,
+   "range_high_pct": 0.4,
+   "confidence": null,
+   "net_score": -0.141,
+   "base_price": 67.88,
+   "families": {
+    "price-forecast": -0.141
+   },
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:53:06.577553+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "down",
+   "expected_move_pct": -5.9,
+   "range_low_pct": -8.19,
+   "range_high_pct": -4.29,
+   "confidence": null,
+   "net_score": -0.227,
+   "base_price": 67.88,
+   "families": {
+    "price-forecast": -0.227
+   },
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "kronos-alone",
+   "frozen_at": "2026-12-02T19:53:06.577553+00:00",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "day",
+   "direction": "flat",
+   "expected_move_pct": -0.01,
+   "range_low_pct": -0.03,
+   "range_high_pct": 0.01,
+   "confidence": 0.6,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 1,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:53:40.472714+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "week",
+   "direction": "up",
+   "expected_move_pct": 0.5,
+   "range_low_pct": -0.2,
+   "range_high_pct": 1.2,
+   "confidence": 0.7,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 5,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:53:40.472714+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
+  },
+  {
+   "ticker": "ARCC.CA",
+   "as_of": "2026-12-02",
+   "sweep": "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z",
+   "horizon": "month",
+   "direction": "up",
+   "expected_move_pct": 1.5,
+   "range_low_pct": 0.2,
+   "range_high_pct": 2.8,
+   "confidence": 0.8,
+   "net_score": null,
+   "base_price": 67.88,
+   "families": {},
+   "sessions": 21,
+   "corporate_actions": [
+    {
+     "dps": 4.25,
+     "ex_date": null,
+     "entitlement_end": null,
+     "mechanical_pct": -6.26
+    }
+   ],
+   "entrant": "raw-llm-cohere",
+   "frozen_at": "2026-12-02T19:53:40.472714+00:00",
+   "prompt_version": "v1",
+   "status": "pending",
+   "sessions_available": 0
   }
  ],
  "gaps": [
@@ -39142,6 +41650,14 @@
   "sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01: family-price-forecast absent (family-did-not-vote) — no rows",
   "sweeps/2026-12-02/190100__sweep-lite-poul-ca-market-egx__runsched-2026-12-02: family-agent absent (family-did-not-vote) — no rows",
   "sweeps/2026-12-02/190100__sweep-lite-poul-ca-market-egx__runsched-2026-12-02: family-price-forecast absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows",
+  "sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows",
   "54 benchmark row(s) invalidated (validation mismatch or the issue-#87 guard) — never scored: buy-and-hold POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002"
  ],
  "warnings": []
