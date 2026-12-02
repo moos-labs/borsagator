@@ -6647,5 +6647,23 @@
   "id": "watch-2026-12-02T2330Z",
   "job": "ledger-watchdog",
   "added": "2026-12-02T23:34:42.854230+00:00"
+ },
+ {
+  "id": "gdelt-seed-2020-m10b",
+  "job": "gdelt-fetch --start 20201001000000 --end 20201031234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T23:57:00+00:00",
+  "priority": true
+ },
+ {
+  "id": "gdelt-seed-2020-m11b",
+  "job": "gdelt-fetch --start 20201101000000 --end 20201130234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T23:57:00+00:00",
+  "priority": true
+ },
+ {
+  "id": "gdelt-seed-2020-m09t",
+  "job": "gdelt-fetch --start 20200924000000 --end 20200930234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T23:57:00+00:00",
+  "priority": true
  }
 ]
