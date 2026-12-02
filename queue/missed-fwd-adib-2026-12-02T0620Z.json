@@ -1,0 +1,7 @@
+{
+ "job_id": "fwd-adib-2026-12-02T0620Z",
+ "job": "sweep-lite ADIB.CA market=EGX",
+ "at": "2026-12-02T06:47:55.374972+00:00",
+ "worker": "borsagator-worker-6",
+ "reason": "scheduled fire was late: caught up ONCE at the next poll and enqueued \u2014 this marker records the lateness, the job still runs (issue #66 extension)"
+}
