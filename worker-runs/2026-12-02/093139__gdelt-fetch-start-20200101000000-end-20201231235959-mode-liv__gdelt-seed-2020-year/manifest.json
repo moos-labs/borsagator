@@ -1,0 +1,32 @@
+{
+ "job": {
+  "id": "gdelt-seed-2020-year",
+  "job": "gdelt-fetch --start 20200101000000 --end 20201231235959 --mode live --budget-seconds 6900 --workers 6",
+  "added": "2026-12-01T22:28:53+00:00",
+  "priority": true
+ },
+ "worker": "borsagator-worker-6",
+ "started": "2026-12-02T07:33:31.376441+00:00",
+ "tools": {
+  "gdelt-fetch": "budget-exhausted"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "publication_id": "182224168cae46e1b2efe9b6656c60a7",
+ "claim_attempt": "639f75fde0d44825ab67a4921353ba6b",
+ "gdelt_fetch": {
+  "start": "20200101000000",
+  "end": "20201231235959",
+  "mode": "live",
+  "files_done": 6421,
+  "macro_files_done": 6421,
+  "absent_files": 0,
+  "transient_files": 0,
+  "matches": 91393,
+  "macro_matches": 907421,
+  "status": "budget-exhausted"
+ },
+ "finished": "2026-12-02T09:31:36.995556+00:00"
+}
