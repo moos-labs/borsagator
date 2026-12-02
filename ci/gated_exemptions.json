@@ -46,8 +46,8 @@
   {
    "file": "worker/worker.py",
    "pr": 1163,
-   "review": "ins delivery: push timeout unconfirmed + part size (after main merged PR 1160)",
-   "blob": "fe8feb4566f19b0fbe858225322f184a2e7a9ea7"
+   "review": "round 2: reachability + bounded window, still_owned gate, durable recovery",
+   "blob": "ef1dd3743b3186e9c9552cc967a203a0c1d89fc1"
   }
  ]
 }

@@ -9023,50 +9023,89 @@ def test_1158_f9c_push_timeout_and_parts():
     # Two attempts: the timeout did not skip the retry (it used to raise out).
     assert calls["push"] == 2, calls
 
-    # (2) Verification decides a failed push from the remote.
-    def _set_cand(value):
-        worker._archive_candidate_on_remote = lambda arch, **kw: value
+    # (2) Verification decides a failed push from the remote, and the recovery
+    # is recorded DURABLY: the manifest commit is already pushed, so an
+    # in-memory field alone would never reach the archive (round 2).
+    arch = Path(_TMP) / "f9c-arch"
+    (arch / "worker-runs" / "d" / "r").mkdir(parents=True, exist_ok=True)
     orig_cand = worker._archive_candidate_on_remote
+    orig_push = worker.push_archive
     try:
-        # Landed: the publication is treated as published AND recorded.
-        _set_cand(True)
+        worker.push_archive = lambda *a, **k: True
+        worker._archive_candidate_on_remote = lambda *a, **k: True
         m = {}
-        assert worker._publish_push_unconfirmed("/nonexistent-arch", m) is True
+        assert worker._publish_push_unconfirmed(arch, m, run_rel="worker-runs/d/r") is True
         assert isinstance(m.get("push_timeout_recovered"), str) and m["push_timeout_recovered"], m
+        marker = arch / "worker-runs" / "d" / "r" / "push_timeout_recovered.json"
+        assert marker.exists(), "the recovery must be durable in the run dir"
         # Not landed: a publication failure, and nothing recorded.
-        _set_cand(False)
+        worker._archive_candidate_on_remote = lambda *a, **k: False
         m2 = {}
-        assert worker._publish_push_unconfirmed("/nonexistent-arch", m2) is False
+        assert worker._publish_push_unconfirmed(arch, m2, run_rel="worker-runs/d/r") is False
         assert "push_timeout_recovered" not in m2, m2
         # A non-dict manifest must not raise.
-        _set_cand(True)
-        assert worker._publish_push_unconfirmed("/nonexistent-arch", None) is True
+        worker._archive_candidate_on_remote = lambda *a, **k: True
+        assert worker._publish_push_unconfirmed(arch, None, run_rel="worker-runs/d/r") is True
     finally:
         worker._archive_candidate_on_remote = orig_cand
+        worker.push_archive = orig_push
 
-    # (3) _archive_candidate_on_remote itself: local HEAD must EQUAL the remote
-    # tip; a failed read is not proof either way.
-    def _stub(rev, remote, rc=0, raise_on=None):
+    # (3) _archive_candidate_on_remote: REACHABILITY, not tip equality (round
+    # 2) - the tip may move past our commit and the publication still landed -
+    # and the read retries over a bounded window.
+    def _stub(ancestor_rc=0, rev="abc123", raise_on=None, counts=None):
         def fake(cmd, **kw):
+            if counts is not None and "merge-base" in cmd:
+                counts.append(1)
             if raise_on and raise_on in cmd:
                 raise worker.subprocess.TimeoutExpired(cmd, 1)
             r = _R()
-            r.returncode = rc
-            r.stdout = remote if "ls-remote" in cmd else rev
+            r.returncode = ancestor_rc if "merge-base" in cmd else 0
+            r.stdout = rev if "rev-parse" in cmd else ""
             return r
         return fake
     orig_sh = worker.sh
     try:
-        worker.sh = _stub("abc123", "abc123\trefs/heads/archive\n")
-        assert worker._archive_candidate_on_remote("/x") is True
-        worker.sh = _stub("abc123", "def456\trefs/heads/archive\n")
-        assert worker._archive_candidate_on_remote("/x") is False
-        worker.sh = _stub("abc123", "", rc=1)
-        assert worker._archive_candidate_on_remote("/x") is False
-        worker.sh = _stub("abc123", "", raise_on="ls-remote")
-        assert worker._archive_candidate_on_remote("/x") is False
+        worker.sh = _stub(ancestor_rc=0)
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is True
+        # tip moved on, our commit is NOT an ancestor: not landed
+        worker.sh = _stub(ancestor_rc=1)
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # a timing-out read is not proof: retried, then False
+        worker.sh = _stub(ancestor_rc=1, raise_on="fetch")
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # no local HEAD at all: nothing to confirm
+        worker.sh = _stub(rev="")
+        assert worker._archive_candidate_on_remote("/x", window=0, interval=0) is False
+        # the window really retries: more than one read inside it
+        counts = []
+        worker.sh = _stub(ancestor_rc=1, counts=counts)
+        worker._archive_candidate_on_remote("/x", window=0.05, interval=0.01)
+        assert len(counts) >= 2, counts
     finally:
         worker.sh = orig_sh
+
+    # (3b) A TimeoutExpired from the retry fetch must not escape push_archive.
+    def _fetch_timeout(cmd, **kw):
+        if "fetch origin archive" in cmd:
+            raise worker.subprocess.TimeoutExpired(cmd, 1)
+        r = _R()
+        r.returncode = 1
+        return r
+    orig_sh, orig_own = worker.sh, worker._archive_is_own_worktree
+    try:
+        worker.sh = _fetch_timeout
+        worker._archive_is_own_worktree = lambda a: True
+        assert worker.push_archive("/x", attempts=2) is False
+    finally:
+        worker.sh, worker._archive_is_own_worktree = orig_sh, orig_own
+
+    # (3c) The claim-lost branch is not "unconfirmed": the verifier is only
+    # reached after a still_owned re-check (round 2).
+    psrc = inspect.getsource(worker._publish_run)
+    i_check = psrc.index("_claim_still_owned_remote(job[\"id\"])")
+    i_verify = psrc.index("_publish_push_unconfirmed(")
+    assert i_check < i_verify, "still_owned must be re-checked before verifying"
 
     # (4) The push-failure path asks the verifier before reporting failure.
     src = inspect.getsource(worker._publish_run)

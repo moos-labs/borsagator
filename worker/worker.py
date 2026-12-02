@@ -3454,8 +3454,14 @@ def push_archive(arch, attempts=3, still_owned=None):
             break
         print(f"push_archive: push failed (attempt {attempt}); "
               f"fetching and rebasing", flush=True)
-        if sh(f"git -C {arch} fetch origin archive",
-              timeout=180).returncode != 0:
+        # Round 2: a TimeoutExpired from the retry fetch must not escape; the
+        # caller still has its own remote confirmation to run.
+        try:
+            if sh(f"git -C {arch} fetch origin archive",
+                  timeout=180).returncode != 0:
+                return False
+        except subprocess.TimeoutExpired:
+            print("push_archive: retry fetch timed out", flush=True)
             return False
         if not _archive_is_own_worktree(arch):
             return False   # 959aq-13: never rebase a parent repository
@@ -3501,41 +3507,82 @@ def _archive_head_attached(arch):
     return r.returncode == 0 and (r.stdout or "").strip() == "refs/heads/archive"
 
 
-def _publish_push_unconfirmed(arch, manifest):
+def _publish_push_unconfirmed(arch, manifest, run_rel=None):
     """A failed push is UNCONFIRMED, not failed: decide it from the remote.
 
-    Returns True when the candidate commit is the remote archive tip. The
-    recovery is RECORDED in the run manifest (push_timeout_recovered) rather
-    than normalised away: a push that keeps timing out is a capacity signal
-    that has to be countable from the archive, not a silent success."""
+    Returns True when the candidate commit is reachable from the remote archive
+    tip. The recovery is RECORDED, not normalised away: in the run manifest for
+    the caller, and - because the manifest commit is already pushed by the time
+    this runs, so an in-memory field would never reach the archive - in a
+    push_timeout_recovered.json marker inside the run dir, committed and pushed
+    on a best-effort basis. A push that keeps timing out is a capacity signal
+    that has to be countable from the archive."""
     if not _archive_candidate_on_remote(arch):
         return False
+    stamp = now()
     if isinstance(manifest, dict):
-        manifest["push_timeout_recovered"] = now()
-    print("publish: the push reported failure but the candidate is the remote "
-          "archive tip; recording push_timeout_recovered and treating the "
-          "publication as landed", flush=True)
+        manifest["push_timeout_recovered"] = stamp
+    if run_rel:
+        try:
+            marker = Path(arch) / run_rel / "push_timeout_recovered.json"
+            marker.write_text(json.dumps({"at": stamp}))
+            sh(f"git -C {arch} add -- {shlex.quote(str(marker))}", timeout=60)
+            committed = sh(
+                f"git -C {arch} commit -q -m "
+                f"{shlex.quote('publish: push timeout recovered')}", timeout=120)
+            if committed.returncode == 0:
+                push_archive(arch)      # best effort: a second, tiny push
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"publish: could not record the push-timeout recovery: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+    print("publish: the push reported failure but the candidate is reachable "
+          "from the remote archive tip; recording push_timeout_recovered and "
+          "treating the publication as landed", flush=True)
     return True
 
 
-def _archive_candidate_on_remote(arch, fetch_timeout=180):
-    """True only when the archive checkout's HEAD is the remote archive tip.
+# Round 2: the server can move the ref minutes after the client gives up (the
+# 15:45:57Z case: about nine minutes), so confirmation is a bounded WINDOW, not
+# a single read.
+GDELT_PUSH_CONFIRM_WINDOW_SECONDS = 600
+GDELT_PUSH_CONFIRM_INTERVAL_SECONDS = 30
 
-    Issue #1158 F9-C follow-up: the remote, not the push exit status, decides
-    whether a publication landed. A failed fetch, an unreadable remote or a
-    timeout is NOT proof either way and returns False, so the caller keeps its
-    unconfirmed-publication recovery."""
-    try:
-        sh(f"git -C {arch} fetch origin archive", timeout=fetch_timeout)
-        rev = sh(f"git -C {arch} rev-parse HEAD", timeout=30)
-        remote = sh(f"git -C {arch} ls-remote origin archive", timeout=60)
-    except subprocess.TimeoutExpired:
-        return False
-    if rev.returncode != 0 or remote.returncode != 0:
-        return False
-    local = (rev.stdout or "").strip()
-    parts = (remote.stdout or "").split()
-    return bool(local) and bool(parts) and local == parts[0]
+
+def _archive_candidate_on_remote(arch, fetch_timeout=180, window=None,
+                                 interval=None):
+    """True when the archive checkout's HEAD is REACHABLE from the remote tip.
+
+    Issue #1158 F9-C follow-up, round 2: reachability, not tip equality - the
+    remote tip can legitimately move past this commit (another worker publishes
+    a run), and the publication still landed. The read is retried over a bounded
+    confirmation window because the server may finish the pack and move the ref
+    long after the client was killed. A failed fetch, an unreadable remote or a
+    timeout is NOT proof either way, so the loop retries and finally returns
+    False, leaving the caller's unconfirmed-publication recovery in charge."""
+    window = GDELT_PUSH_CONFIRM_WINDOW_SECONDS if window is None else window
+    interval = GDELT_PUSH_CONFIRM_INTERVAL_SECONDS if interval is None else interval
+    deadline = time.time() + window
+    while True:
+        landed = False
+        try:
+            rev = sh(f"git -C {arch} rev-parse HEAD", timeout=30)
+            local = (rev.stdout or "").strip() if rev.returncode == 0 else ""
+            if not local:
+                return False
+            try:
+                sh(f"git -C {arch} fetch origin archive", timeout=fetch_timeout)
+            except subprocess.TimeoutExpired:
+                pass                      # the next round retries the read
+            anc = sh(f"git -C {arch} merge-base --is-ancestor {local} "
+                     "refs/remotes/origin/archive", timeout=60)
+            landed = anc.returncode == 0
+        except subprocess.TimeoutExpired:
+            landed = False
+        if landed:
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(interval)
 
 
 def _archive_tree_has(arch, sha, expected):
@@ -4186,7 +4233,15 @@ def _publish_run(job, results_dir, manifest):
         # commit is there before reporting a publication failure (that is what
         # happened at 15:45:57Z: a "publish failed" marker for a commit that
         # was on origin/archive minutes later).
-        if not _publish_push_unconfirmed(arch, manifest):
+        # Only a push that was ATTEMPTED can be unconfirmed. A claim-lost False
+        # means nothing was pushed, so there is nothing to confirm and the
+        # publication must fail here rather than adopt someone else's commit.
+        if not _claim_still_owned_remote(job["id"]):
+            print(f"publish: push failed for {job['id']} and the claim is no "
+                  "longer ours; nothing to confirm", flush=True)
+            return False
+        if not _publish_push_unconfirmed(
+                arch, manifest, run_rel=str(dest.relative_to(arch))):
             return False
     # Issue #257: resolve the candidate SHA AFTER the push (a rebase
     # retry replays the commit under a new SHA), confirm it reached
