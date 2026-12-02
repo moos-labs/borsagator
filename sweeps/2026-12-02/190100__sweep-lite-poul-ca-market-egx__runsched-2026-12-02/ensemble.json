@@ -1,0 +1,184 @@
+{
+ "tool": "forecast-ensemble",
+ "version": 2,
+ "ticker": "POUL.CA",
+ "base_price": 7.01,
+ "base_source": "egx-data/egxpy_poul.csv",
+ "base_date": "2026-12-02",
+ "price_crosscheck": {
+  "status": "agree",
+  "witnesses": {
+   "egx-data/egxpy_poul.csv": 7.14,
+   "openbb/poul_ca.csv": 7.139999866485596,
+   "pandas-ta/indicators.csv": 7.139999866485596,
+   "talib/indicators.csv": 7.139999866485596,
+   "yahooquery/poul.ca.csv": 7.139999866485596
+  },
+  "outliers": {},
+  "spread_pct": 0.0,
+  "common_date": "2026-11-30",
+  "base_used": 7.01,
+  "base_source_used": "egx-data/egxpy_poul.csv",
+  "base_date": "2026-12-02",
+  "latest_collected_date": "2026-12-02",
+  "base_stale": false
+ },
+ "corporate_actions": [
+  {
+   "type": "dividend",
+   "dps": 3.0,
+   "ex_date": null,
+   "entitlement_end": null,
+   "date_basis": null,
+   "mechanical_pct": -42.8,
+   "title": "\"القاهرة للدواجن\" تحدد رأس المال المرخص به عند ملياري جنيه.. وتضيف أنشطة جديدة - موقع الحر"
+  },
+  {
+   "type": "dividend",
+   "dps": 1.8999999998,
+   "ex_date": "2026-11-16",
+   "entitlement_end": "2026-11-15",
+   "date_basis": "verbatim:ex-date",
+   "mechanical_pct": -27.1,
+   "title": "POUL.CA cash dividend: coupon 42, EGP 1.8999999998 per share; entitlement ends 2026-11-15;",
+   "source": "disclosure-event",
+   "event_id": "ev_bf7532c5c9185f9f113d",
+   "verification_status": "verified",
+   "announced": "2026-11-02",
+   "coupon_number": "42"
+  }
+ ],
+ "kronos_ex_rescale": null,
+ "sigma_daily": 0.0376,
+ "sigma60_daily": 0.0376,
+ "sigma_source": "egx-data/egxpy_poul.csv (σ60=0.0376, σ10=0.0284)",
+ "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+ "formula": "v2-594",
+ "sessions_per_calendar_day": 0.66,
+ "date": "2026-12-02",
+ "risk": {
+  "level": "shock",
+  "conf_cap": 0.3,
+  "price_mult": 0.5,
+  "flags": [
+   "earnings event: عمومية القاهرة للدواجن تُقر إضافة أنشطة جديدة وزيادة رأسمالها المرخص به - مجلة البوصلة الا",
+   "earnings event: عمومية \"القاهرة للدواجن\" تقر تحديد رأس المال المرخص به عند 2 مليار جنيه - جريدة المال",
+   "capital event: «القاهرة للدواجن» تقرر رفع رأس المال المرخص به إلى 2 مليار جنيه وتعديل غرض الشركة | أموال "
+  ],
+  "events": [
+   {
+    "type": "earnings",
+    "severity": "high",
+    "title": "عمومية القاهرة للدواجن تُقر إضافة أنشطة جديدة وزيادة رأسمالها المرخص به - مجلة البوصلة الا"
+   },
+   {
+    "type": "earnings",
+    "severity": "high",
+    "title": "عمومية \"القاهرة للدواجن\" تقر تحديد رأس المال المرخص به عند 2 مليار جنيه - جريدة المال"
+   },
+   {
+    "type": "capital",
+    "severity": "high",
+    "title": "«القاهرة للدواجن» تقرر رفع رأس المال المرخص به إلى 2 مليار جنيه وتعديل غرض الشركة | أموال "
+   },
+   {
+    "type": "capital",
+    "severity": "high",
+    "title": "\"القاهرة للدواجن\" تحدد رأس المال المرخص به عند ملياري جنيه.. وتضيف أنشطة جديدة - موقع الحر"
+   },
+   {
+    "type": "earnings",
+    "severity": "high",
+    "title": "القاهرة للدواجن ترتفع بأرباحها في 6 شهور - آراب فاينانس"
+   }
+  ],
+  "move_z": {
+   "last": 0.23,
+   "max3": 0.53
+  }
+ },
+ "weights_source": "frozen-v2",
+ "applied_weights": {
+  "source": "frozen-v2",
+  "file": null,
+  "file_sha256": null,
+  "factors": {
+   "price-forecast": 1.0,
+   "technicals": 1.0,
+   "sentiment": 1.0,
+   "agent": 1.0,
+   "fundamentals": 1.0
+  },
+  "eligible": {}
+ },
+ "family_scores": {
+  "technicals": 0.497,
+  "sentiment": 0.059,
+  "agent": null,
+  "fundamentals": 0.4,
+  "price-forecast": 0.456
+ },
+ "horizons": {
+  "day": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -6.48,
+   "range_high_pct": 6.48,
+   "confidence": 0.3,
+   "net_score": 0.059,
+   "tilt_centre_pct": 0.04,
+   "families": {
+    "sentiment": 0.059
+   },
+   "horizon_short": false,
+   "trading_sessions": 1,
+   "kronos_move_pct": 2.1084,
+   "vol_h_pct": 3.7561,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "week": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -16.13,
+   "range_high_pct": 16.13,
+   "confidence": 0.3,
+   "net_score": 0.309,
+   "tilt_centre_pct": 1.16,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.059
+   },
+   "horizon_short": false,
+   "trading_sessions": 5,
+   "kronos_move_pct": 4.8845,
+   "vol_h_pct": 8.3989,
+   "band_calibration": {
+    "applied": false
+   }
+  },
+  "month": {
+   "direction": "flat",
+   "expected_move_pct": 0.0,
+   "range_low_pct": -30.98,
+   "range_high_pct": 30.98,
+   "confidence": 0.3,
+   "net_score": 0.405,
+   "tilt_centre_pct": 4.46,
+   "families": {
+    "technicals": 0.497,
+    "sentiment": 0.059,
+    "fundamentals": 0.4
+   },
+   "horizon_short": false,
+   "trading_sessions": 21,
+   "kronos_move_pct": 15.6819,
+   "vol_h_pct": 17.2126,
+   "band_calibration": {
+    "applied": false
+   }
+  }
+ },
+ "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)"
+}

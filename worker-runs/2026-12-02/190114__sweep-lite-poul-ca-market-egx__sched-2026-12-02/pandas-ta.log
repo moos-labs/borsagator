@@ -1,0 +1,3 @@
+[data] POUL.CA: 6534 rows, 2000-12-05 -> 2026-12-01, last close 7.070000171661377
+[data] after drop-before 2019-01-01: 1934 rows
+[done] snapshot for POUL.CA on 2026-12-01: close 7.07, RSI 23.035, MACD -1.6403 vs signal -1.9176

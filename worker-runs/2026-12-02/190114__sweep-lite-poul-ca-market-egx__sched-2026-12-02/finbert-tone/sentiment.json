@@ -1,0 +1,500 @@
+{
+  "label": "live",
+  "model": "yiyanghkust/finbert-tone",
+  "id2label": {
+    "0": "Neutral",
+    "1": "Positive",
+    "2": "Negative"
+  },
+  "count": 19,
+  "label_counts": {
+    "positive": 0,
+    "negative": 0,
+    "neutral": 19
+  },
+  "label_counts_raw": {
+    "neutral": 19
+  },
+  "mean_probabilities": {
+    "positive": 9.276080319985918e-05,
+    "negative": 0.02542151362206518,
+    "neutral": 0.9744857047733507
+  },
+  "items": [
+    {
+      "text": "A tribute to ‘the beloved face of Southam coach company’ Paul Catterall - WarwickshireWorld",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.2804388234144426e-06,
+        "negative": 5.098597284813877e-06,
+        "neutral": 0.9999935626983643
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999935626983643
+        },
+        {
+          "label": "Negative",
+          "score": 5.098597284813877e-06
+        },
+        {
+          "label": "Positive",
+          "score": 1.2804388234144426e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "St. Paul, CA @ Bellflower, CA - FloWrestling",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 7.411300612147897e-05,
+        "negative": 0.0006583301001228392,
+        "neutral": 0.9992675185203552
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9992675185203552
+        },
+        {
+          "label": "Negative",
+          "score": 0.0006583301001228392
+        },
+        {
+          "label": "Positive",
+          "score": 7.411300612147897e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "How to Watch St. Paul, CA @ Bellflower, CA 2026 - FloWrestling",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.00010103827662533149,
+        "negative": 0.00039271244895644486,
+        "neutral": 0.9995062351226807
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9995062351226807
+        },
+        {
+          "label": "Negative",
+          "score": 0.00039271244895644486
+        },
+        {
+          "label": "Positive",
+          "score": 0.00010103827662533149
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "St Vincent De Paul vs. St Bernard's Academy - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.9843877769053506e-07,
+        "negative": 4.3574249275479815e-07,
+        "neutral": 0.9999991655349731
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999991655349731
+        },
+        {
+          "label": "Negative",
+          "score": 4.3574249275479815e-07
+        },
+        {
+          "label": "Positive",
+          "score": 2.9843877769053506e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Team Highlights: 2026 CIF-NCS Div. 5 Football Championship St Vincent De Paul vs. St Bernard's Academy - St. Vincent - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.00010729365021688864,
+        "negative": 3.47497660868612e-07,
+        "neutral": 0.9998923540115356
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9998923540115356
+        },
+        {
+          "label": "Positive",
+          "score": 0.00010729365021688864
+        },
+        {
+          "label": "Negative",
+          "score": 3.47497660868612e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Game Recap: 2026 CIF-NCS Div. 5 Football Championship St Vincent De Paul vs. St Bernard's Academy - NFHS Network",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 6.9236739363987e-05,
+        "negative": 2.1188500340940664e-06,
+        "neutral": 0.9999285936355591
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999285936355591
+        },
+        {
+          "label": "Positive",
+          "score": 6.9236739363987e-05
+        },
+        {
+          "label": "Negative",
+          "score": 2.1188500340940664e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "St. Vincent de Paul High School (Petaluma, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 9.814344537062425e-08,
+        "negative": 8.068172974162735e-06,
+        "neutral": 0.999991774559021
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.999991774559021
+        },
+        {
+          "label": "Negative",
+          "score": 8.068172974162735e-06
+        },
+        {
+          "label": "Positive",
+          "score": 9.814344537062425e-08
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Poul Sejr Nielsen Service A/S and Poul Sejr Nielsen EL A/S are now part of InstallatørGruppen - The Manila Times",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.997725895819258e-08,
+        "negative": 2.999554453708697e-06,
+        "neutral": 0.9999970197677612
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999970197677612
+        },
+        {
+          "label": "Negative",
+          "score": 2.999554453708697e-06
+        },
+        {
+          "label": "Positive",
+          "score": 1.997725895819258e-08
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Celebrating Poul Anderson at 100: Five Favorite Short Works - reactormag.com",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.0008416661876253784,
+        "negative": 4.089840149390511e-05,
+        "neutral": 0.9991174340248108
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9991174340248108
+        },
+        {
+          "label": "Positive",
+          "score": 0.0008416661876253784
+        },
+        {
+          "label": "Negative",
+          "score": 4.089840149390511e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "SEAL Team Six: The Rescue of Jessica Buchanan and Poul Hagen Thisted - Combat Operators",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 8.31409306556452e-06,
+        "negative": 0.0004942486993968487,
+        "neutral": 0.9994974136352539
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9994974136352539
+        },
+        {
+          "label": "Negative",
+          "score": 0.0004942486993968487
+        },
+        {
+          "label": "Positive",
+          "score": 8.31409306556452e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "WHL Hat-Tricks – Poul Andersen - Canadian Hockey League",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.5141844187382958e-06,
+        "negative": 9.449255594518036e-05,
+        "neutral": 0.9999039173126221
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999039173126221
+        },
+        {
+          "label": "Negative",
+          "score": 9.449255594518036e-05
+        },
+        {
+          "label": "Positive",
+          "score": 1.5141844187382958e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Paul Mescal Net Worth - Celebrity Net Worth",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.00010122972162207589,
+        "negative": 0.0023628701455891132,
+        "neutral": 0.9975359439849854
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9975359439849854
+        },
+        {
+          "label": "Negative",
+          "score": 0.0023628701455891132
+        },
+        {
+          "label": "Positive",
+          "score": 0.00010122972162207589
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Petition update · Poul Pederson and Richard Bredice are performing at the Seahorse tonight from 7pm-10pm - Change.org",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 1.9345388864167035e-05,
+        "negative": 7.85498195909895e-06,
+        "neutral": 0.9999728202819824
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999728202819824
+        },
+        {
+          "label": "Positive",
+          "score": 1.9345388864167035e-05
+        },
+        {
+          "label": "Negative",
+          "score": 7.85498195909895e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Russian House in Cairo Opens Agricultural Innovation Festival for 100 Egyptian Students - Sada Elbalad English",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.00021865715098101646,
+        "negative": 4.72275132779032e-06,
+        "neutral": 0.9997765421867371
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9997765421867371
+        },
+        {
+          "label": "Positive",
+          "score": 0.00021865715098101646
+        },
+        {
+          "label": "Negative",
+          "score": 4.72275132779032e-06
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Videos - Cathedral Phantoms (Los Angeles, CA) Football - MaxPreps",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.351381738208147e-07,
+        "negative": 4.0574818740424234e-06,
+        "neutral": 0.9999957084655762
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999957084655762
+        },
+        {
+          "label": "Negative",
+          "score": 4.0574818740424234e-06
+        },
+        {
+          "label": "Positive",
+          "score": 2.351381738208147e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Humble Bundle Sells 42 Poul Anderson Books for $20 to Mark His 100th Birthday - Fandom Pulse",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.2938618826628954e-07,
+        "negative": 1.0183465747104492e-05,
+        "neutral": 0.9999896287918091
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999896287918091
+        },
+        {
+          "label": "Negative",
+          "score": 1.0183465747104492e-05
+        },
+        {
+          "label": "Positive",
+          "score": 2.2938618826628954e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Cairo Poultry Q3 Consol Profit EGP 152 Million - TradingView",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 4.489368075155653e-05,
+        "negative": 0.0007036477327346802,
+        "neutral": 0.9992514252662659
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9992514252662659
+        },
+        {
+          "label": "Negative",
+          "score": 0.0007036477327346802
+        },
+        {
+          "label": "Positive",
+          "score": 4.489368075155653e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Meet Jensen Huang’s alleged Nvidia mistress Kimberly Powell, as neighbors express shock over affair allegations - New York Post",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 0.0001495401666034013,
+        "negative": 0.47785043716430664,
+        "neutral": 0.5220000147819519
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.5220000147819519
+        },
+        {
+          "label": "Negative",
+          "score": 0.47785043716430664
+        },
+        {
+          "label": "Positive",
+          "score": 0.0001495401666034013
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Paul McCartney Net Worth - Celebrity Net Worth",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 2.3451491870218888e-05,
+        "negative": 0.00036523447488434613,
+        "neutral": 0.9996113181114197
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9996113181114197
+        },
+        {
+          "label": "Negative",
+          "score": 0.00036523447488434613
+        },
+        {
+          "label": "Positive",
+          "score": 2.3451491870218888e-05
+        }
+      ],
+      "unmapped_labels": []
+    }
+  ]
+}

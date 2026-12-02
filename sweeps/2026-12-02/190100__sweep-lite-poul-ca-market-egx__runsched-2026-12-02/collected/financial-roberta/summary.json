@@ -1,0 +1,25 @@
+{
+  "tool": "financial-roberta",
+  "ticker": "POUL.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "POUL.CA",
+    "window_days": 30,
+    "english": 17,
+    "translated": 0,
+    "arabic_skipped": 21,
+    "arabic_total": 21,
+    "label": "live",
+    "model": "soleimanian/financial-roberta-large-sentiment",
+    "count": 17
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}

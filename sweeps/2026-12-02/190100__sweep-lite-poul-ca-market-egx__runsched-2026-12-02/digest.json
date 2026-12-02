@@ -1,0 +1,481 @@
+{
+  "job": "sweep-lite POUL.CA market=EGX",
+  "ticker": "POUL.CA",
+  "date": "2026-12-02",
+  "started": "2026-12-02T18:46:00.305215+00:00",
+  "finished": "2026-12-02T19:01:00.982282+00:00",
+  "results": [
+    {
+      "tool": "yahooquery",
+      "repo": "yahooquery-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "yahooquery",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_POUL.CA.csv": 1208,
+          "POUL.CA.csv_last_date": "2026-11-30",
+          "POUL.CA.csv_last_close": "7.139999866485596"
+        },
+        "files": [
+          "POUL.CA.csv",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "openbb",
+      "repo": "openbb-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "openbb",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_POUL_CA.csv": 484,
+          "POUL_CA.csv_last_date": "2026-12-01",
+          "POUL_CA.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "POUL_CA.csv",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "egx-data",
+      "repo": "egx-data-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "egx-data",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "symbol": "POUL",
+          "rows_egxpy_poul.csv": 3000,
+          "egxpy_poul.csv_last_date": "2026-12-02",
+          "egxpy_poul.csv_last_close": "7.01"
+        },
+        "files": [
+          "egxpy_poul.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "pandas-ta",
+      "repo": "pandas-ta-runner",
+      "category": "technicals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "pandas-ta",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "date": "2026-12-01",
+          "open": 7.14,
+          "high": 7.2,
+          "low": 7.06,
+          "close": 7.07,
+          "rsi_14": 23.035,
+          "macd": -1.6403,
+          "macd_signal": -1.9176,
+          "macd_hist": 0.2773,
+          "ema_20": 8.3039,
+          "ema_50": 13.5671,
+          "ema_200": 24.7863,
+          "adx_14": 57.9983,
+          "bb_upper": 11.2562,
+          "bb_mid": 8.386,
+          "bb_lower": 5.5158,
+          "bb_pctb": 0.2707,
+          "atr_14": 0.4584,
+          "stoch_k": 11.6711,
+          "stoch_d": 8.8135,
+          "rows_fetched": 6534,
+          "rows_used": 1934,
+          "first_date_used": "2019-01-01",
+          "last_date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "rows_indicators.csv": 250,
+          "indicators.csv_last_date": "2026-12-01",
+          "indicators.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "talib",
+      "repo": "talib-runner",
+      "category": "technicals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "talib",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "drop_before": "2019-01-01",
+          "rows_fetched": 6534,
+          "rows_used": 1934,
+          "last_date": "2026-12-01",
+          "last_close": 7.070000171661377,
+          "rows_indicators.csv": 250,
+          "indicators.csv_last_date": "2026-12-01",
+          "indicators.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "quantstats",
+      "repo": "quantstats-runner",
+      "category": "stats",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "quantstats",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "source": "Yahoo chart API (direct, via requests)",
+          "exchange_tz": "Africa/Cairo",
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "ohlc.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "vectorbt",
+      "repo": "vectorbt-runner",
+      "category": "backtest",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "vectorbt",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_poul_ohlc.csv": 2441,
+          "poul_ohlc.csv_last_close": "7.070000171661377"
+        },
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "financetoolkit",
+      "repo": "financetoolkit-runner",
+      "category": "fundamentals",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financetoolkit",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "company": "Cairo Poultry Company (EGX: POUL)",
+          "input_csv": "data/poul_statements.csv"
+        },
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "finbert",
+      "repo": "finbert-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "window_days": 30,
+          "english": 19,
+          "translated": 0,
+          "arabic_skipped": 25,
+          "arabic_total": 25,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "count": 19
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "finbert-tone",
+      "repo": "finbert-tone-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert-tone",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "window_days": 30,
+          "english": 19,
+          "translated": 0,
+          "arabic_skipped": 25,
+          "arabic_total": 25,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "count": 19
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "financial-roberta",
+      "repo": "roberta-sentiment-runner",
+      "category": "sentiment",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financial-roberta",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "window_days": 30,
+          "english": 17,
+          "translated": 0,
+          "arabic_skipped": 21,
+          "arabic_total": 21,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "count": 17
+        },
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "kronos",
+      "repo": "kronos-runner",
+      "category": "forecast",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "kronos",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "rows_forecast.csv": 21,
+          "forecast.csv_last_date": "2026-12-29",
+          "forecast.csv_last_close": "8.1093"
+        },
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "financedatabase",
+      "repo": "financedatabase-runner",
+      "category": "data",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financedatabase",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    },
+    {
+      "tool": "news-disclosure",
+      "repo": "news-disclosure-runner",
+      "category": "news",
+      "status": "ok",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "news-disclosure",
+        "ticker": "POUL.CA",
+        "borsagator": true,
+        "exit_code": 0,
+        "status": "ok",
+        "metrics": {
+          "ticker": "POUL.CA",
+          "fetched_at": "2026-12-02T19:00:59Z",
+          "tool": "news-disclosure",
+          "news_count": 30,
+          "disclosure_count": 10,
+          "arabic_headlines": 38,
+          "latest_news_date": "Wed, 02 Dec 2026 14:53:13 GMT",
+          "latest_disclosure_date": "2026-12-02",
+          "top_headline": "القاهرة للدواجن (POUL.CA) - محضر اجتماع الجمعية العامة غير العادية (غير موثق)",
+          "llm_provider": "cohere",
+          "finbert_positive": 0.083,
+          "finbert_negative": 0.024,
+          "finbert_neutral": 0.894,
+          "finbert_scored": 2,
+          "multilingual_positive": 0.574,
+          "multilingual_negative": 0.056,
+          "multilingual_neutral": 0.37,
+          "multilingual_scored": 38,
+          "bodies_fetched": 8,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 10,
+          "egx_harvest_source": "local-file",
+          "translation_provider": "nllb+cohere",
+          "translated_positive": 0.247,
+          "translated_negative": 0.151,
+          "translated_neutral": 0.602,
+          "translated_scored": 38
+        },
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ]
+      },
+      "worker_run": "worker-runs/2026-12-02/sched-2026-12-02",
+      "claim_id": "sched-2026-12-02"
+    }
+  ]
+}
