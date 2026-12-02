@@ -47,7 +47,13 @@
    "file": "worker/worker.py",
    "pr": 1163,
    "review": "round 2: reachability + bounded window, still_owned gate, durable recovery",
-   "blob": "ef1dd3743b3186e9c9552cc967a203a0c1d89fc1"
+   "blob": "adce85f9b7201d7fb58550aacf08a830738a1584"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1162,
+   "review": "round 2 fixes: bounded checkpoint lock + full restore state",
+   "blob": "1284d7e1b109505cb90eb0509f0c34b5f9cc5079"
   }
  ]
 }
