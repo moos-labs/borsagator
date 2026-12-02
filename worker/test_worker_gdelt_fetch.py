@@ -9129,6 +9129,65 @@ def test_1158_f9c_push_timeout_and_parts():
     joined = b"".join(p.read_bytes() for p in parts).decode()
     assert joined == srcf.read_text(), "parts reassemble to the source, line-aligned"
 
+    # (6) Round 5: the recovery marker is a RECORD, never the candidate. Its own
+    # push is checked, and when it does not land HEAD goes back to the run
+    # commit, so the caller verifies (and the done record names) the commit that
+    # actually carries the run.
+    calls = []
+
+    class _R2:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_sh5(cmd, **kw):
+        calls.append(cmd)
+        return _R2()
+
+    arch5 = Path(_TMP) / "f9c-arch5"
+    (arch5 / "worker-runs" / "d" / "r").mkdir(parents=True, exist_ok=True)
+    o_sh5, o_push5, o_cand5 = worker.sh, worker.push_archive, worker._archive_candidate_on_remote
+    seen_sha = {}
+    try:
+        worker.sh = fake_sh5
+        worker._archive_candidate_on_remote = lambda a, **k: seen_sha.update(k) or True
+        worker.push_archive = lambda *a, **k: False          # the marker push fails
+        m5 = {}
+        assert worker._publish_push_unconfirmed(
+            arch5, m5, run_rel="worker-runs/d/r", run_sha="RUNSHA") is True
+        assert seen_sha.get("sha") == "RUNSHA", "the run commit is what gets confirmed"
+        assert m5.get("push_timeout_recovered_marker") == "unpushed", m5
+        assert any("reset --hard RUNSHA" in c for c in calls), calls
+        # the marker push landing keeps the marker commit and records it
+        calls.clear()
+        m6 = {}
+        worker.push_archive = lambda *a, **k: True
+        assert worker._publish_push_unconfirmed(
+            arch5, m6, run_rel="worker-runs/d/r", run_sha="RUNSHA") is True
+        assert m6.get("push_timeout_recovered_marker") == "pushed", m6
+        assert not any("reset --hard" in c for c in calls), calls
+    finally:
+        worker.sh, worker.push_archive, worker._archive_candidate_on_remote = o_sh5, o_push5, o_cand5
+
+    # (7) _publish_run resolves the candidate BEFORE the recovery and verifies
+    # that commit's reachability, not HEAD (the marker commit moved HEAD).
+    psrc5 = inspect.getsource(worker._publish_run)
+    assert "run_sha=candidate" in psrc5, "the recovery is given the run commit"
+    assert psrc5.index("candidate = sh(") < psrc5.index("_publish_push_unconfirmed("), \
+        "the candidate is resolved before the recovery"
+    assert "_archive_reaches(" in psrc5, "reachability, not tip equality"
+
+    # (8) _archive_reaches is an ancestor check against the remote tip.
+    calls.clear()
+    try:
+        worker.sh = fake_sh5
+        assert worker._archive_reaches("/x", "RUNSHA", "TIP") is True
+        assert any("merge-base --is-ancestor RUNSHA TIP" in c for c in calls), calls
+        worker.sh = lambda cmd, **kw: type("R", (), {"returncode": 1, "stdout": "", "stderr": ""})()
+        assert worker._archive_reaches("/x", "RUNSHA", "TIP") is False
+    finally:
+        worker.sh = o_sh5
+
 
 def test_1158_f9c_checkpoint_publisher():
     """Issue #1158 F9-C part 2: the periodic checkpoint publisher.

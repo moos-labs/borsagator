@@ -46,8 +46,8 @@
   {
    "file": "worker/worker.py",
    "pr": 1163,
-   "review": "round 2: reachability + bounded window, still_owned gate, durable recovery",
-   "blob": "adce85f9b7201d7fb58550aacf08a830738a1584"
+   "review": "round 5: the recovery marker is never the candidate; checked marker push; reachability verify",
+   "blob": "ab4ed95dc251724eec345df22ce01523134f925e"
   },
   {
    "file": "worker/worker.py",

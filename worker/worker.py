@@ -3507,7 +3507,7 @@ def _archive_head_attached(arch):
     return r.returncode == 0 and (r.stdout or "").strip() == "refs/heads/archive"
 
 
-def _publish_push_unconfirmed(arch, manifest, run_rel=None):
+def _publish_push_unconfirmed(arch, manifest, run_rel=None, run_sha=None):
     """A failed push is UNCONFIRMED, not failed: decide it from the remote.
 
     Returns True when the candidate commit is reachable from the remote archive
@@ -3515,9 +3515,10 @@ def _publish_push_unconfirmed(arch, manifest, run_rel=None):
     the caller, and - because the manifest commit is already pushed by the time
     this runs, so an in-memory field would never reach the archive - in a
     push_timeout_recovered.json marker inside the run dir, committed and pushed
-    on a best-effort basis. A push that keeps timing out is a capacity signal
-    that has to be countable from the archive."""
-    if not _archive_candidate_on_remote(arch):
+    separately. A push that keeps timing out is a capacity signal that has to be
+    countable from the archive; the marker is a record, never the candidate, so
+    its own push outcome is checked and reported rather than assumed."""
+    if not _archive_candidate_on_remote(arch, sha=run_sha):
         return False
     stamp = now()
     if isinstance(manifest, dict):
@@ -3530,8 +3531,22 @@ def _publish_push_unconfirmed(arch, manifest, run_rel=None):
             committed = sh(
                 f"git -C {arch} commit -q -m "
                 f"{shlex.quote('publish: push timeout recovered')}", timeout=120)
+            state = "commit-failed"
             if committed.returncode == 0:
-                push_archive(arch)      # best effort: a second, tiny push
+                # Round 5: the marker's own push is CHECKED, and its outcome
+                # decides where HEAD ends. The marker is a record, never the
+                # candidate: if it does not land, HEAD must go back to the run
+                # commit, or the caller would verify (and name in the done
+                # record) a local-only commit the remote never received.
+                state = "pushed" if push_archive(arch) else "unpushed"
+                if state == "unpushed" and isinstance(run_sha, str) and run_sha:
+                    back = sh(f"git -C {arch} reset --hard "
+                              f"{shlex.quote(run_sha)}", timeout=60)
+                    if back.returncode != 0:
+                        print("publish: the recovery marker did not land and HEAD "
+                              "could not be returned to the run commit", flush=True)
+            if isinstance(manifest, dict):
+                manifest["push_timeout_recovered_marker"] = state
         except (OSError, subprocess.TimeoutExpired) as exc:
             print(f"publish: could not record the push-timeout recovery: "
                   f"{type(exc).__name__}: {exc}", flush=True)
@@ -3549,7 +3564,7 @@ GDELT_PUSH_CONFIRM_INTERVAL_SECONDS = 30
 
 
 def _archive_candidate_on_remote(arch, fetch_timeout=180, window=None,
-                                 interval=None):
+                                 interval=None, sha=None):
     """True when the archive checkout's HEAD is REACHABLE from the remote tip.
 
     Issue #1158 F9-C follow-up, round 2: reachability, not tip equality - the
@@ -3558,15 +3573,23 @@ def _archive_candidate_on_remote(arch, fetch_timeout=180, window=None,
     confirmation window because the server may finish the pack and move the ref
     long after the client was killed. A failed fetch, an unreadable remote or a
     timeout is NOT proof either way, so the loop retries and finally returns
-    False, leaving the caller's unconfirmed-publication recovery in charge."""
+    False, leaving the caller's unconfirmed-publication recovery in charge.
+
+    Round 5: `sha` names the commit to confirm. HEAD is no longer the candidate
+    by the time the recovery runs (the recovery marker is a commit on top of it,
+    and a marker push that fails leaves HEAD where it was), so the caller passes
+    the run commit it resolved before the recovery instead of re-reading HEAD."""
     window = GDELT_PUSH_CONFIRM_WINDOW_SECONDS if window is None else window
     interval = GDELT_PUSH_CONFIRM_INTERVAL_SECONDS if interval is None else interval
     deadline = time.time() + window
     while True:
         landed = False
         try:
-            rev = sh(f"git -C {arch} rev-parse HEAD", timeout=30)
-            local = (rev.stdout or "").strip() if rev.returncode == 0 else ""
+            if isinstance(sha, str) and sha:
+                local = sha
+            else:
+                rev = sh(f"git -C {arch} rev-parse HEAD", timeout=30)
+                local = (rev.stdout or "").strip() if rev.returncode == 0 else ""
             if not local:
                 return False
             try:
@@ -3885,6 +3908,25 @@ def publish(job, results_dir, manifest):
     if not res:
         _publish_clean_residue(arch)
     return res
+
+
+def _archive_reaches(arch, rev, remote_sha):
+    """True when `rev` is reachable from `remote_sha` in the archive checkout.
+
+    Round 5: the remote tip is not always our commit even when the publication
+    landed - another worker can publish on top of it, and this run's own
+    recovery marker lands as a commit on top of the run. Reachability is the
+    property that means "this run is on the archive"; tip equality is not.
+    """
+    try:
+        if sh(f"git -C {arch} cat-file -e {shlex.quote(remote_sha)}^{{commit}}",
+              timeout=30).returncode != 0:
+            sh(f"git -C {arch} fetch origin archive", timeout=180)
+        r = sh(f"git -C {arch} merge-base --is-ancestor {shlex.quote(rev)} "
+               f"{shlex.quote(remote_sha)}", timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
 
 
 def _publish_run(job, results_dir, manifest):
@@ -4226,7 +4268,8 @@ def _publish_run(job, results_dir, manifest):
         print(f"publish: remote claim check failed for {job['id']} before the archive "
               "push (superseded or unverifiable); the commit stays local", flush=True)
         return False
-    if not push_archive(arch, still_owned=lambda: _claim_still_owned_remote(job["id"])):   # 959dd F14
+    pushed = push_archive(arch, still_owned=lambda: _claim_still_owned_remote(job["id"]))   # 959dd F14
+    if not pushed:
         # Issue #1158 F9-C follow-up: a failed push is UNCONFIRMED, not failed.
         # git push can be killed by its own timeout while the server finishes
         # the pack and moves the ref, so ask the remote once whether this
@@ -4240,18 +4283,31 @@ def _publish_run(job, results_dir, manifest):
             print(f"publish: push failed for {job['id']} and the claim is no "
                   "longer ours; nothing to confirm", flush=True)
             return False
-        if not _publish_push_unconfirmed(
-                arch, manifest, run_rel=str(dest.relative_to(arch))):
+        # Round 5: resolve the candidate BEFORE the recovery. The recovery can
+        # add a marker commit on top of it, and a marker push that fails leaves
+        # HEAD wherever the attempt left it, so HEAD is not the candidate once
+        # the recovery has run.
+        candidate = sh(f"git -C {arch} rev-parse HEAD",
+                       timeout=30).stdout.strip()
+        if not candidate:
+            print("publish: could not resolve candidate SHA", flush=True)
             return False
-    # Issue #257: resolve the candidate SHA AFTER the push (a rebase
-    # retry replays the commit under a new SHA), confirm it reached
-    # the remote archive branch, and verify the expected run/sweep
-    # files AND hashes in that commit's tree. An unresolved SHA, a
-    # remote HEAD that is not the candidate, or any tree mismatch is
-    # a publish failure — a commit failure + up-to-date push can
-    # never again file a done record naming a commit without the run.
-    rev = sh(f"git -C {arch} rev-parse HEAD",
-             timeout=30).stdout.strip()
+        if not _publish_push_unconfirmed(
+                arch, manifest, run_rel=str(dest.relative_to(arch)),
+                run_sha=candidate):
+            return False
+        rev = candidate
+    else:
+        # Issue #257: resolve the candidate SHA AFTER the push (a rebase
+        # retry replays the commit under a new SHA), confirm it reached
+        # the remote archive branch, and verify the expected run/sweep
+        # files AND hashes in that commit's tree. An unresolved SHA, a
+        # remote tip that does not reach the candidate, or any tree
+        # mismatch is a publish failure — a commit failure + up-to-date
+        # push can never again file a done record naming a commit without
+        # the run.
+        rev = sh(f"git -C {arch} rev-parse HEAD",
+                 timeout=30).stdout.strip()
     if not rev:
         print("publish: could not resolve candidate SHA", flush=True)
         return False
@@ -4262,8 +4318,15 @@ def _publish_run(job, results_dir, manifest):
         return False
     remote_sha = remote.stdout.split()[0] if remote.stdout.split() \
         else ""
-    if remote_sha != rev:
-        print(f"publish: remote archive HEAD {remote_sha[:12]} != "
+    if not remote_sha:
+        print("publish: remote archive has no HEAD", flush=True)
+        return False
+    # Round 5: reachability, not tip equality. The remote tip is not always
+    # this run's commit even when the publication landed: another worker can
+    # publish on top, and this run's own recovery marker lands as a commit on
+    # top of the run.
+    if remote_sha != rev and not _archive_reaches(arch, rev, remote_sha):
+        print(f"publish: remote archive HEAD {remote_sha[:12]} does not reach "
               f"candidate {rev[:12]}", flush=True)
         return False
     expected = [(f"{dest.relative_to(arch)}/manifest.json",
