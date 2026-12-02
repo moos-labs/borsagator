@@ -6389,5 +6389,10 @@
   "id": "fwd-phdc-2026-12-02T0620Z",
   "job": "sweep-lite PHDC.CA market=EGX",
   "added": "2026-12-02T06:47:36.492350+00:00"
+ },
+ {
+  "id": "fwd-racc-2026-12-02T0620Z",
+  "job": "sweep-lite RACC.CA market=EGX",
+  "added": "2026-12-02T06:47:38.715877+00:00"
  }
 ]
