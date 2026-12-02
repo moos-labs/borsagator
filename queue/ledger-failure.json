@@ -1,7 +1,7 @@
 {
  "kind": "envelope-unconfirmed",
- "job_id": "guard-2026-12-02T0247Z",
- "at": "2026-12-02T03:29:16.950035+00:00",
+ "job_id": "guard-2026-12-02T0347Z",
+ "at": "2026-12-02T04:31:19.289826+00:00",
  "worker": "borsagator-worker-6",
- "detail": "staged envelope on publish/ledger-guard-2026-12-02T0247Z not confirmed on main after 1500s; slot not marked done"
+ "detail": "staged envelope on publish/ledger-guard-2026-12-02T0347Z not confirmed on main after 1500s; slot not marked done"
 }
