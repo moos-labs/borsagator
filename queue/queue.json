@@ -6369,5 +6369,10 @@
   "id": "fwd-ocdi-2026-12-02T0620Z",
   "job": "sweep-lite OCDI.CA market=EGX",
   "added": "2026-12-02T06:47:26.849414+00:00"
+ },
+ {
+  "id": "fwd-oras-2026-12-02T0620Z",
+  "job": "sweep-lite ORAS.CA market=EGX",
+  "added": "2026-12-02T06:47:29.039838+00:00"
  }
 ]
