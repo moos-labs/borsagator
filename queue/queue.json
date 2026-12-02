@@ -6518,14 +6518,32 @@
   "added": "2026-12-02T18:42:00.090311+00:00"
  },
  {
-  "id": "gdelt-seed-2020-s3",
-  "job": "gdelt-fetch --start 20200731000000 --end 20201015234500 --mode live --budget-seconds 6900 --workers 6",
-  "added": "2026-12-02T18:42:11+00:00",
-  "priority": true
- },
- {
   "id": "guard-2026-12-02T1847Z",
   "job": "ledger-guard",
   "added": "2026-12-02T18:53:00.236291+00:00"
+ },
+ {
+  "id": "gdelt-seed-2020-m09",
+  "job": "gdelt-fetch --start 20200901000000 --end 20200930234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T18:58:00+00:00",
+  "priority": true
+ },
+ {
+  "id": "gdelt-seed-2020-m10",
+  "job": "gdelt-fetch --start 20201001000000 --end 20201031234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T18:58:00+00:00",
+  "priority": true
+ },
+ {
+  "id": "gdelt-seed-2020-m11",
+  "job": "gdelt-fetch --start 20201101000000 --end 20201130234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T18:58:00+00:00",
+  "priority": true
+ },
+ {
+  "id": "gdelt-seed-2020-m12",
+  "job": "gdelt-fetch --start 20201201000000 --end 20201231234500 --mode live --budget-seconds 21600 --workers 6",
+  "added": "2026-12-02T18:58:00+00:00",
+  "priority": true
  }
 ]
