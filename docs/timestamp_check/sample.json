@@ -1,0 +1,152 @@
+[
+ {
+  "ticker": "ACGC",
+  "mubasher_id": "1441538",
+  "stamp": "02-Aug-2022 09:52",
+  "year": 2022,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "280662",
+  "session_rule": "2022-08-02",
+  "headline": "Arab Cotton Ginning (ACGC.CA) - Release Regarding a Disclosure Form"
+ },
+ {
+  "ticker": "ISPH",
+  "mubasher_id": "1457110",
+  "stamp": "29-Sep-2022 08:58",
+  "year": 2022,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "282900",
+  "session_rule": "2022-09-29",
+  "headline": "Release from Ibnsina Pharma (ISPH.CA) Regarding the Purchase of Treasury Stocks"
+ },
+ {
+  "ticker": "RMDA",
+  "mubasher_id": "1404343",
+  "stamp": "20-Mar-2022 14:40",
+  "year": 2022,
+  "stratum": "after-close trading day",
+  "candidate_news_id": "275441",
+  "session_rule": "2022-03-21",
+  "headline": "Tenth Of Ramadan Pharmaceutical Industries & Diagnostic-Rameda (RMDA.CA) - Corporate Gover"
+ },
+ {
+  "ticker": "IFAP",
+  "mubasher_id": "1552180",
+  "stamp": "04-Oct-2023 09:10",
+  "year": 2023,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "296624",
+  "session_rule": "2023-10-04",
+  "headline": "International Agricultural Products (IFAP.CA) - AGM Minutes (after Certification)"
+ },
+ {
+  "ticker": "AMOC",
+  "mubasher_id": "1534088",
+  "stamp": "18-Jul-2023 08:20",
+  "year": 2023,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "293804",
+  "session_rule": "2023-07-18",
+  "headline": "Alexandria Mineral Oils Company (AMOC.CA) - Disclosure Form for the BoD & the Shareholders"
+ },
+ {
+  "ticker": "MTIE",
+  "mubasher_id": "1564617",
+  "stamp": "15-Nov-2023 14:53",
+  "year": 2023,
+  "stratum": "after-close trading day",
+  "candidate_news_id": "298769",
+  "session_rule": "2023-11-16",
+  "headline": "Release from MM Group For Industry And International Trade (MTIE.CA) Concerning Amendments"
+ },
+ {
+  "ticker": "ORAS",
+  "mubasher_id": "1577748",
+  "stamp": "18-Jan-2024 08:58",
+  "year": 2024,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "301089",
+  "session_rule": "2024-01-18",
+  "headline": "Orascom Construction PLC (ORAS.CA) - Disclosure Form for the BoD & the Shareholders' Struc"
+ },
+ {
+  "ticker": "ETRS",
+  "mubasher_id": "1655986",
+  "stamp": "14-Nov-2024 10:01",
+  "year": 2024,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "314413",
+  "session_rule": "2024-11-14",
+  "headline": ":Egyptian Transport (EGYTRANS) (ETRS.CA) - Board of Directors' Decisions"
+ },
+ {
+  "ticker": "ORHD",
+  "mubasher_id": "1654755",
+  "stamp": "11-Nov-2024 14:36",
+  "year": 2024,
+  "stratum": "after-close trading day",
+  "candidate_news_id": "314095",
+  "session_rule": "2024-11-12",
+  "headline": "Release from Orascom Development Egypt (ORHD.CA) Concerning the Board of Directors & the E"
+ },
+ {
+  "ticker": "RACC",
+  "mubasher_id": "4048675",
+  "stamp": "15-May-2025 08:07",
+  "year": 2025,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "321890",
+  "session_rule": "2025-05-15",
+  "headline": "Release from Raya Customer Experience (RACC.CA) Regarding the Financial Results Report in "
+ },
+ {
+  "ticker": "EFIH",
+  "mubasher_id": "4066984",
+  "stamp": "03-Aug-2025 08:17",
+  "year": 2025,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "325494",
+  "session_rule": "2025-08-03",
+  "headline": "Release from E-Finance For Digital and Financial Investements SAE (EFIH.CA) Concerning e-T"
+ },
+ {
+  "ticker": "JUFO",
+  "mubasher_id": "4058769",
+  "stamp": "25-Jun-2025 14:40",
+  "year": 2025,
+  "stratum": "after-close trading day",
+  "candidate_news_id": "323875",
+  "session_rule": "2025-06-26",
+  "headline": "Release from Juhayna Food Industries (JUFO.CA) Concerning an Auction for the Sale of Juhai"
+ },
+ {
+  "ticker": "ORAS",
+  "mubasher_id": "4106398",
+  "stamp": "21-Jan-2026 09:02",
+  "year": 2026,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "333169",
+  "session_rule": "2026-01-21",
+  "headline": "Release from Orascom Construction PLC (ORAS.CA) Regarding General Assembly Meeting"
+ },
+ {
+  "ticker": "LCSW",
+  "mubasher_id": "4184374",
+  "stamp": "25-Oct-2026 13:38",
+  "year": 2026,
+  "stratum": "pre-close trading day",
+  "candidate_news_id": "346123",
+  "session_rule": "2026-10-25",
+  "headline": "Lecico Egypt (LCSW.CA) - EGM Invitation"
+ },
+ {
+  "ticker": "AMOC",
+  "mubasher_id": "4104626",
+  "stamp": "12-Jan-2026 14:39",
+  "year": 2026,
+  "stratum": "after-close trading day",
+  "candidate_news_id": "332753",
+  "session_rule": "2026-01-13",
+  "headline": "Alexandria Mineral Oils Company (AMOC.CA) - Disclosure Form for the BoD & the Shareholders"
+ }
+]
