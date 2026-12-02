@@ -36,6 +36,12 @@
    "pr": 1143,
    "review": "drive-80 (round 3: main merged)",
    "blob": "3295bae2f098286318141fb12192c43a130782c7"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1160,
+   "review": "ins delivery: checkpoint status + publish guard (F9-C part 1)",
+   "blob": "1689aed976903b0d8a55d8cfc6dd721c3db86133"
   }
  ]
 }
