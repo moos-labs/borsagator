@@ -8986,6 +8986,209 @@ def test_1158_f9c_checkpoint_status():
     assert "_gdelt_checkpoint_guard(manifest)" in src, src[:400]
 
 
+def test_1158_f9c_checkpoint_publisher():
+    """Issue #1158 F9-C part 2: the periodic checkpoint publisher.
+
+    A mid-run snapshot publishes as "checkpoint", is trimmed exactly like a
+    finished run, is serialised against the final publication by the shared
+    lock, and is NEVER completion: every completion decision asks
+    gdelt_is_finished_status(), which excludes a checkpoint."""
+    import threading
+
+    # (1) The predicate every completion decision now uses.
+    assert worker.gdelt_is_finished_status("ok") is True
+    assert worker.gdelt_is_finished_status("done-with-failure") is True
+    for st in worker.GDELT_INCOMPLETE:
+        assert worker.gdelt_is_finished_status(st) is False, st
+    assert worker.gdelt_is_finished_status(worker.GDELT_CHECKPOINT_STATUS) is False
+    # A legacy publication that records no status keeps its old meaning.
+    assert worker.gdelt_is_finished_status(None) is True
+
+    # (2) Wired in: no completion test anywhere still asks GDELT_INCOMPLETE
+    # directly, and the final gdelt publication takes the shared lock.
+    wsrc = inspect.getsource(worker)
+    assert wsrc.count("status not in GDELT_INCOMPLETE") == 1, "the predicate is the one test"
+    assert wsrc.count("gdelt_is_finished_status(") >= 5, "every completion site uses it"
+    assert "_GDELT_PUBLISH_LOCK" in inspect.getsource(worker._execute_body), "final publish takes the lock"
+
+    root = Path(_TMP) / "f9c-publisher"
+    workdir = root / "OUT" / "gdelt-seed-checkpoint"
+    state = workdir / "gdelt-state"
+    out = workdir / "gdelt-out"
+    state.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    (state / "done.txt").write_text("a.gkg.csv.zip\nb.gkg.csv.zip\n")
+    (state / "config.json").write_text("{}")
+    # Round 2: every piece of restore state must ride in the snapshot, including
+    # the ones whose ABSENCE changes meaning (done_streams.txt and the
+    # .unreconciled sidecars make reconciliation "unknown", not "reconciled").
+    (state / "done_streams.txt").write_text("a.gkg.csv.zip\n")
+    (state / "absent_urls.txt").write_text("")
+    (state / "macro_done.txt.unreconciled").write_text("")
+    (state / "restored-from.json").write_text("{}")
+    (workdir / "gdelt").mkdir(parents=True, exist_ok=True)
+    (workdir / "gdelt" / "gdelt_fetch.json").write_text('{"mode": "live"}')
+    # One row with a marker, one orphan (no completion marker), and an
+    # unterminated tail: only the first may be published.
+    (out / "matches.jsonl").write_text(
+        '{"file": "a.gkg.csv.zip", "n": 1}\n'
+        '{"file": "c.gkg.csv.zip", "n": 2}\n'
+        '{"file": "a.gkg.csv.zip", "n": 3}')
+
+    # (3) The snapshot: trimmed copy, checkpoint manifest, staged outside the
+    # workdir, and the publish call receives the staged directory.
+    seen = {}
+
+    def fake_publish(job, results_dir, manifest):
+        seen["dir"] = Path(results_dir)
+        seen["manifest"] = manifest
+        seen["files"] = sorted(p.name for p in Path(results_dir).iterdir())
+        # Read inside the call: gdelt_checkpoint_publish removes the stage after.
+        seen["staged"] = (Path(results_dir) / "gdelt" / "matches.jsonl").read_text()
+        seen["done"] = (Path(results_dir) / "gdelt-state" / "done.txt").read_text()
+        seen["state_files"] = sorted(p.name for p in (Path(results_dir) / "gdelt-state").iterdir())
+        seen["gdelt_files"] = sorted(p.name for p in (Path(results_dir) / "gdelt").iterdir())
+        return "deadbeefcafe"
+
+    sha = worker.gdelt_checkpoint_publish(
+        {"id": "gdelt-seed-checkpoint", "job": "gdelt-fetch --start 1 --end 2"},
+        workdir, state, out, publish_fn=fake_publish)
+    assert sha == "deadbeefcafe", sha
+    assert seen["dir"].parent == workdir.parent, seen["dir"]
+    assert seen["manifest"]["checkpoint"] is True, seen["manifest"]
+    assert seen["manifest"]["tools"]["gdelt-fetch"] == worker.GDELT_CHECKPOINT_STATUS
+    assert seen["manifest"]["gdelt_fetch"]["files_done"] == 2, seen["manifest"]
+    assert seen["manifest"]["gdelt_fetch"]["matches"] == 1, seen["manifest"]
+    assert seen["staged"] == '{"file": "a.gkg.csv.zip", "n": 1}\n', repr(seen["staged"])
+    # A plain copy would keep the unterminated tail and the orphan row: the
+    # assertion above is the mutation check for both trimming steps.
+    assert seen["done"] == "a.gkg.csv.zip\nb.gkg.csv.zip\n", repr(seen["done"])
+    # Round 2: each of the restore-state files is IN the staged snapshot.
+    for name in ("done_streams.txt", "absent_urls.txt",
+                 "macro_done.txt.unreconciled", "restored-from.json"):
+        assert name in seen["state_files"], (name, seen["state_files"])
+    assert "gdelt_fetch.json" in seen["gdelt_files"], seen["gdelt_files"]
+    assert not seen["dir"].exists(), "the staged snapshot is removed after publishing"
+
+    # (4) Nothing to snapshot yet: no publish call at all.
+    empty_wd = root / "OUT" / "empty"
+    (empty_wd / "gdelt-state").mkdir(parents=True)
+    (empty_wd / "gdelt-out").mkdir(parents=True)
+    called = []
+    assert worker.gdelt_checkpoint_publish(
+        {"id": "empty"}, empty_wd, empty_wd / "gdelt-state", empty_wd / "gdelt-out",
+        publish_fn=lambda *a: called.append(a) or "x") is None
+    assert called == [], called
+
+    # (5) The shared lock: concurrent checkpoint publications never overlap.
+    active, peak, lk = [0], [0], threading.Lock()
+
+    def slow_publish(job, results_dir, manifest):
+        with lk:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        with lk:
+            active[0] -= 1
+        return "sha"
+
+    threads = [threading.Thread(target=worker.gdelt_checkpoint_publish,
+                                args=({"id": "t"}, workdir, state, out),
+                                kwargs={"publish_fn": slow_publish})
+               for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak[0] == 1, peak[0]
+
+    # (6) The loop publishes on its interval, and a failing publication does
+    # not end the run: the next interval still tries.
+    stop = threading.Event()
+    hits = []
+
+    def counting_publish(job, results_dir, manifest):
+        hits.append(1)
+        if len(hits) == 1:
+            raise RuntimeError("boom")
+        return "sha"
+
+    th = threading.Thread(target=worker._gdelt_checkpoint_loop,
+                          args=({"id": "loop"}, workdir, state, out, stop),
+                          kwargs={"interval": 0.02, "publish_fn": counting_publish})
+    th.start()
+    time.sleep(0.15)
+    stop.set()
+    th.join(timeout=5)
+    assert not th.is_alive(), "the loop stops on the event"
+    assert len(hits) >= 2, hits
+
+    # (7) Restore side: a landed CHECKPOINT publication records progress and
+    # never completes the job. A finished status still takes the completion
+    # path (proved by the mark-done stub raising only when it is reached).
+    orig = {n: getattr(worker, n) for n in
+            ("_gdelt_note_incomplete", "_gdelt_persist_claim_obligation",
+             "_gdelt_release_intent", "_gdelt_hand_off_claim",
+             "_gdelt_candidate_clear", "_mark_done")}
+    noted = []
+    try:
+        worker._gdelt_note_incomplete = lambda *a, **k: noted.append(a) or {"total": 1}
+        worker._gdelt_persist_claim_obligation = lambda *a, **k: True
+        worker._gdelt_release_intent = lambda *a, **k: True
+        worker._gdelt_hand_off_claim = lambda *a, **k: True
+        worker._gdelt_candidate_clear = lambda *a, **k: None
+
+        def _no_done(*a, **k):
+            raise AssertionError("a checkpoint must never be marked done")
+        worker._mark_done = _no_done
+        r = worker._gdelt_reconcile_landed(
+            "job-cp", "gdelt-fetch --start 1 --end 2", "claim-1",
+            ("landed", worker.GDELT_CHECKPOINT_STATUS, "tipsha", 12, "pub-1"))
+        assert r is not None, r
+        assert noted and noted[0][1] == 12, noted
+    finally:
+        for n, f in orig.items():
+            setattr(worker, n, f)
+
+    # (8) Round 2: a checkpoint can never hold the archive against the final
+    # publication. Bounded acquisition: with the lock held elsewhere the
+    # checkpoint is SKIPPED instead of waiting, and publishes nothing.
+    orig_to = worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS
+    assert worker._GDELT_PUBLISH_LOCK.acquire(blocking=False)
+    try:
+        worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS = 0.05
+        called2 = []
+        t0 = time.time()
+        assert worker.gdelt_checkpoint_publish(
+            {"id": "busy"}, workdir, state, out,
+            publish_fn=lambda *a: called2.append(a) or "x") is None
+        assert time.time() - t0 < 5, "it gave up instead of waiting"
+        assert called2 == [], "a busy archive publishes nothing"
+    finally:
+        worker._GDELT_PUBLISH_LOCK.release()
+        worker.GDELT_CHECKPOINT_LOCK_TIMEOUT_SECONDS = orig_to
+
+    # (9) Once the run has stopped, no checkpoint publication is started.
+    stop2 = threading.Event()
+    stop2.set()
+    hits2 = []
+    worker._gdelt_checkpoint_loop({"id": "stopped"}, workdir, state, out, stop2,
+                                  interval=0.01,
+                                  publish_fn=lambda *a: hits2.append(a) or "x")
+    assert hits2 == [], hits2
+
+    # (10) The fetch path joins the checkpoint thread with NO timeout and the
+    # thread is not a daemon, so the final publication waits for it; the final
+    # publication keeps the unbounded acquisition because it must win.
+    esrc = inspect.getsource(worker._run_gdelt_fetch)
+    assert "_cp_thread.join()" in esrc, "joined without a timeout"
+    assert "join(timeout=" not in esrc, "no bounded join"
+    assert "daemon=False" in esrc, "not a daemon"
+    assert "with _GDELT_PUBLISH_LOCK:" in inspect.getsource(worker._execute_body), \
+        "the final publish still takes the lock"
+
+
+
 def _main_body():
     test_959at_worker()
     test_959at_9_byte_limit_crossed_over_several_reads()
@@ -9016,6 +9219,7 @@ def _main_body():
 
 def _main_tests():
     test_1158_f9c_checkpoint_status()
+    test_1158_f9c_checkpoint_publisher()
     test_parse_ok()
     test_parse_rejects()
     test_959i_restore_tail_and_records()

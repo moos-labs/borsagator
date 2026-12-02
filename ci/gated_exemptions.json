@@ -42,6 +42,12 @@
    "pr": 1160,
    "review": "ins delivery: checkpoint status + publish guard (F9-C part 1)",
    "blob": "1689aed976903b0d8a55d8cfc6dd721c3db86133"
+  },
+  {
+   "file": "worker/worker.py",
+   "pr": 1162,
+   "review": "round 2 fixes: bounded checkpoint lock + full restore state",
+   "blob": "1284d7e1b109505cb90eb0509f0c34b5f9cc5079"
   }
  ]
 }
