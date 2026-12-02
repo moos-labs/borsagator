@@ -6307,6 +6307,137 @@ def _gdelt_checkpoint_guard(manifest):
     tools["gdelt-fetch"] = GDELT_CHECKPOINT_STATUS
     return manifest
 
+# Issue #1158 F9-C (part 2): PERIODIC CHECKPOINT PUBLICATION.
+#
+# A long gdelt-fetch window publishes nothing until it ends, so a run that
+# dies or overruns its push leaves the archive at the previous window. The
+# publisher below archives a mid-run snapshot every GDELT_CHECKPOINT_INTERVAL
+# seconds. Three rules make that safe:
+#   - the snapshot carries the CHECKPOINT status (part 1's guard forces it),
+#     so it can never read as a finished attempt;
+#   - a published checkpoint is a RESUME POINT, never completion: every
+#     completion decision asks gdelt_is_finished_status(), which excludes it;
+#   - checkpoint publication and the final publication share _GDELT_PUBLISH_LOCK,
+#     because both drive the one archive-push checkout.
+GDELT_CHECKPOINT_INTERVAL_SECONDS = 20 * 60
+_GDELT_PUBLISH_LOCK = _threading.Lock()
+
+
+def gdelt_is_finished_status(status):
+    """True only for a published run status that COUNTS AS A FINISHED attempt.
+
+    An incomplete status is not finished (it is a resume point), and neither is
+    GDELT_CHECKPOINT_STATUS: a checkpoint is a snapshot taken inside a live run,
+    so treating it as completion would mark a job done while its window is still
+    being fetched. Any other status keeps the meaning it had before this rule,
+    including a legacy run that records none."""
+    return status not in GDELT_INCOMPLETE and status != GDELT_CHECKPOINT_STATUS
+
+
+def _gdelt_checkpoint_manifest(state_dir, out_dir, counts):
+    """The manifest a mid-run snapshot publishes: the checkpoint marker plus
+    the counts as of the snapshot. publish()'s guard forces the status, and it
+    is set here too so a reader of the staged copy sees the same value."""
+    tools = {"gdelt-fetch": gdelt_published_status(GDELT_CHECKPOINT_STATUS,
+                                                   mid_run=True)}
+    return {"checkpoint": True,
+            "worker": os.uname().nodename,
+            "started": now(),
+            "tools": tools,
+            "gdelt_fetch": counts}
+
+
+def _gdelt_checkpoint_stage(workdir, state_dir, out_dir):
+    """Stage one mid-run snapshot under workdir's parent (never inside workdir,
+    so publish()'s own staging and the final run copy never see it).
+
+    The match files are copied through the SAME trimming the final publish uses
+    (_gdelt_copy_matches_trimmed with _gdelt_done_names), so a checkpoint drops
+    an unterminated tail and rows whose archive has no completion marker exactly
+    as a finished run would. Returns (stage_dir, manifest), or (None, None) when
+    there is nothing to publish yet (no match rows and no done markers)."""
+    state_dir = Path(state_dir)
+    out_dir = Path(out_dir)
+    done = _gdelt_count_markers(state_dir / "done.txt") \
+        if (state_dir / "done.txt").exists() else 0
+    macro_done = _gdelt_count_markers(state_dir / "macro_done.txt") \
+        if (state_dir / "macro_done.txt").exists() else 0
+    stage = None
+    try:
+        stage = Path(tempfile.mkdtemp(prefix="gdelt-checkpoint-",
+                                      dir=str(Path(workdir).parent)))
+        state_copy = stage / "gdelt-state"
+        state_copy.mkdir(parents=True, exist_ok=True)
+        for name in ("config.json", "macro_config.json", "mode.json",
+                     "done.txt", "macro_done.txt", "absent.txt",
+                     "transient.txt", "restored-from.json"):
+            src = state_dir / name
+            if src.exists():
+                shutil.copyfile(src, state_copy / name)
+        gdir = stage / "gdelt"
+        gdir.mkdir(parents=True, exist_ok=True)
+        counts = {"files_done": done, "macro_files_done": macro_done,
+                  "status": GDELT_CHECKPOINT_STATUS}
+        rows = 0
+        for fn, dfn in (("matches.jsonl", "done.txt"),
+                        ("macro_matches.jsonl", "macro_done.txt")):
+            src = out_dir / fn
+            if not src.exists():
+                continue
+            n = _gdelt_copy_matches_trimmed(src, gdir / fn,
+                                            _gdelt_done_names(state_dir, dfn))
+            rows += n
+            if fn == "matches.jsonl":
+                counts["matches"] = n
+            else:
+                counts["macro_matches"] = n
+        counts.setdefault("matches", 0)
+        counts.setdefault("macro_matches", 0)
+        if not rows and not done and not macro_done:
+            shutil.rmtree(stage, ignore_errors=True)
+            return None, None
+        manifest = _gdelt_checkpoint_manifest(state_dir, out_dir, counts)
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        return stage, manifest
+    except BaseException:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
+def gdelt_checkpoint_publish(job, workdir, state_dir, out_dir, publish_fn=None):
+    """Publish ONE mid-run checkpoint. Returns the archive SHA, or None when
+    there was nothing to snapshot or the publication failed. It never marks the
+    job done and never touches the run's own workdir state: the final
+    publication and the completion path own both."""
+    stage, manifest = _gdelt_checkpoint_stage(workdir, state_dir, out_dir)
+    if stage is None:
+        return None
+    try:
+        with _GDELT_PUBLISH_LOCK:
+            return (publish_fn or publish)(job, stage, manifest)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def _gdelt_checkpoint_loop(job, workdir, state_dir, out_dir, stop_event,
+                           interval=None, publish_fn=None):
+    """Publish a checkpoint every `interval` seconds until stop_event is set.
+    A failed checkpoint publication is logged and the loop continues: the run
+    is still in flight and the next interval may succeed."""
+    interval = GDELT_CHECKPOINT_INTERVAL_SECONDS if interval is None else interval
+    while not stop_event.wait(interval):
+        try:
+            sha = gdelt_checkpoint_publish(job, workdir, state_dir, out_dir,
+                                           publish_fn=publish_fn)
+            print(f"gdelt-checkpoint {job.get('id')}: "
+                  f"{'published ' + sha[:12] if sha else 'nothing to publish'}",
+                  flush=True)
+        except Exception as exc:   # noqa: BLE001 - the run must keep fetching
+            print(f"gdelt-checkpoint {job.get('id')}: publish failed: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+
+
 def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None,
                               check_done_pairs=True):
     """959v F7: True only when the state dir holds a readable config.json or
@@ -7236,10 +7367,21 @@ def _run_gdelt_fetch(job, workdir, master_dir):
         filter_env = {k: v for k, v in os.environ.items()
                       if k not in ENV_DENY_FOR_TOOLS}
         _GROUP_RECORD.path = str(_gdelt_writer_path(job["id"]))
+        # Issue #1158 F9-C part 2: a snapshot every GDELT_CHECKPOINT_INTERVAL_SECONDS
+        # while the filter runs, so a window that dies or overruns its push leaves
+        # a resume point in the archive instead of nothing.
+        _cp_stop = _threading.Event()
+        _cp_thread = _threading.Thread(
+            target=_gdelt_checkpoint_loop,
+            args=(job, workdir, state_dir, out_dir, _cp_stop),
+            name="gdelt-checkpoint", daemon=True)
+        _cp_thread.start()
         try:
             r = sh_group(" ".join(shlex.quote(c) for c in cmd), cwd=str(CODE),
                          env=filter_env, timeout=7200)
         finally:
+            _cp_stop.set()
+            _cp_thread.join(timeout=600)
             _GROUP_RECORD.path = None
         rc = r.returncode
         stdout_text = r.stdout or ""
@@ -9480,7 +9622,7 @@ def _gdelt_note_incomplete(job_id, total, now_ts=None, pub_id=None, landed_out=N
                     # A landed INCOMPLETE publication with no progress still receives
                     # deferred_until: without it the fail/publish/note loop repeats
                     # every poll and blocks the lane.
-                    _landed = _pr[1] not in GDELT_INCOMPLETE
+                    _landed = gdelt_is_finished_status(_pr[1])
             if not _landed and not _probe_progress:
                 rec["deferred_until"] = now_ts + GDELT_DEFER_SECONDS
         path = _gdelt_progress_path(job_id)
@@ -10397,7 +10539,7 @@ def _gdelt_reconcile_landed(job_id, jobtext, rec_claim, r):
     after durable evidence exists. Shared by the admission path's first probe and its pre-cleanup
     re-probe."""
     _st, tip, total = r[1], r[2], r[3]
-    if _st in GDELT_INCOMPLETE:
+    if not gdelt_is_finished_status(_st):
         if _gdelt_note_incomplete(job_id, total, pub_id=r[4]) is None:
             return ("unknown",)   # 959ax ax-12: the progress is not durable: keep intent and candidate
         if not _gdelt_persist_claim_obligation(job_id, rec_claim):
@@ -10554,7 +10696,7 @@ def _gdelt_reconcile_deferred(job):
     if r[0] != "landed":
         return r   # absent (verified) or unknown: the fetch deferral stands
     _st, tip, total = r[1], r[2], r[3]
-    if _st in GDELT_INCOMPLETE:
+    if not gdelt_is_finished_status(_st):
         _gdelt_note_incomplete(job_id, total, pub_id=r[4])
         return r
     # 959dd F17: the archived publication must be for THIS queue entry. Its manifest records the job
@@ -10996,7 +11138,7 @@ def _execute_body(job):
             # re-download the masters (a failure there would publish
             # master-download-failed over the completed run): finish it.
             _lstatus, _ltip, _ltotal = _landed
-            if _lstatus in GDELT_INCOMPLETE:
+            if not gdelt_is_finished_status(_lstatus):
                 # 959au au-6: the candidate is cleared only AFTER the intent is released with
                 # its claim obligation. Until then (a failed obligation write leaves this
                 # attempt's intent on disk) a recovery record bound to the CURRENT intent (the
@@ -11137,7 +11279,11 @@ def _execute_body(job):
                     # it can complete any entry (959dd F17, 959df R244-11). Two archive runs for one job can therefore
                     # exist, but never a done marker for the wrong attempt or command. Binding the push itself to the
                     # claim revision would need a cross-branch atomic update and is not attempted here.
-                    archive_sha = publish(job, workdir, manifest)
+                    # Issue #1158 F9-C part 2: the checkpoint publisher drives the
+                    # same archive-push checkout, so the final publication waits
+                    # for it rather than interleaving with it.
+                    with _GDELT_PUBLISH_LOCK:
+                        archive_sha = publish(job, workdir, manifest)
                     if archive_sha and not _claim_still_owned_remote(job["id"]) \
                             and _REMOTE_CLAIM_VERDICT.get(job["id"]) == "superseded":
                         # 959di A1: superseded after the push landed: demote the run as a restore point
@@ -11186,7 +11332,7 @@ def _execute_body(job):
                     _gdelt_note_incomplete(job["id"], 0)
                     return "incomplete"
                 return None
-        elif manifest["tools"].get("gdelt-fetch") in GDELT_INCOMPLETE:
+        elif not gdelt_is_finished_status(manifest["tools"].get("gdelt-fetch")):
             # Fetch progress is not queue completion: a budget-limited
             # or timed-out run is archived (its gdelt-state is the
             # resume point) but is NOT marked done, and its write-ahead
