@@ -6516,5 +6516,11 @@
   "id": "watch-2026-12-02T1830Z",
   "job": "ledger-watchdog",
   "added": "2026-12-02T18:42:00.090311+00:00"
+ },
+ {
+  "id": "gdelt-seed-2020-s3",
+  "job": "gdelt-fetch --start 20200731000000 --end 20201015234500 --mode live --budget-seconds 6900 --workers 6",
+  "added": "2026-12-02T18:42:11+00:00",
+  "priority": true
  }
 ]
