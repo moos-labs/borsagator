@@ -159,3 +159,4 @@ worker/test_worker_env.py
 scripts/test_forward_rangeskill.py
 ci/test_gated_exemptions.py
 worker/test_worker_1141_resume_geo_selfheal.py
+worker/test_worker_1139_lane_priority.py
