@@ -1,6 +1,6 @@
 # 🐊 Borsagator — calibration ledger (v1)
 
-Source: `moos-labs/borsagator` branch `archive` (tree c98f86d3, commit c98f86d3). Sweeps archived: 129 (108 with an ensemble).
+Source: `moos-labs/borsagator` branch `archive` (tree 02a540e3, commit 02a540e3). Sweeps archived: 129 (108 with an ensemble).
 
 **Forecasts found: 318 · matured: 88 · pending: 215 · invalid: 15 · dividend-adjusted: 8 · excluded from skill: 12 gap-flagged row(s) (issue #79)**
 
