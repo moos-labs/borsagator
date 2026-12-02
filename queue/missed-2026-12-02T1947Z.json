@@ -1,0 +1,7 @@
+{
+ "job_id": "guard-2026-12-02T1947Z",
+ "job": "ledger-guard",
+ "at": "2026-12-02T20:37:22.853719+00:00",
+ "worker": "borsagator-worker-6",
+ "reason": "guard ran but its envelope heartbeat did not land on main via the publish relay \u2014 slot not marked done; the next hourly guard retries (issues #434, #443)"
+}
