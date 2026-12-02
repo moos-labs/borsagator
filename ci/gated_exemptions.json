@@ -39,9 +39,15 @@
   },
   {
    "file": "worker/worker.py",
+   "pr": 1160,
+   "review": "ins delivery: checkpoint status + publish guard (F9-C part 1)",
+   "blob": "1689aed976903b0d8a55d8cfc6dd721c3db86133"
+  },
+  {
+   "file": "worker/worker.py",
    "pr": 1163,
-   "review": "ins delivery: push timeout unconfirmed + part size",
-   "blob": "8bf652764c05115c8ff2e296c61f7a85e9648c37"
+   "review": "ins delivery: push timeout unconfirmed + part size (after main merged PR 1160)",
+   "blob": "fe8feb4566f19b0fbe858225322f184a2e7a9ea7"
   }
  ]
 }

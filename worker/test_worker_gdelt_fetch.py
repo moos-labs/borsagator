@@ -8936,6 +8936,56 @@ def test_959bc_worker_findings():
           str(worker.GDELT_MAX_WORKERS))
 
 
+def test_1158_f9c_checkpoint_status():
+    """Issue #1158 F9-C part 1: a mid-run snapshot publishes as "checkpoint"
+    and can never read as budget-exhausted, at the pure function and at the
+    publish boundary."""
+    # Every status a run can end with, plus the two status sets, plus ok.
+    statuses = set(worker.GDELT_INCOMPLETE) | set(worker.GDELT_NO_PUBLISH) | {
+        "ok", "budget-exhausted", "timeout-unbound", "unexpected-exit-137"}
+    for st in statuses:
+        mid = worker.gdelt_published_status(st, mid_run=True)
+        assert mid == worker.GDELT_CHECKPOINT_STATUS, (st, mid)
+        assert mid != "budget-exhausted", st
+        # A finished run keeps its own status, including the incomplete ones.
+        assert worker.gdelt_published_status(st) == st, st
+    # Default is the finished-run path: no accidental mid-run labelling.
+    assert worker.gdelt_published_status("budget-exhausted") == "budget-exhausted"
+
+    # "checkpoint" is publishable (never a no-publish outcome) and is NOT an
+    # incomplete/completed attempt, so stall and deferral logic cannot count it.
+    assert worker.GDELT_CHECKPOINT_STATUS not in worker.GDELT_NO_PUBLISH
+    assert worker.GDELT_CHECKPOINT_STATUS not in worker.GDELT_INCOMPLETE
+    assert worker._gdelt_no_publish(worker.GDELT_CHECKPOINT_STATUS) is False
+
+    # The guard at the publish boundary forces the status, it does not trust
+    # the caller: a mid-run manifest carrying budget-exhausted is corrected.
+    m = worker._gdelt_checkpoint_guard(
+        {"checkpoint": True, "tools": {"gdelt-fetch": "budget-exhausted"}})
+    assert m["tools"]["gdelt-fetch"] == worker.GDELT_CHECKPOINT_STATUS, m
+    # A mid-run manifest with no tools dict at all still gets the status.
+    m2 = worker._gdelt_checkpoint_guard({"checkpoint": True})
+    assert m2["tools"]["gdelt-fetch"] == worker.GDELT_CHECKPOINT_STATUS, m2
+    # A non-dict tools value is replaced rather than raising.
+    m3 = worker._gdelt_checkpoint_guard({"checkpoint": True, "tools": "nonsense"})
+    assert m3["tools"]["gdelt-fetch"] == worker.GDELT_CHECKPOINT_STATUS, m3
+    # A finished-run manifest is untouched.
+    fin = {"tools": {"gdelt-fetch": "budget-exhausted"}}
+    assert worker._gdelt_checkpoint_guard(fin)["tools"]["gdelt-fetch"] == "budget-exhausted"
+    # The marker is the only switch: a truthy "checkpoint" value that is not
+    # the string True still counts, and a falsy one does not.
+    assert worker._gdelt_checkpoint_guard(
+        {"checkpoint": 1, "tools": {"gdelt-fetch": "ok"}})["tools"]["gdelt-fetch"] \
+        == worker.GDELT_CHECKPOINT_STATUS
+    assert worker._gdelt_checkpoint_guard(
+        {"checkpoint": 0, "tools": {"gdelt-fetch": "ok"}})["tools"]["gdelt-fetch"] == "ok"
+
+    # The guard is wired into publish(): the one place a manifest becomes an
+    # archived run, so no other publish path can skip it.
+    src = inspect.getsource(worker.publish)
+    assert "_gdelt_checkpoint_guard(manifest)" in src, src[:400]
+
+
 def test_1158_f9c_push_timeout_and_parts():
     """Issue #1158 F9-C follow-up: a push killed by its timeout is
     UNCONFIRMED, not failed - the remote decides - and the recovery is recorded
@@ -9071,6 +9121,7 @@ def _main_body():
 
 
 def _main_tests():
+    test_1158_f9c_checkpoint_status()
     test_1158_f9c_push_timeout_and_parts()
     test_parse_ok()
     test_parse_rejects()

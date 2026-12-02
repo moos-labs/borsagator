@@ -3815,6 +3815,9 @@ def publish(job, results_dir, manifest):
     """959p F10: every failure path (False return or exception) leaves no
     uncommitted run directory in the archive checkout.
     959bc A2: nothing is pushed for a job whose claim a peer has reclaimed."""
+    # Issue #1158 F9-C part 1: a mid-run snapshot always publishes as
+    # "checkpoint", never as the run's own status (see _gdelt_checkpoint_guard).
+    manifest = _gdelt_checkpoint_guard(manifest)
     arch = ROOT / "archive-push"
     if not _claim_still_owned(job["id"]):
         print(f"publish: claim-lost for {job['id']} (a peer reclaimed the claim); "
@@ -6331,6 +6334,47 @@ def _gdelt_refusal_marked(stdout_text):
     return "gkg-filter-refusal" in lines
 GDELT_INCOMPLETE = ("budget-exhausted", "timeout", "unfinished",
                     "master-download-failed", "checkpoint-io-incomplete")
+
+# Issue #1158 F9-C (part 1): a mid-run snapshot publishes as a CHECKPOINT,
+# never as the run's own status. "budget-exhausted" means "this attempt used
+# its whole budget and stopped"; a checkpoint published every 20 minutes
+# inside a live run must never say that, or no reader can tell a finished
+# window from a snapshot taken inside one.
+GDELT_CHECKPOINT_STATUS = "checkpoint"
+
+
+def gdelt_published_status(status, mid_run=False):
+    """The status a published run manifest records.
+
+    mid_run=True is a snapshot taken while the fetch is still running: the
+    published status is ALWAYS GDELT_CHECKPOINT_STATUS, whatever the run's own
+    status is (budget-exhausted included). mid_run=False passes the run's
+    status through unchanged.
+    """
+    if mid_run:
+        return GDELT_CHECKPOINT_STATUS
+    return status
+
+
+def _gdelt_checkpoint_guard(manifest):
+    """Issue #1158 F9-C part 1: enforce the checkpoint rule where a manifest
+    becomes an archived run.
+
+    A manifest that declares itself a mid-run snapshot (manifest["checkpoint"]
+    truthy) has its gdelt-fetch status FORCED to GDELT_CHECKPOINT_STATUS. It is
+    a force, not a check: a caller that forgot to set the status, or set the
+    run's own status by mistake, still cannot archive a checkpoint that reads
+    as budget-exhausted. A manifest without the marker is returned unchanged.
+    """
+    if not isinstance(manifest, dict) or not manifest.get("checkpoint"):
+        return manifest
+    tools = manifest.get("tools")
+    if not isinstance(tools, dict):
+        tools = {}
+        manifest["tools"] = tools
+    tools["gdelt-fetch"] = GDELT_CHECKPOINT_STATUS
+    return manifest
+
 def _gdelt_state_window_bound(state_dir, start, end, digests=None, out_dir=None,
                               check_done_pairs=True):
     """959v F7: True only when the state dir holds a readable config.json or
