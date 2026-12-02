@@ -1,0 +1,25 @@
+{
+  "tool": "financial-roberta",
+  "ticker": "CLHO.CA",
+  "borsagator": true,
+  "exit_code": 0,
+  "status": "ok",
+  "metrics": {
+    "ticker": "CLHO.CA",
+    "window_days": 30,
+    "english": 4,
+    "translated": 0,
+    "arabic_skipped": 1,
+    "arabic_total": 1,
+    "label": "live",
+    "model": "soleimanian/financial-roberta-large-sentiment",
+    "count": 4
+  },
+  "files": [
+    "headlines.json",
+    "headlines_report.json",
+    "report.md",
+    "run.log",
+    "sentiment.json"
+  ]
+}

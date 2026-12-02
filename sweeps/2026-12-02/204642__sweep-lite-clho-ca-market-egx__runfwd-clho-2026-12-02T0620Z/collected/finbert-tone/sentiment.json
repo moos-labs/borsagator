@@ -1,0 +1,126 @@
+{
+  "label": "live",
+  "model": "yiyanghkust/finbert-tone",
+  "id2label": {
+    "0": "Neutral",
+    "1": "Positive",
+    "2": "Negative"
+  },
+  "count": 4,
+  "label_counts": {
+    "positive": 0,
+    "negative": 1,
+    "neutral": 3
+  },
+  "label_counts_raw": {
+    "neutral": 3,
+    "negative": 1
+  },
+  "mean_probabilities": {
+    "positive": 1.612709364451348e-05,
+    "negative": 0.264728272945554,
+    "neutral": 0.7352556232362986
+  },
+  "items": [
+    {
+      "text": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 4.78906429179915e-07,
+        "negative": 3.10751914867069e-07,
+        "neutral": 0.9999991655349731
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999991655349731
+        },
+        {
+          "label": "Positive",
+          "score": 4.78906429179915e-07
+        },
+        {
+          "label": "Negative",
+          "score": 3.10751914867069e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de",
+      "predicted": "negative",
+      "predicted_raw_label": "Negative",
+      "probabilities": {
+        "positive": 2.7373778721084818e-05,
+        "negative": 0.9989945292472839,
+        "neutral": 0.0009780898690223694
+      },
+      "raw_scores": [
+        {
+          "label": "Negative",
+          "score": 0.9989945292472839
+        },
+        {
+          "label": "Neutral",
+          "score": 0.0009780898690223694
+        },
+        {
+          "label": "Positive",
+          "score": 2.7373778721084818e-05
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 9.757429779710947e-07,
+        "negative": 7.124248782020004e-07,
+        "neutral": 0.9999983310699463
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9999983310699463
+        },
+        {
+          "label": "Positive",
+          "score": 9.757429779710947e-07
+        },
+        {
+          "label": "Negative",
+          "score": 7.124248782020004e-07
+        }
+      ],
+      "unmapped_labels": []
+    },
+    {
+      "text": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de",
+      "predicted": "neutral",
+      "predicted_raw_label": "Neutral",
+      "probabilities": {
+        "positive": 3.567994644981809e-05,
+        "negative": 0.05991753935813904,
+        "neutral": 0.9400469064712524
+      },
+      "raw_scores": [
+        {
+          "label": "Neutral",
+          "score": 0.9400469064712524
+        },
+        {
+          "label": "Negative",
+          "score": 0.05991753935813904
+        },
+        {
+          "label": "Positive",
+          "score": 3.567994644981809e-05
+        }
+      ],
+      "unmapped_labels": []
+    }
+  ]
+}

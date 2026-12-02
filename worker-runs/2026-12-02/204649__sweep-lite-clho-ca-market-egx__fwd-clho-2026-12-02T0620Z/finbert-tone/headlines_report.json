@@ -1,0 +1,34 @@
+{
+ "ticker": "CLHO.CA",
+ "window_days": 30,
+ "english": 4,
+ "translated": 0,
+ "arabic_skipped": 1,
+ "arabic_total": 1,
+ "items": [
+  {
+   "title": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView",
+   "lang": "en",
+   "translated": false,
+   "text": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView"
+  },
+  {
+   "title": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de",
+   "lang": "en",
+   "translated": false,
+   "text": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de"
+  },
+  {
+   "title": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings",
+   "lang": "en",
+   "translated": false,
+   "text": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings"
+  },
+  {
+   "title": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de",
+   "lang": "en",
+   "translated": false,
+   "text": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de"
+  }
+ ]
+}

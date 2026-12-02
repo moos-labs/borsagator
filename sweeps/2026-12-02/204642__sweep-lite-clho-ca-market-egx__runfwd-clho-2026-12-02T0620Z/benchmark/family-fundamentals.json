@@ -1,0 +1,69 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 14.21,
+ "base_source": "egx-data/egxpy_clho.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "family-alone-v1: combine re-run, weight 1 for fundamentals, 0 else; kmove zeroed (non-price family — the Kronos anchor belongs to price-forecast alone); risk mult + conf formula as ensemble.py; single voter, no disagreement widening",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-02T20:46:42.574424+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.3,
+   "direction": "flat",
+   "expected_move_pct": -0.35,
+   "families": {
+    "fundamentals": -0.35
+   },
+   "horizon_short": false,
+   "net_score": -0.35,
+   "range_high_pct": 3.41,
+   "range_low_pct": -4.11,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.3,
+   "direction": "down",
+   "expected_move_pct": -1.61,
+   "families": {
+    "fundamentals": -0.35
+   },
+   "horizon_short": false,
+   "net_score": -0.35,
+   "range_high_pct": 15.64,
+   "range_low_pct": -18.85,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.3,
+   "direction": "down",
+   "expected_move_pct": -0.79,
+   "families": {
+    "fundamentals": -0.35
+   },
+   "horizon_short": false,
+   "net_score": -0.35,
+   "range_high_pct": 7.63,
+   "range_low_pct": -9.2,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "digest.json": "ead60992c21218e0ef95ab16ab1600608bb4e6ce396e734d8d7f8126e139b749",
+  "ensemble.json": "60df088e24bbcb101aa9ad8cddc55dea625bf422b8aa0d4981cebd912766b5e2"
+ },
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "sessions_per_calendar_day": 0.664,
+ "sigma_daily": 0.0196,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+ "ticker": "CLHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

@@ -1,0 +1,26 @@
+WARN body http 403: https://www.almasryalyoum.com/avideo/4426768
+WARN body http 403: https://www.elbotola.com/article/2026-12-02-00-04-597.html
+WARN body http 403: https://elaph.com/Web/News/2026/11/1611828.html
+WARN body extract short (169 chars): https://www.arabfinance.com/en/news/2412
+bodies: 8/12 fetched; failures by stage: {'decode': 0, 'http': 3, 'extract': 1}
+egx-harvest: attached 0 official bodies, added 1 harvested disclosures
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5346.04it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 14778.51it/s]
+
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 201/201 [00:00<00:00, 5695.86it/s]
+{"tool": "news-disclosure", "ticker": "CLHO.CA", "news_count": 33, "disclosure_count": 1, "arabic_headlines": 30, "latest_news_date": "Wed, 02 Dec 2026 10:16:02 GMT", "latest_disclosure_date": "2026-11-18", "top_headline": "بيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية", "llm_provider": "cohere", "finbert_positive": 0.071, "finbert_negative": 0.223, "finbert_neutral": 0.706, "finbert_scored": 4, "multilingual_positive": 0.373, "multilingual_negative": 0.402, "multilingual_neutral": 0.225, "multilingual_scored": 30, "bodies_fetched": 8, "egx_bodies_attached": 0, "egx_disclosures_added": 1, "egx_harvest_source": "local-file", "translation_provider": "cohere", "translated_positive": 0.074, "translated_negative": 0.27, "translated_neutral": 0.655, "translated_scored": 30}
+BRIEF:
+- Cleopatra Hospital Company's consolidated profits decreased by 16% year-over-year in 2022. This could indicate a potential decline in the company's financial performance, which may impact investor confidence and stock value.
+- A deal was executed for 18.4 million shares of Cleopatra Hospital, valued at EGP 296.9 million. The transaction suggests a significant movement in the company's share ownership and could impact the stock price and market perception.
+- Cleopatra Hospital Company's stock faces a delay in its September 2026 filing, with the Egyptian Exchange citing reasons for the delay. Delayed financial reporting can raise concerns among investors and affect the stock's credibility.
+- The USD/JPY pair is trading steadily around 159.00, with both the US dollar and Japanese yen outperforming their peers. Stable currency pairs can influence investment strategies and market sentiment.
+- The article mentions that the world is a loser in the current wars and conflicts, emphasizing the need for peace and stability for global economic growth. Geopolitical tensions can impact markets and investor sentiment.
+- Ahmed Moussa expresses hope that the situation between the US and Iran does not escalate, as it could have global implications. Geopolitical tensions often affect stock markets and investor confidence.
+- Women in Gaza, victims of violence, have no alternative shelter, highlighting social issues in the region. Social and political instability can impact investment decisions and market stability.
+- A journalist suggests that the academic year may be lost, either as a "white year" or a "black year," due to teacher salaries being paid despite schools being closed. Educational disruptions can have long-term economic and social consequences.

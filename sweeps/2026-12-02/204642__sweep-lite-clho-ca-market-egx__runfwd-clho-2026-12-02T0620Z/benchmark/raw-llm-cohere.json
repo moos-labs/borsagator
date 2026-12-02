@@ -1,0 +1,69 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 14.21,
+ "base_source": "egx-data/egxpy_clho.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "raw-llm-cohere-v1: frozen prompt v1, model command-r-08-2024, temperature 0, bounded retry (3 attempts, backoff) on transient failures; inputs ticker/as_of/base/sigma/corporate actions/last 10 closes only — no family scores, no news, no Kronos path",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-02T20:46:46.088467+00:00",
+ "horizons": {
+  "day": {
+   "confidence": 0.75,
+   "direction": "up",
+   "expected_move_pct": 0.84,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 1.26,
+   "range_low_pct": 0.42,
+   "trading_sessions": 1
+  },
+  "month": {
+   "confidence": 0.58,
+   "direction": "up",
+   "expected_move_pct": 3.78,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 5.67,
+   "range_low_pct": 1.89,
+   "trading_sessions": 21
+  },
+  "week": {
+   "confidence": 0.67,
+   "direction": "up",
+   "expected_move_pct": 1.89,
+   "families": {},
+   "horizon_short": false,
+   "net_score": null,
+   "range_high_pct": 2.84,
+   "range_low_pct": 0.94,
+   "trading_sessions": 5
+  }
+ },
+ "inputs_sha256": {
+  "collected/egx-data/egxpy_clho.csv": "d641e68e5a7b6eecf4a1a9588323fe7d9eb25e636babb7f6a3ecb0222c32daed",
+  "digest.json": "ead60992c21218e0ef95ab16ab1600608bb4e6ce396e734d8d7f8126e139b749",
+  "ensemble.json": "60df088e24bbcb101aa9ad8cddc55dea625bf422b8aa0d4981cebd912766b5e2",
+  "scripts/benchmark_prompt_v1.txt": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d"
+ },
+ "llm_model": "command-r-08-2024",
+ "price_series_file": "collected/egx-data/egxpy_clho.csv",
+ "prompt_sha256": "d56232749fc947295e653f0d65582d3e9cf06f242876472afe83f3db48b5b10d",
+ "prompt_version": "v1",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "sessions_per_calendar_day": 0.664,
+ "sigma_daily": 0.0196,
+ "status": "present",
+ "sweep": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+ "ticker": "CLHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

@@ -1,0 +1,18 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite CLHO.CA market=EGX",
+  "job_shape": "sweep-lite CLHO.CA market=EGX",
+  "claim_id": "fwd-clho-2026-12-02T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+  "finished": "2026-12-02T20:46:42.228999+00:00",
+  "merge": "complete",
+  "degraded": null,
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "label": "live",
+  "model": "ProsusAI/finbert",
+  "count": 4,
+  "label_counts": {
+    "positive": 0,
+    "negative": 1,
+    "neutral": 3
+  },
+  "mean_probabilities": {
+    "positive": 0.07081203116104007,
+    "negative": 0.22299339273013175,
+    "neutral": 0.7061945870518684
+  },
+  "items": [
+    {
+      "text": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.05843320116400719,
+        "negative": 0.012864570133388042,
+        "neutral": 0.9287022352218628
+      }
+    },
+    {
+      "text": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de",
+      "predicted": "negative",
+      "probabilities": {
+        "positive": 0.01999072916805744,
+        "negative": 0.5631915926933289,
+        "neutral": 0.41681769490242004
+      }
+    },
+    {
+      "text": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.18659718334674835,
+        "negative": 0.0142215546220541,
+        "neutral": 0.7991812825202942
+      }
+    },
+    {
+      "text": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de",
+      "predicted": "neutral",
+      "probabilities": {
+        "positive": 0.01822701096534729,
+        "negative": 0.301695853471756,
+        "neutral": 0.6800771355628967
+      }
+    }
+  ]
+}

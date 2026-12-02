@@ -1,0 +1,2 @@
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 4291.58it/s]
+Scored 4 texts | counts={'neutral': 3, 'negative': 1} | means=positive=0.0708, negative=0.2230, neutral=0.7062

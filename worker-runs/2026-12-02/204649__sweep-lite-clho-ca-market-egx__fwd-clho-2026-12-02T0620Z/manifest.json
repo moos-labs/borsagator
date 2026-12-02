@@ -1,0 +1,93 @@
+{
+ "job": {
+  "id": "fwd-clho-2026-12-02T0620Z",
+  "job": "sweep-lite CLHO.CA market=EGX",
+  "added": "2026-12-02T06:46:37.536709+00:00"
+ },
+ "worker": "borsagator-worker-6",
+ "started": "2026-12-02T20:42:45.056685+00:00",
+ "tools": {
+  "yahooquery": "ok",
+  "openbb": "ok",
+  "egx-data": "ok",
+  "pandas-ta": "ok",
+  "talib": "ok",
+  "quantstats": "ok",
+  "vectorbt": "ok",
+  "financetoolkit": "ok",
+  "finbert": "ok",
+  "finbert-tone": "ok",
+  "financial-roberta": "ok",
+  "kronos": "ok",
+  "financedatabase": "ok",
+  "news-disclosure": "ok"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-clho-2026-12-02T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-02T20:42:45.056685+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "CLHO"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['CLHO']",
+  "extraction": {}
+ },
+ "finished": "2026-12-02T20:46:42.228999+00:00",
+ "merge": {
+  "status": "complete",
+  "sweep_dir": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+  "model": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z/report-model.json",
+  "model_sha256": "39f9e1c836e4ba350c0d4a8d26c9e8d2c9fc8868970ecacbb06e2ccd7cd72894",
+  "degraded": null,
+  "flags": [
+   "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+   "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "recommendation-unavailable: no profiles/CLHO.CA.recommendation.json",
+   "reaction-profile-missing: no profiles/CLHO.CA.json",
+   "sharia-row-missing: AAOIFI CLHO.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 CLHO.CA",
+   "sharia-row-missing: FTSE CLHO.CA",
+   "sharia-row-missing: ISLAMICLY CLHO.CA",
+   "sharia-row-missing: MSCI CLHO.CA",
+   "sharia-row-missing: MSCI_M CLHO.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "b32a37b418daa7587f0a0e28ef01374ff09af4b8",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 138560,
+    "sha256": "840d0aa2c9d2d971c8af7ec95d09d135b5ee8493ba25a41d95c8379499503e49"
+   },
+   {
+    "path": "report.md",
+    "bytes": 27332,
+    "sha256": "9e83275a280629d697a7021b5ec7621c67ecfb4c38bd4211b418a27988e58833"
+   }
+  ],
+  "files_appended": true,
+  "chart": "svg",
+  "sweep_dir_fallback": true,
+  "ticker": "CLHO.CA"
+ }
+}

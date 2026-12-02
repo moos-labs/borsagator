@@ -1,0 +1,32 @@
+{
+ "ticker": "CLHO.CA",
+ "company_ar": null,
+ "isin": "EGS729J1C018",
+ "harvested_at": "2026-12-02T20:45:30Z",
+ "count": 1,
+ "items": [
+  {
+   "id": "298183",
+   "kind": "disclosure",
+   "source": "egx.com.eg",
+   "date": "2026-11-18",
+   "title": "بيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية",
+   "url": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298183",
+   "row_text": "بيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية",
+   "body": "تفاصيل الأخبار\n\n\n\nبيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية\n18/11/2026\nاسم الشركة : شركة مستشفى كليوباترا\nكود الترقيم الدولي : EGS729J1C018\nكود رويترز : CLHO.CA\nمضمون الإعلان :\nبيان من الشركة بخصوص مبررات التأخير في إرسال القوائم المالية عن الفترة المالية المنتهية في 30/09/2026 عن موعدها.\n\n بيان من الشركة (58 KB)",
+   "body_chars": 334,
+   "detail_status": "captured",
+   "detail_error": null,
+   "attachments": [
+    {
+     "status": "fetch_failed",
+     "path": null,
+     "sha256": null,
+     "size_bytes": null,
+     "source_url": "https://www.egx.com.eg/downloads/Bulletins/347603_1.pdf",
+     "reason": "fetch raised: APIRequestContext.get: read ECONNRESET\nCall log:\n  - → GET https://www.egx.com.eg/downloads/Bulletins/347603_1.pdf\n    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML"
+    }
+   ]
+  }
+ ]
+}

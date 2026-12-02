@@ -1,0 +1,30 @@
+[data] after drop-before 2019-01-01: 1934 rows
+{
+  "ticker": "CLHO.CA",
+  "as_of": null,
+  "drop_before": "2019-01-01",
+  "rows_fetched": 2466,
+  "rows_used": 1934,
+  "date_range": {
+    "first": "2019-01-01",
+    "last": "2026-12-01"
+  },
+  "last_date": "2026-12-01",
+  "last_close": 14.5,
+  "indicators": {
+    "RSI_14": 54.50578039462067,
+    "MACD": 0.0671013564713121,
+    "MACD_signal": -0.040932949338222405,
+    "MACD_hist": 0.1080343058095345,
+    "EMA_20": 14.242496812127225,
+    "EMA_50": 14.561501630276693,
+    "ADX_14": 21.388906602122276
+  },
+  "patterns_last_60_sessions": {
+    "CDLDOJI": "2026-11-24",
+    "CDLENGULFING": "2026-12-01",
+    "CDLHAMMER": "2026-11-01",
+    "CDLSHOOTINGSTAR": "none in last 60 sessions",
+    "CDLMORNINGSTAR": "none in last 60 sessions"
+  }
+}

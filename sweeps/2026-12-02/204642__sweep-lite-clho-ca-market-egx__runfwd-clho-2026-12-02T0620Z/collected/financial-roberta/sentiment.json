@@ -1,0 +1,82 @@
+{
+  "label": "live",
+  "model": "soleimanian/financial-roberta-large-sentiment",
+  "id2label": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  },
+  "count": 4,
+  "label_counts": {
+    "positive": 2,
+    "negative": 2,
+    "neutral": 0
+  },
+  "mean_probabilities": {
+    "positive": 0.452593959744263,
+    "negative": 0.49961589185113553,
+    "neutral": 0.047790176584385335
+  },
+  "items": [
+    {
+      "text": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.9971764087677002,
+        "negative": 0.0005073244101367891,
+        "neutral": 0.002316288650035858
+      },
+      "raw_probabilities": {
+        "positive": 0.9971764087677002,
+        "neutral": 0.002316288650035858,
+        "negative": 0.0005073244101367891
+      }
+    },
+    {
+      "text": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00024941243464127183,
+        "negative": 0.998719334602356,
+        "neutral": 0.0010312988888472319
+      },
+      "raw_probabilities": {
+        "negative": 0.998719334602356,
+        "neutral": 0.0010312988888472319,
+        "positive": 0.00024941243464127183
+      }
+    },
+    {
+      "text": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings",
+      "predicted": "positive",
+      "raw_predicted_label": "positive",
+      "probabilities": {
+        "positive": 0.8127312660217285,
+        "negative": 0.0006947187939658761,
+        "neutral": 0.1865740567445755
+      },
+      "raw_probabilities": {
+        "positive": 0.8127312660217285,
+        "neutral": 0.1865740567445755,
+        "negative": 0.0006947187939658761
+      }
+    },
+    {
+      "text": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de",
+      "predicted": "negative",
+      "raw_predicted_label": "negative",
+      "probabilities": {
+        "positive": 0.00021875175298191607,
+        "negative": 0.9985421895980835,
+        "neutral": 0.0012390620540827513
+      },
+      "raw_probabilities": {
+        "negative": 0.9985421895980835,
+        "neutral": 0.0012390620540827513,
+        "positive": 0.00021875175298191607
+      }
+    }
+  ]
+}

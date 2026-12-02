@@ -1,0 +1,1619 @@
+{
+  "archive_commit": "b32a37b418daa7587f0a0e28ef01374ff09af4b8",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "18b54d2bfa1a71bbac328c1a4e06c738c74477472d897e29a37ef506e9d1d167",
+      "family-agent.json": "3ca1abea427a7f9d75add46d52ad9013b492c3be7200edf041b99fecdb9afb4c",
+      "family-fundamentals.json": "615bd98878604e8decd457e03fdc2966b057f4b5731045a7351bde1d1c991d4b",
+      "family-price-forecast.json": "1898a5ab94e2146d224e5ba9caa0abb1bffee019b734f53748c23828960e3c1a",
+      "family-sentiment.json": "6a99622b08ec0c4020f1d0dbb4ff88ceb211b74073a51ab9ba704545a2eba4df",
+      "family-technicals.json": "4ad19c0d76d368f745661f73b3514d8caf23bb6833b5e1ea5d039a07903eae7a",
+      "kronos-alone.json": "2a551a86f4ecda9aa6e7d0bb70aa264d21911f55fdf0470eec6ce82be3dd721e",
+      "raw-llm-cohere.json": "6a2ced9c0420a3d6f1f93c3f2b7c970e0e8bc6f0c5b91ead3eb53462b65f4960"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "present",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "present",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "present",
+      "family-technicals.json": "present",
+      "kronos-alone.json": "present",
+      "raw-llm-cohere.json": "present"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": [],
+  "date": "2026-12-02",
+  "degraded": null,
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/CLHO-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "base_date": "2026-12-02",
+    "base_price": 14.21,
+    "base_source": "egx-data/egxpy_clho.csv",
+    "calibration": "v2-594 (frozen 2026-11-25: centre 0, band k=1.15/1.28/1.20 x sigma60 x sqrt(ledger sessions))",
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "corporate_actions": [],
+    "date": "2026-12-02",
+    "family_scores": {
+      "agent": null,
+      "fundamentals": -0.35,
+      "price-forecast": -0.242,
+      "sentiment": -0.147,
+      "technicals": 0.45
+    },
+    "formula": "v2-594",
+    "horizons": {
+      "day": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": -0.147
+        },
+        "horizon_short": false,
+        "kronos_move_pct": 2.9303,
+        "net_score": -0.147,
+        "range_high_pct": 3.39,
+        "range_low_pct": -3.39,
+        "tilt_centre_pct": -0.06,
+        "trading_sessions": 1,
+        "vol_h_pct": 1.9641
+      },
+      "month": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "fundamentals": -0.35,
+          "sentiment": -0.147,
+          "technicals": 0.45
+        },
+        "horizon_short": false,
+        "kronos_move_pct": -4.3596,
+        "net_score": -0.01,
+        "range_high_pct": 16.2,
+        "range_low_pct": -16.2,
+        "tilt_centre_pct": -0.06,
+        "trading_sessions": 21,
+        "vol_h_pct": 9.0008
+      },
+      "week": {
+        "band_calibration": {
+          "applied": false
+        },
+        "confidence": 0.3,
+        "direction": "flat",
+        "expected_move_pct": 0.0,
+        "families": {
+          "sentiment": -0.147,
+          "technicals": 0.45
+        },
+        "horizon_short": false,
+        "kronos_move_pct": 2.8958,
+        "net_score": 0.194,
+        "range_high_pct": 8.43,
+        "range_low_pct": -8.43,
+        "tilt_centre_pct": 0.38,
+        "trading_sessions": 5,
+        "vol_h_pct": 4.3919
+      }
+    },
+    "kronos_ex_rescale": null,
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_clho.csv",
+      "base_stale": false,
+      "base_used": 14.21,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_clho.csv": 14.75,
+        "openbb/clho_ca.csv": 14.75,
+        "pandas-ta/indicators.csv": 14.75,
+        "talib/indicators.csv": 14.75,
+        "yahooquery/clho.ca.csv": 14.75
+      }
+    },
+    "risk": {
+      "conf_cap": 0.3,
+      "events": [
+        {
+          "severity": "high",
+          "title": "Cleopatra Hospital Company’s consolidated profits down 16% YoY in 2022 - آراب فاينانس",
+          "type": "earnings"
+        },
+        {
+          "severity": "high",
+          "title": "جمال الكشكي: العالم كله خاسر من الحروب والصراعات الراهنة - اليوم السابع",
+          "type": "legal"
+        }
+      ],
+      "flags": [
+        "earnings event: Cleopatra Hospital Company’s consolidated profits down 16% YoY in 2022 - آراب فاينانس",
+        "legal event: جمال الكشكي: العالم كله خاسر من الحروب والصراعات الراهنة - اليوم السابع"
+      ],
+      "level": "shock",
+      "move_z": {
+        "last": 1.03,
+        "max3": 1.03
+      },
+      "price_mult": 0.5
+    },
+    "sessions_per_calendar_day": 0.664,
+    "sigma60_daily": 0.0196,
+    "sigma_daily": 0.0196,
+    "sigma_source": "egx-data/egxpy_clho.csv (σ60=0.0196, σ10=0.0135)",
+    "ticker": "CLHO.CA",
+    "tool": "forecast-ensemble",
+    "version": 2,
+    "weights_source": "frozen-v2"
+  },
+  "ensemble_absent": false,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": true,
+    "has_base_date": true,
+    "has_corporate_actions": true,
+    "has_kronos_ex_rescale": true,
+    "has_price_crosscheck": true,
+    "has_sessions_per_calendar_day": true,
+    "version": 2
+  },
+  "family_scores": {
+    "agent": null,
+    "fundamentals": -0.35,
+    "price-forecast": -0.242,
+    "sentiment": -0.147,
+    "technicals": 0.45
+  },
+  "finished": "2026-12-02T20:46:42.228999+00:00",
+  "flags": [
+    "summary-format-diff: news-disclosure (parsed-identical, bytes differ from the canonical indent=2 form)",
+    "witnesses-stale: common_date 2026-11-30 vs base_date 2026-12-02",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "recommendation-unavailable: no profiles/CLHO.CA.recommendation.json",
+    "reaction-profile-missing: no profiles/CLHO.CA.json",
+    "sharia-row-missing: AAOIFI CLHO.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 CLHO.CA",
+    "sharia-row-missing: FTSE CLHO.CA",
+    "sharia-row-missing: ISLAMICLY CLHO.CA",
+    "sharia-row-missing: MSCI CLHO.CA",
+    "sharia-row-missing: MSCI_M CLHO.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": {
+    "day": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": -0.147
+      },
+      "horizon_short": false,
+      "kronos_move_pct": 2.9303,
+      "net_score": -0.147,
+      "range_high_pct": 3.39,
+      "range_low_pct": -3.39,
+      "tilt_centre_pct": -0.06,
+      "trading_sessions": 1,
+      "vol_h_pct": 1.9641
+    },
+    "month": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "fundamentals": -0.35,
+        "sentiment": -0.147,
+        "technicals": 0.45
+      },
+      "horizon_short": false,
+      "kronos_move_pct": -4.3596,
+      "net_score": -0.01,
+      "range_high_pct": 16.2,
+      "range_low_pct": -16.2,
+      "tilt_centre_pct": -0.06,
+      "trading_sessions": 21,
+      "vol_h_pct": 9.0008
+    },
+    "week": {
+      "band_calibration": {
+        "applied": false
+      },
+      "confidence": 0.3,
+      "direction": "flat",
+      "expected_move_pct": 0.0,
+      "families": {
+        "sentiment": -0.147,
+        "technicals": 0.45
+      },
+      "horizon_short": false,
+      "kronos_move_pct": 2.8958,
+      "net_score": 0.194,
+      "range_high_pct": 8.43,
+      "range_low_pct": -8.43,
+      "tilt_centre_pct": 0.38,
+      "trading_sessions": 5,
+      "vol_h_pct": 4.3919
+    }
+  },
+  "job": "sweep-lite CLHO.CA market=EGX",
+  "job_shape": "sweep-lite CLHO.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": {
+    "basis": "week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)",
+    "note": "model range: arithmetic on the forecast's own week range; not support/resistance levels and not a buy/sell instruction",
+    "resistance": 15.4079,
+    "support": 13.0121
+  },
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [
+      {
+        "fallback_from": null,
+        "model": "ProsusAI/finbert",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "yiyanghkust/finbert-tone",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "finbert-tone",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": "soleimanian/financial-roberta-large-sentiment",
+        "provider": null,
+        "role": "model",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "financial-roberta",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "llm",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      },
+      {
+        "fallback_from": null,
+        "model": null,
+        "provider": "cohere",
+        "role": "translation",
+        "source": null,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tool": "news-disclosure",
+        "usd": null
+      }
+    ],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 1,
+    "disclosure_items": [
+      {
+        "date": "2026-11-18",
+        "identity_key": "https://www.egx.com.eg/ar/NewsDetails.aspx?NewsID=298183",
+        "key_type": "resolved_url",
+        "source": "egx.com.eg",
+        "title": "بيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية"
+      }
+    ],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": "2026-11-18",
+    "latest_news_date": "2026-12-02T10:16:02Z",
+    "latest_news_date_raw": "Wed, 02 Dec 2026 10:16:02 GMT",
+    "news_count": 33,
+    "news_items": [
+      {
+        "date": "Wed, 02 Dec 2026 10:16:02 GMT",
+        "identity_key": "c13c298a718d8caa",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "رحلة عطاء امتدت العمر كله.. تكريم أكبر معلم في المنيا تقديرًا لمسيرته التربوية | فيديوهات - المصري اليوم"
+      },
+      {
+        "date": "Wed, 02 Dec 2026 08:26:06 GMT",
+        "identity_key": "https://www.tradingview.com/news/reuters.com,2026:newsml_FWN47C19U:0-egx-says-deal-executed-on-18-4-mln-shares-of-cleopatra-hospital-for-egp-296-9-mln/",
+        "key_type": "resolved_url",
+        "source": "TradingView",
+        "title": "EGX Says Deal Executed On 18.4 Mln Shares Of Cleopatra Hospital For EGP 296.9 Mln - TradingView"
+      },
+      {
+        "date": "Wed, 02 Dec 2026 07:28:02 GMT",
+        "identity_key": "https://www.alsaaa24.com/2026/12/02/%D8%A7%D9%84%D8%AF%D8%A7%D9%87%D8%B4-%D8%A7%D9%84%D8%B9%D8%A7%D9%85-%D8%A7%D9%84%D8%AF%D8%B1%D8%A7%D8%B3%D9%8A-%D8%B3%D9%8A%D8%B0%D9%87%D8%A8-%D9%83%D9%84%D9%87-%D8%B3%D9%86%D8%A9-%D8%A8%D9%8A%D8%B6/",
+        "key_type": "resolved_url",
+        "source": "صحيفة الساعة 24",
+        "title": "الداهش: العام الدراسي سيذهب كله سنة بيضاء أو سوداء طالما مرتبات المعلمين تُصرف - صحيفة الساعة 24"
+      },
+      {
+        "date": "Tue, 01 Dec 2026 23:55:00 GMT",
+        "identity_key": "79f67b8a2bfbdd52",
+        "key_type": "title-date-hash",
+        "source": "Elbotola",
+        "title": "بوطيب: \"قضيت الليل كله ألعب على - Elbotola"
+      },
+      {
+        "date": "Tue, 01 Dec 2026 20:58:00 GMT",
+        "identity_key": "https://www.elbalad.news/7202137",
+        "key_type": "resolved_url",
+        "source": "صدى البلد",
+        "title": "أحمد موسى: حصار إيران أضر بالعالم كله.. ونتمنى ألا تتصاعد الأحداث - صدى البلد"
+      },
+      {
+        "date": "Tue, 01 Dec 2026 03:00:00 GMT",
+        "identity_key": "fa4bcbe5f9158318",
+        "key_type": "title-date-hash",
+        "source": "Elaph",
+        "title": "\"نتحمّل العنف كله عشان ولادنا\": نساء معنّفات في غزة بلا مأوى بديل - Elaph"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 16:55:20 GMT",
+        "identity_key": "001d882de9efc942",
+        "key_type": "title-date-hash",
+        "source": "آراب فاينانس",
+        "title": "Cleopatra Hospital Company’s consolidated profits down 16% YoY in 2022 - آراب فاينانس"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 06:09:43 GMT",
+        "identity_key": "https://twaslnews1.twaslnews.com/8520367/",
+        "key_type": "resolved_url",
+        "source": "شبكة تواصل الإخبارية",
+        "title": "توقعات أسعار زوج دولار/ين USD/JPY: يتداول بشكل ثابت، لكن كلتا العملتين تتفوقان على نظرائهما - شبكة تواصل الإخبارية"
+      },
+      {
+        "date": "Mon, 30 Nov 2026 02:00:00 GMT",
+        "identity_key": "https://www.youm7.com/story/2026/11/30/%D8%AC%D9%85%D8%A7%D9%84-%D8%A7%D9%84%D9%83%D8%B4%D9%83%D9%8A-%D8%A7%D9%84%D8%B9%D8%A7%D9%84%D9%85-%D9%83%D9%84%D9%87-%D8%AE%D8%A7%D8%B3%D8%B1-%D9%85%D9%86-%D8%A7%D9%84%D8%AD%D8%B1%D9%88%D8%A8-%D9%88%D8%A7%D9%84%D8%B5%D8%B1%D8%A7%D8%B9%D8%A7%D8%AA-%D8%A7%D9%84%D8%B1%D8%A7%D9%87%D9%86%D8%A9/7637178",
+        "key_type": "resolved_url",
+        "source": "اليوم السابع",
+        "title": "جمال الكشكي: العالم كله خاسر من الحروب والصراعات الراهنة - اليوم السابع"
+      },
+      {
+        "date": "Sun, 29 Nov 2026 23:07:51 GMT",
+        "identity_key": "https://www.ad-hoc-news.de/boerse/news/nebenwerte/cleopatra-hospital-company-stock-faces-delay-in-september-filing/70567681",
+        "key_type": "resolved_url",
+        "source": "ad-hoc-news.de",
+        "title": "Cleopatra Hospital Company stock faces delay in September filing - ad-hoc-news.de"
+      },
+      {
+        "date": "Fri, 27 Nov 2026 18:09:14 GMT",
+        "identity_key": "https://www.aljazeera.net/video/the-other-side/2026/11/27/%D9%85%D8%B1%D9%8A%D9%85-%D8%A7%D9%84%D8%B5%D8%A7%D8%AF%D9%82-%D8%A7%D9%84%D9%85%D9%87%D8%AF%D9%8A-%D9%84%D9%84%D8%AC%D8%B2%D9%8A%D8%B1%D8%A9-%D9%88%D9%82%D9%81-%D8%A7%D9%84%D8%AD%D8%B1%D8%A8",
+        "key_type": "resolved_url",
+        "source": "الجزيرة نت",
+        "title": "مريم الصادق المهدي للجزيرة: وقف الحرب أولا.. والعودة إلى السودان أملي كله - الجزيرة نت"
+      },
+      {
+        "date": "Thu, 26 Nov 2026 17:31:00 GMT",
+        "identity_key": "https://www.almasryalyoum.com/news/details/4421415",
+        "key_type": "resolved_url",
+        "source": "المصري اليوم",
+        "title": "لماذا يعتبر حادث شاحنة بترول واحدة خطرًا على الطريق كله؟ - المصري اليوم"
+      },
+      {
+        "date": "Thu, 26 Nov 2026 11:08:25 GMT",
+        "identity_key": "b612fe8b7b7360d2",
+        "key_type": "title-date-hash",
+        "source": "الشرق رياضة",
+        "title": "زيركزي: العالم كله يقف ضد مانشستر يونايتد - الشرق رياضة"
+      },
+      {
+        "date": "Wed, 25 Nov 2026 20:31:00 GMT",
+        "identity_key": "1a8054584f02858a",
+        "key_type": "title-date-hash",
+        "source": "البوابة نيوز",
+        "title": "\"كله راح في لحظة\".. \"البوابة نيوز\" تنشر 35 صورة توثق مشاهد حريق سيارة المواد البترولية أعلى دائري الوراق - البوابة نيوز"
+      },
+      {
+        "date": "Tue, 24 Nov 2026 14:13:55 GMT",
+        "identity_key": "8c783dd86a71a890",
+        "key_type": "title-date-hash",
+        "source": "Newsweek Rankings",
+        "title": "Best Specialized Hospitals Middle East 2027 - Newsweek Rankings"
+      },
+      {
+        "date": "Tue, 24 Nov 2026 08:00:00 GMT",
+        "identity_key": "79712589cf435ecf",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "«عاجز والفريق كله سيئ».. نجم الأهلي السابق ينفجر غضبا بعد الخسارة من بيراميدز - المصري اليوم"
+      },
+      {
+        "date": "Mon, 23 Nov 2026 00:14:06 GMT",
+        "identity_key": "8e0e56e4fe602778",
+        "key_type": "title-date-hash",
+        "source": "ad-hoc-news.de",
+        "title": "Cleopatra Hospitals stock flags delay in financial statements - ad-hoc-news.de"
+      },
+      {
+        "date": "Sat, 21 Nov 2026 20:00:00 GMT",
+        "identity_key": "6d273fb4f1684f67",
+        "key_type": "title-date-hash",
+        "source": "جريدة الشرق",
+        "title": "من أضاع لغته أضاع مفتاح بيته وإن ملك مفاتيح العالم كله - جريدة الشرق"
+      },
+      {
+        "date": "Sat, 21 Nov 2026 08:00:00 GMT",
+        "identity_key": "a68285f1edaba376",
+        "key_type": "title-date-hash",
+        "source": "اليوم السابع",
+        "title": "صوته كله خشوع وشجن.. برنامج دولة التلاوة يحتفي بالشيخ محمد ساعى نصر الجرزاوى - اليوم السابع"
+      },
+      {
+        "date": "Fri, 20 Nov 2026 19:17:25 GMT",
+        "identity_key": "681e48e9b859385b",
+        "key_type": "title-date-hash",
+        "source": "بوابة الشروق",
+        "title": "إلهام شاهين: قضيت عمري كله في السينما.. وأتمنى تقديم عمل تاريخي عن الملكة حتشبسوت - بوابة الشروق"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 08:00:00 GMT",
+        "identity_key": "322ea1f4855e5e0b",
+        "key_type": "title-date-hash",
+        "source": "العربي الجديد",
+        "title": "العالم كله يراهن على وول ستريت.. ماذا لو سقط السوق الأميركي؟ - العربي الجديد"
+      },
+      {
+        "date": "Thu, 19 Nov 2026 00:50:58 GMT",
+        "identity_key": "4b3230198f04a696",
+        "key_type": "title-date-hash",
+        "source": "alqhat.com",
+        "title": "السنان للعسل والعطور.. شهرنا كله ابيض - alqhat.com"
+      },
+      {
+        "date": "Wed, 18 Nov 2026 08:00:00 GMT",
+        "identity_key": "644f0aa944008cdd",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "«العالم كله بيتهبل عليها».. حسين فهمي يوضح كواليس ظهور الكلبة «عسلية» على السجادة الحمراء لمهرجان القاهرة - المصري اليوم"
+      },
+      {
+        "date": "Tue, 17 Nov 2026 08:00:00 GMT",
+        "identity_key": "5bdbde37027a67b4",
+        "key_type": "title-date-hash",
+        "source": "اليوم السابع",
+        "title": "صقر واحد يغير طريق العمر كله.. متى تتحول سماء سيناء إلى منجم ذهب؟ (صور) - اليوم السابع"
+      },
+      {
+        "date": "Mon, 16 Nov 2026 08:00:00 GMT",
+        "identity_key": "372a2389246f9ac1",
+        "key_type": "title-date-hash",
+        "source": "صدى البلد",
+        "title": "أحمد داش: العالمية الحقيقية هي توصيل فكر بلدي للعالم كله.. فيديو خاص - صدى البلد"
+      },
+      {
+        "date": "Sat, 14 Nov 2026 08:00:00 GMT",
+        "identity_key": "2e4f321ae4634784",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "«كله كان برضاهم».. دفاع صاحب «بيت فاطم» يرد على اتهامات الاتجار بالبشر وهتك عرض 4 فتيات - المصري اليوم"
+      },
+      {
+        "date": "Sat, 14 Nov 2026 08:00:00 GMT",
+        "identity_key": "8a7625fdd36bc671",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "وائل عبد العزيز يعلن انفصاله للمرة الثالثة: «عمري كله أنصاص مشاوير» - المصري اليوم"
+      },
+      {
+        "date": "Thu, 12 Nov 2026 08:00:00 GMT",
+        "identity_key": "a6ac37b4088dc782",
+        "key_type": "title-date-hash",
+        "source": "Reuters",
+        "title": "مسؤول بالبيت الأبيض: ترامب \"كله ثقة\" في وزير التجارة - Reuters"
+      },
+      {
+        "date": "Tue, 10 Nov 2026 08:00:00 GMT",
+        "identity_key": "6e3c26ff7e545637",
+        "key_type": "title-date-hash",
+        "source": "https://www.akhbaralyawm.com/",
+        "title": "آيزنكوت إلى الحكم... هل يضع لبنان كله على طاولة الحرب؟ - https://www.akhbaralyawm.com/"
+      },
+      {
+        "date": "Mon, 09 Nov 2026 08:00:00 GMT",
+        "identity_key": "546271c9a984530e",
+        "key_type": "title-date-hash",
+        "source": "المصري اليوم",
+        "title": "«كله بيقطع في كله».. عمرو محمود ياسين يوجه رسالة لمتابعيه بسبب صراعات السوشيال ميديا - المصري اليوم"
+      },
+      {
+        "date": "Sat, 07 Nov 2026 08:00:00 GMT",
+        "identity_key": "206fbcf2f1142ea9",
+        "key_type": "title-date-hash",
+        "source": "Masrawy",
+        "title": "والد ضحية كلاب حدائق أكتوبر: جسمها كله اتقطع ومفيش حتة سليمة - Masrawy"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "d4a99e0efaf61b87",
+        "key_type": "title-date-hash",
+        "source": "PANET",
+        "title": "تابعوا حلقة جديدة من برنامج ‘ كله صحة ‘ - PANET"
+      },
+      {
+        "date": "Wed, 04 Nov 2026 08:00:00 GMT",
+        "identity_key": "2026e5ce7eddd1e4",
+        "key_type": "title-date-hash",
+        "source": "الواجهة - المربد",
+        "title": "مواطن: البصرة الجمال كله .. لكن نهر العشار ترمى فيه المجاري - الواجهة - المربد"
+      }
+    ]
+  },
+  "partial": false,
+  "price": {
+    "base_date": "2026-12-02",
+    "base_price": 14.21,
+    "base_source": "egx-data/egxpy_clho.csv",
+    "price_crosscheck": {
+      "base_date": "2026-12-02",
+      "base_source_used": "egx-data/egxpy_clho.csv",
+      "base_stale": false,
+      "base_used": 14.21,
+      "common_date": "2026-11-30",
+      "latest_collected_date": "2026-12-02",
+      "outliers": {},
+      "spread_pct": 0.0,
+      "status": "agree",
+      "witnesses": {
+        "egx-data/egxpy_clho.csv": 14.75,
+        "openbb/clho_ca.csv": 14.75,
+        "pandas-ta/indicators.csv": 14.75,
+        "talib/indicators.csv": 14.75,
+        "yahooquery/clho.ca.csv": 14.75
+      }
+    },
+    "sessions_per_calendar_day": 0.664,
+    "sigma_daily": 0.0196,
+    "sigma_source": "egx-data/egxpy_clho.csv (σ60=0.0196, σ10=0.0135)"
+  },
+  "price_series_excluded": [
+    "kronos/forecast.csv: forecast rows, not actuals"
+  ],
+  "price_series_last": [
+    {
+      "last_close": 14.21,
+      "last_date": "2026-12-02",
+      "last_high": 14.7,
+      "last_low": 14.21,
+      "last_open": 14.5,
+      "last_volume": 543287.0,
+      "note": null,
+      "rows": 2580,
+      "source": "egx-data/egxpy_clho.csv",
+      "stale": false
+    },
+    {
+      "last_close": 14.5,
+      "last_date": "2026-12-01",
+      "last_high": 14.850000381469727,
+      "last_low": 14.5,
+      "last_open": 14.75,
+      "last_volume": 835346.0,
+      "note": null,
+      "rows": 484,
+      "source": "openbb/CLHO_CA.csv",
+      "stale": true
+    },
+    {
+      "last_close": 14.5,
+      "last_date": "2026-12-01",
+      "last_high": 14.850000381469727,
+      "last_low": 14.5,
+      "last_open": 14.75,
+      "last_volume": 835346.0,
+      "note": null,
+      "rows": 250,
+      "source": "pandas-ta/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 14.5,
+      "last_date": "2026-12-01",
+      "last_high": 14.850000381469727,
+      "last_low": 14.5,
+      "last_open": 14.75,
+      "last_volume": 835346.0,
+      "note": null,
+      "rows": 250,
+      "source": "talib/indicators.csv",
+      "stale": true
+    },
+    {
+      "last_close": 14.75,
+      "last_date": "2026-11-30",
+      "last_high": 14.970000267028809,
+      "last_low": 14.5600004196167,
+      "last_open": 14.699999809265137,
+      "last_volume": 2086516.0,
+      "note": null,
+      "rows": 1208,
+      "source": "yahooquery/CLHO.CA.csv",
+      "stale": true
+    }
+  ],
+  "provenance": {
+    "claim_id": "fwd-clho-2026-12-02T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-clho-2026-12-02T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "CLHO.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": {
+    "conf_cap": 0.3,
+    "events": [
+      {
+        "severity": "high",
+        "title": "Cleopatra Hospital Company’s consolidated profits down 16% YoY in 2022 - آراب فاينانس",
+        "type": "earnings"
+      },
+      {
+        "severity": "high",
+        "title": "جمال الكشكي: العالم كله خاسر من الحروب والصراعات الراهنة - اليوم السابع",
+        "type": "legal"
+      }
+    ],
+    "flags": [
+      "earnings event: Cleopatra Hospital Company’s consolidated profits down 16% YoY in 2022 - آراب فاينانس",
+      "legal event: جمال الكشكي: العالم كله خاسر من الحروب والصراعات الراهنة - اليوم السابع"
+    ],
+    "level": "shock",
+    "move_z": {
+      "last": 1.03,
+      "max3": 1.03
+    },
+    "price_mult": 0.5
+  },
+  "risk_events_truncated": true,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for CLHO.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-02T20:42:45.056685+00:00",
+  "sweep_dir": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+  "ticker": "CLHO.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "CLHO.CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "CLHO.CA.csv_last_close": 14.75,
+          "CLHO.CA.csv_last_date": "2026-11-30",
+          "rows_CLHO.CA.csv": 1208
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "306575597c0222fcbbb3de6cd68dd1058aa8cf71ee33a21eb1a8fb006471a7cd",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "CLHO_CA.csv",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "CLHO_CA.csv_last_close": 14.5,
+          "CLHO_CA.csv_last_date": "2026-12-01",
+          "rows_CLHO_CA.csv": 484
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "7008c46fa0947f8dff67afa24a26b35621c87a3e6a2102c9d2a3bc6f3cc04a92",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "egx-data-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "egxpy_clho.csv",
+          "report.md",
+          "run.log",
+          "verdict.json"
+        ],
+        "metrics": {
+          "egxpy_clho.csv_last_close": 14.21,
+          "egxpy_clho.csv_last_date": "2026-12-02",
+          "rows_egxpy_clho.csv": 2580,
+          "symbol": "CLHO",
+          "ticker": "CLHO.CA"
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "b5d28b402c649a41e0988ff0c7a986f63c2d1f8689b82f837094aaab9dbcec0c",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "pandas-ta-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "report.md",
+          "run.log",
+          "ta_snapshot.json"
+        ],
+        "metrics": {
+          "adx_14": 21.3889,
+          "atr_14": 0.5015,
+          "bb_lower": 13.2881,
+          "bb_mid": 14.1505,
+          "bb_pctb": 0.7026,
+          "bb_upper": 15.0129,
+          "close": 14.5,
+          "date": "2026-12-01",
+          "drop_before": "2019-01-01",
+          "ema_20": 14.2425,
+          "ema_200": 14.4796,
+          "ema_50": 14.5615,
+          "first_date_used": "2019-01-01",
+          "high": 14.85,
+          "indicators.csv_last_close": 14.5,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_date": "2026-12-01",
+          "low": 14.5,
+          "macd": 0.0671,
+          "macd_hist": 0.108,
+          "macd_signal": -0.0409,
+          "open": 14.75,
+          "rows_fetched": 2466,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "rsi_14": 54.5058,
+          "stoch_d": 71.9993,
+          "stoch_k": 77.5742,
+          "ticker": "CLHO.CA"
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "f079735660c54fc53c4ccb2212b393ff9ab35b0890d9991139150cacb4b92420",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "indicators.csv",
+          "run.log",
+          "ta_latest.json"
+        ],
+        "metrics": {
+          "drop_before": "2019-01-01",
+          "indicators.csv_last_close": 14.5,
+          "indicators.csv_last_date": "2026-12-01",
+          "last_close": 14.5,
+          "last_date": "2026-12-01",
+          "rows_fetched": 2466,
+          "rows_indicators.csv": 250,
+          "rows_used": 1934,
+          "ticker": "CLHO.CA"
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "e06ec875f3d844387a25256485a301f5d07e8cab060b6094738fbf2a76e8da46",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "quantstats-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ohlc.csv",
+          "report.md",
+          "run.log",
+          "stats.json",
+          "tearsheet.html"
+        ],
+        "metrics": {
+          "exchange_tz": "Africa/Cairo",
+          "ohlc.csv_last_close": 7.070000171661377,
+          "rows": 2192,
+          "rows_ohlc.csv": 2192,
+          "source": "Yahoo chart API (direct, via requests)",
+          "ticker": "POUL.CA"
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "a9d1caeb0a6090bf35b6e9805eb159cce0324d14ef6d9849f1fdcd1d2dafff6c",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "vectorbt-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "poul_ohlc.csv",
+          "report.md",
+          "run.log",
+          "summary.json"
+        ],
+        "metrics": {
+          "poul_ohlc.csv_last_close": 7.070000171661377,
+          "rows_poul_ohlc.csv": 2441
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "338e2a3034db6d0e3f3c1ff0363aa36213e12a968de0ed4eb8011e92d50e5bc0",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financetoolkit-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "ratios.json",
+          "report.md",
+          "run.log",
+          "statements.csv"
+        ],
+        "metrics": {
+          "rows_statements.csv": 17
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "43478ae76a08b2ad20e32a405212abce771db3dafd571a7a0365f97b58c1d8d2",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 1,
+          "arabic_total": 1,
+          "count": 4,
+          "english": 4,
+          "label": "live",
+          "model": "ProsusAI/finbert",
+          "ticker": "CLHO.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "204728864cd942a1535ae7dec773cd9124cdb20e6ed8df761bc0be89b20add2b",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "finbert-tone-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 1,
+          "arabic_total": 1,
+          "count": 4,
+          "english": 4,
+          "label": "live",
+          "model": "yiyanghkust/finbert-tone",
+          "ticker": "CLHO.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "b945ae437df2ced3b6df84420ff6a7fb8f606b1540b908d23054805148931fed",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "headlines.json",
+          "headlines_report.json",
+          "report.md",
+          "run.log",
+          "sentiment.json"
+        ],
+        "metrics": {
+          "arabic_skipped": 1,
+          "arabic_total": 1,
+          "count": 4,
+          "english": 4,
+          "label": "live",
+          "model": "soleimanian/financial-roberta-large-sentiment",
+          "ticker": "CLHO.CA",
+          "translated": 0,
+          "window_days": 30
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "764a9e2248386a24bb957c5ca1ec0adfb0a957066a6484563bd653ae70431568",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "kronos-runner",
+      "report_md_present": true,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "forecast.csv",
+          "report.md",
+          "run.log"
+        ],
+        "metrics": {
+          "forecast.csv_last_close": 13.5905,
+          "forecast.csv_last_date": "2026-12-29",
+          "rows_forecast.csv": 21
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "bc8c59a0193f7f012a149d06ceaca1372bcc7ec51dab86231fcb44fbd3ae40ba",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "country_options.json",
+          "egypt_equities.csv",
+          "run.log",
+          "sector_options.json",
+          "summary.json",
+          "us_sector_equities.csv"
+        ],
+        "metrics": {
+          "count": 11,
+          "method": "show_options(selection=...)",
+          "rows_egypt_equities.csv": 50,
+          "rows_us_sector_equities.csv": 50
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "24928fd1121d1a88a5294d45fbf8be518a5d293475509fa2675791368eeeb9fe",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-clho-2026-12-02T0620Z",
+      "conclusion": null,
+      "exit_code": 0,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "ok",
+      "summary": {
+        "borsagator": true,
+        "exit_code": 0,
+        "files": [
+          "disclosures.json",
+          "feed_summary.json",
+          "headlines.txt",
+          "news.json",
+          "run.log"
+        ],
+        "metrics": {
+          "arabic_headlines": 30,
+          "bodies_fetched": 8,
+          "disclosure_count": 1,
+          "egx_bodies_attached": 0,
+          "egx_disclosures_added": 1,
+          "egx_harvest_source": "local-file",
+          "fetched_at": "2026-12-02T20:46:41Z",
+          "finbert_negative": 0.223,
+          "finbert_neutral": 0.706,
+          "finbert_positive": 0.071,
+          "finbert_scored": 4,
+          "latest_disclosure_date": "2026-11-18",
+          "latest_news_date": "Wed, 02 Dec 2026 10:16:02 GMT",
+          "llm_provider": "cohere",
+          "multilingual_negative": 0.402,
+          "multilingual_neutral": 0.225,
+          "multilingual_positive": 0.373,
+          "multilingual_scored": 30,
+          "news_count": 33,
+          "ticker": "CLHO.CA",
+          "tool": "news-disclosure",
+          "top_headline": "بيان من شركة مستشفى كليوباترا (CLHO.CA) بخصوص القوائم المالية",
+          "translated_negative": 0.27,
+          "translated_neutral": 0.655,
+          "translated_positive": 0.074,
+          "translated_scored": 30,
+          "translation_provider": "cohere"
+        },
+        "status": "ok",
+        "ticker": "CLHO.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "6d4bce4a6165ee527bd441c5d6570ca9b616caa3598273f550faa2dc7e19b3fe",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-02/fwd-clho-2026-12-02T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [],
+  "weights": {
+    "applied_weights": {
+      "eligible": {},
+      "factors": {
+        "agent": 1.0,
+        "fundamentals": 1.0,
+        "price-forecast": 1.0,
+        "sentiment": 1.0,
+        "technicals": 1.0
+      },
+      "file": null,
+      "file_sha256": null,
+      "source": "frozen-v2"
+    },
+    "confidence_basis": "frozen v2 (factors 1.0 until n>=30 per family, #594)",
+    "weights_source": "frozen-v2"
+  }
+}

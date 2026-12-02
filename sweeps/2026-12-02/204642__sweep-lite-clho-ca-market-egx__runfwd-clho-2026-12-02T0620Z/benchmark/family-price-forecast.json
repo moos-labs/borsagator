@@ -1,0 +1,28 @@
+{
+ "as_of": "2026-12-02",
+ "base_date": "2026-12-02",
+ "base_price": 14.21,
+ "base_source": "egx-data/egxpy_clho.csv",
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "family-alone-v1: price-forecast score null in every horizon",
+ "entrant": "family-price-forecast",
+ "frozen_at": "2026-12-02T20:46:42.573157+00:00",
+ "inputs_sha256": {
+  "collected/kronos/forecast.csv": "2be8195a1de6324fd2b083d177a33f6a92d9c581d7f715a36de82ebd44b4e839",
+  "digest.json": "ead60992c21218e0ef95ab16ab1600608bb4e6ce396e734d8d7f8126e139b749",
+  "ensemble.json": "60df088e24bbcb101aa9ad8cddc55dea625bf422b8aa0d4981cebd912766b5e2"
+ },
+ "reason": "family-did-not-vote",
+ "risk": {
+  "conf_cap": 0.3,
+  "level": "shock",
+  "price_mult": 0.5
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z",
+ "ticker": "CLHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
