@@ -1,1 +1,1 @@
-worker run fwd-skpc-2026-12-03T0620Z: sweep-lite SKPC.CA market=EGX
+worker run fwd-tmgh-2026-12-03T0620Z: sweep-lite TMGH.CA market=EGX
