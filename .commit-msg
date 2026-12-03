@@ -1,1 +1,1 @@
-worker run w5-backtest-436-cell70: run backtest 2026-09-30 TMGH.CA
+worker run fwd-comi-2026-12-02T0620Z: sweep-lite COMI.CA market=EGX
