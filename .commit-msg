@@ -1,1 +1,1 @@
-worker run fwd-mtie-2026-12-03T0620Z: sweep-lite MTIE.CA market=EGX
+worker run fwd-oras-2026-12-03T0620Z: sweep-lite ORAS.CA market=EGX
