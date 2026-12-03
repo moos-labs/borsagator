@@ -6665,5 +6665,10 @@
   "job": "gdelt-fetch --start 20200924000000 --end 20200930234500 --mode live --budget-seconds 21600 --workers 6",
   "added": "2026-12-02T23:57:00+00:00",
   "priority": true
+ },
+ {
+  "id": "guard-2026-12-02T2347Z",
+  "job": "ledger-guard",
+  "added": "2026-12-03T00:00:20.309663+00:00"
  }
 ]
