@@ -1,0 +1,17 @@
+{
+ "job": {
+  "id": "w5-backtest-436-cell70",
+  "job": "run backtest 2026-09-30 TMGH.CA",
+  "added": "2026-11-25T21:41:00Z"
+ },
+ "worker": "gdelt-m10",
+ "started": "2026-12-03T01:20:42.345937+00:00",
+ "tools": {
+  "backtest": "venv-missing"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "finished": "2026-12-03T01:20:42.370520+00:00"
+}

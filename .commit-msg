@@ -1,1 +1,1 @@
-worker run adopt-a-2024-05-30-hrho: run backtest 2024-05-30 HRHO.CA
+worker run w5-backtest-436-cell70: run backtest 2026-09-30 TMGH.CA
