@@ -1,1 +1,1 @@
-worker run fwd-tmgh-2026-12-02T0620Z: sweep-lite TMGH.CA market=EGX
+worker run gdelt-seed-2020-m10b: gdelt-fetch --start 20201001000000 --end 20201031234500 --mode live --budget-seconds 21600 --workers 6

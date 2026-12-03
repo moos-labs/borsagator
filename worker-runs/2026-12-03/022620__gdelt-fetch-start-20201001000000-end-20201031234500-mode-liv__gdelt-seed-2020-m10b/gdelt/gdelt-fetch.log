@@ -1,0 +1,46 @@
+start=20201001000000 end=20201031234500 files_done=2435 matches=46516 macro_matches=217469
+status=timeout
+--- filter output tail (max 4000 chars) ---
+cro_rows=126073 malformed=1 mb=12060 rate=3.0MB/s elapsed=4065s
+progress 1464/3197 rows=27358 macro_rows=127770 malformed=1 mb=12192 rate=3.0MB/s elapsed=4110s
+progress 1488/3197 rows=27906 macro_rows=129397 malformed=1 mb=12342 rate=3.0MB/s elapsed=4161s
+progress 1512/3197 rows=28230 macro_rows=130490 malformed=1 mb=12448 rate=3.0MB/s elapsed=4198s
+progress 1536/3197 rows=28528 macro_rows=132637 malformed=1 mb=12673 rate=3.0MB/s elapsed=4272s
+progress 1560/3197 rows=29142 macro_rows=135119 malformed=1 mb=12915 rate=3.0MB/s elapsed=4352s
+progress 1584/3197 rows=29724 macro_rows=137703 malformed=1 mb=13177 rate=3.0MB/s elapsed=4439s
+progress 1608/3197 rows=30305 macro_rows=140347 malformed=1 mb=13456 rate=3.0MB/s elapsed=4532s
+progress 1632/3197 rows=30744 macro_rows=142209 malformed=1 mb=13656 rate=3.0MB/s elapsed=4599s
+progress 1656/3197 rows=31331 macro_rows=144505 malformed=1 mb=13900 rate=3.0MB/s elapsed=4682s
+progress 1680/3197 rows=32084 macro_rows=147431 malformed=1 mb=14211 rate=3.0MB/s elapsed=4789s
+progress 1704/3197 rows=32553 macro_rows=149780 malformed=1 mb=14484 rate=3.0MB/s elapsed=4880s
+progress 1728/3197 rows=33095 macro_rows=151955 malformed=1 mb=14730 rate=3.0MB/s elapsed=4963s
+progress 1752/3197 rows=33278 macro_rows=153631 malformed=1 mb=14932 rate=3.0MB/s elapsed=5029s
+progress 1776/3197 rows=33863 macro_rows=156071 malformed=1 mb=15187 rate=3.0MB/s elapsed=5116s
+progress 1800/3197 rows=34613 macro_rows=159127 malformed=1 mb=15487 rate=3.0MB/s elapsed=5217s
+progress 1824/3197 rows=35100 macro_rows=161642 malformed=1 mb=15757 rate=3.0MB/s elapsed=5309s
+progress 1848/3197 rows=35459 macro_rows=164164 malformed=1 mb=16028 rate=3.0MB/s elapsed=5400s
+progress 1872/3197 rows=35742 macro_rows=166006 malformed=1 mb=16267 rate=3.0MB/s elapsed=5477s
+progress 1896/3197 rows=36492 macro_rows=168608 malformed=1 mb=16535 rate=3.0MB/s elapsed=5567s
+progress 1920/3197 rows=36988 macro_rows=171452 malformed=1 mb=16827 rate=3.0MB/s elapsed=5664s
+progress 1944/3197 rows=37390 macro_rows=173771 malformed=1 mb=17120 rate=3.0MB/s elapsed=5763s
+progress 1968/3197 rows=37726 macro_rows=175677 malformed=1 mb=17372 rate=3.0MB/s elapsed=5846s
+progress 1992/3197 rows=38132 macro_rows=177828 malformed=1 mb=17630 rate=3.0MB/s elapsed=5931s
+progress 2016/3197 rows=38607 macro_rows=179523 malformed=1 mb=17808 rate=3.0MB/s elapsed=5991s
+progress 2040/3197 rows=39318 macro_rows=181568 malformed=1 mb=17989 rate=3.0MB/s elapsed=6051s
+progress 2064/3197 rows=39872 macro_rows=183426 malformed=1 mb=18154 rate=3.0MB/s elapsed=6106s
+progress 2088/3197 rows=40416 macro_rows=185118 malformed=1 mb=18299 rate=3.0MB/s elapsed=6157s
+progress 2112/3197 rows=40672 macro_rows=186397 malformed=1 mb=18408 rate=3.0MB/s elapsed=6193s
+progress 2136/3197 rows=41000 macro_rows=188262 malformed=1 mb=18553 rate=3.0MB/s elapsed=6244s
+progress 2160/3197 rows=41563 macro_rows=190509 malformed=1 mb=18713 rate=3.0MB/s elapsed=6297s
+progress 2184/3197 rows=42165 macro_rows=192731 malformed=1 mb=18867 rate=3.0MB/s elapsed=6348s
+progress 2208/3197 rows=42632 macro_rows=194831 malformed=2 mb=19017 rate=3.0MB/s elapsed=6398s
+progress 2232/3197 rows=43014 macro_rows=196565 malformed=2 mb=19146 rate=3.0MB/s elapsed=6442s
+progress 2256/3197 rows=43253 macro_rows=198513 malformed=2 mb=19336 rate=3.0MB/s elapsed=6504s
+progress 2280/3197 rows=43780 macro_rows=201424 malformed=2 mb=19604 rate=3.0MB/s elapsed=6592s
+progress 2304/3197 rows=44278 macro_rows=204168 malformed=2 mb=19873 rate=3.0MB/s elapsed=6682s
+progress 2328/3197 rows=44706 macro_rows=206806 malformed=2 mb=20148 rate=3.0MB/s elapsed=6772s
+progress 2352/3197 rows=45000 macro_rows=209024 malformed=2 mb=20398 rate=3.0MB/s elapsed=6856s
+progress 2376/3197 rows=45639 macro_rows=211806 malformed=2 mb=20687 rate=3.0MB/s elapsed=6955s
+progress 2400/3197 rows=46142 macro_rows=214510 malformed=2 mb=20982 rate=3.0MB/s elapsed=7053s
+progress 2424/3197 rows=46496 macro_rows=216708 malformed=2 mb=21257 rate=3.0MB/s elapsed=7145s
+
