@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-saud-2026-12-02T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-03T01:36:25.552660+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "SAUD"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['SAUD']",
+ "extraction": {}
+}
