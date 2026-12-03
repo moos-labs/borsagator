@@ -1,0 +1,13 @@
+{
+ "files_done": 4236,
+ "macro_files_done": 4236,
+ "absent_files": 0,
+ "matches": 65535,
+ "macro_matches": 525518,
+ "config": {
+  "aliases_sha256": "eed89a5dbb5b32e9d45e0ce47e5a94d95c5631cd6bd1a728609d9456c06e8d88",
+  "start": "20200310223000",
+  "end": "20200401234500",
+  "out": "/opt/gator/out/gdelt-seed-2020-f1/gdelt-out"
+ }
+}
