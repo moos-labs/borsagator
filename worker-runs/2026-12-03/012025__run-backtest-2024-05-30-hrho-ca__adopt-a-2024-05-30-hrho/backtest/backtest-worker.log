@@ -1,0 +1,1 @@
+runner venv interpreter(s) missing: kronos (/opt/gator/venvs/kronos/bin/python), pandas-ta (/opt/gator/venvs/pandas-ta/bin/python), talib (/opt/gator/venvs/talib/bin/python) — the tool has not run on this box yet, so its venv (built by run_tool from the pinned ref's requirements) does not exist

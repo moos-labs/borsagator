@@ -1,1 +1,1 @@
-worker run gdelt-seed-2020-f6: gdelt-fetch --start 20200720000000 --end 20200810234500 --mode live --budget-seconds 21600 --workers 6
+worker run adopt-a-2024-05-30-hrho: run backtest 2024-05-30 HRHO.CA
