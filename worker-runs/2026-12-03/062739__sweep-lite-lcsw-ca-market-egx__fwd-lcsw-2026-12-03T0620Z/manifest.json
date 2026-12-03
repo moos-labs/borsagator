@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-lcsw-2026-12-03T0620Z",
+  "job": "sweep-lite LCSW.CA market=EGX",
+  "added": "2026-12-03T06:21:00.549495+00:00"
+ },
+ "worker": "gdelt-m03",
+ "started": "2026-12-03T06:27:22.928666+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-lcsw-2026-12-03T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-03T06:27:22.928666+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "LCSW"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['LCSW']",
+  "extraction": {}
+ },
+ "finished": "2026-12-03T06:27:36.287239+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z",
+  "model": "sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z/report-model.json",
+  "model_sha256": "7027af70df4cecfdb51f167d8892821e4f96faa316c924b63c12a6d340ca0b94",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/LCSW.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/LCSW.CA.json",
+   "sharia-row-missing: AAOIFI LCSW.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 LCSW.CA",
+   "sharia-row-missing: FTSE LCSW.CA",
+   "sharia-row-missing: ISLAMICLY LCSW.CA",
+   "sharia-row-missing: MSCI LCSW.CA",
+   "sharia-row-missing: MSCI_M LCSW.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "46ecaa7b49a562d9d308b099a478b8768ffbbca7",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "a5e1339f04ee07e889519040b2c84ea4e89fc74de7b4e51a91d13c2e48979bff"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "d0c6620ad2faa0a85569e1216c23dafb1fcbf2fcd2cfe56d1d9f6126a1b9a9de"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "LCSW.CA"
+ }
+}
