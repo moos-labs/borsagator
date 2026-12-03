@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-03",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-03T06:26:46.140006+00:00",
+ "inputs_sha256": {
+  "digest.json": "5fd7d941b3841e43d6ae33fa2bc1edb6e9eabfe10953d1c9364dc36bd3663883"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z",
+ "ticker": "IFAP.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
