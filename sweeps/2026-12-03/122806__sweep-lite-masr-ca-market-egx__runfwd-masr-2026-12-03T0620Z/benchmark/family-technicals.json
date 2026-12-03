@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-03",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-03T12:28:06.470299+00:00",
+ "inputs_sha256": {
+  "digest.json": "a0b32b022558a5e6399bf3dcab8c1418dc8d8783a0ac081a0c7a8866394d4ab3"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z",
+ "ticker": "MASR.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
