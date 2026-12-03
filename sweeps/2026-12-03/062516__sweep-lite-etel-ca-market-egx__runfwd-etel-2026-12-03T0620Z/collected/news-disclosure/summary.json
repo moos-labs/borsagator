@@ -1,0 +1,9 @@
+{
+  "tool": "news-disclosure",
+  "ticker": "ETEL.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
