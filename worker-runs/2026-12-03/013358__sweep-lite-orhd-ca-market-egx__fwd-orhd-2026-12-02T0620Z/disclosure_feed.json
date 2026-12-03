@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-orhd-2026-12-02T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-03T01:33:42.808684+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "ORHD"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ORHD']",
+ "extraction": {}
+}
