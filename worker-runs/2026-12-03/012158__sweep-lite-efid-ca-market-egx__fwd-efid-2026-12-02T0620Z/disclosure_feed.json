@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-efid-2026-12-02T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-03T01:21:42.741332+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "EFID"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['EFID']",
+ "extraction": {}
+}
