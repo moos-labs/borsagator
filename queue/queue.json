@@ -6877,5 +6877,10 @@
   "id": "fwd-mtie-2026-12-03T0620Z",
   "job": "sweep-lite MTIE.CA market=EGX",
   "added": "2026-12-03T06:21:09.827345+00:00"
+ },
+ {
+  "id": "fwd-ocdi-2026-12-03T0620Z",
+  "job": "sweep-lite OCDI.CA market=EGX",
+  "added": "2026-12-03T06:21:12.078598+00:00"
  }
 ]
