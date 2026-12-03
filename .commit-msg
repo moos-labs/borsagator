@@ -1,1 +1,1 @@
-worker run fwd-atqa-2026-12-03T0620Z: sweep-lite ATQA.CA market=EGX
+worker run fwd-comi-2026-12-03T0620Z: sweep-lite COMI.CA market=EGX
