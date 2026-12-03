@@ -1,0 +1,1 @@
+{"worker": "gdelt-m03", "at": "2026-12-03T01:26:35.543141+00:00", "job": "gdelt-fetch --start 20200424000000 --end 20200514234500 --mode live --budget-seconds 21600 --workers 6", "attempt": "82e5f1a1a38445d78db9528c1ef87477"}
