@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-03",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-03T06:25:33.294231+00:00",
+ "inputs_sha256": {
+  "digest.json": "9aac005283bc998b68a6265f9d369ae4470edaffb267b7aa45c8558af6c65d85"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z",
+ "ticker": "ETRS.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
