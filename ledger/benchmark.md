@@ -1,8 +1,8 @@
 # 🐊 Borsagator — forward quality benchmark (issue #79)
 
-Source: `moos-labs/borsagator` branch `archive` (tree cd1bce5a, commit cd1bce5a). Sweeps archived: 130 (86 with a benchmark freeze).
+Source: `moos-labs/borsagator` branch `archive` (tree 166726a2, commit 166726a2). Sweeps archived: 203 (159 with a benchmark freeze).
 
-**Benchmark rows: 1500 · matured: 328 · pending: 1118 · invalid: 54 · excluded gap-flagged: 0**
+**Benchmark rows: 1608 · matured: 398 · pending: 1156 · invalid: 54 · excluded gap-flagged: 0**
 
 Quality gate: no quality claim for any (entrant, horizon) cell with fewer than 10 matured forecasts — such cells show their count and the gate wording only. Public accuracy claims need n ≥ 30 matured forecasts (D4).
 
@@ -10,28 +10,28 @@ Quality gate: no quality claim for any (entrant, horizon) cell with fewer than 1
 
 | Entrant | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| ensemble | 61 | 0.18 | 5.19 | 0.787 |
-| buy-and-hold | 47 | 0.404 | 1.73 | 0.894 |
+| ensemble | 67 | 0.194 | 4.83 | 0.806 |
+| buy-and-hold | 53 | 0.396 | 1.66 | 0.906 |
 | family-agent | n=1 — below the n≥10 gate, no claim | — | — | — |
-| family-fundamentals | 46 | 0.435 | 1.88 | 1.0 |
+| family-fundamentals | 52 | 0.423 | 1.8 | 1.0 |
 | family-price-forecast | 37 | 0.216 | 4.21 | 0.811 |
-| family-sentiment | 41 | 0.366 | 1.83 | 1.0 |
-| family-technicals | 46 | 0.457 | 1.98 | 1.0 |
-| kronos-alone | 46 | 0.217 | 4.59 | 0.391 |
-| raw-llm-cohere | n=9 — below the n≥10 gate, no claim | — | — | — |
+| family-sentiment | 46 | 0.348 | 1.76 | 1.0 |
+| family-technicals | 52 | 0.442 | 1.89 | 1.0 |
+| kronos-alone | 52 | 0.231 | 4.36 | 0.385 |
+| raw-llm-cohere | 15 | 0.267 | 2.12 | 0.333 |
 
 ## week (matured only)
 
 | Entrant | n | Direction hit rate | Mean |error| (pp) | Range coverage |
 |---|---|---|---|---|
-| ensemble | 18 | 0.056 | 16.88 | 1.0 |
-| buy-and-hold | n=9 — below the n≥10 gate, no claim | — | — | — |
+| ensemble | 24 | 0.042 | 13.4 | 1.0 |
+| buy-and-hold | 15 | 0.067 | 5.06 | 1.0 |
 | family-agent | n=1 — below the n≥10 gate, no claim | — | — | — |
-| family-fundamentals | n=9 — below the n≥10 gate, no claim | — | — | — |
-| family-price-forecast | n=8 — below the n≥10 gate, no claim | — | — | — |
-| family-sentiment | n=9 — below the n≥10 gate, no claim | — | — | — |
-| family-technicals | n=9 — below the n≥10 gate, no claim | — | — | — |
-| kronos-alone | n=9 — below the n≥10 gate, no claim | — | — | — |
+| family-fundamentals | 15 | 0.4 | 5.72 | 1.0 |
+| family-price-forecast | 14 | 0.143 | 14.48 | 0.5 |
+| family-sentiment | 14 | 0.071 | 5.18 | 1.0 |
+| family-technicals | 15 | 0.267 | 5.97 | 1.0 |
+| kronos-alone | 15 | 0.2 | 15.9 | 0.133 |
 | raw-llm-cohere | n=1 — below the n≥10 gate, no claim | — | — | — |
 
 ## month (matured only)
@@ -54,43 +54,49 @@ Per-cell fit of the calibration layer (trailing 30 clean matured rows per cell; 
 
 | Ticker | Horizon | n | n_eff | Coverage (as published) | Coverage (calibrated, in-window) | k | b (pp) | Basis |
 |---|---|---|---|---|---|---|---|---|
-| ACGC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.616 | -0.28 | pool |
-| ADIB.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| AMOC.CA | day | 1 | 1 | 1.000 | 0.000 | 0.616 | -0.28 | pool |
-| ARCC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ATQA.CA | day | 1 | 1 | 1.000 | 0.000 | 0.616 | -0.28 | pool |
-| CIRA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| CLHO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| EFIH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| EGAL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| EGAS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ETEL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ETRS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| FAIT.CA | day | 1 | 1 | 0.000 | 0.000 | 0.616 | -0.28 | pool |
-| FAITA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| GOUR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ICFC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| IFAP.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ISPH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| JUFO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| LCSW.CA | day | 1 | 1 | 0.000 | 0.000 | 0.616 | -0.28 | pool |
-| MASR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| MCQE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| MPCO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| MTIE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| NVDA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| OCDI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| OLFI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ORHD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| ORWE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| PHDC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| POUL.CA | day | 26 | 26 | 0.577 | 0.923 | 1.410 | -5.82 | cell |
-| POUL.CA | week | 18 | 4 | 1.000 | 0.833 | 2.000 | -21.78 | cell |
-| RACC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| RMDA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| SAUD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| SKPC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
-| TMGH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.616 | -0.28 | pool |
+| ACGC.CA | day | 2 | 2 | 1.000 | 0.500 | 0.526 | +0.45 | pool |
+| ACGC.CA | week | 1 | 1 | 1.000 | 0.000 | 1.577 | -15.08 | pool |
+| ADIB.CA | day | 2 | 2 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ADIB.CA | week | 1 | 1 | 1.000 | 0.000 | 1.577 | -15.08 | pool |
+| AMOC.CA | day | 2 | 2 | 1.000 | 0.500 | 0.526 | +0.45 | pool |
+| AMOC.CA | week | 1 | 1 | 1.000 | 1.000 | 1.577 | -15.08 | pool |
+| ARCC.CA | day | 2 | 2 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ARCC.CA | week | 1 | 1 | 1.000 | 1.000 | 1.577 | -15.08 | pool |
+| ATQA.CA | day | 2 | 2 | 1.000 | 0.500 | 0.526 | +0.45 | pool |
+| ATQA.CA | week | 1 | 1 | 1.000 | 1.000 | 1.577 | -15.08 | pool |
+| CIRA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| CLHO.CA | day | 2 | 2 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| CLHO.CA | week | 1 | 1 | 1.000 | 0.000 | 1.577 | -15.08 | pool |
+| EFIH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| EGAL.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| EGAS.CA | day | 1 | 1 | 1.000 | 0.000 | 0.526 | +0.45 | pool |
+| ETEL.CA | day | 1 | 1 | 1.000 | 0.000 | 0.526 | +0.45 | pool |
+| ETRS.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| FAIT.CA | day | 1 | 1 | 0.000 | 0.000 | 0.526 | +0.45 | pool |
+| FAITA.CA | day | 1 | 1 | 1.000 | 0.000 | 0.526 | +0.45 | pool |
+| GOUR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ICFC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| IFAP.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ISPH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| JUFO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| LCSW.CA | day | 1 | 1 | 0.000 | 0.000 | 0.526 | +0.45 | pool |
+| MASR.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| MCQE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| MPCO.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| MTIE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| NVDA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| OCDI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| OLFI.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ORHD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| ORWE.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| PHDC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| POUL.CA | day | 26 | 26 | 0.577 | 0.923 | 1.385 | -5.62 | cell |
+| POUL.CA | week | 18 | 4 | 1.000 | 1.000 | 1.849 | -19.38 | cell |
+| RACC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| RMDA.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| SAUD.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| SKPC.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
+| TMGH.CA | day | 1 | 1 | 1.000 | 1.000 | 0.526 | +0.45 | pool |
 
 ## Benchmark gaps & notes
 
@@ -282,6 +288,554 @@ Per-cell fit of the calibration layer (trailing 30 clean matured rows per cell; 
 - sweeps/2026-12-01/063905__sweep-lite-poul-ca-market-egx__runsched-2026-12-01: family-price-forecast absent (family-did-not-vote) — no rows
 - sweeps/2026-12-02/190100__sweep-lite-poul-ca-market-egx__runsched-2026-12-02: family-agent absent (family-did-not-vote) — no rows
 - sweeps/2026-12-02/190100__sweep-lite-poul-ca-market-egx__runsched-2026-12-02: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/193252__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/193908__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/194517__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/195306__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/204220__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/204220__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z: family-agent absent (family-did-not-vote) — no rows
+- sweeps/2026-12-02/204642__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-02T0620Z: family-price-forecast absent (family-did-not-vote) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012123__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012156__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012228__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012301__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012333__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012405__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012438__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012509__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012541__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012612__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012742__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012813__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012845__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012918__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/012949__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013112__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013145__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013217__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013250__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013322__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013355__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013430__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013501__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013533__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013606__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013638__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013712__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013744__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/013822__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/061540__sweep-lite-poul-ca-market-egx__runsched-2026-12-03: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062209__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062232__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062255__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062312__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062349__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062404__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062424__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062440__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062458__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062516__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062533__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062544__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062559__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062633__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062645__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062710__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062725__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062736__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062804__sweep-lite-mcqe-ca-market-egx__runfwd-mcqe-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062817__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062844__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062919__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062938__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/062954__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063020__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063049__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063102__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/063131__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122229__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122347__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122632__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122806__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122843__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/122921__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123128__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/123202__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-03T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: buy-and-hold absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: family-agent absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: family-fundamentals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: family-price-forecast absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: family-sentiment absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: family-technicals absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: kronos-alone absent (no-ensemble-no-base) — no rows
+- sweeps/2026-12-03/133112__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-02T0620Z: raw-llm-cohere absent (no-ensemble-no-base) — no rows
 - 54 benchmark row(s) invalidated (validation mismatch or the issue-#87 guard) — never scored: buy-and-hold POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-fundamentals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-price-forecast POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-sentiment POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; family-technicals POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (day) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (week) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; kronos-alone POUL.CA as of 2026-11-22 (month) from sweeps/2026-11-22/062207__sweep-lite-poul-ca-market-egx__runsched-2026-11-22; buy-and-hold POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-fundamentals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-price-forecast POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-sentiment POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; family-technicals POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (day) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (week) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; kronos-alone POUL.CA as of 2026-11-24 (month) from sweeps/2026-11-24/062345__sweep-lite-poul-ca-market-egx__runsched-2026-11-24; buy-and-hold EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; buy-and-hold EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-fundamentals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-sentiment EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; family-technicals EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; kronos-alone EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (day) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (week) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002; raw-llm-cohere EFID.CA as of 2026-11-26 (month) from sweeps/2026-11-26/234905__sweep-lite-efid-ca-market-egx__runw6-sweeplite-efid-002
 
 _The ensemble is the reference row: the table is symmetric and fixed-order, and every cell is published as scored._
