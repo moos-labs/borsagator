@@ -1,1 +1,1 @@
-worker run fwd-rmda-2026-12-06T0620Z: sweep-lite RMDA.CA market=EGX
+worker run fwd-saud-2026-12-06T0620Z: sweep-lite SAUD.CA market=EGX
