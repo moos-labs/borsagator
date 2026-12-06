@@ -1,0 +1,314 @@
+{
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "ticker": "AMOC.CA",
+  "date": "2026-12-06",
+  "started": "2026-12-06T12:23:56.074528+00:00",
+  "finished": "2026-12-06T12:24:09.481459+00:00",
+  "results": [
+    {
+      "tool": "yahooquery",
+      "repo": "yahooquery-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "yahooquery",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "openbb",
+      "repo": "openbb-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "openbb",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "egx-data",
+      "repo": "egx-data-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "egx-data",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "pandas-ta",
+      "repo": "pandas-ta-runner",
+      "category": "technicals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "pandas-ta",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "talib",
+      "repo": "talib-runner",
+      "category": "technicals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "talib",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "quantstats",
+      "repo": "quantstats-runner",
+      "category": "stats",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "quantstats",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "vectorbt",
+      "repo": "vectorbt-runner",
+      "category": "backtest",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "vectorbt",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financetoolkit",
+      "repo": "financetoolkit-runner",
+      "category": "fundamentals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financetoolkit",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "finbert",
+      "repo": "finbert-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "finbert-tone",
+      "repo": "finbert-tone-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert-tone",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financial-roberta",
+      "repo": "roberta-sentiment-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financial-roberta",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "kronos",
+      "repo": "kronos-runner",
+      "category": "forecast",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "kronos",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financedatabase",
+      "repo": "financedatabase-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financedatabase",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "news-disclosure",
+      "repo": "news-disclosure-runner",
+      "category": "news",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "news-disclosure",
+        "ticker": "AMOC.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-06/fwd-amoc-2026-12-06T0620Z",
+      "claim_id": "fwd-amoc-2026-12-06T0620Z",
+      "detail": "python3 -m venv failed"
+    }
+  ],
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  }
+}

@@ -1,1 +1,1 @@
-worker run sched-2026-12-06: sweep-lite POUL.CA market=EGX
+worker run fwd-amoc-2026-12-06T0620Z: sweep-lite AMOC.CA market=EGX
