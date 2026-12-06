@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-hrho-2026-12-06T0620Z",
+  "job": "sweep-lite HRHO.CA market=EGX",
+  "added": "2026-12-06T06:20:45.358574+00:00"
+ },
+ "worker": "gdelt-m12",
+ "started": "2026-12-06T06:30:43.032261+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-hrho-2026-12-06T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-06T06:30:43.032261+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "HRHO"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['HRHO']",
+  "extraction": {}
+ },
+ "finished": "2026-12-06T06:30:56.784246+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-06/063056__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-06T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-06/063056__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-06T0620Z",
+  "model": "sweeps/2026-12-06/063056__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-06T0620Z/report-model.json",
+  "model_sha256": "716af7d60c6a620c4906106ed7597dfc8769435882a23ddf547c9ad8f8aca001",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/HRHO.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/HRHO.CA.json",
+   "sharia-row-missing: AAOIFI HRHO.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 HRHO.CA",
+   "sharia-row-missing: FTSE HRHO.CA",
+   "sharia-row-missing: ISLAMICLY HRHO.CA",
+   "sharia-row-missing: MSCI HRHO.CA",
+   "sharia-row-missing: MSCI_M HRHO.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "b89c33bd8ce8cee8fca279f8359211b546f2194f",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-06/063056__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-06T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "fa66dd0a16d95ba8e7ba77f1f7bbd4139a61a99ccd943c767bb4907aef13272c"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "fd96a7f40847cb15a394ca11a18d99404039ef895e1461e2489eeadc07aaf018"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "HRHO.CA"
+ }
+}
