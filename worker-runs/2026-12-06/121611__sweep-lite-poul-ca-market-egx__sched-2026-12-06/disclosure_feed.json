@@ -1,0 +1,21 @@
+{
+ "sweep_id": "sched-2026-12-06",
+ "origin": "scheduled",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-06T12:15:55.154235+00:00",
+ "tickers": {
+  "POUL": {
+   "refresh": "failed",
+   "detail": "run_harvest returned exit-1; no cache on the box"
+  }
+ },
+ "status": "failed",
+ "refresh_status": "failed",
+ "extraction": {
+  "POUL": {
+   "status": "skipped",
+   "detail": "no usable harvest (refresh: failed); extraction refused rather than run on stale input"
+  }
+ }
+}
