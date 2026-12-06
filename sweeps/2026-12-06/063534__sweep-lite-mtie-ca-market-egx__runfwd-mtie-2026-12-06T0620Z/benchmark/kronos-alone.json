@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-06",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-06T06:35:35.146651+00:00",
+ "inputs_sha256": {
+  "digest.json": "abb2131809f5a15076dbbc70eb0670e2e1b2cd23b483b69ad23a3098cd2f10ec"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-06/063534__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-06T0620Z",
+ "ticker": "MTIE.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

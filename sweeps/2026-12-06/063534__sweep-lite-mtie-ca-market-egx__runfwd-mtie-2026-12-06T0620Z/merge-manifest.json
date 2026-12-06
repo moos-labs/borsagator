@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite MTIE.CA market=EGX",
+  "job_shape": "sweep-lite MTIE.CA market=EGX",
+  "claim_id": "fwd-mtie-2026-12-06T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-06/fwd-mtie-2026-12-06T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-06/063534__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-06T0620Z",
+  "finished": "2026-12-06T06:35:34.980833+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
