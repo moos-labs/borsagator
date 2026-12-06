@@ -1,0 +1,7 @@
+{
+ "job_id": "fwd-swdy-2026-12-05T0620Z",
+ "job": "sweep-lite SWDY.CA market=EGX",
+ "at": "2026-12-06T06:22:27.362420+00:00",
+ "worker": "gdelt-m03",
+ "reason": "scheduled fire missed: slot superseded without running (worker down or busy past the catch-up window); only the latest slot catches up \u2014 never silently dropped (issue #66 extension)"
+}
