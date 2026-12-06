@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-atqa-2026-12-06T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-06T12:25:36.561744+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "ATQA"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ATQA']",
+ "extraction": {}
+}

@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite ATQA.CA market=EGX",
+  "job_shape": "sweep-lite ATQA.CA market=EGX",
+  "claim_id": "fwd-atqa-2026-12-06T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-06/fwd-atqa-2026-12-06T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-06/122549__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-06T0620Z",
+  "finished": "2026-12-06T12:25:49.859184+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
