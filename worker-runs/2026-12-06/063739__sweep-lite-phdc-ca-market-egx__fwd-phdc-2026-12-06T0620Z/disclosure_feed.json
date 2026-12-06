@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-phdc-2026-12-06T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-06T06:37:23.125675+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "PHDC"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['PHDC']",
+ "extraction": {}
+}
