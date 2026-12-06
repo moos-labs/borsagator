@@ -1,0 +1,872 @@
+{
+  "archive_commit": "166726a27359d690b2cb7bd26bb754ba325bfa03",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "60772a0ebc4403b5c5bb1b4fc87c6d9bbc6e90b0355a1961f529b6470f01c0d6",
+      "family-agent.json": "9413207a52efaae468ef1c49067c188278aae39399a1142e7e761bb0b9f8006d",
+      "family-fundamentals.json": "7931f67ec7affb61d6e73c505c7ada6ddb6ae8c1972c211269cf048d63f0e982",
+      "family-price-forecast.json": "a32f2115aed20d277dfa67ddb370b4daa8bbafb82b6cbb8b8256d8c36f7f11fa",
+      "family-sentiment.json": "c6fa2bebf954b1861679d36f77be1adb0768a2685faf7d40151f5a2d57aab48f",
+      "family-technicals.json": "0bff195f6a1bbcd8df3661d655ec5e87bfb5937df65bc804a0489fba6c3479bf",
+      "kronos-alone.json": "cf0a674334e6c4515786241634d973c9464c47d5665e95fb9d685f3861de2eca",
+      "raw-llm-cohere.json": "3a37d87ff7070522c5ee4ba57d443c04d02a7e4b35273034824aa768004cad9d"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "absent",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "absent",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "absent",
+      "family-technicals.json": "absent",
+      "kronos-alone.json": "absent",
+      "raw-llm-cohere.json": "absent"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": null,
+  "date": "2026-12-06",
+  "degraded": {
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ],
+    "reason": "partial-fleet"
+  },
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ETEL-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": null,
+  "ensemble_absent": true,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": false,
+    "has_base_date": false,
+    "has_corporate_actions": false,
+    "has_kronos_ex_rescale": false,
+    "has_price_crosscheck": false,
+    "has_sessions_per_calendar_day": false,
+    "version": null
+  },
+  "family_scores": null,
+  "finished": "2026-12-06T06:28:32.960973+00:00",
+  "flags": [
+    "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+    "news-file-missing: collected/news-disclosure/news.json",
+    "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+    "recommendation-unavailable: no profiles/ETEL.CA.recommendation.json",
+    "levels-unavailable: no ensemble",
+    "reaction-profile-missing: no profiles/ETEL.CA.json",
+    "sharia-row-missing: AAOIFI ETEL.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ETEL.CA",
+    "sharia-row-missing: FTSE ETEL.CA",
+    "sharia-row-missing: ISLAMICLY ETEL.CA",
+    "sharia-row-missing: MSCI ETEL.CA",
+    "sharia-row-missing: MSCI_M ETEL.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": null,
+  "job": "sweep-lite ETEL.CA market=EGX",
+  "job_shape": "sweep-lite ETEL.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": null,
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 0,
+    "disclosure_items": [],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": null,
+    "latest_news_date": null,
+    "latest_news_date_raw": null,
+    "news_count": 0,
+    "news_items": []
+  },
+  "partial": false,
+  "price": null,
+  "price_series_excluded": [],
+  "price_series_last": [],
+  "provenance": {
+    "claim_id": "fwd-etel-2026-12-06T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-etel-2026-12-06T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ETEL.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": null,
+  "risk_events_truncated": null,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ETEL.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-06T06:28:19.747195+00:00",
+  "sweep_dir": "sweeps/2026-12-06/062832__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-06T0620Z",
+  "ticker": "ETEL.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "252f65c698d66afeb874bd1792e4b08d5815f0a2c2d8a1d391414067da9ecc28",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "6642d791158ee06df7b5a5d11e150a0fa4dbdc2f8fdc2b7d70bb7389c9234a28",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "egx-data-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "a09db6baffe2ce2f987a5cc7937aa1e51be283e42c9f77c20ad756277479f723",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "pandas-ta-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "0662cca3770bb63716369f3509df31b2178b50c2edc3729486884d3f58efd823",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "e781cd073674a0d6fb1cf0e8abef53d56adab39eb8a325ef6aef5723a5d4c58f",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "quantstats-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "7e580b7bb4c7887ce92a0a538aafe7497296a2362dd8fd8980872ecdcdb7beaf",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "vectorbt-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "b1ada0331187f350c3e17db792286ad1babcb5d2f2b722a711edb13e0eff8e48",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financetoolkit-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "8c0225923647d0b3bc977ddd60a99176a02e4f154359058f69424f4cb6b446b3",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "4f89312374cb992f28f18bd9911e6006c5f5762f33cd877bb9513c123eccb3fd",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-tone-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "56ac3d6346a51aea91224ccf8a6b82837db89a4e7ffc135e121c3536e93eb9fd",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "327a5227b57f48a6b31235bcf4e1fe78427ce126b1dd2de77f521a88a2c789b9",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "kronos-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "c76749a5fb0999bada1dc9a836438ecd37eaee587d5da8894dda037309896ec4",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "9b7b789c6c1fa5b98718c55264089a723b803ccf0d29c5e4e817f02e1a6f765e",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-etel-2026-12-06T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ETEL.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "9e8afa72e102b04538227b8c8278660557eecdb98f982033282e231a48cd4dfe",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-06/fwd-etel-2026-12-06T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "yahooquery"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "openbb"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "egx-data"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "pandas-ta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "talib"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "quantstats"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "vectorbt"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financetoolkit"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert-tone"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financial-roberta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "kronos"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financedatabase"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "news-disclosure"
+    }
+  ],
+  "weights": null
+}
