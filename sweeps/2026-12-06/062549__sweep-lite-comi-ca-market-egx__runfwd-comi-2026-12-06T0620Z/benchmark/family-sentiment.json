@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-06",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-06T06:25:49.580863+00:00",
+ "inputs_sha256": {
+  "digest.json": "5eaedf937b6204c60845df1b068b57dbd631adf16cfcf147a53315c37a2578d1"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-06/062549__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-06T0620Z",
+ "ticker": "COMI.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

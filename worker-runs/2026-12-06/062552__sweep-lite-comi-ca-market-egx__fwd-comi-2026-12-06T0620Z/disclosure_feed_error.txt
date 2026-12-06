@@ -1,0 +1,4 @@
+disclosure feed: status=failed
+sweep_id=fwd-comi-2026-12-06T0620Z origin=on-demand mode=sweep-live
+COMI: refresh=failed run_harvest returned exit-1; no cache on the box
+COMI: extraction=skipped no usable harvest (refresh: failed); extraction refused rather than run on stale input
