@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite ETRS.CA market=EGX",
+  "job_shape": "sweep-lite ETRS.CA market=EGX",
+  "claim_id": "fwd-etrs-2026-12-06T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-06/fwd-etrs-2026-12-06T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-06/062912__sweep-lite-etrs-ca-market-egx__runfwd-etrs-2026-12-06T0620Z",
+  "finished": "2026-12-06T06:29:12.892374+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
