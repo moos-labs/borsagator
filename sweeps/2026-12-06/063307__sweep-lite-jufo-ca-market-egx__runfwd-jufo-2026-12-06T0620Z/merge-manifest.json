@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite JUFO.CA market=EGX",
+  "job_shape": "sweep-lite JUFO.CA market=EGX",
+  "claim_id": "fwd-jufo-2026-12-06T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-06/fwd-jufo-2026-12-06T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-06/063307__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-06T0620Z",
+  "finished": "2026-12-06T06:33:07.401928+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
