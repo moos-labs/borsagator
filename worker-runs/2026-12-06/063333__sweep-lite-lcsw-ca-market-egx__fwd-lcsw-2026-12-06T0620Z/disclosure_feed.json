@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-lcsw-2026-12-06T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-06T06:33:16.723240+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "LCSW"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['LCSW']",
+ "extraction": {}
+}
