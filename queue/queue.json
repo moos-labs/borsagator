@@ -8127,5 +8127,10 @@
   "id": "fwd-masr-2026-12-06T0620Z",
   "job": "sweep-lite MASR.CA market=EGX",
   "added": "2026-12-06T06:20:56.878750+00:00"
+ },
+ {
+  "id": "fwd-mcqe-2026-12-06T0620Z",
+  "job": "sweep-lite MCQE.CA market=EGX",
+  "added": "2026-12-06T06:20:58.736379+00:00"
  }
 ]
