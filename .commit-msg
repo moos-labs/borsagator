@@ -1,1 +1,1 @@
-worker run fwd-ocdi-2026-12-06T0620Z: sweep-lite OCDI.CA market=EGX
+worker run fwd-oras-2026-12-06T0620Z: sweep-lite ORAS.CA market=EGX
