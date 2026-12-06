@@ -1,1 +1,1 @@
-worker run fwd-mcqe-2026-12-06T0620Z: sweep-lite MCQE.CA market=EGX
+worker run fwd-mpco-2026-12-06T0620Z: sweep-lite MPCO.CA market=EGX
