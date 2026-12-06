@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite FAIT.CA market=EGX",
+  "job_shape": "sweep-lite FAIT.CA market=EGX",
+  "claim_id": "fwd-fait-2026-12-06T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-06/fwd-fait-2026-12-06T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-06/062935__sweep-lite-fait-ca-market-egx__runfwd-fait-2026-12-06T0620Z",
+  "finished": "2026-12-06T06:29:35.842209+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
