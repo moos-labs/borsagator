@@ -1,1 +1,1 @@
-worker run fwd-masr-2026-12-02T0620Z: sweep-lite MASR.CA market=EGX
+worker run fwd-acgc-2026-12-06T0620Z: sweep-lite ACGC.CA market=EGX
