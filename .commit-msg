@@ -1,1 +1,1 @@
-worker run fwd-icfc-2026-12-07T0620Z: sweep-lite ICFC.CA market=EGX
+worker run fwd-ifap-2026-12-07T0620Z: sweep-lite IFAP.CA market=EGX
