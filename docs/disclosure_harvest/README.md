@@ -148,3 +148,24 @@ list of URLs on all lines checked (ISPH, 349 of 349); the module does not read i
 disclosure_counts.py was needed, so it is unchanged.
 Existing tests: test_disclosure_counts 23 passed, 0 failed; new test_session_count_table 8 passed,
 0 failed (4 mutants, all caught).
+
+## 7. Non-EGX33 backtest tickers (INS-IMPROVE-177)
+
+Same script, route and `--since 2022-01-01` as sections 1-6, run for COMI, HRHO, SWDY and NVDA
+into `full/ann2/` (stacked on 0dfa0b7e). Descriptive counts only.
+
+| ticker | cid | api_total | rows since 2022 | 2022 | 2023 | 2024 | 2025 | 2026 | pages | order_ok | undated |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| COMI | 13337 | 937 | 184 | 43 | 42 | 36 | 34 | 29 | 2 | True | 0 |
+| HRHO | 1174 | 997 | 181 | 45 | 43 | 37 | 40 | 16 | 2 | True | 0 |
+| SWDY | 297 | 1072 | 248 | 92 | 37 | 52 | 40 | 27 | 3 | True | 0 |
+| NVDA | none | unavailable | unavailable (no CASE id) | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+
+NVDA: `search/global?query=NVDA` returns no company with symbol NVDA and market CASE (the only
+company hit is NEDA, a different symbol), so the by-id route has nothing to list. No file or state
+was written for NVDA. The table marks every NVDA count "unavailable" and never lists a zero: this is a route result, not a measured count of zero disclosures, and NVDA is not an EGX name.
+
+Files: `full/count_table_177.tsv` (the script's `--table`, NVDA row empty), `full/session_summary_177.tsv`
+and `full/session_counts_177.tsv` (427 rows with n > 0; 613 items assigned, 0 unparsed), made by
+`scripts/session_count_table.py` on the three new files. The 34-ticker TSVs are unchanged.
+`disclosure_counts.load_counts()` on `full/ann2/` now loads 37 files.
