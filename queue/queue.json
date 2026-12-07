@@ -8727,5 +8727,10 @@
   "id": "fwd-saud-2026-12-07T0620Z",
   "job": "sweep-lite SAUD.CA market=EGX",
   "added": "2026-12-07T06:21:05.455336+00:00"
+ },
+ {
+  "id": "fwd-skpc-2026-12-07T0620Z",
+  "job": "sweep-lite SKPC.CA market=EGX",
+  "added": "2026-12-07T06:21:07.488656+00:00"
  }
 ]
