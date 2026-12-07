@@ -8602,5 +8602,10 @@
   "id": "fwd-efid-2026-12-07T0620Z",
   "job": "sweep-lite EFID.CA market=EGX",
   "added": "2026-12-07T06:20:17.277907+00:00"
+ },
+ {
+  "id": "fwd-efih-2026-12-07T0620Z",
+  "job": "sweep-lite EFIH.CA market=EGX",
+  "added": "2026-12-07T06:20:19.222750+00:00"
  }
 ]
