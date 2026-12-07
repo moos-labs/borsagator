@@ -1,0 +1,28 @@
+{
+ "model": "chronos-2",
+ "base_date": "2025-09-30",
+ "last_close_date": "2025-09-30",
+ "last_close": 73.9000015258789,
+ "context_sessions": 512,
+ "weights_revision": "29ec3766d36d6f73f0696f85560a422f50e8498c",
+ "packages": {
+  "python": "3.10.12",
+  "chronos-forecasting": "2.3.2",
+  "torch": "2.14.1+cpu",
+  "numpy": "2.2.6"
+ },
+ "horizons": {
+  "day": {
+   "range_low_pct": -2.001988,
+   "range_high_pct": 0.56155
+  },
+  "week": {
+   "range_low_pct": -4.067448,
+   "range_high_pct": 2.14993
+  },
+  "month": {
+   "range_low_pct": -9.502003,
+   "range_high_pct": 6.552999
+  }
+ }
+}

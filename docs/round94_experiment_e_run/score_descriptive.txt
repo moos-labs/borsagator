@@ -1,0 +1,34 @@
+COUNTS (printed before any statistic)
+captures found: 2, in scope (cells 48-90, base before 2025-10-20): 2, refused: 0
+day: rows=2 cutoff clusters=1 tickers=2
+week: rows=2 cutoff clusters=1 tickers=2
+month: rows=2 cutoff clusters=1 tickers=2
+rows excluded: 0
+
+DESCRIPTIVE ONLY. Model band = its own 0.1/0.9 quantiles; v2 = frozen band; same rows. Differences are model minus v2.
+model chronos-2
+  day: n=2
+    mean width pp: model 4.235, v2 2.921, paired diff 1.314, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 2/2, v2 2/2
+    mean Winkler: model 4.235, v2 2.921, paired diff 1.314, 95% CI not computed (under 2 cutoff dates)
+  week: n=2
+    mean width pp: model 9.282, v2 7.270, paired diff 2.012, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 1/2, v2 2/2
+    mean Winkler: model 11.583, v2 7.270, paired diff 4.313, 95% CI not computed (under 2 cutoff dates)
+  month: n=2
+    mean width pp: model 21.711, v2 13.968, paired diff 7.743, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 2/2, v2 2/2
+    mean Winkler: model 21.711, v2 13.968, paired diff 7.743, 95% CI not computed (under 2 cutoff dates)
+model timesfm-2.5
+  day: n=2
+    mean width pp: model 4.769, v2 2.921, paired diff 1.848, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 2/2, v2 2/2
+    mean Winkler: model 4.769, v2 2.921, paired diff 1.848, 95% CI not computed (under 2 cutoff dates)
+  week: n=2
+    mean width pp: model 9.205, v2 7.270, paired diff 1.935, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 2/2, v2 2/2
+    mean Winkler: model 9.205, v2 7.270, paired diff 1.935, 95% CI not computed (under 2 cutoff dates)
+  month: n=2
+    mean width pp: model 19.501, v2 13.968, paired diff 5.533, 95% CI not computed (under 2 cutoff dates)
+    coverage counts: model 2/2, v2 2/2
+    mean Winkler: model 19.501, v2 13.968, paired diff 5.533, 95% CI not computed (under 2 cutoff dates)

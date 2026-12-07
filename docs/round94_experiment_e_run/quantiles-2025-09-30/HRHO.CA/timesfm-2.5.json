@@ -1,0 +1,28 @@
+{
+ "model": "timesfm-2.5",
+ "base_date": "2025-09-30",
+ "last_close_date": "2025-09-30",
+ "last_close": 26.790000915527344,
+ "context_sessions": 512,
+ "weights_revision": "1d952420fba87f3c6dee4f240de0f1a0fbc790e3",
+ "packages": {
+  "python": "3.10.12",
+  "timesfm": "3.0.2",
+  "torch": "2.14.1+cpu",
+  "numpy": "2.2.6"
+ },
+ "horizons": {
+  "day": {
+   "range_low_pct": -2.92112,
+   "range_high_pct": 2.932782
+  },
+  "week": {
+   "range_low_pct": -6.238838,
+   "range_high_pct": 6.093377
+  },
+  "month": {
+   "range_low_pct": -11.545347,
+   "range_high_pct": 13.360083
+  }
+ }
+}

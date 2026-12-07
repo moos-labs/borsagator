@@ -1,0 +1,99 @@
+{
+ "descriptive": true,
+ "reps": 5000,
+ "seed": 20261125,
+ "counts": [
+  "COUNTS (printed before any statistic)",
+  "captures found: 2, in scope (cells 48-90, base before 2025-10-20): 2, refused: 0",
+  "day: rows=2 cutoff clusters=1 tickers=2",
+  "week: rows=2 cutoff clusters=1 tickers=2",
+  "month: rows=2 cutoff clusters=1 tickers=2",
+  "rows excluded: 0"
+ ],
+ "refused": [],
+ "excluded_rows": [],
+ "results": {
+  "chronos-2": {
+   "day": {
+    "n": 2,
+    "width_model": 4.2353755,
+    "width_v2": 2.9209999999999994,
+    "width_diff": 1.3143755000000006,
+    "cov_model": 2,
+    "cov_v2": 2,
+    "winkler_model": 4.2353755,
+    "winkler_v2": 2.9209999999999994,
+    "winkler_diff": 1.3143755000000006,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   },
+   "week": {
+    "n": 2,
+    "width_model": 9.282201,
+    "width_v2": 7.269904208447315,
+    "width_diff": 2.0122967915526853,
+    "cov_model": 1,
+    "cov_v2": 2,
+    "winkler_model": 11.582551,
+    "winkler_v2": 7.269904208447315,
+    "winkler_diff": 4.312646791552686,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   },
+   "month": {
+    "n": 2,
+    "width_model": 21.711118000000003,
+    "width_v2": 13.9676907182254,
+    "width_diff": 7.743427281774602,
+    "cov_model": 2,
+    "cov_v2": 2,
+    "winkler_model": 21.711118000000003,
+    "winkler_v2": 13.9676907182254,
+    "winkler_diff": 7.743427281774602,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   }
+  },
+  "timesfm-2.5": {
+   "day": {
+    "n": 2,
+    "width_model": 4.768949,
+    "width_v2": 2.9209999999999994,
+    "width_diff": 1.8479490000000003,
+    "cov_model": 2,
+    "cov_v2": 2,
+    "winkler_model": 4.768949,
+    "winkler_v2": 2.9209999999999994,
+    "winkler_diff": 1.8479490000000003,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   },
+   "week": {
+    "n": 2,
+    "width_model": 9.205337,
+    "width_v2": 7.269904208447315,
+    "width_diff": 1.9354327915526857,
+    "cov_model": 2,
+    "cov_v2": 2,
+    "winkler_model": 9.205337,
+    "winkler_v2": 7.269904208447315,
+    "winkler_diff": 1.9354327915526857,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   },
+   "month": {
+    "n": 2,
+    "width_model": 19.501047,
+    "width_v2": 13.9676907182254,
+    "width_diff": 5.5333562817746,
+    "cov_model": 2,
+    "cov_v2": 2,
+    "winkler_model": 19.501047,
+    "winkler_v2": 13.9676907182254,
+    "winkler_diff": 5.5333562817746,
+    "width_diff_ci": null,
+    "winkler_diff_ci": null
+   }
+  }
+ }
+}
