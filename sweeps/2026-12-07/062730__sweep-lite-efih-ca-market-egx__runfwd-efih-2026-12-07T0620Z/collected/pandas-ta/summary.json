@@ -1,0 +1,9 @@
+{
+  "tool": "pandas-ta",
+  "ticker": "EFIH.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
