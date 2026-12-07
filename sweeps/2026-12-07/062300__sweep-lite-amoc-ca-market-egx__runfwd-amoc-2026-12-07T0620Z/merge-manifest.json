@@ -1,0 +1,42 @@
+{
+  "merged_by": "worker",
+  "merge_version": 2,
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "job_shape": "sweep-lite AMOC.CA market=EGX",
+  "claim_id": "fwd-amoc-2026-12-07T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-07/fwd-amoc-2026-12-07T0620Z"
+  ],
+  "sweep_dir": "sweeps/2026-12-07/062300__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-07T0620Z",
+  "finished": "2026-12-07T06:23:00.780177+00:00",
+  "merge": "no-ensemble",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "job_scheduled": {
+    "value": null,
+    "checked": false
+  }
+}
