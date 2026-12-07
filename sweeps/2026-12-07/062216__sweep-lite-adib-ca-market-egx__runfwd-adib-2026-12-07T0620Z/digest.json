@@ -1,0 +1,314 @@
+{
+  "job": "sweep-lite ADIB.CA market=EGX",
+  "ticker": "ADIB.CA",
+  "date": "2026-12-07",
+  "started": "2026-12-07T06:22:02.904510+00:00",
+  "finished": "2026-12-07T06:22:16.461345+00:00",
+  "results": [
+    {
+      "tool": "yahooquery",
+      "repo": "yahooquery-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "yahooquery",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "openbb",
+      "repo": "openbb-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "openbb",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "egx-data",
+      "repo": "egx-data-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "egx-data",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "pandas-ta",
+      "repo": "pandas-ta-runner",
+      "category": "technicals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "pandas-ta",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "talib",
+      "repo": "talib-runner",
+      "category": "technicals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "talib",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "quantstats",
+      "repo": "quantstats-runner",
+      "category": "stats",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "quantstats",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "vectorbt",
+      "repo": "vectorbt-runner",
+      "category": "backtest",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "vectorbt",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financetoolkit",
+      "repo": "financetoolkit-runner",
+      "category": "fundamentals",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financetoolkit",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "finbert",
+      "repo": "finbert-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "finbert-tone",
+      "repo": "finbert-tone-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "finbert-tone",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financial-roberta",
+      "repo": "roberta-sentiment-runner",
+      "category": "sentiment",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financial-roberta",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "kronos",
+      "repo": "kronos-runner",
+      "category": "forecast",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "kronos",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "financedatabase",
+      "repo": "financedatabase-runner",
+      "category": "data",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "financedatabase",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    },
+    {
+      "tool": "news-disclosure",
+      "repo": "news-disclosure-runner",
+      "category": "news",
+      "status": "error",
+      "run_url": null,
+      "conclusion": null,
+      "summary": {
+        "tool": "news-disclosure",
+        "ticker": "ADIB.CA",
+        "borsagator": true,
+        "exit_code": null,
+        "status": "error",
+        "metrics": {},
+        "files": []
+      },
+      "worker_run": "worker-runs/2026-12-07/fwd-adib-2026-12-07T0620Z",
+      "claim_id": "fwd-adib-2026-12-07T0620Z",
+      "detail": "python3 -m venv failed"
+    }
+  ],
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  }
+}
