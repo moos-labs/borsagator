@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8">
+<title data-i18n-tpl="ui.title" data-tpl-date="2026-12-07" data-tpl-ticker="ARCC.CA">Borsagator report — ARCC.CA (2026-12-07)</title>
+<link rel="icon" href="data:,">
+<style>
+body{font-family:'IBM Plex Sans','IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;max-width:860px;margin:0 auto;padding:16px;color:#111;line-height:1.55}
+h1{font-size:1.5em}h2{font-size:1.2em;border-top:1px solid #ddd;padding-top:12px}h3{font-size:1.05em}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left}
+.num{font-variant-numeric:tabular-nums}.dim{color:#555}.flag{color:#8a1f1f}.headline{font-weight:600}
+.framing{border:1px solid #888;padding:8px}.disclaimer{border:1px solid #888;padding:8px;margin:12px 0}
+.watermark{opacity:.55}.banner{background:#fff3cd;border:1px solid #d9a400;padding:8px}
+button{font:inherit;padding:4px 10px;margin:4px 4px 4px 0}
+pre{white-space:pre-wrap;word-break:break-word;background:#f6f6f6;padding:8px}
+code{font-family:ui-monospace,Menlo,monospace}
+</style></head>
+<body>
+<p><button id="langEn" type="button">English</button><button id="langAr" type="button">العربية</button><button id="copyJson" type="button" data-i18n="ui.copy">Copy model JSON</button><span id="copyMsg"></span></p>
+<p class="banner" data-i18n="banner.partial">Partial sweep — forecast sections are not available for this sweep.</p>
+<p class="banner" data-i18n-tpl="flags.degraded" data-tpl-value="{&#x27;absent_families&#x27;: [&#x27;price-forecast&#x27;, &#x27;technicals&#x27;, &#x27;sentiment&#x27;, &#x27;fundamentals&#x27;], &#x27;absent_tools&#x27;: [&#x27;yahooquery&#x27;, &#x27;openbb&#x27;, &#x27;egx-data&#x27;, &#x27;pandas-ta&#x27;, &#x27;talib&#x27;, &#x27;quantstats&#x27;, &#x27;vectorbt&#x27;, &#x27;financetoolkit&#x27;, &#x27;finbert&#x27;, &#x27;finbert-tone&#x27;, &#x27;financial-roberta&#x27;, &#x27;kronos&#x27;, &#x27;financedatabase&#x27;, &#x27;news-disclosure&#x27;], &#x27;reason&#x27;: &#x27;partial-fleet&#x27;}">Degraded: {&#x27;absent_families&#x27;: [&#x27;price-forecast&#x27;, &#x27;technicals&#x27;, &#x27;sentiment&#x27;, &#x27;fundamentals&#x27;], &#x27;absent_tools&#x27;: [&#x27;yahooquery&#x27;, &#x27;openbb&#x27;, &#x27;egx-data&#x27;, &#x27;pandas-ta&#x27;, &#x27;talib&#x27;, &#x27;quantstats&#x27;, &#x27;vectorbt&#x27;, &#x27;financetoolkit&#x27;, &#x27;finbert&#x27;, &#x27;finbert-tone&#x27;, &#x27;financial-roberta&#x27;, &#x27;kronos&#x27;, &#x27;financedatabase&#x27;, &#x27;news-disclosure&#x27;], &#x27;reason&#x27;: &#x27;partial-fleet&#x27;}</p>
+<div class="disclaimer"><p data-i18n="disclaimer.short">Borsagator is not an investment adviser. This report is a computational output, not a recommendation to buy or sell. Verdicts are computed by the named analysis tools from public data; past performance does not predict future results. You decide — and you carry the risk. Securities involve risk of loss. You may lose money.</p></div>
+<h1 data-i18n-tpl="ui.title" data-tpl-date="2026-12-07" data-tpl-ticker="ARCC.CA">Borsagator report — ARCC.CA (2026-12-07)</h1>
+<p data-i18n-tpl="header.job" data-tpl-job="sweep-lite ARCC.CA market=EGX" data-tpl-market="EGX" data-tpl-shape="sweep-lite ARCC.CA market=EGX" data-tpl-display="market:sentinel">Job: sweep-lite ARCC.CA market=EGX · shape: sweep-lite ARCC.CA market=EGX · market: EGX</p>
+<p data-i18n-tpl="header.model" data-tpl-commit="95aaf59667d27601743bf6fc952233e1ffb508f0" data-tpl-schema="borsagator-report-model/2" data-tpl-sweep="sweeps/2026-12-07/062346__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-07T0620Z" data-tpl-display="commit:sentinel">Model: borsagator-report-model/2 · sweep: sweeps/2026-12-07/062346__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-07T0620Z · archive commit: 95aaf59667d27601743bf6fc952233e1ffb508f0</p>
+<section id="bands"><h2 data-i18n="sec.bands">Model range (from the forecast)</h2><p data-i18n="forecast.noensemble">Not available — no ensemble for this sweep.</p></section>
+<section id="families"><h2 data-i18n="sec.families">Family scores</h2><p data-i18n="forecast.noensemble">Not available — no ensemble for this sweep.</p></section>
+<section id="delta"><h2 data-i18n="sec.delta">What changed</h2><p data-i18n="delta.none">First sweep of this ticker + job shape — nothing to compare against yet.</p></section>
+<section id="horizons"><h2 data-i18n="sec.horizons">Horizons + price</h2><p data-i18n="forecast.noensemble">Not available — no ensemble for this sweep.</p></section>
+<section id="reaction"><h2 data-i18n="sec.reaction">Reaction profile</h2><p data-i18n="profile.none">No reaction profile for this ticker — no nudge applied.</p></section>
+<section id="tools"><h2 data-i18n="sec.tools">Per-tool sections</h2><h3>yahooquery</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>openbb</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>egx-data</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>pandas-ta</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>talib</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>quantstats</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>vectorbt</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>financetoolkit</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>finbert</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>finbert-tone</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>financial-roberta</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>kronos</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>financedatabase</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3>news-disclosure</h3>
+<p data-i18n-tpl="tools.status" data-tpl-code="None" data-tpl-status="error" data-tpl-display="status:toolstatus">Status: error · exit code: None</p>
+<p data-i18n="tool.noreport">No report for this tool.</p>
+<h3 data-i18n="tools.runtable">Tool run table</h3>
+<table><thead><tr><th data-i18n="th.tool">Tool</th><th data-i18n="th.category">Category</th><th data-i18n="th.status">Status</th><th data-i18n="th.exit">Exit</th><th data-i18n="th.run">Run</th></tr></thead><tbody>
+<tr><td>yahooquery</td><td><span data-i18n="display.category.data">data</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>openbb</td><td><span data-i18n="display.category.data">data</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>egx-data</td><td><span data-i18n="display.category.data">data</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>pandas-ta</td><td><span data-i18n="display.category.technicals">technicals</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>talib</td><td><span data-i18n="display.category.technicals">technicals</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>quantstats</td><td><span data-i18n="display.category.stats">stats</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>vectorbt</td><td><span data-i18n="display.category.backtest">backtest</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>financetoolkit</td><td><span data-i18n="display.category.fundamentals">fundamentals</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>finbert</td><td><span data-i18n="display.category.sentiment">sentiment</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>finbert-tone</td><td><span data-i18n="display.category.sentiment">sentiment</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>financial-roberta</td><td><span data-i18n="display.category.sentiment">sentiment</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>kronos</td><td><span data-i18n="display.category.forecast">forecast</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>financedatabase</td><td><span data-i18n="display.category.data">data</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>news-disclosure</td><td><span data-i18n="display.category.news">news</span></td><td><span data-i18n="display.toolstatus.error">error</span></td><td>None</td><td><span data-i18n-tpl="tools.run.worker" data-tpl-id="worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z">worker run worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z</span></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;yahooquery&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;openbb&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;egx-data&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;pandas-ta&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;talib&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;quantstats&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;vectorbt&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;financetoolkit&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;finbert&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;finbert-tone&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;financial-roberta&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;kronos&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;financedatabase&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+<tr><td>{&#x27;detail&#x27;: &#x27;python3 -m venv failed&#x27;, &#x27;status&#x27;: &#x27;error&#x27;, &#x27;tool&#x27;: &#x27;news-disclosure&#x27;}</td><td></td><td><span data-i18n="display.toolstatus.failed">failed</span></td><td></td><td></td></tr>
+</tbody></table></section>
+<section id="news"><h2 data-i18n="sec.news">News + disclosures</h2><p data-i18n-tpl="news.line" data-tpl-disc="0" data-tpl-news="0" data-tpl-scheme="resolved_url|title-date-hash">News: 0 · disclosures: 0 · identity scheme: resolved_url|title-date-hash</p></section>
+<section id="events"><h2 data-i18n="sec.events">Disclosure events</h2><p data-i18n-tpl="events.line" data-tpl-candidates="0" data-tpl-confirmed="0" data-tpl-events="0" data-tpl-status="missing" data-tpl-display="status:events-status">Disclosure events: 0 (0 confirmed, 0 candidates) · status: missing</p>
+<p data-i18n-tpl="events.reason" data-tpl-reason="no disclosure-events/ARCC-events.json in sweep dir">Reason: no disclosure-events/ARCC-events.json in sweep dir</p></section>
+<section id="sentiment"><h2 data-i18n="sec.sentiment">Sentiment + fundamentals</h2><p>finbert: </p>
+<p>finbert-tone: </p>
+<p>financial-roberta: </p>
+<p data-i18n-tpl="sentiment.company" data-tpl-company="">Company: </p>
+<p data-i18n="fund.ratios">Valuation ratios are not carried in the model — no corrected-valuation callout in this report.</p></section>
+<section id="risks"><h2 data-i18n="sec.risks">Risks</h2><p data-i18n-tpl="risk.level" data-tpl-cap="not recorded" data-tpl-level="None" data-tpl-display="cap:sentinel,level:risk">Risk level: None · confidence cap: not recorded</p>
+<p data-i18n="rescale.none">Kronos ex-date rescale state not recorded.</p></section>
+<section id="chart"><h2 data-i18n="sec.chart">Price chart</h2><p data-i18n="chart.table">Chart data unavailable — price-series table instead.</p></section>
+<section id="llm"><h2 data-i18n="sec.llm">LLM provenance</h2><p data-i18n="llm.none">Model not recorded (pre-#74 run).</p></section>
+<section id="ledger"><h2 data-i18n="sec.ledger">Ledger pin</h2><p data-i18n-tpl="ledger.counts" data-tpl-f="318" data-tpl-i="15" data-tpl-m="88" data-tpl-p="215" data-tpl-s="129">Ledger counts — sweeps: 129 · forecasts: 318 · matured: 88 · pending: 215 · invalid: 15</p>
+<p data-i18n-tpl="ledger.accuracy" data-tpl-n="88">No accuracy figure is published until n ≥ 30 matured forecasts (n = 88).</p></section>
+<section id="flags"><h2 data-i18n="sec.flags">Data-quality flags</h2><p class="flag">ensemble-absent: no base price or merge no-ensemble (see digest.md)</p>
+<p class="flag" data-i18n="flag.tree-sha-unavailable">tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA</p>
+<p class="flag">degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)</p>
+<p class="flag">news-file-missing: collected/news-disclosure/news.json</p>
+<p class="flag">disclosures-file-missing: collected/news-disclosure/disclosures.json</p>
+<p class="flag" data-i18n-tpl="flag.recommendation-unavailable" data-tpl-ticker="ARCC.CA">recommendation-unavailable: no profiles/ARCC.CA.recommendation.json</p>
+<p class="flag">levels-unavailable: no ensemble</p>
+<p class="flag">reaction-profile-missing: no profiles/ARCC.CA.json</p>
+<p class="flag">sharia-row-missing: AAOIFI ARCC.CA</p>
+<p class="flag" data-i18n-tpl="flag.sharia-table-missing" data-tpl-std="DJIM">sharia-table-missing: DJIM</p>
+<p class="flag">sharia-row-missing: EGX33 ARCC.CA</p>
+<p class="flag">sharia-row-missing: FTSE ARCC.CA</p>
+<p class="flag">sharia-row-missing: ISLAMICLY ARCC.CA</p>
+<p class="flag">sharia-row-missing: MSCI ARCC.CA</p>
+<p class="flag">sharia-row-missing: MSCI_M ARCC.CA</p>
+<p class="flag" data-i18n-tpl="flag.sharia-table-missing" data-tpl-std="SP_SHARIAH">sharia-table-missing: SP_SHARIAH</p>
+<p class="flag" data-i18n-tpl="flags.degraded" data-tpl-value="{&#x27;absent_families&#x27;: [&#x27;price-forecast&#x27;, &#x27;technicals&#x27;, &#x27;sentiment&#x27;, &#x27;fundamentals&#x27;], &#x27;absent_tools&#x27;: [&#x27;yahooquery&#x27;, &#x27;openbb&#x27;, &#x27;egx-data&#x27;, &#x27;pandas-ta&#x27;, &#x27;talib&#x27;, &#x27;quantstats&#x27;, &#x27;vectorbt&#x27;, &#x27;financetoolkit&#x27;, &#x27;finbert&#x27;, &#x27;finbert-tone&#x27;, &#x27;financial-roberta&#x27;, &#x27;kronos&#x27;, &#x27;financedatabase&#x27;, &#x27;news-disclosure&#x27;], &#x27;reason&#x27;: &#x27;partial-fleet&#x27;}">Degraded: {&#x27;absent_families&#x27;: [&#x27;price-forecast&#x27;, &#x27;technicals&#x27;, &#x27;sentiment&#x27;, &#x27;fundamentals&#x27;], &#x27;absent_tools&#x27;: [&#x27;yahooquery&#x27;, &#x27;openbb&#x27;, &#x27;egx-data&#x27;, &#x27;pandas-ta&#x27;, &#x27;talib&#x27;, &#x27;quantstats&#x27;, &#x27;vectorbt&#x27;, &#x27;financetoolkit&#x27;, &#x27;finbert&#x27;, &#x27;finbert-tone&#x27;, &#x27;financial-roberta&#x27;, &#x27;kronos&#x27;, &#x27;financedatabase&#x27;, &#x27;news-disclosure&#x27;], &#x27;reason&#x27;: &#x27;partial-fleet&#x27;}</p></section>
+<section id="sharia"><h2 data-i18n="sec.sharia">Sharia screening</h2><p class="banner">NOT A FATWA — screening results per the selected standard; no Sharia Board certification.</p>
+<p class="banner" lang="ar" dir="rtl">ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.</p>
+<p class="framing">Screening result under the named standard only, computed from the company&#x27;s published financials. This is not a fatwa, and not religious or investment advice.</p>
+<p class="framing" lang="ar" dir="rtl">نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.</p>
+<p>AAOIFI: insufficient-data</p>
+<p>DJIM: insufficient-data</p>
+<p>EGX33: insufficient-data</p>
+<p>FTSE: insufficient-data</p>
+<p>ISLAMICLY: insufficient-data</p>
+<p>MSCI: insufficient-data</p>
+<p>MSCI_M: insufficient-data</p>
+<p>SP_SHARIAH: insufficient-data</p></section>
+<section id="provenance"><h2 data-i18n="sec.provenance">Provenance</h2><p data-i18n-tpl="prov.line" data-tpl-compiler="scripts/compile_model.py" data-tpl-merged="worker" data-tpl-schema="borsagator-report-model/2" data-tpl-display="merged:merged-by">Provenance: merged by worker · compiler: scripts/compile_model.py · model: borsagator-report-model/2</p>
+<p><span data-i18n="prov.viewer">Viewer:</span> <span class="watermark">&lt;unassigned&gt;</span></p></section>
+<div class="disclaimer"><p data-i18n="disclaimer.short">Borsagator is not an investment adviser. This report is a computational output, not a recommendation to buy or sell. Verdicts are computed by the named analysis tools from public data; past performance does not predict future results. You decide — and you carry the risk. Securities involve risk of loss. You may lose money.</p><p data-i18n="disclaimer.long">Borsagator sells a computed report, not advice and not a managed service. The report shows what a fixed set of named analysis tools computed from public market data on a stated date. No person reviews your finances, no recommendation is tailored to you, and nothing in the report is a personal recommendation to buy, sell, or hold any security. Markets move; the tools can be wrong, data can be stale or corrected, and a reported figure can be superseded. Outputs are generated by automated tools with known limitations. Accuracy is not guaranteed. Past measured accuracy does not predict future results. You pay for the computation and delivery of the report, not for any outcome. Use of this product does not create an advisory or fiduciary relationship. Do not spend money you cannot afford to lose on the basis of any report. Data sources: listed per report; data may be delayed or incomplete.</p></div>
+<p class="dim" data-i18n="ui.footer">Deterministic glue over the ensemble + reaction fit — research tooling, not financial advice.</p>
+<script type="application/json" id="report-model">{
+  "archive_commit": "95aaf59667d27601743bf6fc952233e1ffb508f0",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "993d3de232bf658487782add90fa5b93c34e94d4b51c5a8c1d099e2c4d41ce53",
+      "family-agent.json": "017e00f674095baccdb5973647ef71ee2cb79c507877bf3596b80f301b9ba127",
+      "family-fundamentals.json": "48ac785ed393f21fdc61d003025729d06dd54f291c332c82bab64c10d08c324b",
+      "family-price-forecast.json": "a07a556cb47c976e70d3d3d6842ee8263da2743f49940d34a26c7fe5680f6689",
+      "family-sentiment.json": "6ebbf881713ceafd6cedfb7f42e5734944e330a03bf7635ba048a50c38ba64d1",
+      "family-technicals.json": "ae53a86f1a6bcb5b79926b2a725563fc856b65948395ad9bfa459f6885e25913",
+      "kronos-alone.json": "192cab2471747318b0b8731655775586df9bb670283c84206b9a924411734689",
+      "raw-llm-cohere.json": "7ac5164c32ec3504e7a9563be3aee69e7e79de03cc6cb337bfa51cb7f242e605"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "absent",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "absent",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "absent",
+      "family-technicals.json": "absent",
+      "kronos-alone.json": "absent",
+      "raw-llm-cohere.json": "absent"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": null,
+  "date": "2026-12-07",
+  "degraded": {
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ],
+    "reason": "partial-fleet"
+  },
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ARCC-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": null,
+  "ensemble_absent": true,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": false,
+    "has_base_date": false,
+    "has_corporate_actions": false,
+    "has_kronos_ex_rescale": false,
+    "has_price_crosscheck": false,
+    "has_sessions_per_calendar_day": false,
+    "version": null
+  },
+  "family_scores": null,
+  "finished": "2026-12-07T06:23:46.195734+00:00",
+  "flags": [
+    "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+    "news-file-missing: collected/news-disclosure/news.json",
+    "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+    "recommendation-unavailable: no profiles/ARCC.CA.recommendation.json",
+    "levels-unavailable: no ensemble",
+    "reaction-profile-missing: no profiles/ARCC.CA.json",
+    "sharia-row-missing: AAOIFI ARCC.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ARCC.CA",
+    "sharia-row-missing: FTSE ARCC.CA",
+    "sharia-row-missing: ISLAMICLY ARCC.CA",
+    "sharia-row-missing: MSCI ARCC.CA",
+    "sharia-row-missing: MSCI_M ARCC.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": null,
+  "job": "sweep-lite ARCC.CA market=EGX",
+  "job_shape": "sweep-lite ARCC.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": null,
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 0,
+    "disclosure_items": [],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": null,
+    "latest_news_date": null,
+    "latest_news_date_raw": null,
+    "news_count": 0,
+    "news_items": []
+  },
+  "partial": false,
+  "price": null,
+  "price_series_excluded": [],
+  "price_series_last": [],
+  "provenance": {
+    "claim_id": "fwd-arcc-2026-12-07T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-arcc-2026-12-07T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ARCC.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": null,
+  "risk_events_truncated": null,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ARCC.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-07T06:23:32.343658+00:00",
+  "sweep_dir": "sweeps/2026-12-07/062346__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-07T0620Z",
+  "ticker": "ARCC.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "fd8acfaf177e6d654bca1dcf77f16f86c9a7b61a978a8a3bb74379cc089fbc2b",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "1bd8744f263ab0f70311841ad8d8da2849df4d1c024225a36699266ca4a6bd61",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "egx-data-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "e0196495ec97bdfafa82e14180a2caafefe43aeff1fa62f72948cd22a816fdba",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "pandas-ta-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "a7f18fcaa7e667ee13e7642a69d1b56b07ed90f8d2edabf85b4b712a22c2267d",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "04f97e3b1f9e4f8b673553a6ff6b1771e9f07917face7bd9e3e68b89ccaf97fc",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "quantstats-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "11a69468b9392362e4b2315f5881ffd31596c4962f6febab4e29ee6566ed25a1",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "vectorbt-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "473e446a4a3a226353c3cfffe6a4e118436615fcf4d63de9adcf3c899bf96412",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financetoolkit-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "d35cead629026742841522165cba1ed3aa166948acd979a6316684624e258d3f",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "82cb9f88b28257d01e9da8b6882964212a1bc332fd063150914f5e9762439211",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-tone-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "167e039c0ce21aa721da3510ca705aa2a259d265e78a71f7919bbc5779144ba2",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "101e18db1b54981bc9873de6893fc3ec6fadce435132d7f9e15b99b724cd9a9f",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "kronos-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "91ff5064701475ae55bf12596cf698005d4b581a912d1095f853fccd4438ff9f",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "ae608bf7b10c545eef3a7129ecc8948f4f8d033dc00cbbc9efc6a4791781018d",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-arcc-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ARCC.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "56097ea51eb74c981264e7eb04b656bcdaba2881d7b5ad33beb4f5568cfc3022",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-07/fwd-arcc-2026-12-07T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "yahooquery"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "openbb"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "egx-data"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "pandas-ta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "talib"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "quantstats"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "vectorbt"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financetoolkit"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert-tone"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financial-roberta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "kronos"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financedatabase"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "news-disclosure"
+    }
+  ],
+  "weights": null
+}
+</script>
+<script>window.I18N={"ar": {"bands.computed": "محسوبة بواسطة العارض من نطاق أفق الأسبوع.", "bands.none": "لا يوجد نطاق متاح لهذا المسح.", "bands.note.oneside": "كلا حدّي النطاق على جهة واحدة من السعر الحالي — النطاق لا يحيط بالسعر الأساسي.", "bands.resistance": "الحد الأعلى للنطاق النموذجي عند", "bands.support": "الحد الأدنى للنطاق النموذجي عند", "banner.partial": "مسح جزئي — أقسام التوقعات غير متاحة لهذا المسح.", "chart.aria": "مخطط السعر", "chart.aria.forecast": "مخطط السعر (توقع فقط)", "chart.legend": "متصل: إغلاقات مسجلة؛ متقطع: توقع كرونوس.", "chart.table": "بيانات المخطط غير متاحة — جدول سلسلة الأسعار بدلًا منها.", "chart.unavailable": "بيانات المخطط غير متاحة.", "delta.basemove": "حركة الأساس: {base} (ميكانيكي {mech}، متبقٍّ {res})", "delta.exdate": "تاريخ الاستحقاق {date} ضمن النافذة: الحركة الميكانيكية {pct}", "delta.none": "أول مسح لهذا السهم وشكل المهمة — لا يوجد ما يقارَن به بعد.", "delta.prevcur": "السابق: {prev} · الحالي: {cur}", "delta.unavailable": "الفرق غير متاح — {reason}", "disclaimer.long": "بورساجاتور تبيع تقريرًا محسوبًا، لا استشارة ولا خدمة إدارة. يعرض التقرير ما حسبته مجموعة ثابتة من أدوات التحليل المذكورة من بيانات سوق عامة في تاريخ محدد. لا يراجع أي شخص وضعك المالي، ولا توجد توصية مخصصة لك، ولا شيء في التقرير توصية شخصية بشراء أو بيع أو الاحتفاظ بأي ورقة مالية. الأسواق تتحرك؛ والأدوات قد تخطئ، والبيانات قد تكون قديمة أو مصححة، والأرقام قد تُستبدل. النواتج مولّدة بأدوات آلية لها قيود معروفة. الدقة غير مضمونة. الدقة المقاسة السابقة لا تتنبأ بالنتائج المستقبلية. أنت تدفع مقابل حساب التقرير وتسليمه، لا مقابل أي نتيجة. استخدام هذا المنتج لا ينشئ علاقة استشارية أو ائتمانية. لا تنفق مالًا لا تستطيع تحمل خسارته بناءً على أي تقرير. مصادر البيانات: تُذكر في كل تقرير؛ وقد تكون البيانات متأخرة أو غير مكتملة.", "disclaimer.short": "بورساجاتور ليست مستشارًا استثماريًا. هذا التقرير ناتج حسابي، وليس توصية بشراء أو بيع. النتائج الحسابية محسوبة بواسطة أدوات التحليل المذكورة من بيانات عامة؛ الأداء السابق لا يتنبأ بالنتائج المستقبلية. القرار قرارك — والمخاطرة عليك. الأوراق المالية تنطوي على مخاطر خسارة. قد تخسر مالك.", "display.category.agent": "وكيل", "display.category.backtest": "اختبار خلفي", "display.category.data": "بيانات", "display.category.forecast": "توقع", "display.category.fundamentals": "أساسيات", "display.category.news": "أخبار", "display.category.sentiment": "مشاعر", "display.category.stats": "إحصاءات", "display.category.technicals": "فني", "display.confidence-basis.calibrated (ledger skill factors applied)": "مُعايَر (طُبِّقَت عوامل مهارة السجل)", "display.confidence-basis.provisional (uncalibrated — no scoring history yet)": "مؤقت (غير مُعايَر — لا يوجد سجل تقييم بعد)", "display.corporate.dividend": "توزيع نقدي", "display.crosscheck.agree": "متفق", "display.crosscheck.disagree": "مختلف", "display.direction.down": "هابط", "display.direction.flat": "مستقر", "display.direction.up": "صاعد", "display.event-type.board_decision": "قرار مجلس", "display.event-type.capital": "رأس مال", "display.event-type.dividend": "توزيعات", "display.event-type.earnings": "أرباح", "display.event-type.governance": "حوكمة", "display.event-type.legal": "قانوني", "display.event-type.management": "إدارة", "display.event-type.other": "أخرى", "display.events-status.missing": "غير موجودة", "display.events-status.stale": "قديمة", "display.events-status.unavailable": "غير متاحة", "display.events-status.valid": "صالحة", "display.family.agent": "الوكيل", "display.family.fundamentals": "الأساسيات", "display.family.price-forecast": "توقع السعر", "display.family.sentiment": "المشاعر", "display.family.technicals": "التحليل الفني", "display.horizon.day": "يوم", "display.horizon.month": "شهر", "display.horizon.week": "أسبوع", "display.levels-basis.week horizon range_low_pct / range_high_pct": "نطاق أفق الأسبوع range_low_pct / range_high_pct", "display.levels-basis.week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)": "نطاق أفق الأسبوع range_low_pct / range_high_pct ‏(expected_move_pct ± نصف النطاق، % من الأساس)", "display.llm-role.llm": "نموذج لغوي", "display.llm-role.model": "نموذج", "display.llm-role.translation": "ترجمة", "display.merged-by.actions": "GitHub Actions", "display.merged-by.worker": "العامل", "display.risk.elevated": "مرتفع", "display.risk.none": "لا يوجد", "display.risk.shock": "صدمة", "display.risk.unknown": "غير معروف", "display.sentiment-label.negative": "سلبي", "display.sentiment-label.neutral": "محايد", "display.sentiment-label.positive": "إيجابي", "display.sentinel.base date not established": "تاريخ الأساس غير محدد", "display.sentinel.no market filter": "بدون فلتر سوق", "display.sentinel.not recorded": "غير مسجّل", "display.toolstatus.absent": "غائب", "display.toolstatus.error": "خطأ", "display.toolstatus.failed": "فشل", "display.toolstatus.no-summary": "بلا ملخص", "display.toolstatus.ok": "ناجح", "events.announced": "أُعلنت {date}", "events.candidate-label": "مرشحة", "events.confirmed": "تم التحقق منها", "events.empty": "لا توجد أحداث إفصاح في نافذة الربع.", "events.line": "أحداث الإفصاح: {events} ({confirmed} مؤكدة، {candidates} مرشحة) · الحالة: {status}", "events.not-confirmed": "لم يتم التحقق منها", "events.not-recorded": "لم تُسجَّل أحداث الإفصاح في هذا النموذج (نموذج التقارير v1 يسبق عقد الأحداث) — وهذا لا يعني عدم وجود أحداث.", "events.reason": "السبب: {reason}", "events.source": "المصدر: {doc}", "fam.horizon.notscored": "غير مُقيَّم", "fam.nodata": "لا توجد بيانات", "flag.archive-sha-unavailable": "بصمة الأرشيف غير متاحة: مجلد المسح ليس نسخة git ولم يُعطَ --archive-sha", "flag.base-from-undated-row": "الأساس من صف بلا تاريخ", "flag.disclosure-events-stale": "أحداث الإفصاح قديمة: {reason}", "flag.disclosure-events-unavailable": "أحداث الإفصاح غير متاحة: {file} — {reason}", "flag.ledger-unreadable": "السجل غير مقروء: {path}", "flag.recommendation-stale": "توصية قديمة: الملف as_of {asof} base {base1} != sweep {date} base {base2}", "flag.recommendation-unavailable": "التوصية غير متاحة: لا يوجد profiles/{ticker}.recommendation.json", "flag.sharia-insufficient-data": "بيانات شرعية غير كافية: {std}", "flag.sharia-table-missing": "جدول شرعي مفقود: {std}", "flag.sharia-verdict-indeterminate": "حكم شرعي غير محدد: {std}", "flag.summary-missing": "الملخص مفقود: {tool} ({status})", "flag.tree-sha-unavailable": "تعذّر اشتقاق بصمة الشجرة: بصمة الأرشيف معطاة كعلَم، ولا توجد نسخة git لاشتقاق بصمة الشجرة منها", "flag.undated-actions": "إجراءات بلا تاريخ: {n}", "flag.weights-sha-differs": "بصمة الأوزان تختلف عن الرئيسية", "flag.witnesses-stale": "شواهد متقادمة: common_date {common} مقابل base_date {base}", "flags.coercion-failed": "فشل التحويل: {value}", "flags.degraded": "متدهور: {value}", "flags.none": "لا توجد مؤشرات جودة بيانات.", "flags.ticker-mismatch": "عدم تطابق السهم: {value}", "forecast.noensemble": "غير متاح — لا يوجد تجميع لهذا المسح.", "forecast.partial": "غير متاح لمسح جزئي — لا يوجد توقع جماعي.", "framing": "هذا وصف لناتج نموذج محسوب، وليس توصية بشراء أو بيع أو الاحتفاظ بأي ورقة مالية. عليك أن تتخذ قراراتك الاستثمارية بنفسك.", "fund.ratios": "نسب التقييم غير محمولة في النموذج — لا توجد إشارة تقييم مصححة في هذا التقرير.", "header.job": "المهمة: {job} · الشكل: {shape} · السوق: {market}", "header.model": "النموذج: {schema} · المسح: {sweep} · بصمة الأرشيف: {commit}", "headline.disagree": "تختلف العائلات: {hi} {hi_val} مقابل {lo} {lo_val} (الفرق {spread})", "horizons.none": "لا يوجد أفق سجّل عائلة — لا يوجد توقع.", "ledger.accuracy": "لا يُنشر أي رقم دقة حتى تبلغ التوقعات الناضجة 30 (n = {n}).", "ledger.counts": "أعداد السجل — المسوح: {s} · التوقعات: {f} · الناضجة: {m} · المعلقة: {p} · غير الصالحة: {i}", "ledger.weights-changed": "تغيّرت الأوزان منذ هذا المسح — والتوقع قائم على الأوزان المثبّتة.", "llm.call": "{tool} · {role} · النموذج: {model} · الرموز الداخلة/الخارجة: {tin}/{tout} · دولار: {usd}", "llm.none": "النموذج غير مسجل (تشغيل قبل #74).", "news.line": "الأخبار: {news} · الإفصاحات: {disc} · مخطط الهوية: {scheme}", "price.base": "السعر الأساسي: {price} ({source}، {date})", "price.crosscheck": "التحقق المتقاطع للسعر: {status} (التاريخ المشترك {common}، تاريخ الأساس {base})", "price.noclose": "آخر صف يحمل إغلاقًا بلا إغلاق — انظر الملاحظة", "price.stale": " (قديم)", "price.stale-note": "الشواهد متقادمة: التاريخ المشترك {common} أقدم من تاريخ الأساس {base}.", "profile.none": "لا يوجد ملف تفاعل لهذا السهم — لم يُطبَّق أي تعديل.", "prov.line": "المصدر والتتبع: دُمج بواسطة {merged} · المُجمِّع: {compiler} · النموذج: {schema}", "prov.viewer": "المشاهد:", "reaction.built": "بُني في {built} · walk-forward: تدريب {train} / اختبار {test} · إصابات {hits} · إصابات الأساس {base}", "reaction.events": "الأحداث: {n} مسجلة.", "rec.base": "السعر الأساسي:", "rec.none": "التوصية غير متاحة لهذا المسح.", "rec.ref": "السعر المرجعي:", "rescale.none": "حالة إعادة قياس كرونوس في تاريخ الاستحقاق غير مسجلة.", "risk.corporate": "إجراء مؤسسي: {type} · تاريخ الاستحقاق: {ex} · التوزيع للسهم: {dps}", "risk.level": "مستوى الخطر: {level} · الحد الأقصى للثقة: {cap}", "risk.rescale.applied": "طُبّقت إعادة القياس: المعامل {factor}", "risk.rescale.attempted": "حاولت إعادة القياس ولم تُطبَّق — {reason}", "risk.unknown": "مستوى الخطر غير معروف — أداة الأخبار كانت غائبة أو فشلت؛ وهذا لا يعني انعدام الخطر.", "riskflag.abnormal-3": "حركة غير طبيعية: {z}σ في آخر 3 جلسات", "riskflag.abnormal-last": "حركة غير طبيعية: الجلسة الأخيرة {z}σ", "riskflag.disclosures": "{n} من الإفصاحات في آخر 3 أيام", "riskflag.event": "حدث {type}: {title}", "riskflag.price-confirms": "السعر يؤكد: الجلسة الأخيرة {z}σ", "sec.bands": "النطاق النموذجي (من التوقع)", "sec.chart": "مخطط السعر", "sec.delta": "ما الذي تغيّر", "sec.events": "أحداث الإفصاح", "sec.families": "نتائج العائلات", "sec.flags": "مؤشرات جودة البيانات", "sec.horizons": "الآفاق + السعر", "sec.ledger": "تثبيت السجل", "sec.llm": "مصدر النماذج اللغوية", "sec.narrative": "السرد", "sec.news": "الأخبار + الإفصاحات", "sec.provenance": "المصدر والتتبع", "sec.reaction": "ملف التفاعل", "sec.risks": "المخاطر", "sec.sentiment": "المشاعر + الأساسيات", "sec.sharia": "الفحص الشرعي", "sec.tools": "أقسام الأدوات", "sentiment.company": "الشركة: {company}", "sharia.not-recorded": "لم يُسجَّل الفحص الشرعي في هذا النموذج — وهذا لا يعني أن الفحص فارغ.", "th.category": "الفئة", "th.confidence": "الثقة", "th.direction": "الاتجاه", "th.eventtype": "نوع الحدث", "th.exit": "الخروج", "th.expected": "المتوقع", "th.family": "العائلة", "th.horizon": "الأفق", "th.lastclose": "آخر إغلاق", "th.lastdate": "آخر تاريخ", "th.median5d": "الوسيط +5 أيام (معدَّل للتوزيعات)", "th.n": "العدد", "th.range": "النطاق", "th.run": "التشغيل", "th.score": "النتيجة", "th.source": "المصدر", "th.status": "الحالة", "th.tool": "الأداة", "th.volume": "الحجم", "tool.noreport": "لا يوجد تقرير لهذه الأداة.", "tool.nosummary": "لا يوجد ملخص — الأداة لم تنتج ملخصًا.", "tools.refworkload": "عبء مرجعي — ليس بيانات {ticker}.", "tools.run.bare": "تشغيل العامل", "tools.run.link": "عرض التشغيل", "tools.run.worker": "تشغيل العامل {id}", "tools.runtable": "جدول تشغيل الأدوات", "tools.status": "الحالة: {status} · رمز الخروج: {code}", "ui.copied": "تم النسخ.", "ui.copy": "نسخ نموذج JSON", "ui.copy.failed": "تعذّر النسخ — حدّد نص النموذج يدويًا.", "ui.copy.unavailable": "الحافظة غير متاحة — حدّد نص النموذج يدويًا.", "ui.footer": "ربط حتمي فوق التجميع وملاءمة التفاعل — أدوات بحث، وليست استشارة مالية.", "ui.title": "تقرير بورساجاتور — {ticker} ({date})", "weights.applied.label": "الأوزان المطبّقة (السجل):", "weights.confidence.label": "أساس الثقة:", "weights.none": "الأوزان غير مسجلة لهذا المسح (تشغيل قبل #93/#94)."}, "en": {"bands.computed": "Computed by the renderer from the week horizon range.", "bands.none": "No range available for this sweep.", "bands.note.oneside": "Both ends of the range sit on one side of the current price — the range does not straddle the base.", "bands.resistance": "Model range high at", "bands.support": "Model range low at", "banner.partial": "Partial sweep — forecast sections are not available for this sweep.", "chart.aria": "Price chart", "chart.aria.forecast": "Price chart (forecast only)", "chart.legend": "Solid: recorded closes; dashed: Kronos forecast.", "chart.table": "Chart data unavailable — price-series table instead.", "chart.unavailable": "Chart data unavailable.", "delta.basemove": "Base move: {base} (mechanical {mech}, residual {res})", "delta.exdate": "Ex-date {date} in window: mechanical {pct}", "delta.none": "First sweep of this ticker + job shape — nothing to compare against yet.", "delta.prevcur": "Previous: {prev} · Current: {cur}", "delta.unavailable": "Delta unavailable — {reason}", "disclaimer.long": "Borsagator sells a computed report, not advice and not a managed service. The report shows what a fixed set of named analysis tools computed from public market data on a stated date. No person reviews your finances, no recommendation is tailored to you, and nothing in the report is a personal recommendation to buy, sell, or hold any security. Markets move; the tools can be wrong, data can be stale or corrected, and a reported figure can be superseded. Outputs are generated by automated tools with known limitations. Accuracy is not guaranteed. Past measured accuracy does not predict future results. You pay for the computation and delivery of the report, not for any outcome. Use of this product does not create an advisory or fiduciary relationship. Do not spend money you cannot afford to lose on the basis of any report. Data sources: listed per report; data may be delayed or incomplete.", "disclaimer.short": "Borsagator is not an investment adviser. This report is a computational output, not a recommendation to buy or sell. Verdicts are computed by the named analysis tools from public data; past performance does not predict future results. You decide — and you carry the risk. Securities involve risk of loss. You may lose money.", "display.category.agent": "agent", "display.category.backtest": "backtest", "display.category.data": "data", "display.category.forecast": "forecast", "display.category.fundamentals": "fundamentals", "display.category.news": "news", "display.category.sentiment": "sentiment", "display.category.stats": "stats", "display.category.technicals": "technicals", "display.confidence-basis.calibrated (ledger skill factors applied)": "calibrated (ledger skill factors applied)", "display.confidence-basis.provisional (uncalibrated — no scoring history yet)": "provisional (uncalibrated — no scoring history yet)", "display.corporate.dividend": "dividend", "display.crosscheck.agree": "agree", "display.crosscheck.disagree": "disagree", "display.direction.down": "down", "display.direction.flat": "flat", "display.direction.up": "up", "display.event-type.board_decision": "board decision", "display.event-type.capital": "capital", "display.event-type.dividend": "dividend", "display.event-type.earnings": "earnings", "display.event-type.governance": "governance", "display.event-type.legal": "legal", "display.event-type.management": "management", "display.event-type.other": "other", "display.events-status.missing": "missing", "display.events-status.stale": "stale", "display.events-status.unavailable": "unavailable", "display.events-status.valid": "valid", "display.family.agent": "agent", "display.family.fundamentals": "fundamentals", "display.family.price-forecast": "price-forecast", "display.family.sentiment": "sentiment", "display.family.technicals": "technicals", "display.horizon.day": "day", "display.horizon.month": "month", "display.horizon.week": "week", "display.levels-basis.week horizon range_low_pct / range_high_pct": "week horizon range_low_pct / range_high_pct", "display.levels-basis.week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)": "week horizon range_low_pct / range_high_pct (expected_move_pct +/- half-range, % of base)", "display.llm-role.llm": "llm", "display.llm-role.model": "model", "display.llm-role.translation": "translation", "display.merged-by.actions": "actions", "display.merged-by.worker": "worker", "display.risk.elevated": "elevated", "display.risk.none": "none", "display.risk.shock": "shock", "display.risk.unknown": "unknown", "display.sentiment-label.negative": "negative", "display.sentiment-label.neutral": "neutral", "display.sentiment-label.positive": "positive", "display.sentinel.base date not established": "base date not established", "display.sentinel.no market filter": "no market filter", "display.sentinel.not recorded": "not recorded", "display.toolstatus.absent": "absent", "display.toolstatus.error": "error", "display.toolstatus.failed": "failed", "display.toolstatus.no-summary": "no-summary", "display.toolstatus.ok": "ok", "events.announced": "Announced {date}", "events.candidate-label": "candidate", "events.confirmed": "confirmed", "events.empty": "No disclosure events in the quarter window.", "events.line": "Disclosure events: {events} ({confirmed} confirmed, {candidates} candidates) · status: {status}", "events.not-confirmed": "not confirmed", "events.not-recorded": "Disclosure events were not recorded in this model (report-model v1 predates the events contract) — this is not an empty events set.", "events.reason": "Reason: {reason}", "events.source": "Source: {doc}", "fam.horizon.notscored": "not scored", "fam.nodata": "no data", "flag.archive-sha-unavailable": "archive-sha-unavailable: sweep dir is not a git checkout and no --archive-sha was given", "flag.base-from-undated-row": "base-from-undated-row", "flag.disclosure-events-stale": "disclosure-events-stale: {reason}", "flag.disclosure-events-unavailable": "disclosure-events-unavailable: {file} — {reason}", "flag.ledger-unreadable": "ledger-unreadable: {path}", "flag.recommendation-stale": "recommendation-stale: profile as_of {asof} base {base1} != sweep {date} base {base2}", "flag.recommendation-unavailable": "recommendation-unavailable: no profiles/{ticker}.recommendation.json", "flag.sharia-insufficient-data": "sharia-insufficient-data: {std}", "flag.sharia-table-missing": "sharia-table-missing: {std}", "flag.sharia-verdict-indeterminate": "sharia-verdict-indeterminate: {std}", "flag.summary-missing": "summary-missing: {tool} ({status})", "flag.tree-sha-unavailable": "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA", "flag.undated-actions": "undated-actions: {n}", "flag.weights-sha-differs": "weights-sha-differs-from-main", "flag.witnesses-stale": "witnesses-stale: common_date {common} vs base_date {base}", "flags.coercion-failed": "Coercion failed: {value}", "flags.degraded": "Degraded: {value}", "flags.none": "No data-quality flags raised.", "flags.ticker-mismatch": "Ticker mismatch: {value}", "forecast.noensemble": "Not available — no ensemble for this sweep.", "forecast.partial": "Not available for a partial sweep — no ensemble forecast.", "framing": "This is a description of a computed model output, not a recommendation to buy, sell, or hold any security. You must make your own investment decisions.", "fund.ratios": "Valuation ratios are not carried in the model — no corrected-valuation callout in this report.", "header.job": "Job: {job} · shape: {shape} · market: {market}", "header.model": "Model: {schema} · sweep: {sweep} · archive commit: {commit}", "headline.disagree": "Families disagree: {hi} {hi_val} vs {lo} {lo_val} (spread {spread})", "horizons.none": "No horizon scored a family — no forecast.", "ledger.accuracy": "No accuracy figure is published until n ≥ 30 matured forecasts (n = {n}).", "ledger.counts": "Ledger counts — sweeps: {s} · forecasts: {f} · matured: {m} · pending: {p} · invalid: {i}", "ledger.weights-changed": "Weights changed since this sweep — the forecast stands on the pinned weights.", "llm.call": "{tool} · {role} · model: {model} · tokens in/out: {tin}/{tout} · USD: {usd}", "llm.none": "Model not recorded (pre-#74 run).", "news.line": "News: {news} · disclosures: {disc} · identity scheme: {scheme}", "price.base": "Base price: {price} ({source}, {date})", "price.crosscheck": "Price cross-check: {status} (common date {common}, base date {base})", "price.noclose": "last close-bearing row has no close — see note", "price.stale": " (stale)", "price.stale-note": "Witnesses stale: common date {common} trails base date {base}.", "profile.none": "No reaction profile for this ticker — no nudge applied.", "prov.line": "Provenance: merged by {merged} · compiler: {compiler} · model: {schema}", "prov.viewer": "Viewer:", "reaction.built": "Built at {built} · walk-forward train {train} / test {test} · hits {hits} · baseline hits {base}", "reaction.events": "Events: {n} recorded.", "rec.base": "Base price:", "rec.none": "Recommendation not available for this sweep.", "rec.ref": "Reference price:", "rescale.none": "Kronos ex-date rescale state not recorded.", "risk.corporate": "Corporate action: {type} · ex-date: {ex} · DPS: {dps}", "risk.level": "Risk level: {level} · confidence cap: {cap}", "risk.rescale.applied": "Rescale applied: factor {factor}", "risk.rescale.attempted": "Rescale attempted, did not apply — {reason}", "risk.unknown": "Risk level unknown — the news tool was missing or failed; not “no risk”.", "riskflag.abnormal-3": "abnormal move: {z}σ in the last 3 sessions", "riskflag.abnormal-last": "abnormal move: last session {z}σ", "riskflag.disclosures": "{n} disclosure(s) in the last 3 days", "riskflag.event": "{type} event: {title}", "riskflag.price-confirms": "price confirms: last session {z}σ", "sec.bands": "Model range (from the forecast)", "sec.chart": "Price chart", "sec.delta": "What changed", "sec.events": "Disclosure events", "sec.families": "Family scores", "sec.flags": "Data-quality flags", "sec.horizons": "Horizons + price", "sec.ledger": "Ledger pin", "sec.llm": "LLM provenance", "sec.narrative": "Narrative", "sec.news": "News + disclosures", "sec.provenance": "Provenance", "sec.reaction": "Reaction profile", "sec.risks": "Risks", "sec.sentiment": "Sentiment + fundamentals", "sec.sharia": "Sharia screening", "sec.tools": "Per-tool sections", "sentiment.company": "Company: {company}", "sharia.not-recorded": "Sharia screening was not recorded in this model — this is not an empty screening.", "th.category": "Category", "th.confidence": "Confidence", "th.direction": "Direction", "th.eventtype": "Event type", "th.exit": "Exit", "th.expected": "Expected", "th.family": "Family", "th.horizon": "Horizon", "th.lastclose": "Last close", "th.lastdate": "Last date", "th.median5d": "Median +5d (div-adj)", "th.n": "n", "th.range": "Range", "th.run": "Run", "th.score": "Score", "th.source": "Source", "th.status": "Status", "th.tool": "Tool", "th.volume": "Volume", "tool.noreport": "No report for this tool.", "tool.nosummary": "No summary — tool produced no summary.", "tools.refworkload": "Reference workload — not {ticker} data.", "tools.run.bare": "worker run", "tools.run.link": "run", "tools.run.worker": "worker run {id}", "tools.runtable": "Tool run table", "tools.status": "Status: {status} · exit code: {code}", "ui.copied": "Copied.", "ui.copy": "Copy model JSON", "ui.copy.failed": "Copy failed — select the model text manually.", "ui.copy.unavailable": "Clipboard unavailable — select the model text manually.", "ui.footer": "Deterministic glue over the ensemble + reaction fit — research tooling, not financial advice.", "ui.title": "Borsagator report — {ticker} ({date})", "weights.applied.label": "Applied weights (ledger):", "weights.confidence.label": "Confidence basis:", "weights.none": "Weights not recorded for this sweep (pre-#93/#94 run)."}};
+var LANG='en';
+function fmtTpl(tpl,args,display,t){return tpl.replace(/\{(\w+)\}/g,function(m,name){var v=args[name];if(v===undefined){return m;}var kind=display[name];if(kind){var k='display.'+kind+'.'+v;if(t[k]!==undefined){return t[k];}}return v;});}
+function tplArgs(el){var args={},display={};Array.prototype.slice.call(el.attributes).forEach(function(a){if(a.name.indexOf('data-tpl-')===0&&a.name!=='data-tpl-display'){args[a.name.slice(9)]=a.value;}});var spec=el.getAttribute('data-tpl-display');if(spec){spec.split(',').forEach(function(pair){var kv=pair.split(':');if(kv.length===2){display[kv[0]]=kv[1];}});}return {args:args,display:display};}
+document.getElementById('langEn').addEventListener('click',function(){setLang('en')});
+document.getElementById('langAr').addEventListener('click',function(){setLang('ar')});
+function setLang(l){LANG=l;var t=window.I18N[l];document.documentElement.lang=l;document.documentElement.dir=(l==='ar'?'rtl':'ltr');document.querySelectorAll('[data-i18n]').forEach(function(el){var k=el.getAttribute('data-i18n');if(t[k]!==undefined){el.textContent=t[k];}});document.querySelectorAll('[data-i18n-tpl]').forEach(function(el){var k=el.getAttribute('data-i18n-tpl');if(t[k]===undefined){return;}var d=tplArgs(el);el.textContent=fmtTpl(t[k],d.args,d.display,t);});document.querySelectorAll('[data-i18n-aria]').forEach(function(el){var k=el.getAttribute('data-i18n-aria');if(t[k]!==undefined){el.setAttribute('aria-label',t[k]);}});}
+document.getElementById('copyJson').addEventListener('click',function(){var s=document.getElementById('report-model').textContent;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){document.getElementById('copyMsg').textContent=window.I18N[LANG]['ui.copied'];},function(){document.getElementById('copyMsg').textContent=window.I18N[LANG]['ui.copy.failed'];});}else{document.getElementById('copyMsg').textContent=window.I18N[LANG]['ui.copy.unavailable'];}});
+</script>
+</body></html>
