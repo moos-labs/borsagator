@@ -8632,5 +8632,10 @@
   "id": "fwd-fait-2026-12-07T0620Z",
   "job": "sweep-lite FAIT.CA market=EGX",
   "added": "2026-12-07T06:20:28.803635+00:00"
+ },
+ {
+  "id": "fwd-faita-2026-12-07T0620Z",
+  "job": "sweep-lite FAITA.CA market=EGX",
+  "added": "2026-12-07T06:20:30.734943+00:00"
  }
 ]
