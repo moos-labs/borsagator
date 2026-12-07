@@ -8652,5 +8652,10 @@
   "id": "fwd-ifap-2026-12-07T0620Z",
   "job": "sweep-lite IFAP.CA market=EGX",
   "added": "2026-12-07T06:20:36.547226+00:00"
+ },
+ {
+  "id": "fwd-isph-2026-12-07T0620Z",
+  "job": "sweep-lite ISPH.CA market=EGX",
+  "added": "2026-12-07T06:20:38.489614+00:00"
  }
 ]
