@@ -1,1 +1,1 @@
-worker run fwd-etel-2026-12-07T0620Z: sweep-lite ETEL.CA market=EGX
+worker run fwd-etrs-2026-12-07T0620Z: sweep-lite ETRS.CA market=EGX
