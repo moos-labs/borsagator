@@ -1,1 +1,1 @@
-worker run fwd-phdc-2026-12-07T0620Z: sweep-lite PHDC.CA market=EGX
+worker run fwd-racc-2026-12-07T0620Z: sweep-lite RACC.CA market=EGX
