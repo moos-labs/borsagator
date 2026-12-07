@@ -1,1 +1,1 @@
-worker run fwd-comi-2026-12-07T0620Z: sweep-lite COMI.CA market=EGX
+worker run fwd-efid-2026-12-07T0620Z: sweep-lite EFID.CA market=EGX
