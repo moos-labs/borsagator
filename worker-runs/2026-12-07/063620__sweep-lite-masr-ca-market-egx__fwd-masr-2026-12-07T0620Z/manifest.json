@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-masr-2026-12-07T0620Z",
+  "job": "sweep-lite MASR.CA market=EGX",
+  "added": "2026-12-07T06:20:44.195368+00:00"
+ },
+ "worker": "gdelt-m10",
+ "started": "2026-12-07T06:36:04.518043+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-masr-2026-12-07T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-07T06:36:04.518043+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "MASR"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['MASR']",
+  "extraction": {}
+ },
+ "finished": "2026-12-07T06:36:17.936886+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-07/063617__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-07T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-07/063617__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-07T0620Z",
+  "model": "sweeps/2026-12-07/063617__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-07T0620Z/report-model.json",
+  "model_sha256": "333d9ecdbf352f1249f83dd868b384caa4a87cf3473ff4f497942f4853b903ba",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/MASR.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/MASR.CA.json",
+   "sharia-row-missing: AAOIFI MASR.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 MASR.CA",
+   "sharia-row-missing: FTSE MASR.CA",
+   "sharia-row-missing: ISLAMICLY MASR.CA",
+   "sharia-row-missing: MSCI MASR.CA",
+   "sharia-row-missing: MSCI_M MASR.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "0f48c5b3011cd0db9cc188b2c0d24fee22520fb4",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-07/063617__sweep-lite-masr-ca-market-egx__runfwd-masr-2026-12-07T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "6484bc8b5fa63722bb614f0e4c2eeecffab3b8381c9399b7edb8a6a30c78b03c"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "030697a3b48f7d0abadc1de9be846930f5a75b00cb3e28decba045bf59338642"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "MASR.CA"
+ }
+}
