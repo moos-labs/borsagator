@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-oras-2026-12-07T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-07T06:39:14.129220+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "ORAS"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ORAS']",
+ "extraction": {}
+}
