@@ -1,0 +1,872 @@
+{
+  "archive_commit": "b5a17ef5fc2d4e4edaeaca3017d18dc97ce8fc5a",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "1dccfa6906948589d0afe3c6ef2904d7211c823cb6d3fccfbc775f9f02767aae",
+      "family-agent.json": "18daf4032417006dd1d8d9c02f290845defa020e691f4dd2d568021b8c6a88cb",
+      "family-fundamentals.json": "8bd0064dd6552f9e78de0d8a0aa7c8ab89c36f800ddb1d679ff3a7c7f7dfb3b9",
+      "family-price-forecast.json": "9ac7a56c73886b5757e4c5f51c8f83e48dd13d0747e7601ff98d39d1924b9958",
+      "family-sentiment.json": "ec6a170695bc937cbbffd2005f8b2af735ac71d9440086e9e3aeda5a03879015",
+      "family-technicals.json": "57232ce7137a6314e2ebeb4ce079e0ae08a87edac3d43e49f75062ce45e4ab3e",
+      "kronos-alone.json": "e9394f125053c5ab2705f1f7736b60413653b808b110b732c7697df234078afe",
+      "raw-llm-cohere.json": "31da7b2c03154a4157947091c0b4d9c9bb30d705a7dd23d1809e5d2853c5da82"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "absent",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "absent",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "absent",
+      "family-technicals.json": "absent",
+      "kronos-alone.json": "absent",
+      "raw-llm-cohere.json": "absent"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": null,
+  "date": "2026-12-07",
+  "degraded": {
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ],
+    "reason": "partial-fleet"
+  },
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/COMI-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": null,
+  "ensemble_absent": true,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": false,
+    "has_base_date": false,
+    "has_corporate_actions": false,
+    "has_kronos_ex_rescale": false,
+    "has_price_crosscheck": false,
+    "has_sessions_per_calendar_day": false,
+    "version": null
+  },
+  "family_scores": null,
+  "finished": "2026-12-07T06:26:00.215121+00:00",
+  "flags": [
+    "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+    "news-file-missing: collected/news-disclosure/news.json",
+    "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+    "recommendation-unavailable: no profiles/COMI.CA.recommendation.json",
+    "levels-unavailable: no ensemble",
+    "reaction-profile-missing: no profiles/COMI.CA.json",
+    "sharia-row-missing: AAOIFI COMI.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 COMI.CA",
+    "sharia-row-missing: FTSE COMI.CA",
+    "sharia-row-missing: ISLAMICLY COMI.CA",
+    "sharia-row-missing: MSCI COMI.CA",
+    "sharia-row-missing: MSCI_M COMI.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": null,
+  "job": "sweep-lite COMI.CA market=EGX",
+  "job_shape": "sweep-lite COMI.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": null,
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 0,
+    "disclosure_items": [],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": null,
+    "latest_news_date": null,
+    "latest_news_date_raw": null,
+    "news_count": 0,
+    "news_items": []
+  },
+  "partial": false,
+  "price": null,
+  "price_series_excluded": [],
+  "price_series_last": [],
+  "provenance": {
+    "claim_id": "fwd-comi-2026-12-07T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-comi-2026-12-07T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "COMI.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": null,
+  "risk_events_truncated": null,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for COMI.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-07T06:25:46.412331+00:00",
+  "sweep_dir": "sweeps/2026-12-07/062600__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-07T0620Z",
+  "ticker": "COMI.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "eed25a51b1d52c12ea9d0c62977edda11b74a29ef8b23bcdfb6a6e27f34eec0a",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "8afb501d2b0906b471e4f059ef97bb2b740084dbff6affce900622ddb11a2bc2",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "egx-data-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "a6f75d36a82cf4d9d005874e14bb8aa41bfb17bb41516c2ab252283081a9b25c",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "pandas-ta-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "8533a192ad07d6126a914ff7ef8075da9afef6536f78971aebe4c502ada67926",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "2e3c70c074cade6d639695241ab1291a25f7a1a6226a1fa325e514b5ded7b915",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "quantstats-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "d7cbb7a004152f52f58efda52a89acb2670afbd2f67ae578f69308e28e89b583",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "vectorbt-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "e624db94a9523d569f581cbf224637fcdcdbdfb95a6ba47239d0d250223ed6ed",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financetoolkit-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "8d0313332017ac7bc7269ae34e7010c798b4d17a667c44df9f252c9db7607eb2",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "a5efce04dc6fd095c4bda15c55f37a7de2206905ff33d8d37a4ba99a97830ac6",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-tone-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "1435f7819cec60a1fff1738f57850fb3f5240a939e299f23c28ad13f9248403b",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "b152a99e45cb5ab1c283a42b64fdc25a652f6097304147052a80726eadb4349f",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "kronos-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "6692280403832174658fffbdd20551671001c87c3019aa4cd0dbcb89bad0c876",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "33c8c5723681f2dfab01676bad018741c4beb729776beeaeda0656f98e9a6013",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-comi-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "COMI.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "3a57c5ca7f67f7a1450227acc57c40847d4776bf5ba7fdca2b858c20b5c0a202",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-07/fwd-comi-2026-12-07T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "yahooquery"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "openbb"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "egx-data"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "pandas-ta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "talib"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "quantstats"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "vectorbt"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financetoolkit"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert-tone"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financial-roberta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "kronos"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financedatabase"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "news-disclosure"
+    }
+  ],
+  "weights": null
+}

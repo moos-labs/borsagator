@@ -1,0 +1,127 @@
+{
+ "job": {
+  "id": "fwd-comi-2026-12-07T0620Z",
+  "job": "sweep-lite COMI.CA market=EGX",
+  "added": "2026-12-07T06:20:15.378523+00:00"
+ },
+ "worker": "gdelt-m12",
+ "started": "2026-12-07T06:25:46.412331+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-comi-2026-12-07T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-07T06:25:46.412331+00:00",
+  "tickers": {
+   "COMI": {
+    "refresh": "failed",
+    "detail": "run_harvest returned exit-1; no cache on the box"
+   }
+  },
+  "status": "failed",
+  "refresh_status": "failed",
+  "extraction": {
+   "COMI": {
+    "status": "skipped",
+    "detail": "no usable harvest (refresh: failed); extraction refused rather than run on stale input"
+   }
+  }
+ },
+ "finished": "2026-12-07T06:26:00.215121+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-07/062600__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-07T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-07/062600__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-07T0620Z",
+  "model": "sweeps/2026-12-07/062600__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-07T0620Z/report-model.json",
+  "model_sha256": "073a0b8ca068d5012362868453f5d2f6b3034b1f2019bfdfe625756d1febcc7a",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/COMI.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/COMI.CA.json",
+   "sharia-row-missing: AAOIFI COMI.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 COMI.CA",
+   "sharia-row-missing: FTSE COMI.CA",
+   "sharia-row-missing: ISLAMICLY COMI.CA",
+   "sharia-row-missing: MSCI COMI.CA",
+   "sharia-row-missing: MSCI_M COMI.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "b5a17ef5fc2d4e4edaeaca3017d18dc97ce8fc5a",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-07/062600__sweep-lite-comi-ca-market-egx__runfwd-comi-2026-12-07T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "9eb3e7f2e064ec8d614945fed354eaa808ed4a3a178c8b2c0a9c49d9dcad7ebf"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "751545d11858adc6ce86d25b5b86ddf642693dcef3033e1c19644de59764ffe3"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "COMI.CA"
+ }
+}

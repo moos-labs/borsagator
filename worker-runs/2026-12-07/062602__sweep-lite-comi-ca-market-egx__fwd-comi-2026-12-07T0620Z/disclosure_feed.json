@@ -1,0 +1,21 @@
+{
+ "sweep_id": "fwd-comi-2026-12-07T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-07T06:25:46.412331+00:00",
+ "tickers": {
+  "COMI": {
+   "refresh": "failed",
+   "detail": "run_harvest returned exit-1; no cache on the box"
+  }
+ },
+ "status": "failed",
+ "refresh_status": "failed",
+ "extraction": {
+  "COMI": {
+   "status": "skipped",
+   "detail": "no usable harvest (refresh: failed); extraction refused rather than run on stale input"
+  }
+ }
+}

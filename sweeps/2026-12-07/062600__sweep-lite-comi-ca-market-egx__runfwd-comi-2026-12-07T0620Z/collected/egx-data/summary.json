@@ -1,0 +1,9 @@
+{
+  "tool": "egx-data",
+  "ticker": "COMI.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
