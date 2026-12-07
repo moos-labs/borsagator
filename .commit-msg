@@ -1,1 +1,1 @@
-worker run fwd-isph-2026-12-07T0620Z: sweep-lite ISPH.CA market=EGX
+worker run fwd-lcsw-2026-12-07T0620Z: sweep-lite LCSW.CA market=EGX
