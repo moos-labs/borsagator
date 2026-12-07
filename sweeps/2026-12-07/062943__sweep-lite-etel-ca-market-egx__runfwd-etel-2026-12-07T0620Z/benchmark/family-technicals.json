@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-07",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-07T06:29:43.859567+00:00",
+ "inputs_sha256": {
+  "digest.json": "915ece803eda31e87b32b13d18278c8f27b68eabf81dab562f49b22d408bb58c"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-07/062943__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-07T0620Z",
+ "ticker": "ETEL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}

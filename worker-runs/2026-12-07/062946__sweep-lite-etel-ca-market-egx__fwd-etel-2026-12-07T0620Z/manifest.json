@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-etel-2026-12-07T0620Z",
+  "job": "sweep-lite ETEL.CA market=EGX",
+  "added": "2026-12-07T06:20:25.010327+00:00"
+ },
+ "worker": "gdelt-m12",
+ "started": "2026-12-07T06:29:30.071647+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-etel-2026-12-07T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-07T06:29:30.071647+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "ETEL"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ETEL']",
+  "extraction": {}
+ },
+ "finished": "2026-12-07T06:29:43.689764+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-07/062943__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-07T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-07/062943__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-07T0620Z",
+  "model": "sweeps/2026-12-07/062943__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-07T0620Z/report-model.json",
+  "model_sha256": "2c99862cb6e2b9c6f6842b0e4ee4b4d19243136b4dd375a01186dc793c89ed54",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/ETEL.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/ETEL.CA.json",
+   "sharia-row-missing: AAOIFI ETEL.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 ETEL.CA",
+   "sharia-row-missing: FTSE ETEL.CA",
+   "sharia-row-missing: ISLAMICLY ETEL.CA",
+   "sharia-row-missing: MSCI ETEL.CA",
+   "sharia-row-missing: MSCI_M ETEL.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "622d167cf9eb6a93c494b45b3d744e0ae8423ab6",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-07/062943__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-07T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "ec697bacb6f090bf1ecdab18b6c6031b3f1fbb29179e6c7ec6c6b2d819095f0e"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "eb7f5bc8f9cb691d96179a2a4ec4cd295b553a7b01054ca374050801af1b4ae7"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "ETEL.CA"
+ }
+}
