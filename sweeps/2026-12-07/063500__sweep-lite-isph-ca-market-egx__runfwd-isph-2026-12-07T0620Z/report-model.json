@@ -1,0 +1,872 @@
+{
+  "archive_commit": "c1fce4f50acc59c06a5105d956243411f32f1e44",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "d4c1310c24d4b773c5c08bb9ddd9b4022c55097e5fce26acaac68e3b7585776b",
+      "family-agent.json": "6d0f3df9526c6da50bf6761c870546d783fa6d45302d41517da2211c8873e431",
+      "family-fundamentals.json": "d53cc006250ca9ef625621ca92481e578c09ae96958023ed086fe46247866e6f",
+      "family-price-forecast.json": "af78fe62f2ff9dc7b5d47ba440ba56d76da52a82673e6b50c59c958491ab951f",
+      "family-sentiment.json": "45e3b0447b189a4b7d86ea384d0ad0b703cae140f9875628ae2a4d64a2ca2015",
+      "family-technicals.json": "04b00efa437d9ad1d87dfddef3372fd31e348b100b0d15c53a20c84c65bbd824",
+      "kronos-alone.json": "0bbc7963f1de88b833dd362811c950d9a362a06bdaa0b85cf04a6710cc5cd48b",
+      "raw-llm-cohere.json": "c951138465f179ea059e9214551adebd35faa2335c1196132358bb5153c7ddc3"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "absent",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "absent",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "absent",
+      "family-technicals.json": "absent",
+      "kronos-alone.json": "absent",
+      "raw-llm-cohere.json": "absent"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": null,
+  "date": "2026-12-07",
+  "degraded": {
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ],
+    "reason": "partial-fleet"
+  },
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ISPH-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": null,
+  "ensemble_absent": true,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": false,
+    "has_base_date": false,
+    "has_corporate_actions": false,
+    "has_kronos_ex_rescale": false,
+    "has_price_crosscheck": false,
+    "has_sessions_per_calendar_day": false,
+    "version": null
+  },
+  "family_scores": null,
+  "finished": "2026-12-07T06:35:00.841909+00:00",
+  "flags": [
+    "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+    "news-file-missing: collected/news-disclosure/news.json",
+    "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+    "recommendation-unavailable: no profiles/ISPH.CA.recommendation.json",
+    "levels-unavailable: no ensemble",
+    "reaction-profile-missing: no profiles/ISPH.CA.json",
+    "sharia-row-missing: AAOIFI ISPH.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ISPH.CA",
+    "sharia-row-missing: FTSE ISPH.CA",
+    "sharia-row-missing: ISLAMICLY ISPH.CA",
+    "sharia-row-missing: MSCI ISPH.CA",
+    "sharia-row-missing: MSCI_M ISPH.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": null,
+  "job": "sweep-lite ISPH.CA market=EGX",
+  "job_shape": "sweep-lite ISPH.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": null,
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 0,
+    "disclosure_items": [],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": null,
+    "latest_news_date": null,
+    "latest_news_date_raw": null,
+    "news_count": 0,
+    "news_items": []
+  },
+  "partial": false,
+  "price": null,
+  "price_series_excluded": [],
+  "price_series_last": [],
+  "provenance": {
+    "claim_id": "fwd-isph-2026-12-07T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-isph-2026-12-07T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ISPH.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": null,
+  "risk_events_truncated": null,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ISPH.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-07T06:34:47.283202+00:00",
+  "sweep_dir": "sweeps/2026-12-07/063500__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-07T0620Z",
+  "ticker": "ISPH.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "ee3f55dc639465e21355c24aba670460a596d45ed7d2d9c8bb49e46d65b99629",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "c505f006508bed70220e7edf77a49ac8007ec767c68bd5fc18fc1713bfb5cbb9",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "egx-data-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "f570677d6e198cbbff3b437b9c4f8673d58924558c17e986c32b1626af109380",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "pandas-ta-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "18597942a0ec0af9b04a2b025e1755904d43cd8da6665e4f775bc8be4ed3fb81",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "61f19846e5d129f31326711dfff22a269c07597808a22e4e0ad7a2a2ed721a5f",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "quantstats-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "024e29947a05afcb8e2dd4ecbc72a3d0c8dc210749325e317312f3c80b27723c",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "vectorbt-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "1c25e2caadeda838f9c762d3091ae462698ba117f9c8633f7e2a3225052f80f6",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financetoolkit-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "7335d6d0cacaca860038c8dbcd221e4ec5a403d405a25ac351887795a5bbe7e8",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "6ca4bf00b6fa33d05099b2ec1c176cfe4c0cbcd8317fe88c28a18aa74a139fa2",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-tone-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "ee68fbb09c424a0aa841edadc5e36a86a38051995b1ea76fb12d28c3cec3e3f6",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "d7d4fd937ced8fdf16f94456db439c680d109a538fe957cf33bdc1627117ab6f",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "kronos-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "540ffa48ba48bd21945953095fd1bff59de45aa0445357dabd1ec60fd5296394",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "df2ffff2136edf3bf1f09d0062f580571dee32391b1484272d0147e78f43b6a8",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-isph-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ISPH.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "4ad24233d7e8fa7cc686b0f2065f7281ca1119a36b31955a64482c9817504e22",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-07/fwd-isph-2026-12-07T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "yahooquery"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "openbb"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "egx-data"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "pandas-ta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "talib"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "quantstats"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "vectorbt"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financetoolkit"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert-tone"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financial-roberta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "kronos"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financedatabase"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "news-disclosure"
+    }
+  ],
+  "weights": null
+}
