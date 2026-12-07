@@ -1,0 +1,872 @@
+{
+  "archive_commit": "81a34b6e675b5c86d9d3e5c6720ff41d22d922ff",
+  "benchmark": {
+    "entrants": [
+      "buy-and-hold",
+      "family-agent",
+      "family-fundamentals",
+      "family-price-forecast",
+      "family-sentiment",
+      "family-technicals",
+      "kronos-alone",
+      "raw-llm-cohere"
+    ],
+    "files": {
+      "buy-and-hold.json": "eb5942b23d731f7c17a6386f2b7edba2d8e2b0f4a68a2660c9ff5480b88f48af",
+      "family-agent.json": "05d623b4f54438a7ff77cab4d6efd9adb9eef4c2ef64741646ccdfddc74b2850",
+      "family-fundamentals.json": "f7063cc17371384d65a022e311ccffff4a84f4e68306f972abe6db07c275ee9a",
+      "family-price-forecast.json": "9199e0364a08c958a756792facd5763a07cd4116a18c7b4e6f4ccfbfba7062b7",
+      "family-sentiment.json": "d16b625b3af22878c6a42e6bd8a71204bb12043316b94fb2138a6bc1c47445ac",
+      "family-technicals.json": "8c018ea59daf22d4d374bfd6627837f7d58b36b32bae1f5cd1a79c568b8749ed",
+      "kronos-alone.json": "cdfa5fc3a05f01217e5d68fefffd6e7e8bd0c20fc495a3b0d5da5563b266e6b0",
+      "raw-llm-cohere.json": "5c472e5f770effd4e6cfa011ccfe4bd1039109109619d257380602c312c9906f"
+    },
+    "present": true,
+    "statuses": {
+      "buy-and-hold.json": "absent",
+      "family-agent.json": "absent",
+      "family-fundamentals.json": "absent",
+      "family-price-forecast.json": "absent",
+      "family-sentiment.json": "absent",
+      "family-technicals.json": "absent",
+      "kronos-alone.json": "absent",
+      "raw-llm-cohere.json": "absent"
+    }
+  },
+  "coercion_failed": [],
+  "corporate_actions": null,
+  "date": "2026-12-07",
+  "degraded": {
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ],
+    "reason": "partial-fleet"
+  },
+  "degraded_derived": false,
+  "disclosure_events": {
+    "config_hash": null,
+    "counts": {
+      "by_type": {},
+      "by_verification": {},
+      "candidates": 0,
+      "events": 0,
+      "stale": 0,
+      "verified": 0
+    },
+    "events": [],
+    "extractor_version": null,
+    "feed_report": null,
+    "feed_schema_version": null,
+    "quarter": null,
+    "reason": "no disclosure-events/ORWE-events.json in sweep dir",
+    "source": null,
+    "status": "missing"
+  },
+  "ensemble": null,
+  "ensemble_absent": true,
+  "ensemble_empty": false,
+  "ensemble_shape": {
+    "has_applied_weights": false,
+    "has_base_date": false,
+    "has_corporate_actions": false,
+    "has_kronos_ex_rescale": false,
+    "has_price_crosscheck": false,
+    "has_sessions_per_calendar_day": false,
+    "version": null
+  },
+  "family_scores": null,
+  "finished": "2026-12-07T06:40:46.679435+00:00",
+  "flags": [
+    "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+    "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+    "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+    "news-file-missing: collected/news-disclosure/news.json",
+    "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+    "recommendation-unavailable: no profiles/ORWE.CA.recommendation.json",
+    "levels-unavailable: no ensemble",
+    "reaction-profile-missing: no profiles/ORWE.CA.json",
+    "sharia-row-missing: AAOIFI ORWE.CA",
+    "sharia-table-missing: DJIM",
+    "sharia-row-missing: EGX33 ORWE.CA",
+    "sharia-row-missing: FTSE ORWE.CA",
+    "sharia-row-missing: ISLAMICLY ORWE.CA",
+    "sharia-row-missing: MSCI ORWE.CA",
+    "sharia-row-missing: MSCI_M ORWE.CA",
+    "sharia-table-missing: SP_SHARIAH"
+  ],
+  "horizons": null,
+  "job": "sweep-lite ORWE.CA market=EGX",
+  "job_shape": "sweep-lite ORWE.CA market=EGX",
+  "kronos_ex_rescale": null,
+  "ledger_pin": {
+    "counts": {
+      "dividend_adjusted": 8,
+      "excluded_flagged": 12,
+      "forecasts": 318,
+      "invalid": 15,
+      "matured": 88,
+      "pending": 215,
+      "sweeps": 129,
+      "sweeps_with_ensemble": 108
+    },
+    "tree_sha": null,
+    "version": 1,
+    "weights_file_sha256": null,
+    "weights_file_sha256_at_compile": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+    "weights_sha_matches_ensemble": null
+  },
+  "levels": null,
+  "llm": {
+    "budget": {
+      "cap_usd": null,
+      "spent_usd": null,
+      "status": null
+    },
+    "calls": [],
+    "list_version": null,
+    "llm_status": "not-recorded"
+  },
+  "market": "EGX",
+  "metrics_schema": "untyped-flat",
+  "model_version": 2,
+  "news": {
+    "disclosure_count": 0,
+    "disclosure_items": [],
+    "identity_scheme": "resolved_url|title-date-hash",
+    "latest_disclosure_date": null,
+    "latest_disclosure_date_raw": null,
+    "latest_news_date": null,
+    "latest_news_date_raw": null,
+    "news_count": 0,
+    "news_items": []
+  },
+  "partial": false,
+  "price": null,
+  "price_series_excluded": [],
+  "price_series_last": [],
+  "provenance": {
+    "claim_id": "fwd-orwe-2026-12-07T0620Z",
+    "compiler": "scripts/compile_model.py",
+    "compiler_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "merged_by": "worker",
+    "run_id": "fwd-orwe-2026-12-07T0620Z",
+    "source_runs": [
+      "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    ],
+    "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+    "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452"
+  },
+  "reaction_profile": {
+    "archive_commit": null,
+    "built_at": null,
+    "fit": null,
+    "present": false,
+    "ticker": "ORWE.CA",
+    "walk_forward": null
+  },
+  "recommendation": null,
+  "risk": null,
+  "risk_events_truncated": null,
+  "schema": "borsagator-report-model/2",
+  "secret_fields_dropped": [],
+  "sharia": {
+    "average_purification": {
+      "excluded": [
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "AAOIFI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "DJIM"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "EGX33"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "FTSE"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "ISLAMICLY"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "MSCI_M"
+        },
+        {
+          "reason": "no verdict row (insufficient-data)",
+          "standard": "SP_SHARIAH"
+        }
+      ],
+      "included": [],
+      "label_ar": "متوسط نسبة التطهير عبر المعايير المختارة التي تعرّف قاعدة تطهير (متوسط لنسب كل معيار على حدة، وليس رقمًا خاصًا بمعيار واحد)",
+      "label_en": "Average purification ratio across the selected standards that define a purification rule (an average of per-standard ratios; not a figure of any single standard)",
+      "value": null
+    },
+    "banner_ar": "ليست فتوى — نتائج فحص وفق المعيار المختار؛ لا توجد شهادة من هيئة رقابة شرعية.",
+    "banner_en": "NOT A FATWA — screening results per the selected standard; no Sharia Board certification.",
+    "disagreement": false,
+    "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+    "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+    "requested": null,
+    "selection": "default-all-implemented",
+    "standards": [
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-aaoifi.json"
+        ],
+        "name_ar": "المعيار الشرعي رقم 21 لهيئة أيوفي — الأوراق المالية (الأسهم والسندات)، كما يطبقه مصفّى وفيصل لتداول الأوراق المالية",
+        "name_en": "AAOIFI Sharia Standard No. 21 — Financial Papers (Shares and Bonds), as operationalised by Musaffa and Faisal Securities",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-aaoifi.json",
+        "standard": "AAOIFI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-djim.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-djim.json",
+        "standard": "DJIM",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-egx33.json"
+        ],
+        "name_ar": "منهجية مؤشر الشريعة EGX33 — لجنة الرقابة الشرعية بالبورصة المصرية (مؤسسة على المعيار الشرعي رقم 21 لأيوفي)",
+        "name_en": "EGX 33 Shariah Index methodology — EGX Sharia Supervisory Committee (grounded in AAOIFI Sharia Standard No. 21)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-egx33.json",
+        "standard": "EGX33",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T21:43:39Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-ftse.json"
+        ],
+        "name_ar": "منهجية مؤشرات FTSE الشرعية — فحص ياسار (FTSE Russell)",
+        "name_en": "FTSE Shariah Index Series — Yasaar screening (FTSE Russell)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-ftse.json",
+        "standard": "FTSE",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-islamicly.json"
+        ],
+        "name_ar": "معايير الفحص الشرعي لمنصة إسلاميكلي (Islamicly) — المجلس الاستشاري الشرعي الداخلي",
+        "name_en": "Islamicly Shariah screening criteria — in-house Shariah Advisory Board (Ratings Intelligence)",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-islamicly.json",
+        "standard": "ISLAMICLY",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-msci.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية — مايو 2025",
+        "name_en": "MSCI Islamic Index Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci.json",
+        "standard": "MSCI",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": "1.0.0",
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "verdict row for ORWE.CA in sharia/verdicts-msci_m.json"
+        ],
+        "name_ar": "منهجية سلسلة مؤشرات MSCI الإسلامية M — مايو 2025",
+        "name_en": "MSCI Islamic Index M-Series Methodology (May 2025) — MSCI Inc.",
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": "1.0.0",
+        "screening_date": null,
+        "source_table": "sharia/verdicts-msci_m.json",
+        "standard": "MSCI_M",
+        "statement_period": null,
+        "table_generated_at": "2026-11-17T22:30:28Z",
+        "verdict": "insufficient-data"
+      },
+      {
+        "activity": {
+          "classification": null,
+          "evidence_source": null
+        },
+        "denominator_variant": null,
+        "engine_version": null,
+        "framing_ar": "نتيجة فحص وفق المعيار المذكور فقط، محسوبة من القوائم المالية المنشورة للشركة. ليست فتوى، وليست نصيحة دينية أو استثمارية.",
+        "framing_en": "Screening result under the named standard only, computed from the company's published financials. This is not a fatwa, and not religious or investment advice.",
+        "missing_inputs": [
+          "stored verdict table sharia/verdicts-sp_shariah.json"
+        ],
+        "name_ar": null,
+        "name_en": null,
+        "parameters": {},
+        "purification": {
+          "defined": false,
+          "per_share": null,
+          "ratio": null
+        },
+        "ratios": [],
+        "ruleset_version": null,
+        "screening_date": null,
+        "source_table": "sharia/verdicts-sp_shariah.json",
+        "standard": "SP_SHARIAH",
+        "statement_period": null,
+        "table_generated_at": null,
+        "verdict": "insufficient-data"
+      }
+    ],
+    "verdicts": {
+      "AAOIFI": "insufficient-data",
+      "DJIM": "insufficient-data",
+      "EGX33": "insufficient-data",
+      "FTSE": "insufficient-data",
+      "ISLAMICLY": "insufficient-data",
+      "MSCI": "insufficient-data",
+      "MSCI_M": "insufficient-data",
+      "SP_SHARIAH": "insufficient-data"
+    }
+  },
+  "started": "2026-12-07T06:40:32.188563+00:00",
+  "sweep_dir": "sweeps/2026-12-07/064046__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-07T0620Z",
+  "ticker": "ORWE.CA",
+  "ticker_mismatch": [],
+  "tools": [
+    {
+      "category": "data",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "yahooquery-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "yahooquery"
+      },
+      "summary_sha256": "ca76b88d5df8dc75f1ccab8777f552e78b47fbac81324dc25cdadbc958f93a5b",
+      "tool": "yahooquery",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "openbb-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "openbb"
+      },
+      "summary_sha256": "f572c5b33b2780a5c4d429844d221315435e4dc8752d3afe34ee76eb83c46dc7",
+      "tool": "openbb",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "egx-data-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "egx-data"
+      },
+      "summary_sha256": "84b4d6847293ec097b09a0d738a3156dd7e47203f12b58f681c5f335e58c6bb7",
+      "tool": "egx-data",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "pandas-ta-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "pandas-ta"
+      },
+      "summary_sha256": "5b5942fc93839e2264d204a8088f966c21defc6375cd3ff9791184641ca9f7b3",
+      "tool": "pandas-ta",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "technicals",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "talib-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "talib"
+      },
+      "summary_sha256": "5e5cec75a30f4c941daa71a69fad67fd7478234f7616fe23209355e1141c8cb2",
+      "tool": "talib",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "stats",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "quantstats-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "quantstats"
+      },
+      "summary_sha256": "9adc7887446c15f5c4305a007f6b1c87901c458a19b9102b0781d2e2a93d10a9",
+      "tool": "quantstats",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "backtest",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "vectorbt-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "vectorbt"
+      },
+      "summary_sha256": "a243b934a50192b1d5f22349e45c3548f444bae6f2d1bc6474a4e1b1b184087e",
+      "tool": "vectorbt",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "fundamentals",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financetoolkit-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "financetoolkit"
+      },
+      "summary_sha256": "78c807bfdb9fd768124e5c76c177bff3d003136b60b989870f2e677cf9204011",
+      "tool": "financetoolkit",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "finbert"
+      },
+      "summary_sha256": "c8fa1929c15f96fb5e8b3ec5948b8462be94dfa00876c0744b8a7652e42d5549",
+      "tool": "finbert",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "finbert-tone-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "finbert-tone"
+      },
+      "summary_sha256": "585f2cdb629b7d560b466624045a5890e7db3b81c145b236768ef64265870a12",
+      "tool": "finbert-tone",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "sentiment",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "roberta-sentiment-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "financial-roberta"
+      },
+      "summary_sha256": "d5633ecbc7b3519c77be97ff07f88584929072a230bdb40dd909835f7481f04f",
+      "tool": "financial-roberta",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "forecast",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "kronos-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "kronos"
+      },
+      "summary_sha256": "67e51bbbbea9f0a8f2b4e4b3de3963d38d9f8f910f58f89c95e84cdded67a0d7",
+      "tool": "kronos",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "data",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "financedatabase-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "financedatabase"
+      },
+      "summary_sha256": "289c5d3a21f19c931e8bc41da504d9489683581b7aaae925c365724aa9700bab",
+      "tool": "financedatabase",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    },
+    {
+      "category": "news",
+      "claim_id": "fwd-orwe-2026-12-07T0620Z",
+      "conclusion": null,
+      "exit_code": null,
+      "repo": "news-disclosure-runner",
+      "report_md_present": false,
+      "run_url": null,
+      "status": "error",
+      "summary": {
+        "borsagator": true,
+        "exit_code": null,
+        "files": [],
+        "metrics": {},
+        "status": "error",
+        "ticker": "ORWE.CA",
+        "tool": "news-disclosure"
+      },
+      "summary_sha256": "ca0820f96ab7015f553d9cbf6bec80158947ff08ebb6285303d110d725474fb2",
+      "tool": "news-disclosure",
+      "worker_run": "worker-runs/2026-12-07/fwd-orwe-2026-12-07T0620Z"
+    }
+  ],
+  "tools_absent": [],
+  "tools_failed": [
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "yahooquery"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "openbb"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "egx-data"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "pandas-ta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "talib"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "quantstats"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "vectorbt"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financetoolkit"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "finbert-tone"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financial-roberta"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "kronos"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "financedatabase"
+    },
+    {
+      "detail": "python3 -m venv failed",
+      "status": "error",
+      "tool": "news-disclosure"
+    }
+  ],
+  "weights": null
+}
