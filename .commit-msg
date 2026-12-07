@@ -1,1 +1,1 @@
-worker run fwd-egal-2026-12-07T0620Z: sweep-lite EGAL.CA market=EGX
+worker run fwd-egas-2026-12-07T0620Z: sweep-lite EGAS.CA market=EGX
