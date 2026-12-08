@@ -1,1 +1,1 @@
-worker run fwd-jufo-2026-12-07T0620Z: sweep-lite JUFO.CA market=EGX
+worker run sched-2026-12-08: sweep-lite POUL.CA market=EGX
