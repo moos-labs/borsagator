@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-08",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-08T06:25:07.757868+00:00",
+ "inputs_sha256": {
+  "digest.json": "2d0d1ef7d3e8885fa2390ba159c7c14a26dc4b0637504fb1a6c2530ab4909708"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-08/062507__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-08T0620Z",
+ "ticker": "CLHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
