@@ -1,0 +1,9 @@
+{
+  "tool": "pandas-ta",
+  "ticker": "EGAS.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
