@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-09",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-09T06:46:32.308592+00:00",
+ "inputs_sha256": {
+  "digest.json": "c5ad78fdfc0af69ea4db26a8f8012c2ee2882f652bbd0133e3f94229cde12558"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-09/064632__sweep-lite-orhd-ca-market-egx__runfwd-orhd-2026-12-09T0620Z",
+ "ticker": "ORHD.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
