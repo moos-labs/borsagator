@@ -9712,5 +9712,10 @@
   "id": "fwd-etel-2026-12-09T0620Z",
   "job": "sweep-lite ETEL.CA market=EGX",
   "added": "2026-12-09T06:21:02.607584+00:00"
+ },
+ {
+  "id": "fwd-etrs-2026-12-09T0620Z",
+  "job": "sweep-lite ETRS.CA market=EGX",
+  "added": "2026-12-09T06:21:04.525967+00:00"
  }
 ]
