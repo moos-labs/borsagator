@@ -9652,5 +9652,10 @@
   "id": "sched-2026-12-09",
   "job": "sweep-lite POUL.CA market=EGX",
   "added": "2026-12-09T06:15:50.695832+00:00"
+ },
+ {
+  "id": "fwd-acgc-2026-12-09T0620Z",
+  "job": "sweep-lite ACGC.CA market=EGX",
+  "added": "2026-12-09T06:20:40.360744+00:00"
  }
 ]
