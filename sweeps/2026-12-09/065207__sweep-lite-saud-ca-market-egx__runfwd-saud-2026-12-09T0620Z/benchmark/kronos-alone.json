@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-09",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-09T06:52:08.045739+00:00",
+ "inputs_sha256": {
+  "digest.json": "d0c79baed4bcd46d9c03f2882ca6209815f4afdf132cd9d6ce70545c5eeda1b9"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-09/065207__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-09T0620Z",
+ "ticker": "SAUD.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
