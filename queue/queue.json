@@ -9827,5 +9827,10 @@
   "id": "fwd-swdy-2026-12-09T0620Z",
   "job": "sweep-lite SWDY.CA market=EGX",
   "added": "2026-12-09T06:21:49.616277+00:00"
+ },
+ {
+  "id": "fwd-tmgh-2026-12-09T0620Z",
+  "job": "sweep-lite TMGH.CA market=EGX",
+  "added": "2026-12-09T06:21:51.530500+00:00"
  }
 ]
