@@ -10332,5 +10332,10 @@
   "id": "fwd-oras-2026-12-10T0620Z",
   "job": "sweep-lite ORAS.CA market=EGX",
   "added": "2026-12-10T06:21:20.808156+00:00"
+ },
+ {
+  "id": "fwd-orhd-2026-12-10T0620Z",
+  "job": "sweep-lite ORHD.CA market=EGX",
+  "added": "2026-12-10T06:21:22.747808+00:00"
  }
 ]
