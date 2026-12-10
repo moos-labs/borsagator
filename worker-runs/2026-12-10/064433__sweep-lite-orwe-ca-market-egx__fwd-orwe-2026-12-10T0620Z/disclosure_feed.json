@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-orwe-2026-12-10T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-10T06:44:17.566253+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "ORWE"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ORWE']",
+ "extraction": {}
+}
