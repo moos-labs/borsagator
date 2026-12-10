@@ -1,0 +1,14 @@
+{
+ "sweep_id": "fwd-acgc-2026-12-10T0620Z",
+ "origin": "on-demand",
+ "mode": "sweep-live",
+ "intraday_alerting": false,
+ "started": "2026-12-10T06:21:46.534953+00:00",
+ "tickers": {},
+ "status": "skipped",
+ "out_of_scope": [
+  "ACGC"
+ ],
+ "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ACGC']",
+ "extraction": {}
+}
