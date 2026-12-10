@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-atqa-2026-12-10T0620Z",
+  "job": "sweep-lite ATQA.CA market=EGX",
+  "added": "2026-12-10T06:20:34.496624+00:00"
+ },
+ "worker": "gdelt-m10",
+ "started": "2026-12-10T06:24:52.925359+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-atqa-2026-12-10T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-10T06:24:52.925359+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "ATQA"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ATQA']",
+  "extraction": {}
+ },
+ "finished": "2026-12-10T06:25:06.217563+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-10/062506__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-10T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-10/062506__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-10T0620Z",
+  "model": "sweeps/2026-12-10/062506__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-10T0620Z/report-model.json",
+  "model_sha256": "834f52c989bbf92ebdd0052f58eb5b62305c072bf2090324754f8eb17c8c2bc4",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/ATQA.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/ATQA.CA.json",
+   "sharia-row-missing: AAOIFI ATQA.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 ATQA.CA",
+   "sharia-row-missing: FTSE ATQA.CA",
+   "sharia-row-missing: ISLAMICLY ATQA.CA",
+   "sharia-row-missing: MSCI ATQA.CA",
+   "sharia-row-missing: MSCI_M ATQA.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "4c1edeeda0fd2ccdb42e34e49478de8b516af0f6",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-10/062506__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-10T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "54b15826cedf1871e78840d450e9540cae73608b983453e6f3fdcbaf93f38ec1"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "994423d0950e7c7059f4ca7e6866811e936c513be5c50ae93f13674a7fa2da5c"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "ATQA.CA"
+ }
+}
