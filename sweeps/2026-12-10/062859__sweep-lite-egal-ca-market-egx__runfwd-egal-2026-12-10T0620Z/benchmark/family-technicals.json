@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-10",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-10T06:29:00.053830+00:00",
+ "inputs_sha256": {
+  "digest.json": "de440e6748ba748975fbdfb2317a67c8f4d87b8c78e0b5b66339a6a50ecd721e"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-10/062859__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-10T0620Z",
+ "ticker": "EGAL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
