@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-saud-2026-12-10T0620Z",
+  "job": "sweep-lite SAUD.CA market=EGX",
+  "added": "2026-12-10T06:21:33.169120+00:00"
+ },
+ "worker": "gdelt-m09",
+ "started": "2026-12-10T06:49:06.289046+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-saud-2026-12-10T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-10T06:49:06.289046+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "SAUD"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['SAUD']",
+  "extraction": {}
+ },
+ "finished": "2026-12-10T06:49:19.854092+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-10/064919__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-10T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-10/064919__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-10T0620Z",
+  "model": "sweeps/2026-12-10/064919__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-10T0620Z/report-model.json",
+  "model_sha256": "1122a04a330f900e3d700fdd2c455016bf41b84321f48256e32a1e75e4a42d5f",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/SAUD.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/SAUD.CA.json",
+   "sharia-row-missing: AAOIFI SAUD.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 SAUD.CA",
+   "sharia-row-missing: FTSE SAUD.CA",
+   "sharia-row-missing: ISLAMICLY SAUD.CA",
+   "sharia-row-missing: MSCI SAUD.CA",
+   "sharia-row-missing: MSCI_M SAUD.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "bddc936701a13c6afbf1ab82c07901382804aaa7",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-10/064919__sweep-lite-saud-ca-market-egx__runfwd-saud-2026-12-10T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "102beeb2ecb95e37de59a69ddcbd9fa24599c461d26d328a66c36daa29429b19"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "e630fb016f58d744c4193b845cce7ea620dd28e7910b770df4befc3968b004e1"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "SAUD.CA"
+ }
+}
