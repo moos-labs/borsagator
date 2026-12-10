@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-10",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-10T06:51:34.465927+00:00",
+ "inputs_sha256": {
+  "digest.json": "691b9240a1b8fe19de4aed39f49dd1937287e9441c3d8ac8ba08a884c2b11c36"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-10/065134__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-10T0620Z",
+ "ticker": "SWDY.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
