@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-amoc-2026-12-10T0620Z",
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "added": "2026-12-10T06:20:29.776529+00:00"
+ },
+ "worker": "gdelt-m10",
+ "started": "2026-12-10T06:23:19.898148+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-amoc-2026-12-10T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-10T06:23:19.898148+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "AMOC"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['AMOC']",
+  "extraction": {}
+ },
+ "finished": "2026-12-10T06:23:33.296821+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-10/062333__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-10T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-10/062333__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-10T0620Z",
+  "model": "sweeps/2026-12-10/062333__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-10T0620Z/report-model.json",
+  "model_sha256": "7adf26cbafecfaa3d9646ef37d9051687cf206e872acf9c6b6f80844cd9bed38",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/AMOC.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/AMOC.CA.json",
+   "sharia-row-missing: AAOIFI AMOC.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 AMOC.CA",
+   "sharia-row-missing: FTSE AMOC.CA",
+   "sharia-row-missing: ISLAMICLY AMOC.CA",
+   "sharia-row-missing: MSCI AMOC.CA",
+   "sharia-row-missing: MSCI_M AMOC.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "793d853f0f6e11b3b0ac410abfc5463be501ab5b",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-10/062333__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-10T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "101294075e0d01d2589ac1723e3d9d9fbda52b4b28191e7b2a020f70f7e17edd"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "b9dfee37880f6a57abd8f1c456d485b428ce524e6432b896e15c5ab0f7c98191"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "AMOC.CA"
+ }
+}
