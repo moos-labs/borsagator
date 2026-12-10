@@ -1,0 +1,200 @@
+{
+  "job": "sweep-lite MTIE.CA market=EGX",
+  "job_shape": "sweep-lite MTIE.CA market=EGX",
+  "ticker": "MTIE.CA",
+  "digest_date": "2026-12-10",
+  "archived_at": "2026-12-10T06:41:22.294404+00:00",
+  "github_run_id": null,
+  "run_id": "fwd-mtie-2026-12-10T0620Z",
+  "target": "sweeps/2026-12-10/064122__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-10T0620Z",
+  "tools": {
+    "yahooquery": "error",
+    "openbb": "error",
+    "egx-data": "error",
+    "pandas-ta": "error",
+    "talib": "error",
+    "quantstats": "error",
+    "vectorbt": "error",
+    "financetoolkit": "error",
+    "finbert": "error",
+    "finbert-tone": "error",
+    "financial-roberta": "error",
+    "kronos": "error",
+    "financedatabase": "error",
+    "news-disclosure": "error"
+  },
+  "files": [
+    {
+      "path": "digest.json",
+      "bytes": 8409,
+      "sha256": "10cc485168cb17a917d673bab131291eb7a930ded383f6558708cae4fd2dffff"
+    },
+    {
+      "path": "digest.md",
+      "bytes": 2555,
+      "sha256": "be2db327b2904cd45abee001b73aba64c83a51a39314e36af8d3d98a8cead718"
+    },
+    {
+      "path": "registry.json",
+      "bytes": 17710,
+      "sha256": "d11ee19de494ac9051234d37f7f6b564dedb00ff5c6599cb8ba631248907bb24"
+    },
+    {
+      "path": "benchmark/buy-and-hold.json",
+      "bytes": 752,
+      "sha256": "782197684cc538a7e65bc5499d9c09ec38971ddf1fcf1ad3b1d8c6d5c6b26bfb"
+    },
+    {
+      "path": "benchmark/family-agent.json",
+      "bytes": 752,
+      "sha256": "b18eb95fb54dca927aecef7e763de42ef80b5991223ed488c2ecd9e75050fcca"
+    },
+    {
+      "path": "benchmark/family-fundamentals.json",
+      "bytes": 759,
+      "sha256": "8448b666915a201a1ca5b59ded1e7cad0b3d1fdbfac607ddb39f02c1a55db211"
+    },
+    {
+      "path": "benchmark/family-price-forecast.json",
+      "bytes": 761,
+      "sha256": "297455efab896131f4f87caa79251869d5900974891c0922082bf1a7228285c2"
+    },
+    {
+      "path": "benchmark/family-sentiment.json",
+      "bytes": 756,
+      "sha256": "0d453b98ade843c41be4257b43e2dc630cdac4e19350a1db3a19d216d549cb78"
+    },
+    {
+      "path": "benchmark/family-technicals.json",
+      "bytes": 757,
+      "sha256": "aefa2968f234b4db1172696e2a9227187a3be3eb4f938eca92f94a051dcfbe42"
+    },
+    {
+      "path": "benchmark/kronos-alone.json",
+      "bytes": 752,
+      "sha256": "13f8873143657d2ba7d41e04c64973d6cd72751b69a97f94b7145ae1a7792e1b"
+    },
+    {
+      "path": "benchmark/raw-llm-cohere.json",
+      "bytes": 754,
+      "sha256": "589584fd3ef65782d3398b2a81b4bfd355c43809d3b2a0a249e4995ca1fca1ea"
+    },
+    {
+      "path": "collected/egx-data/summary.json",
+      "bytes": 144,
+      "sha256": "cbaa8c924117056785bd7acd0ecad64f9c01b02c6c0c52f19df3ee346c3312ca"
+    },
+    {
+      "path": "collected/financedatabase/summary.json",
+      "bytes": 151,
+      "sha256": "2311e80c906bd260028444edea39a1987c4e2196b49388ab55412e9f7885c163"
+    },
+    {
+      "path": "collected/financetoolkit/summary.json",
+      "bytes": 150,
+      "sha256": "b7881d4613ba2389d004e52558ad92a5ecfb278316cb65091d8cc3ab8d8ed174"
+    },
+    {
+      "path": "collected/financial-roberta/summary.json",
+      "bytes": 153,
+      "sha256": "26bdd0539e994552822ab9e0657d8eaeab8e2232884351a3a08fe7bc6e0d9a0e"
+    },
+    {
+      "path": "collected/finbert/summary.json",
+      "bytes": 143,
+      "sha256": "965ac01d7bebd0aa3f1480426178eb7fd27edc8d4dc4a384e8b2a02b6721b690"
+    },
+    {
+      "path": "collected/finbert-tone/summary.json",
+      "bytes": 148,
+      "sha256": "987c9ff7ed6b44870412ece08813dd817deb0761aba696bab646b1319ec732f9"
+    },
+    {
+      "path": "collected/kronos/summary.json",
+      "bytes": 142,
+      "sha256": "703b07562909d28188915885f7250ff4d5a8435beb14a46f4cf5e799d0d28f05"
+    },
+    {
+      "path": "collected/news-disclosure/summary.json",
+      "bytes": 151,
+      "sha256": "1b49fc5a417142b4bf13dfb48afe8ebfa329eb2b3a4cd67ef42831e24d1bf135"
+    },
+    {
+      "path": "collected/openbb/summary.json",
+      "bytes": 142,
+      "sha256": "eb011513a1c8f84d4832bc462afc770c2772a28d2df9485a45c2a7dcc067575e"
+    },
+    {
+      "path": "collected/pandas-ta/summary.json",
+      "bytes": 145,
+      "sha256": "65f979a82fb06bea71a08f6872b234041b350b2a673fb41e7b2292c8972b21fc"
+    },
+    {
+      "path": "collected/quantstats/summary.json",
+      "bytes": 146,
+      "sha256": "8cb1f4cd49f757397e128efda9fdf4db998503ebf73c0c1637d5392e34e52ae5"
+    },
+    {
+      "path": "collected/talib/summary.json",
+      "bytes": 141,
+      "sha256": "fadbb21b3c3579e26f774a3d4b7ada7143322ca889d662438b0e9d9d7e6d3513"
+    },
+    {
+      "path": "collected/vectorbt/summary.json",
+      "bytes": 144,
+      "sha256": "12f5db3e6e23deb33c59cf17f8153b49cf03f198e99b5af74343a57673f67161"
+    },
+    {
+      "path": "collected/yahooquery/summary.json",
+      "bytes": 146,
+      "sha256": "b2ae25f41b81a5aa7eda1d6b1d757c43cd6b838100e439200f3224f39a916a6e"
+    },
+    {
+      "path": "report.html",
+      "bytes": 84985,
+      "sha256": "8c459f67d2ae351bd35eef618eb65075d9a7794223e96b16f1493ecf56f7f2a3"
+    },
+    {
+      "path": "report.md",
+      "bytes": 10692,
+      "sha256": "93565f6d99174a9e7c4e8edfd5187847da49844ea8f230f088a66a50d1a6a2ff"
+    }
+  ],
+  "skipped": [],
+  "merged_by": "worker",
+  "worker": "gdelt-m10",
+  "worker_code_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+  "worker_release_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+  "claim_id": "fwd-mtie-2026-12-10T0620Z",
+  "source_runs": [
+    "worker-runs/2026-12-10/fwd-mtie-2026-12-10T0620Z"
+  ],
+  "weights_file": "ledger/weights.json",
+  "weights_file_sha256": "c4569365a25a8401172d2638771f1bf2dc3646ab33b93b558a53924e34aa6b68",
+  "degraded": {
+    "reason": "partial-fleet",
+    "absent_families": [
+      "price-forecast",
+      "technicals",
+      "sentiment",
+      "fundamentals"
+    ],
+    "absent_tools": [
+      "yahooquery",
+      "openbb",
+      "egx-data",
+      "pandas-ta",
+      "talib",
+      "quantstats",
+      "vectorbt",
+      "financetoolkit",
+      "finbert",
+      "finbert-tone",
+      "financial-roberta",
+      "kronos",
+      "financedatabase",
+      "news-disclosure"
+    ]
+  },
+  "merge": "no-ensemble"
+}
