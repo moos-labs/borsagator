@@ -10257,5 +10257,10 @@
   "id": "fwd-etel-2026-12-10T0620Z",
   "job": "sweep-lite ETEL.CA market=EGX",
   "added": "2026-12-10T06:20:49.192381+00:00"
+ },
+ {
+  "id": "fwd-etrs-2026-12-10T0620Z",
+  "job": "sweep-lite ETRS.CA market=EGX",
+  "added": "2026-12-10T06:20:51.140392+00:00"
  }
 ]
