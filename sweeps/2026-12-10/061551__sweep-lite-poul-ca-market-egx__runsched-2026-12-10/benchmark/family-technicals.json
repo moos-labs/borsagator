@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-10",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-10T06:15:51.537510+00:00",
+ "inputs_sha256": {
+  "digest.json": "1ce94b5a4a0e1956f47b6813f08da78a71a01e3d48ef58b5c313c611c92771a5"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-10/061551__sweep-lite-poul-ca-market-egx__runsched-2026-12-10",
+ "ticker": "POUL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
