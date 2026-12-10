@@ -10212,5 +10212,10 @@
   "id": "fwd-amoc-2026-12-10T0620Z",
   "job": "sweep-lite AMOC.CA market=EGX",
   "added": "2026-12-10T06:20:29.776529+00:00"
+ },
+ {
+  "id": "fwd-arcc-2026-12-10T0620Z",
+  "job": "sweep-lite ARCC.CA market=EGX",
+  "added": "2026-12-10T06:20:32.358507+00:00"
  }
 ]
