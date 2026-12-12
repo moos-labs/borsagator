@@ -1,0 +1,7 @@
+{
+ "job_id": "fwd-amoc-2026-12-11T0620Z",
+ "job": "sweep-lite AMOC.CA market=EGX",
+ "at": "2026-12-12T06:21:12.485255+00:00",
+ "worker": "gdelt-m12",
+ "reason": "scheduled fire missed: slot superseded without running (worker down or busy past the catch-up window); only the latest slot catches up \u2014 never silently dropped (issue #66 extension)"
+}
