@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-13",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-13T06:40:49.385830+00:00",
+ "inputs_sha256": {
+  "digest.json": "7bf869aaa05aa43b7a8d64cd44b71090f81f5645dce9011fa19fc8ec67783662"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-13/064049__sweep-lite-icfc-ca-market-egx__runfwd-icfc-2026-12-13T0620Z",
+ "ticker": "ICFC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
