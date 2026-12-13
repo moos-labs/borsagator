@@ -11527,5 +11527,10 @@
   "id": "fwd-etrs-2026-12-13T0620Z",
   "job": "sweep-lite ETRS.CA market=EGX",
   "added": "2026-12-13T06:20:48.203628+00:00"
+ },
+ {
+  "id": "fwd-fait-2026-12-13T0620Z",
+  "job": "sweep-lite FAIT.CA market=EGX",
+  "added": "2026-12-13T06:20:50.365408+00:00"
  }
 ]
