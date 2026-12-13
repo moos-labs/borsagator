@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-13",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-13T06:55:53.284269+00:00",
+ "inputs_sha256": {
+  "digest.json": "bf69b42ca10e1c6006791acf7c270c6491d78249a0f739e6341318e13453e3a5"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-13/065553__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-13T0620Z",
+ "ticker": "PHDC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
