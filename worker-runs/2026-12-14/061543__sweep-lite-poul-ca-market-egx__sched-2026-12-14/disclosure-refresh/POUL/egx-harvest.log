@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/opt/gator/release/worker/egx_harvest.py", line 511, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/opt/gator/release/worker/egx_harvest.py", line 304, in main
+    from playwright.sync_api import sync_playwright
+ModuleNotFoundError: No module named 'playwright'
