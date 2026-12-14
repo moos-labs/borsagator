@@ -1,0 +1,9 @@
+{
+  "tool": "financial-roberta",
+  "ticker": "IFAP.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
