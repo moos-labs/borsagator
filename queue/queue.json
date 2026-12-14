@@ -12032,5 +12032,10 @@
   "id": "fwd-atqa-2026-12-14T0620Z",
   "job": "sweep-lite ATQA.CA market=EGX",
   "added": "2026-12-14T06:20:57.551427+00:00"
+ },
+ {
+  "id": "fwd-clho-2026-12-14T0620Z",
+  "job": "sweep-lite CLHO.CA market=EGX",
+  "added": "2026-12-14T06:21:00.063190+00:00"
  }
 ]
