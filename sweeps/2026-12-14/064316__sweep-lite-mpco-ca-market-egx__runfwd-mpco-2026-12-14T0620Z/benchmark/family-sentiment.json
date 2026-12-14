@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-14",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-14T06:43:16.740830+00:00",
+ "inputs_sha256": {
+  "digest.json": "61603c03cb807e4583e41e3500706def47fd2e6a1298d9d49e505d610f978664"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-14/064316__sweep-lite-mpco-ca-market-egx__runfwd-mpco-2026-12-14T0620Z",
+ "ticker": "MPCO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
