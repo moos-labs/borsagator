@@ -12017,5 +12017,10 @@
   "id": "fwd-adib-2026-12-14T0620Z",
   "job": "sweep-lite ADIB.CA market=EGX",
   "added": "2026-12-14T06:20:50.832369+00:00"
+ },
+ {
+  "id": "fwd-amoc-2026-12-14T0620Z",
+  "job": "sweep-lite AMOC.CA market=EGX",
+  "added": "2026-12-14T06:20:52.964143+00:00"
  }
 ]
