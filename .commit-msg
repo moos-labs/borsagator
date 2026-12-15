@@ -1,1 +1,1 @@
-worker run fwd-tmgh-2026-12-14T0620Z: sweep-lite TMGH.CA market=EGX
+worker run sched-2026-12-15: sweep-lite POUL.CA market=EGX
