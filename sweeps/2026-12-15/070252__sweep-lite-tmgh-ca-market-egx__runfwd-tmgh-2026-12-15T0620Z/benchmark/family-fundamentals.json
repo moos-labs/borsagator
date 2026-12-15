@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-15",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-15T07:02:52.713661+00:00",
+ "inputs_sha256": {
+  "digest.json": "187cf0cb0f1a81957f5e0fd32539848894f2e1ac0653764e3bd6e8fdc51b275d"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-15/070252__sweep-lite-tmgh-ca-market-egx__runfwd-tmgh-2026-12-15T0620Z",
+ "ticker": "TMGH.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
