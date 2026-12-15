@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-15",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "buy-and-hold",
+ "frozen_at": "2026-12-15T06:29:51.388676+00:00",
+ "inputs_sha256": {
+  "digest.json": "753aeb723492d8edc3ff28c5630176259588f06b85d266bdabb459e98265ec16"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-15/062951__sweep-lite-egal-ca-market-egx__runfwd-egal-2026-12-15T0620Z",
+ "ticker": "EGAL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
