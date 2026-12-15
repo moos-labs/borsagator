@@ -12647,5 +12647,10 @@
   "id": "fwd-isph-2026-12-15T0620Z",
   "job": "sweep-lite ISPH.CA market=EGX",
   "added": "2026-12-15T06:20:56.508874+00:00"
+ },
+ {
+  "id": "fwd-jufo-2026-12-15T0620Z",
+  "job": "sweep-lite JUFO.CA market=EGX",
+  "added": "2026-12-15T06:20:59.130749+00:00"
  }
 ]
