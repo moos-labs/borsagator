@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-16",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "buy-and-hold",
+ "frozen_at": "2026-12-16T06:32:19.890993+00:00",
+ "inputs_sha256": {
+  "digest.json": "fb7f91d3e8e8f547b23fcdd3bf53483ae5a0a61758d6ac0603a39d6c20f15efb"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-16/063219__sweep-lite-etel-ca-market-egx__runfwd-etel-2026-12-16T0620Z",
+ "ticker": "ETEL.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
