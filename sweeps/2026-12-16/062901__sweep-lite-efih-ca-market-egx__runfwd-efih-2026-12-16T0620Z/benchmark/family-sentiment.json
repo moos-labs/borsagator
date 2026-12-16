@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-16",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-16T06:29:01.447090+00:00",
+ "inputs_sha256": {
+  "digest.json": "d80d62e7b4d5c46293d42a9c2473060cdcbdad08c0de4f20cc6b46c74f425813"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-16/062901__sweep-lite-efih-ca-market-egx__runfwd-efih-2026-12-16T0620Z",
+ "ticker": "EFIH.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
