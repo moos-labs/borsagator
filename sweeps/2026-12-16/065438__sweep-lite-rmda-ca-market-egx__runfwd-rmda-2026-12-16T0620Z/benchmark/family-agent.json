@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-16",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-agent",
+ "frozen_at": "2026-12-16T06:54:38.920394+00:00",
+ "inputs_sha256": {
+  "digest.json": "c6217b6cd712b4a9d6289d09b7d295aadfc532bd3c1de7cffccfa89be1cc261a"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-16/065438__sweep-lite-rmda-ca-market-egx__runfwd-rmda-2026-12-16T0620Z",
+ "ticker": "RMDA.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
