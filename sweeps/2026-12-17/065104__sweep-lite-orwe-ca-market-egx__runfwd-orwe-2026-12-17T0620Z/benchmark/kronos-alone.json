@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-17",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-17T06:51:04.949691+00:00",
+ "inputs_sha256": {
+  "digest.json": "7f126e4d8621769796d1decc64735cda5c41501eea7e062b0a3a1ebd285c9ba8"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-17/065104__sweep-lite-orwe-ca-market-egx__runfwd-orwe-2026-12-17T0620Z",
+ "ticker": "ORWE.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
