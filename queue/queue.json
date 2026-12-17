@@ -13797,5 +13797,10 @@
   "id": "fwd-racc-2026-12-17T0620Z",
   "job": "sweep-lite RACC.CA market=EGX",
   "added": "2026-12-17T06:21:53.078728+00:00"
+ },
+ {
+  "id": "fwd-rmda-2026-12-17T0620Z",
+  "job": "sweep-lite RMDA.CA market=EGX",
+  "added": "2026-12-17T06:21:55.504497+00:00"
  }
 ]
