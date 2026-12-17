@@ -1,0 +1,9 @@
+{
+  "tool": "quantstats",
+  "ticker": "ISPH.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
