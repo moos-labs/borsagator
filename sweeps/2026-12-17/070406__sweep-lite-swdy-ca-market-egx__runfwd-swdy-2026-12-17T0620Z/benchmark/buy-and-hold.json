@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-17",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "buy-and-hold",
+ "frozen_at": "2026-12-17T07:04:06.312057+00:00",
+ "inputs_sha256": {
+  "digest.json": "52668410c46a3cf964964de1a004441dcd722521ddc4843cd4ebe3acf4efbc49"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-17/070406__sweep-lite-swdy-ca-market-egx__runfwd-swdy-2026-12-17T0620Z",
+ "ticker": "SWDY.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
