@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-17",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-17T06:45:01.602117+00:00",
+ "inputs_sha256": {
+  "digest.json": "cedfc7c373fdc4cac6d88e895910f1aa759f81e215c4d5116a950f14f2ec37c6"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-17/064501__sweep-lite-ocdi-ca-market-egx__runfwd-ocdi-2026-12-17T0620Z",
+ "ticker": "OCDI.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
