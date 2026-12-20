@@ -14937,5 +14937,10 @@
   "id": "fwd-clho-2026-12-20T0620Z",
   "job": "sweep-lite CLHO.CA market=EGX",
   "added": "2026-12-20T06:21:30.937457+00:00"
+ },
+ {
+  "id": "fwd-comi-2026-12-20T0620Z",
+  "job": "sweep-lite COMI.CA market=EGX",
+  "added": "2026-12-20T06:21:32.906397+00:00"
  }
 ]
