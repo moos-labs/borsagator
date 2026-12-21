@@ -15567,5 +15567,10 @@
   "id": "fwd-mcqe-2026-12-21T0620Z",
   "job": "sweep-lite MCQE.CA market=EGX",
   "added": "2026-12-21T06:23:45.579613+00:00"
+ },
+ {
+  "id": "fwd-mpco-2026-12-21T0620Z",
+  "job": "sweep-lite MPCO.CA market=EGX",
+  "added": "2026-12-21T06:23:47.813761+00:00"
  }
 ]
