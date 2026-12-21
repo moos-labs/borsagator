@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-21",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-21T06:24:37.037882+00:00",
+ "inputs_sha256": {
+  "digest.json": "26e70fc5c02b1b7732a5e39478a35e8e67affada8440c9ebb0f87f224c1976cb"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-21/062436__sweep-lite-acgc-ca-market-egx__runfwd-acgc-2026-12-21T0620Z",
+ "ticker": "ACGC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
