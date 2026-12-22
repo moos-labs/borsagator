@@ -1,0 +1,9 @@
+{
+  "tool": "financedatabase",
+  "ticker": "TMGH.CA",
+  "borsagator": true,
+  "exit_code": null,
+  "status": "error",
+  "metrics": {},
+  "files": []
+}
