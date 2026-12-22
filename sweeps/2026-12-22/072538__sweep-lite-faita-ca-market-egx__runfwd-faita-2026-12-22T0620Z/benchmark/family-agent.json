@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-22",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-agent",
+ "frozen_at": "2026-12-22T07:25:39.083007+00:00",
+ "inputs_sha256": {
+  "digest.json": "26f45af3bf27344e204a591c82055de132c503012280f6221d96ac343e8f6d27"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-22/072538__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-22T0620Z",
+ "ticker": "FAITA.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
