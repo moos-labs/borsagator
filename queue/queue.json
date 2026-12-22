@@ -16077,5 +16077,10 @@
   "id": "fwd-hrho-2026-12-22T0620Z",
   "job": "sweep-lite HRHO.CA market=EGX",
   "added": "2026-12-22T06:21:59.855142+00:00"
+ },
+ {
+  "id": "fwd-icfc-2026-12-22T0620Z",
+  "job": "sweep-lite ICFC.CA market=EGX",
+  "added": "2026-12-22T06:22:02.288240+00:00"
  }
 ]
