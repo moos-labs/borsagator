@@ -16577,5 +16577,10 @@
   "id": "fwd-comi-2026-12-23T0620Z",
   "job": "sweep-lite COMI.CA market=EGX",
   "added": "2026-12-23T06:21:24.501371+00:00"
+ },
+ {
+  "id": "fwd-efid-2026-12-23T0620Z",
+  "job": "sweep-lite EFID.CA market=EGX",
+  "added": "2026-12-23T06:21:26.868381+00:00"
  }
 ]
