@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-23",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-sentiment",
+ "frozen_at": "2026-12-23T07:41:24.736692+00:00",
+ "inputs_sha256": {
+  "digest.json": "8a67b849af8d84570abb0ec9a535640e780f3899ddce8ee72e5cff2362c0336c"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-23/074124__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-23T0620Z",
+ "ticker": "JUFO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
