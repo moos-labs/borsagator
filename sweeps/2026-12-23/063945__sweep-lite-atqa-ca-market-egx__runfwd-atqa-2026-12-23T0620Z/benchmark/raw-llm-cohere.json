@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-23",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-23T06:39:45.400704+00:00",
+ "inputs_sha256": {
+  "digest.json": "39ab880b14582cb4fd8ea083fea230bc1cb6edd368027db749337bb29807eac8"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-23/063945__sweep-lite-atqa-ca-market-egx__runfwd-atqa-2026-12-23T0620Z",
+ "ticker": "ATQA.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
