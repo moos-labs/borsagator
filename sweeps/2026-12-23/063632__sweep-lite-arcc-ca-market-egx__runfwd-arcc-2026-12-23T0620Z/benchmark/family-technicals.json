@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-23",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-23T06:36:32.456533+00:00",
+ "inputs_sha256": {
+  "digest.json": "1f0e1e26d7507756a6a046af0ac199f9d9ad40e33d02ff39609a9ab25d148a69"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-23/063632__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-23T0620Z",
+ "ticker": "ARCC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
