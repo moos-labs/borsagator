@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-24",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-24T06:33:48.436259+00:00",
+ "inputs_sha256": {
+  "digest.json": "826ad75562d68557c6fd2577268bea8aa929a72ee4d9b7c693b3b3b7fa77ec19"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-24/063348__sweep-lite-amoc-ca-market-egx__runfwd-amoc-2026-12-24T0620Z",
+ "ticker": "AMOC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
