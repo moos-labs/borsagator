@@ -17247,5 +17247,10 @@
   "id": "fwd-rmda-2026-12-24T0620Z",
   "job": "sweep-lite RMDA.CA market=EGX",
   "added": "2026-12-24T06:22:56.858215+00:00"
+ },
+ {
+  "id": "fwd-saud-2026-12-24T0620Z",
+  "job": "sweep-lite SAUD.CA market=EGX",
+  "added": "2026-12-24T06:22:59.774345+00:00"
  }
 ]
