@@ -17152,5 +17152,10 @@
   "id": "fwd-etrs-2026-12-24T0620Z",
   "job": "sweep-lite ETRS.CA market=EGX",
   "added": "2026-12-24T06:22:14.678827+00:00"
+ },
+ {
+  "id": "fwd-fait-2026-12-24T0620Z",
+  "job": "sweep-lite FAIT.CA market=EGX",
+  "added": "2026-12-24T06:22:16.733258+00:00"
  }
 ]
