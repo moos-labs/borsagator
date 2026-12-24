@@ -1,0 +1,22 @@
+{
+ "job_id": "guard-2026-12-24T1447Z",
+ "branch": "publish/ledger-guard-2026-12-24T1447Z",
+ "envelope_commit": "39555f532e7a2e5eba893cb8486d35def70568d9",
+ "heartbeat": {
+  "last_run_utc": "2026-12-24T14:52:19Z",
+  "run_id": "guard-2026-12-24T1447Z",
+  "status": "failed",
+  "workflow": "ledger-guard",
+  "note": "Written by every completed worker ledger-guard run (issue #66 extension; formerly ledger-guard.yml); the watchdog pages when this is older than 90 minutes."
+ },
+ "blobs": {
+  "ledger/benchmark.json": "10b81d4c3d945bb4e4fe55eee794d8db9441ded3",
+  "ledger/benchmark.md": "3fb3b6c7d3c6a787d557912537fa31393a33c48c",
+  "ledger/guard-heartbeat.json": "1e433c1502eb0aa5c5001a740adb2983bd8947d1",
+  "ledger/ledger.json": "3279b1e788c275c8ce8ccc6596524e93f870c937",
+  "ledger/ledger.md": "628c63f12e69a8d7aa8942cfaff46d7d12e7b674",
+  "ledger/weights.json": "9669c2b839b0934dc7025a68cc9482f118c0a6bd"
+ },
+ "attempt_id": "gdelt-m01@2026-12-24T14:52:05.846544+00:00",
+ "persisted_at": "2026-12-24T14:52:19.326498+00:00"
+}
