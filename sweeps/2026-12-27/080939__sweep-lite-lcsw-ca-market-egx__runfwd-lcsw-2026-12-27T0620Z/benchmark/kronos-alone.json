@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-27",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-27T08:09:39.975825+00:00",
+ "inputs_sha256": {
+  "digest.json": "59e295046a4e11c68c18706b2a3e87cf4329611fb54966a19d2266cf1b7555e3"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-27/080939__sweep-lite-lcsw-ca-market-egx__runfwd-lcsw-2026-12-27T0620Z",
+ "ticker": "LCSW.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
