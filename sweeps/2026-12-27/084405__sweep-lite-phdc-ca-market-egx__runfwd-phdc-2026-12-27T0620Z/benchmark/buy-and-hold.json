@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-27",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "buy-and-hold",
+ "frozen_at": "2026-12-27T08:44:05.688128+00:00",
+ "inputs_sha256": {
+  "digest.json": "89cc80156830d9d1cba08ed6ccb8a0b23553850bd13328b253a2547aaab49408"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-27/084405__sweep-lite-phdc-ca-market-egx__runfwd-phdc-2026-12-27T0620Z",
+ "ticker": "PHDC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
