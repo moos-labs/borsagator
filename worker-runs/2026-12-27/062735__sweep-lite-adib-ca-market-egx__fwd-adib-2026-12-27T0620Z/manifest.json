@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-adib-2026-12-27T0620Z",
+  "job": "sweep-lite ADIB.CA market=EGX",
+  "added": "2026-12-27T06:20:56.069593+00:00"
+ },
+ "worker": "gdelt-m01",
+ "started": "2026-12-27T06:27:19.123349+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-adib-2026-12-27T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-27T06:27:19.123349+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "ADIB"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['ADIB']",
+  "extraction": {}
+ },
+ "finished": "2026-12-27T06:27:32.674198+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-27/062732__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-27T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-27/062732__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-27T0620Z",
+  "model": "sweeps/2026-12-27/062732__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-27T0620Z/report-model.json",
+  "model_sha256": "371da1d4f85974ab093babee4d648f812688274a52abe20bb717756074a1a9f8",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/ADIB.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/ADIB.CA.json",
+   "sharia-row-missing: AAOIFI ADIB.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 ADIB.CA",
+   "sharia-row-missing: FTSE ADIB.CA",
+   "sharia-row-missing: ISLAMICLY ADIB.CA",
+   "sharia-row-missing: MSCI ADIB.CA",
+   "sharia-row-missing: MSCI_M ADIB.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "2743ee74efc109070b284dfeb4a25725967cfadf",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-27/062732__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-27T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "9a3d7ea2993ee3bb35aaeee270e255bbe8d92da4c9c0a42fad89c6b9474c5048"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "786e605fd5d729342cea73ce735d3e40d1177a9d853165aea94086c3fac3de61"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "ADIB.CA"
+ }
+}
