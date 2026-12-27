@@ -18372,5 +18372,10 @@
   "id": "fwd-arcc-2026-12-27T0620Z",
   "job": "sweep-lite ARCC.CA market=EGX",
   "added": "2026-12-27T06:21:00.594351+00:00"
+ },
+ {
+  "id": "fwd-atqa-2026-12-27T0620Z",
+  "job": "sweep-lite ATQA.CA market=EGX",
+  "added": "2026-12-27T06:21:03.158002+00:00"
  }
 ]
