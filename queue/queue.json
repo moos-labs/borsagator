@@ -18437,5 +18437,10 @@
   "id": "fwd-icfc-2026-12-27T0620Z",
   "job": "sweep-lite ICFC.CA market=EGX",
   "added": "2026-12-27T06:21:29.731703+00:00"
+ },
+ {
+  "id": "fwd-ifap-2026-12-27T0620Z",
+  "job": "sweep-lite IFAP.CA market=EGX",
+  "added": "2026-12-27T06:21:31.831031+00:00"
  }
 ]
