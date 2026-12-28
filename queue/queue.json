@@ -19002,5 +19002,10 @@
   "id": "fwd-lcsw-2026-12-28T0620Z",
   "job": "sweep-lite LCSW.CA market=EGX",
   "added": "2026-12-28T06:22:06.988430+00:00"
+ },
+ {
+  "id": "fwd-masr-2026-12-28T0620Z",
+  "job": "sweep-lite MASR.CA market=EGX",
+  "added": "2026-12-28T06:22:09.403708+00:00"
  }
 ]
