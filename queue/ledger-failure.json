@@ -1,7 +1,7 @@
 {
  "kind": "publish-failed",
- "job_id": "guard-2026-12-28T0947Z",
- "at": "2026-12-28T09:51:02.534411+00:00",
- "worker": "gdelt-m03",
- "detail": "[ledger-publish] FAILED: degraded run: no archive tree sha (the archive fetch failed \u2014 see gaps)\n[ledger-publish] signal issue search failed (HTTP 422) \u2014 assuming none\n[ledger-publish] durable signal: ledger-failure issue #3098 filed\n"
+ "job_id": "guard-2026-12-28T1047Z",
+ "at": "2026-12-28T10:52:02.892732+00:00",
+ "worker": "gdelt-m01",
+ "detail": "[ledger-publish] FAILED: degraded run: no archive tree sha (the archive fetch failed \u2014 see gaps)\n[ledger-publish] signal issue search failed (HTTP 422) \u2014 assuming none\n[ledger-publish] durable signal: ledger-failure issue #3100 filed\n"
 }
