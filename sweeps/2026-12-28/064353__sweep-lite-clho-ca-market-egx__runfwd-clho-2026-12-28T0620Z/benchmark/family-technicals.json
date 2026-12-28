@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-28",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-28T06:43:53.921893+00:00",
+ "inputs_sha256": {
+  "digest.json": "de7b14b80de911e035c1f729e9155f92c38e7ba4726f2cb3d435e7b448b2a61c"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-28/064353__sweep-lite-clho-ca-market-egx__runfwd-clho-2026-12-28T0620Z",
+ "ticker": "CLHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
