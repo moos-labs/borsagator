@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-28",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-28T09:20:07.810814+00:00",
+ "inputs_sha256": {
+  "digest.json": "a1b500f2dd83249e92b28c6d14dc3a32a5b719bf3bbefce986da1ac4c01862e6"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-28/092007__sweep-lite-skpc-ca-market-egx__runfwd-skpc-2026-12-28T0620Z",
+ "ticker": "SKPC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
