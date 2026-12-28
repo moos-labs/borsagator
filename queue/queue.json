@@ -19037,5 +19037,10 @@
   "id": "fwd-orhd-2026-12-28T0620Z",
   "job": "sweep-lite ORHD.CA market=EGX",
   "added": "2026-12-28T06:22:23.378878+00:00"
+ },
+ {
+  "id": "fwd-orwe-2026-12-28T0620Z",
+  "job": "sweep-lite ORWE.CA market=EGX",
+  "added": "2026-12-28T06:22:26.377539+00:00"
  }
 ]
