@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-28",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-price-forecast",
+ "frozen_at": "2026-12-28T07:42:56.640977+00:00",
+ "inputs_sha256": {
+  "digest.json": "0a30ebf028b2c3741d20775e1548e274f9321852ae99af9ba9a48867bdac1f6f"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-28/074256__sweep-lite-hrho-ca-market-egx__runfwd-hrho-2026-12-28T0620Z",
+ "ticker": "HRHO.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
