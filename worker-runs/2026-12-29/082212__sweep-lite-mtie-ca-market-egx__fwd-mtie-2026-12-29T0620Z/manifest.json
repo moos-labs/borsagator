@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-mtie-2026-12-29T0620Z",
+  "job": "sweep-lite MTIE.CA market=EGX",
+  "added": "2026-12-29T06:22:38.687092+00:00"
+ },
+ "worker": "gdelt-m01",
+ "started": "2026-12-29T08:21:56.258878+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-mtie-2026-12-29T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-29T08:21:56.258878+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "MTIE"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['MTIE']",
+  "extraction": {}
+ },
+ "finished": "2026-12-29T08:22:09.889588+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-29/082209__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-29T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-29/082209__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-29T0620Z",
+  "model": "sweeps/2026-12-29/082209__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-29T0620Z/report-model.json",
+  "model_sha256": "5f9a45878c2a6a293d9a78ea33b9f9209f94ff7b0390db79810c14a2cf496d1e",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/MTIE.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/MTIE.CA.json",
+   "sharia-row-missing: AAOIFI MTIE.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 MTIE.CA",
+   "sharia-row-missing: FTSE MTIE.CA",
+   "sharia-row-missing: ISLAMICLY MTIE.CA",
+   "sharia-row-missing: MSCI MTIE.CA",
+   "sharia-row-missing: MSCI_M MTIE.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "ab629b184ba7ad0b4f3ef6a449938607d9251b83",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-29/082209__sweep-lite-mtie-ca-market-egx__runfwd-mtie-2026-12-29T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "c3080aaf0e389c4f0f2a4ca1b1eac227d5d4f80e561d9fd5e36ab3cc7729150e"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "a041fb4acf30205cad5bd4889703ab494f7d7c121db8c1c1ac87ee87dc4c7f63"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "MTIE.CA"
+ }
+}
