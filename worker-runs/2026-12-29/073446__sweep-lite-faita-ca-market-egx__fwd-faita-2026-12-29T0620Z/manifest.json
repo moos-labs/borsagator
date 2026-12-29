@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-faita-2026-12-29T0620Z",
+  "job": "sweep-lite FAITA.CA market=EGX",
+  "added": "2026-12-29T06:22:15.544499+00:00"
+ },
+ "worker": "gdelt-m01",
+ "started": "2026-12-29T07:34:29.812662+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-faita-2026-12-29T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-29T07:34:29.812662+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "FAITA"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['FAITA']",
+  "extraction": {}
+ },
+ "finished": "2026-12-29T07:34:43.377553+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-29/073443__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-29T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-29/073443__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-29T0620Z",
+  "model": "sweeps/2026-12-29/073443__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-29T0620Z/report-model.json",
+  "model_sha256": "4dae4843a50316f2dd57f7c6aaa816c588d56fc13a7d2ef752c9a2a3e6fc88ef",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/FAITA.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/FAITA.CA.json",
+   "sharia-row-missing: AAOIFI FAITA.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 FAITA.CA",
+   "sharia-row-missing: FTSE FAITA.CA",
+   "sharia-row-missing: ISLAMICLY FAITA.CA",
+   "sharia-row-missing: MSCI FAITA.CA",
+   "sharia-row-missing: MSCI_M FAITA.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "b2641e63aca111fe44aa9bc889f255260cee6467",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-29/073443__sweep-lite-faita-ca-market-egx__runfwd-faita-2026-12-29T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 85102,
+    "sha256": "4e307fb76d91673616de39e226abfe876346d0a996b189db034bffae75307f26"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10706,
+    "sha256": "7098035c379be02737280e2f561e0c2710a7f96c7819eae4475f909a9f8e36d7"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "FAITA.CA"
+ }
+}
