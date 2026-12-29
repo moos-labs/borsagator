@@ -19542,5 +19542,10 @@
   "id": "fwd-jufo-2026-12-29T0620Z",
   "job": "sweep-lite JUFO.CA market=EGX",
   "added": "2026-12-29T06:22:27.103422+00:00"
+ },
+ {
+  "id": "fwd-lcsw-2026-12-29T0620Z",
+  "job": "sweep-lite LCSW.CA market=EGX",
+  "added": "2026-12-29T06:22:29.503143+00:00"
  }
 ]
