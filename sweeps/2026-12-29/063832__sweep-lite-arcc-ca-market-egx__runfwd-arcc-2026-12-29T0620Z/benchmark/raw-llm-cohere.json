@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-29",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "raw-llm-cohere",
+ "frozen_at": "2026-12-29T06:38:32.588884+00:00",
+ "inputs_sha256": {
+  "digest.json": "6c7a16c391542f03ad3c2e9eeed71b0ebe318b7b688f7416e0df0b080ae7ff10"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-29/063832__sweep-lite-arcc-ca-market-egx__runfwd-arcc-2026-12-29T0620Z",
+ "ticker": "ARCC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
