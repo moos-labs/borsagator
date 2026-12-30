@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-30",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-agent",
+ "frozen_at": "2026-12-30T07:22:20.155912+00:00",
+ "inputs_sha256": {
+  "digest.json": "68c5ff8e0b89275c7e08ebe09915c32f25f3256daae7585890c927aebf830c07"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-30/072219__sweep-lite-egas-ca-market-egx__runfwd-egas-2026-12-30T0620Z",
+ "ticker": "EGAS.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
