@@ -1,0 +1,120 @@
+{
+ "job": {
+  "id": "fwd-jufo-2026-12-30T0620Z",
+  "job": "sweep-lite JUFO.CA market=EGX",
+  "added": "2026-12-30T06:23:44.446075+00:00"
+ },
+ "worker": "gdelt-m03",
+ "started": "2026-12-30T08:12:25.521397+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "fwd-jufo-2026-12-30T0620Z",
+  "origin": "on-demand",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-30T08:12:25.521397+00:00",
+  "tickers": {},
+  "status": "skipped",
+  "out_of_scope": [
+   "JUFO"
+  ],
+  "detail": "no in-scope EGX tickers in plan (POUL/COMI); out of scope: ['JUFO']",
+  "extraction": {}
+ },
+ "finished": "2026-12-30T08:12:39.138419+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-30/081239__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-30T0620Z"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-30/081239__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-30T0620Z",
+  "model": "sweeps/2026-12-30/081239__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-30T0620Z/report-model.json",
+  "model_sha256": "85400cac9838873792bea4bfbb61066fc151a009f8fbc3167e34a53919f8f8c8",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-unavailable: no profiles/JUFO.CA.recommendation.json",
+   "levels-unavailable: no ensemble",
+   "reaction-profile-missing: no profiles/JUFO.CA.json",
+   "sharia-row-missing: AAOIFI JUFO.CA",
+   "sharia-table-missing: DJIM",
+   "sharia-row-missing: EGX33 JUFO.CA",
+   "sharia-row-missing: FTSE JUFO.CA",
+   "sharia-row-missing: ISLAMICLY JUFO.CA",
+   "sharia-row-missing: MSCI JUFO.CA",
+   "sharia-row-missing: MSCI_M JUFO.CA",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "44f50a8702289f64a57e467036b1915642f59a2b",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-30/081239__sweep-lite-jufo-ca-market-egx__runfwd-jufo-2026-12-30T0620Z",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 84985,
+    "sha256": "18e861d449e3e28a9d5c8912a525db02f138b83466527602960151325892c5f3"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10692,
+    "sha256": "df74a22563856e141562ef3332db5e59946087944f5651180c1fdd072acada39"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "JUFO.CA"
+ }
+}
