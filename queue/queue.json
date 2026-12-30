@@ -20032,5 +20032,10 @@
   "id": "fwd-efih-2026-12-30T0620Z",
   "job": "sweep-lite EFIH.CA market=EGX",
   "added": "2026-12-30T06:23:20.018957+00:00"
+ },
+ {
+  "id": "fwd-egal-2026-12-30T0620Z",
+  "job": "sweep-lite EGAL.CA market=EGX",
+  "added": "2026-12-30T06:23:22.698746+00:00"
  }
 ]
