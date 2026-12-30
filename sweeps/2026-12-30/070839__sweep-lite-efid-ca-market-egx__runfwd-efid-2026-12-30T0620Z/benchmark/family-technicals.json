@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-30",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-30T07:08:40.164541+00:00",
+ "inputs_sha256": {
+  "digest.json": "3070a14fda0a9e027acb7363a305782011de3deddd16f8a2561713a3ce203f58"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-30/070839__sweep-lite-efid-ca-market-egx__runfwd-efid-2026-12-30T0620Z",
+ "ticker": "EFID.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
