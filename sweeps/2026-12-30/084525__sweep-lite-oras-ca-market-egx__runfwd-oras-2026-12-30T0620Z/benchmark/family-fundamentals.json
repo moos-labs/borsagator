@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-30",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-fundamentals",
+ "frozen_at": "2026-12-30T08:45:25.728956+00:00",
+ "inputs_sha256": {
+  "digest.json": "6b6b0e23bc0f404be012583aa813b746693b94c9f25f6095e0c01c7447241060"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-30/084525__sweep-lite-oras-ca-market-egx__runfwd-oras-2026-12-30T0620Z",
+ "ticker": "ORAS.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
