@@ -20132,5 +20132,10 @@
   "id": "fwd-orwe-2026-12-30T0620Z",
   "job": "sweep-lite ORWE.CA market=EGX",
   "added": "2026-12-30T06:24:04.664305+00:00"
+ },
+ {
+  "id": "fwd-phdc-2026-12-30T0620Z",
+  "job": "sweep-lite PHDC.CA market=EGX",
+  "added": "2026-12-30T06:24:06.683613+00:00"
  }
 ]
