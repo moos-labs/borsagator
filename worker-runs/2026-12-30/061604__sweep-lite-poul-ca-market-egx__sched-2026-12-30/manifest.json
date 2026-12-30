@@ -1,0 +1,126 @@
+{
+ "job": {
+  "id": "sched-2026-12-30",
+  "job": "sweep-lite POUL.CA market=EGX",
+  "added": "2026-12-30T06:15:36.653363+00:00"
+ },
+ "worker": "gdelt-m01",
+ "started": "2026-12-30T06:15:46.141454+00:00",
+ "tools": {
+  "yahooquery": "venv-failed",
+  "openbb": "venv-failed",
+  "egx-data": "venv-failed",
+  "pandas-ta": "venv-failed",
+  "talib": "venv-failed",
+  "quantstats": "venv-failed",
+  "vectorbt": "venv-failed",
+  "financetoolkit": "venv-failed",
+  "finbert": "venv-failed",
+  "finbert-tone": "venv-failed",
+  "financial-roberta": "venv-failed",
+  "kronos": "venv-failed",
+  "financedatabase": "venv-failed",
+  "news-disclosure": "venv-failed"
+ },
+ "code_sha": "ff0aea21ca66540fea245a20093e3de21506161559cd368b98131a3a2858c86d",
+ "code_sha_kind": "sha256-running-bytes",
+ "checkout_sha": "0ec8cd22940778f71d5a7c3a39c25de640551452",
+ "update_branch": "worker-release",
+ "disclosure_feed": {
+  "sweep_id": "sched-2026-12-30",
+  "origin": "scheduled",
+  "mode": "sweep-live",
+  "intraday_alerting": false,
+  "started": "2026-12-30T06:15:46.141454+00:00",
+  "tickers": {
+   "POUL": {
+    "refresh": "failed",
+    "detail": "run_harvest returned exit-1; no cache on the box"
+   }
+  },
+  "status": "failed",
+  "refresh_status": "failed",
+  "extraction": {
+   "POUL": {
+    "status": "skipped",
+    "detail": "no usable harvest (refresh: failed); extraction refused rather than run on stale input"
+   }
+  }
+ },
+ "finished": "2026-12-30T06:16:00.842077+00:00",
+ "merge": {
+  "status": "no-ensemble",
+  "sweep_dir": "sweeps/2026-12-30/061600__sweep-lite-poul-ca-market-egx__runsched-2026-12-30"
+ },
+ "compile": {
+  "status": "compiled",
+  "sweep_dir": "sweeps/2026-12-30/061600__sweep-lite-poul-ca-market-egx__runsched-2026-12-30",
+  "model": "sweeps/2026-12-30/061600__sweep-lite-poul-ca-market-egx__runsched-2026-12-30/report-model.json",
+  "model_sha256": "f7fd2a4112861e30a854500d214f36164c239b579a4c73dbaf19839a3229901e",
+  "degraded": {
+   "absent_families": [
+    "price-forecast",
+    "technicals",
+    "sentiment",
+    "fundamentals"
+   ],
+   "absent_tools": [
+    "yahooquery",
+    "openbb",
+    "egx-data",
+    "pandas-ta",
+    "talib",
+    "quantstats",
+    "vectorbt",
+    "financetoolkit",
+    "finbert",
+    "finbert-tone",
+    "financial-roberta",
+    "kronos",
+    "financedatabase",
+    "news-disclosure"
+   ],
+   "reason": "partial-fleet"
+  },
+  "flags": [
+   "ensemble-absent: no base price or merge no-ensemble (see digest.md)",
+   "tree-sha-unavailable: archive SHA given by flag, no git checkout to derive the tree SHA",
+   "degraded: partial-fleet (absent families: price-forecast, technicals, sentiment, fundamentals)",
+   "news-file-missing: collected/news-disclosure/news.json",
+   "disclosures-file-missing: collected/news-disclosure/disclosures.json",
+   "recommendation-stale: profile as_of 2026-11-13 base 10.15 != sweep 2026-12-30 base None",
+   "levels-unavailable: no ensemble",
+   "sharia-insufficient-data: AAOIFI",
+   "sharia-table-missing: DJIM",
+   "sharia-insufficient-data: EGX33",
+   "sharia-insufficient-data: FTSE",
+   "sharia-insufficient-data: ISLAMICLY",
+   "sharia-insufficient-data: MSCI",
+   "sharia-insufficient-data: MSCI_M",
+   "sharia-table-missing: SP_SHARIAH"
+  ],
+  "tools": 14,
+  "archive_commit": "9f44d108960bec0b492d4ca8a3138f38e6b37b36",
+  "archive_lookup": "ok"
+ },
+ "render": {
+  "status": "rendered",
+  "sweep_dir": "sweeps/2026-12-30/061600__sweep-lite-poul-ca-market-egx__runsched-2026-12-30",
+  "files": [
+   {
+    "path": "report.html",
+    "bytes": 109434,
+    "sha256": "87af9278cc8aea5bd967b386e39d0b316de9a064b7ff4ca5655789b860f9c97c"
+   },
+   {
+    "path": "report.md",
+    "bytes": 10842,
+    "sha256": "a118933523a25972e54827aeba258ba332dac34a2dc0e9492ad4f045abb34c08"
+   }
+  ],
+  "files_appended": true,
+  "chart": "table",
+  "sweep_dir_fallback": true,
+  "ticker": "POUL.CA"
+ }
+}
