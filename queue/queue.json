@@ -20702,5 +20702,10 @@
   "id": "fwd-skpc-2026-12-31T0620Z",
   "job": "sweep-lite SKPC.CA market=EGX",
   "added": "2026-12-31T06:21:33.755908+00:00"
+ },
+ {
+  "id": "fwd-swdy-2026-12-31T0620Z",
+  "job": "sweep-lite SWDY.CA market=EGX",
+  "added": "2026-12-31T06:21:35.845517+00:00"
  }
 ]
