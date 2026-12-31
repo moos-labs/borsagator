@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-31",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "family-technicals",
+ "frozen_at": "2026-12-31T09:05:19.744261+00:00",
+ "inputs_sha256": {
+  "digest.json": "606597f19d0a02ea2a216a06ca89e2ebe97ae7f6e0b28145a95d91119017eac1"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-31/090519__sweep-lite-racc-ca-market-egx__runfwd-racc-2026-12-31T0620Z",
+ "ticker": "RACC.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
