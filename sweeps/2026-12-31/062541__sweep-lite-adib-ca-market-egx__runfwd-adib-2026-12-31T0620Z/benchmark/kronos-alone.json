@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-31",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-31T06:25:41.331268+00:00",
+ "inputs_sha256": {
+  "digest.json": "1f41e571f1e93af34f3af0a6e92f2f41f1862a550c28fab9b104f8806b9ee64e"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-31/062541__sweep-lite-adib-ca-market-egx__runfwd-adib-2026-12-31T0620Z",
+ "ticker": "ADIB.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
