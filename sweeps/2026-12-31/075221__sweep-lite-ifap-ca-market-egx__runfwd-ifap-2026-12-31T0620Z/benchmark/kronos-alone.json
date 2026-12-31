@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-31",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-31T07:52:21.418867+00:00",
+ "inputs_sha256": {
+  "digest.json": "9320c25547a87772bc8f018711114fb321db7bc5581fbcd916e266ccf7986f69"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-31/075221__sweep-lite-ifap-ca-market-egx__runfwd-ifap-2026-12-31T0620Z",
+ "ticker": "IFAP.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
