@@ -1,0 +1,26 @@
+{
+ "as_of": "2026-12-31",
+ "base_date": null,
+ "base_price": null,
+ "base_source": null,
+ "base_stale": false,
+ "constants_source": "ensemble.py",
+ "corporate_actions": [],
+ "derivation": "no ensemble.json — no verified base; the freeze never invents a base from a CSV",
+ "entrant": "kronos-alone",
+ "frozen_at": "2026-12-31T07:56:56.807978+00:00",
+ "inputs_sha256": {
+  "digest.json": "933020ed761fc730b7abeeeaabc77270fb3fcd263461533ef5a54330c4bc737b"
+ },
+ "reason": "no-ensemble-no-base",
+ "risk": {
+  "conf_cap": null,
+  "level": null,
+  "price_mult": null
+ },
+ "status": "absent",
+ "sweep": "sweeps/2026-12-31/075656__sweep-lite-isph-ca-market-egx__runfwd-isph-2026-12-31T0620Z",
+ "ticker": "ISPH.CA",
+ "tool": "benchmark-freeze",
+ "version": 1
+}
