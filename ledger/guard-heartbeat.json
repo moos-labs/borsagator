@@ -1,6 +1,6 @@
 {
-  "last_run_utc": "2026-12-31T09:52:11Z",
-  "run_id": "guard-2026-12-31T0947Z",
+  "last_run_utc": "2027-01-01T12:52:04Z",
+  "run_id": "guard-2027-01-01T1247Z",
   "status": "failed",
   "workflow": "ledger-guard",
   "note": "Written by every completed worker ledger-guard run (issue #66 extension; formerly ledger-guard.yml); the watchdog pages when this is older than 90 minutes."
