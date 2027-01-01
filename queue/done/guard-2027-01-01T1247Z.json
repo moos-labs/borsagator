@@ -1,0 +1,1 @@
+{"worker": "gdelt-m01", "at": "2027-01-01T13:48:38.695849+00:00", "job": "ledger-guard", "archive": "ledger-guard", "id": "guard-2027-01-01T1247Z", "superseded": true, "superseded_by": "guard-2027-01-01T1347Z", "reason": "superseded by guard-2027-01-01T1347Z"}
