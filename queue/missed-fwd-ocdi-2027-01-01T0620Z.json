@@ -1,0 +1,7 @@
+{
+ "job_id": "fwd-ocdi-2027-01-01T0620Z",
+ "job": "sweep-lite OCDI.CA market=EGX",
+ "at": "2027-01-02T06:21:17.749923+00:00",
+ "worker": "gdelt-m03",
+ "reason": "scheduled fire missed: slot superseded without running (worker down or busy past the catch-up window); only the latest slot catches up \u2014 never silently dropped (issue #66 extension)"
+}
